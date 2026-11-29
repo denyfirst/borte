@@ -1,0 +1,164 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# No third-party actions. The checkout's short-lived token is used only to
+# fetch, never stored in git configuration; tools are pinned by version.
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the exact event commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth 1 origin "${GITHUB_SHA}"
+          unset auth
+          git checkout -q FETCH_HEAD
+
+      - name: Use the Go toolchain go.mod names
+        run: echo "GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod)" >> "${GITHUB_ENV}"
+
+      - name: Verify the toolchain and module files
+        run: |
+          set -eu
+          test "$(go env GOVERSION)" = "${GOTOOLCHAIN}"
+          go mod tidy
+          test -z "$(git status --porcelain)"
+          go mod verify
+
+      - name: Format, vet, race-test and build
+        run: |
+          set -eu
+          test -z "$(gofmt -l cmd internal web)"
+          go vet ./...
+          go test -race -shuffle=on -count=1 -timeout=5m ./...
+          GOOS=linux GOARCH=amd64 go build -trimpath ./...
+          GOOS=linux GOARCH=arm64 go build -trimpath ./...
+          # Development happens on Windows too.
+          GOOS=windows go vet ./...
+
+      - name: Every test the docs cite exists
+        run: |
+          set -eu
+          cited="$({ grep -ohE '`(Test|Fuzz)[A-Za-z0-9_]+`' docs/*.md docs/adr/*.md || true; } | tr -d '`' | sort -u)"
+          missing=0
+          for name in ${cited}; do
+            if ! grep -rqE "^func ${name}\(" --include='*_test.go' .; then
+              echo "docs cite ${name}, which no test defines" >&2
+              missing=1
+            fi
+          done
+          exit "${missing}"
+
+  analysis:
+    name: Static and vulnerability analysis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the exact event commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth 1 origin "${GITHUB_SHA}"
+          unset auth
+          git checkout -q FETCH_HEAD
+
+      - name: Install pinned analysis tools outside the repository
+        run: |
+          set -eu
+          export GOBIN="${RUNNER_TEMP}/borte-tools"
+          mkdir -p "${GOBIN}"
+          # Build every tool with the pinned Go, which is at least the version
+          # the tools read.
+          GOTOOLCHAIN="go$(sed -n 's/^go //p' go.mod)"
+          export GOTOOLCHAIN
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+      - name: Run static, security, vulnerability and workflow checks
+        run: |
+          set -eu
+          GOTOOLCHAIN="go$(sed -n 's/^go //p' go.mod)"
+          export GOTOOLCHAIN
+          tools="${RUNNER_TEMP}/borte-tools"
+          for platform in linux windows; do
+            GOOS="${platform}" "${tools}/staticcheck" ./cmd/... ./internal/... ./web/...
+            GOOS="${platform}" "${tools}/gosec" -severity medium -confidence medium ./cmd/... ./internal/... ./web/...
+          done
+          "${tools}/govulncheck" ./cmd/... ./internal/... ./web/...
+          "${tools}/actionlint"
+
+  commit-signatures:
+    name: Commit signatures
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch PR history without executing its code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch -q --no-tags --filter=blob:none origin "${GITHUB_SHA}"
+          unset auth
+          git update-ref refs/merge FETCH_HEAD
+          read -r -a parents <<< "$(git rev-list --parents -n 1 refs/merge)"
+          test "${#parents[@]}" -eq 3
+          git update-ref refs/base "${parents[1]}"
+          git update-ref refs/head "${parents[2]}"
+          # The next step authenticates any lazy fetch of the base signer blob.
+
+      - name: Verify commits against the base signer list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          signers="${RUNNER_TEMP}/borte-commit-signers"
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            show refs/base:.github/commit-signers > "${signers}"
+          unset auth
+          test -s "${signers}"
+          git config gpg.format ssh
+          git config gpg.ssh.allowedSignersFile "${signers}"
+          checked=0
+          for commit in $(git rev-list refs/base..refs/head); do
+            checked=$((checked + 1))
+            git verify-commit "${commit}"
+          done
+          test "${checked}" -gt 0
