@@ -1,0 +1,380 @@
+package netd
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/netwire"
+)
+
+const testCeiling = `borte-ceiling v1
+allow 10.20.0.0/16 tcp 22,443
+allow 10.20.5.10/32 tcp 8080
+allow 10.20.0.0/16 udp 53
+`
+
+var (
+	serverKey = [32]byte{0x5e, 1}
+	newKey    = [32]byte{0x5e, 2}
+	tunnel    = Tunnel{Block: netip.MustParsePrefix("10.77.0.0/24"), Gateway: []netip.Addr{netip.MustParseAddr("10.77.0.1"), netip.MustParseAddr("10.77.0.2"), netip.MustParseAddr("10.77.0.3")}}
+	start     = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
+)
+
+type fakeApplier struct {
+	applied [][]Change
+	fail    bool
+	rotated int
+}
+
+func (a *fakeApplier) Apply(changes []Change) error {
+	if a.fail {
+		return errors.New("kernel says no")
+	}
+	a.applied = append(a.applied, changes)
+	return nil
+}
+
+func (a *fakeApplier) RotateServerKey() ([32]byte, error) {
+	if a.fail {
+		return [32]byte{}, errors.New("kernel says no")
+	}
+	a.rotated++
+	return newKey, nil
+}
+
+func (a *fakeApplier) last() []Change {
+	if len(a.applied) == 0 {
+		return nil
+	}
+	return a.applied[len(a.applied)-1]
+}
+
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time           { return c.t }
+func (c *clock) add(d time.Duration)      { c.t = c.t.Add(d) }
+func (c *clock) at(d time.Duration) int64 { return c.t.Add(d).Unix() }
+
+func newTestEngine(t *testing.T) (*Engine, *fakeApplier, *clock) {
+	t.Helper()
+	c, err := ceiling.Parse([]byte(testCeiling))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, clk := &fakeApplier{}, &clock{start}
+	e, err := NewEngine(c, tunnel, serverKey, a, clk.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e, a, clk
+}
+
+func do(e *Engine, r netwire.Request) netwire.Reply {
+	return e.Handle(context.Background(), r.Verb.Socket(), r)
+}
+
+func keyN(n byte) [32]byte { return [32]byte{0xd0, n} }
+
+func ssh(addr netip.Addr) netwire.Request {
+	return netwire.Request{Verb: netwire.Grant, Addr: addr, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.1.0/24"),
+		Ports: []ceiling.PortRange{{First: 22, Last: 22}}, NeedsUnlock: true}
+}
+
+func TestEngineEnrolsAndRevokesInFourSteps(t *testing.T) {
+	e, a, clk := newTestEngine(t)
+	dev := netip.MustParseAddr("10.77.0.10")
+	r := do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(1), Addr: dev, WithPSK: true})
+	if r.Status != netwire.OK || r.ServerKey != serverKey || r.PSK == [32]byte{} {
+		t.Fatalf("AddPeer: %+v", r)
+	}
+	if got := a.last(); len(got) != 1 || got[0].Op != OpAddPeer || !got[0].HasPSK || got[0].PSK != r.PSK || got[0].Addr != dev {
+		t.Fatalf("AddPeer changes: %+v", got)
+	}
+	// A second device gets a different preshared key.
+	if r2 := do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.11"), WithPSK: true}); r2.PSK == r.PSK {
+		t.Fatal("two devices got the same preshared key")
+	}
+	if r := do(e, ssh(dev)); r.Status != netwire.OK {
+		t.Fatalf("Grant: %+v", r)
+	}
+	if r := do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(10 * time.Hour)}); r.Status != netwire.OK {
+		t.Fatalf("Unlock: %+v", r)
+	}
+
+	if r := do(e, netwire.Request{Verb: netwire.RemovePeer, Key: keyN(1)}); r.Status != netwire.OK {
+		t.Fatalf("RemovePeer: %+v", r)
+	}
+	var ops []Op
+	for _, c := range a.last() {
+		ops = append(ops, c.Op)
+		if c.Addr != dev {
+			t.Fatalf("revocation touched another device: %+v", c)
+		}
+	}
+	if want := []Op{OpRemovePeer, OpDisallow, OpLock, OpDropConnections}; !reflect.DeepEqual(ops, want) {
+		t.Fatalf("revocation steps %v, want %v", ops, want)
+	}
+
+	// The address is in quarantine for a day, then free again.
+	again := netwire.Request{Verb: netwire.AddPeer, Key: keyN(3), Addr: dev}
+	if r := do(e, again); r.Status != netwire.Invalid {
+		t.Fatalf("a quarantined address was reused: %+v", r)
+	}
+	clk.add(QuarantineFor + time.Second)
+	if r := do(e, again); r.Status != netwire.OK {
+		t.Fatalf("after quarantine: %+v", r)
+	}
+	// The revoked key and its grants are gone.
+	if r := do(e, netwire.Request{Verb: netwire.RemovePeer, Key: keyN(1)}); r.Status != netwire.NotFound {
+		t.Fatalf("a revoked key was still known: %+v", r)
+	}
+}
+
+func TestEngineRefusesGrantsOutsideTheCeiling(t *testing.T) {
+	e, a, _ := newTestEngine(t)
+	dev := netip.MustParseAddr("10.77.0.10")
+	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(1), Addr: dev})
+	applied := len(a.applied)
+	for name, r := range map[string]netwire.Request{
+		"a wider network":        {Verb: netwire.Grant, Addr: dev, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.0.0/15"), Ports: []ceiling.PortRange{{First: 22, Last: 22}}},
+		"another port":           {Verb: netwire.Grant, Addr: dev, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.1.0/24"), Ports: []ceiling.PortRange{{First: 23, Last: 23}}},
+		"another protocol":       {Verb: netwire.Grant, Addr: dev, Proto: ceiling.UDP, Network: netip.MustParsePrefix("10.20.1.0/24"), Ports: []ceiling.PortRange{{First: 22, Last: 22}}},
+		"the tunnel itself":      {Verb: netwire.Grant, Addr: dev, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.77.0.0/24"), Ports: []ceiling.PortRange{{First: 22, Last: 22}}},
+		"a backend outside":      {Verb: netwire.AddWebPlace, Place: 1, Backend: netip.MustParseAddrPort("10.20.5.11:8080")},
+		"a backend port outside": {Verb: netwire.AddWebPlace, Place: 1, Backend: netip.MustParseAddrPort("10.20.5.10:8081")},
+	} {
+		if r := do(e, r); r.Status != netwire.Refused {
+			t.Errorf("%s: %+v, want Refused", name, r)
+		}
+	}
+	if len(a.applied) != applied {
+		t.Fatal("a refused request reached the kernel")
+	}
+	if r := do(e, ssh(netip.MustParseAddr("10.77.0.99"))); r.Status != netwire.NotFound {
+		t.Fatalf("a grant for an unknown device: %+v", r)
+	}
+	// Inside, it works, and a repeated grant replaces the old one.
+	if r := do(e, ssh(dev)); r.Status != netwire.OK {
+		t.Fatalf("a grant inside: %+v", r)
+	}
+	if r := do(e, ssh(dev)); r.Status != netwire.OK || len(a.last()) != 2 || a.last()[0].Op != OpDisallow || a.last()[1].Op != OpAllow {
+		t.Fatalf("a repeated grant: %+v, %+v", r, a.last())
+	}
+}
+
+func TestEngineRefusesAddressesOutsideTheTunnel(t *testing.T) {
+	e, _, _ := newTestEngine(t)
+	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(1), Addr: netip.MustParseAddr("10.77.0.10")})
+	for name, r := range map[string]netwire.Request{
+		"outside the block":       {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.20.0.10")},
+		"the pages' address":      {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.1")},
+		"the places' address":     {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.3")},
+		"the block's first":       {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.0")},
+		"the broadcast":           {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.255")},
+		"an address in use":       {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.10")},
+		"a key in use":            {Verb: netwire.AddPeer, Key: keyN(1), Addr: netip.MustParseAddr("10.77.0.12")},
+		"a backend in the tunnel": {Verb: netwire.AddWebPlace, Place: 1, Backend: netip.MustParseAddrPort("10.77.0.10:8080")},
+	} {
+		if r := do(e, r); r.Status != netwire.Invalid {
+			t.Errorf("%s: %+v, want Invalid", name, r)
+		}
+	}
+	if r := do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.254")}); r.Status != netwire.OK {
+		t.Fatalf("the last usable address: %+v", r)
+	}
+}
+
+func TestEngineRefusesPastAndOverlongTimes(t *testing.T) {
+	e, _, clk := newTestEngine(t)
+	dev := netip.MustParseAddr("10.77.0.10")
+	if r := do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(9), Addr: netip.MustParseAddr("10.77.0.9"), Until: clk.at(-time.Second)}); r.Status != netwire.Invalid {
+		t.Fatalf("an enrolment that already ended: %+v", r)
+	}
+	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(1), Addr: dev, Until: clk.at(8 * time.Hour)})
+	grant := ssh(dev)
+	grant.Until = clk.at(0)
+	for name, r := range map[string]netwire.Request{
+		"an unlock that already ended":    {Verb: netwire.Unlock, Addr: dev, Until: clk.at(-time.Second)},
+		"an unlock ending now":            {Verb: netwire.Unlock, Addr: dev, Until: clk.at(0)},
+		"an unlock past the device's end": {Verb: netwire.Unlock, Addr: dev, Until: clk.at(9 * time.Hour)},
+		"a grant ending now":              grant,
+		"an expiry in the past":           {Verb: netwire.SetExpiry, Key: keyN(1), Until: clk.at(-time.Hour)},
+	} {
+		if r := do(e, r); r.Status != netwire.Invalid {
+			t.Errorf("%s: %+v, want Invalid", name, r)
+		}
+	}
+	do(e, netwire.Request{Verb: netwire.SetExpiry, Key: keyN(1), Until: 0})
+	if r := do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(MaxUnlock + time.Second)}); r.Status != netwire.Invalid {
+		t.Fatalf("an unlock longer than MaxUnlock: %+v", r)
+	}
+	if r := do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(MaxUnlock)}); r.Status != netwire.OK {
+		t.Fatalf("an unlock of exactly MaxUnlock: %+v", r)
+	}
+}
+
+func TestMayAnswersOnlyForUnlockedGrantedDevices(t *testing.T) {
+	e, _, clk := newTestEngine(t)
+	dev := netip.MustParseAddr("10.77.0.10")
+	may := netwire.Request{Verb: netwire.May, Addr: dev, Place: 7}
+	ask := func() netwire.Reply { return do(e, may) }
+	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(1), Addr: dev})
+	if r := do(e, netwire.Request{Verb: netwire.AddWebPlace, Place: 7, Backend: netip.MustParseAddrPort("10.20.5.10:8080")}); r.Status != netwire.OK {
+		t.Fatalf("AddWebPlace: %+v", r)
+	}
+	if r := ask(); r.Status != netwire.Refused {
+		t.Fatalf("no grant yet: %+v", r)
+	}
+	do(e, netwire.Request{Verb: netwire.GrantWebPlace, Addr: dev, Place: 7, Until: clk.at(5 * time.Hour)})
+	if r := ask(); r.Status != netwire.Refused {
+		t.Fatalf("granted but locked: %+v", r)
+	}
+	do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(10 * time.Hour)})
+	if r := ask(); r.Status != netwire.OK || r.Until != clk.at(5*time.Hour) {
+		t.Fatalf("granted and unlocked: %+v, want until the grant ends", r)
+	}
+	// An unknown place looks exactly like a refused one.
+	if r := do(e, netwire.Request{Verb: netwire.May, Addr: dev, Place: 8}); r != (netwire.Reply{Status: netwire.Refused}) {
+		t.Fatalf("an unknown place: %+v", r)
+	}
+	if r := do(e, netwire.Request{Verb: netwire.May, Addr: netip.MustParseAddr("10.77.0.99"), Place: 7}); r != (netwire.Reply{Status: netwire.Refused}) {
+		t.Fatalf("an unknown device: %+v", r)
+	}
+	// Ends: the grant's end, a lock, revocation.
+	clk.add(5 * time.Hour)
+	if r := ask(); r.Status != netwire.Refused {
+		t.Fatalf("after the grant ended: %+v", r)
+	}
+	do(e, netwire.Request{Verb: netwire.GrantWebPlace, Addr: dev, Place: 7})
+	if r := ask(); r.Status != netwire.OK || r.Until != clk.at(5*time.Hour) {
+		t.Fatalf("an open-ended grant ends with the unlock: %+v", r)
+	}
+	do(e, netwire.Request{Verb: netwire.Lock, Addr: dev})
+	if r := ask(); r.Status != netwire.Refused {
+		t.Fatalf("after Lock: %+v", r)
+	}
+	do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(time.Hour)})
+	do(e, netwire.Request{Verb: netwire.RemovePeer, Key: keyN(1)})
+	if r := ask(); r.Status != netwire.Refused {
+		t.Fatalf("after revocation: %+v", r)
+	}
+	// A May sent as if on the main socket is never answered from there.
+	if r := e.Handle(context.Background(), netwire.MainSocket, may); r.Status != netwire.Invalid {
+		t.Fatalf("the question on the main socket: %+v", r)
+	}
+}
+
+func TestEngineKeepsStateWhenTheKernelRefuses(t *testing.T) {
+	e, a, _ := newTestEngine(t)
+	dev := netip.MustParseAddr("10.77.0.10")
+	a.fail = true
+	if r := do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(1), Addr: dev, WithPSK: true}); r.Status != netwire.Failed || r.PSK != [32]byte{} {
+		t.Fatalf("AddPeer the kernel refused: %+v", r)
+	}
+	a.fail = false
+	if r := do(e, ssh(dev)); r.Status != netwire.NotFound {
+		t.Fatalf("a failed enrolment was kept: %+v", r)
+	}
+	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(1), Addr: dev})
+	do(e, ssh(dev))
+	a.fail = true
+	if r := do(e, netwire.Request{Verb: netwire.RemovePeer, Key: keyN(1)}); r.Status != netwire.Failed {
+		t.Fatalf("a revocation the kernel refused: %+v", r)
+	}
+	a.fail = false
+	if r := do(e, netwire.Request{Verb: netwire.RevokeGrant, Addr: dev, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.1.0/24")}); r.Status != netwire.OK {
+		t.Fatalf("the grant was lost with the failed revocation: %+v", r)
+	}
+	if r := do(e, netwire.Request{Verb: netwire.RotateServerKey}); r.Status != netwire.OK || r.ServerKey != newKey {
+		t.Fatalf("rotation: %+v", r)
+	}
+}
+
+func TestSweepEndsExpiredAccess(t *testing.T) {
+	e, a, clk := newTestEngine(t)
+	short, long := netip.MustParseAddr("10.77.0.10"), netip.MustParseAddr("10.77.0.11")
+	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(1), Addr: short, Until: clk.at(time.Hour)})
+	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(2), Addr: long})
+	g := ssh(long)
+	g.Until = clk.at(2 * time.Hour)
+	do(e, g)
+	do(e, netwire.Request{Verb: netwire.Unlock, Addr: long, Until: clk.at(3 * time.Hour)})
+	applied := len(a.applied)
+	if err := e.Sweep(); err != nil || len(a.applied) != applied {
+		t.Fatalf("nothing has expired yet: %v, %d changes", err, len(a.applied)-applied)
+	}
+	clk.add(time.Hour)
+	if err := e.Sweep(); err != nil || a.last()[0].Op != OpRemovePeer || a.last()[0].Key != keyN(1) {
+		t.Fatalf("an expired device was not revoked: %v, %+v", err, a.last())
+	}
+	clk.add(time.Hour)
+	if err := e.Sweep(); err != nil || len(a.last()) != 1 || a.last()[0].Op != OpDisallow {
+		t.Fatalf("an expired grant was not removed: %v, %+v", err, a.last())
+	}
+	clk.add(time.Hour)
+	if err := e.Sweep(); err != nil || len(a.last()) != 1 || a.last()[0].Op != OpLock {
+		t.Fatalf("an expired unlock was not closed: %v, %+v", err, a.last())
+	}
+}
+
+func TestRotateServerKeySendsEveryoneOut(t *testing.T) {
+	e, a, _ := newTestEngine(t)
+	for i := range byte(3) {
+		do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(i + 1), Addr: netip.AddrFrom4([4]byte{10, 77, 0, 10 + i})})
+	}
+	r := do(e, netwire.Request{Verb: netwire.RotateServerKey})
+	if r.Status != netwire.OK || r.ServerKey != newKey || a.rotated != 1 {
+		t.Fatalf("rotation: %+v", r)
+	}
+	removed := 0
+	for _, c := range a.last() {
+		if c.Op == OpRemovePeer {
+			removed++
+		}
+	}
+	if removed != 3 {
+		t.Fatalf("%d of 3 devices sent out", removed)
+	}
+	// New enrolments get the new key; the old addresses wait out quarantine.
+	if r := do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(9), Addr: netip.MustParseAddr("10.77.0.20")}); r.ServerKey != newKey {
+		t.Fatalf("after rotation: %+v", r)
+	}
+	if r := do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(8), Addr: netip.MustParseAddr("10.77.0.10")}); r.Status != netwire.Invalid {
+		t.Fatalf("an address from before rotation was reused at once: %+v", r)
+	}
+}
+
+func TestNewEngineRefusesATunnelTheCeilingCouldReach(t *testing.T) {
+	c, _ := ceiling.Parse([]byte(testCeiling))
+	a, clk := &fakeApplier{}, &clock{start}
+	for name, tun := range map[string]Tunnel{
+		"inside the ceiling":       {Block: netip.MustParsePrefix("10.20.9.0/24"), Gateway: []netip.Addr{netip.MustParseAddr("10.20.9.1")}},
+		"a public block":           {Block: netip.MustParsePrefix("8.8.8.0/24"), Gateway: []netip.Addr{netip.MustParseAddr("8.8.8.1")}},
+		"a block spilling out":     {Block: netip.MustParsePrefix("10.0.0.0/7"), Gateway: []netip.Addr{netip.MustParseAddr("10.0.0.1")}},
+		"Alibaba's metadata block": {Block: netip.MustParsePrefix("100.100.100.0/24"), Gateway: []netip.Addr{netip.MustParseAddr("100.100.100.1")}},
+		"a gateway outside":        {Block: tunnel.Block, Gateway: []netip.Addr{netip.MustParseAddr("10.78.0.1")}},
+		"no gateway address":       {Block: tunnel.Block},
+		"a block of one address":   {Block: netip.MustParsePrefix("10.77.0.5/32"), Gateway: []netip.Addr{netip.MustParseAddr("10.77.0.5")}},
+		"host bits":                {Block: netip.PrefixFrom(netip.MustParseAddr("10.77.0.5"), 24), Gateway: tunnel.Gateway},
+	} {
+		if _, err := NewEngine(c, tun, serverKey, a, clk.now, nil); !errors.Is(err, ErrEngine) {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := NewEngine(c, tunnel, [32]byte{}, a, clk.now, nil); !errors.Is(err, ErrEngine) {
+		t.Fatal("a zero server key was accepted")
+	}
+	for _, ok := range []Tunnel{tunnel,
+		{Block: netip.MustParsePrefix("100.64.7.0/24"), Gateway: []netip.Addr{netip.MustParseAddr("100.64.7.1")}},
+		{Block: netip.MustParsePrefix("fd77:1::/64"), Gateway: []netip.Addr{netip.MustParseAddr("fd77:1::1")}},
+	} {
+		if _, err := NewEngine(c, ok, serverKey, a, clk.now, nil); err != nil {
+			t.Errorf("%v: %v", ok.Block, err)
+		}
+	}
+}

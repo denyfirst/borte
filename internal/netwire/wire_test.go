@@ -24,7 +24,7 @@ var samples = []struct {
 	{Request{Verb: RemovePeer, Key: key}, 2 + 32},
 	{Request{Verb: SetExpiry, Key: key, Until: 1893456000}, 2 + 32 + 8},
 	{Request{Verb: Grant, Addr: device, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.0.0/16"),
-		Ports: []ceiling.PortRange{{First: 22, Last: 22}, {First: 8000, Last: 8099}}}, 2 + 5 + 1 + 6 + 1 + 8 + 8},
+		Ports: []ceiling.PortRange{{First: 22, Last: 22}, {First: 8000, Last: 8099}}, NeedsUnlock: true}, 2 + 5 + 1 + 6 + 1 + 8 + 8 + 1},
 	{Request{Verb: RevokeGrant, Addr: device, Proto: ceiling.UDP, Network: netip.MustParsePrefix("fd20:1::/64")}, 2 + 5 + 1 + 18},
 	{Request{Verb: Unlock, Addr: device, Until: 1893456000}, 2 + 5 + 8},
 	{Request{Verb: Lock, Addr: device}, 2 + 5},
@@ -113,7 +113,7 @@ func TestDecodeRequestRefusesMalformedInput(t *testing.T) {
 		refuse(name, b)
 	}
 	// Offsets: 2-6 address, 7 protocol, 8-12 network, 13 bits, 14 range
-	// count, 15-18 and 19-22 the two ranges, 23-30 the end time.
+	// count, 15-18 and 19-22 the two ranges, 23-30 the end time, 31 NeedsUnlock.
 	mutate("protocol icmp", 7, 1)
 	mutate("network host bits", 11, 1) // 10.20.1.0/16
 	mutate("network bits 33", 13, 33)
@@ -121,6 +121,7 @@ func TestDecodeRequestRefusesMalformedInput(t *testing.T) {
 	mutate("port zero", 16, 0)       // first range 0-22
 	mutate("range reversed", 18, 21) // first range 22-21
 	mutate("until past 2100", 23, 0xff)
+	mutate("NeedsUnlock 2", 31, 2)
 	overlap := bytes.Clone(grant)
 	overlap[19], overlap[20] = 0, 20 // second range 20-8099, starting inside the first
 	refuse("ranges overlap", overlap)
@@ -131,7 +132,7 @@ func TestDecodeRequestRefusesMalformedInput(t *testing.T) {
 			p := uint16(1000 + 2*i)
 			b = append(b, byte(p>>8), byte(p), byte(p>>8), byte(p))
 		}
-		return append(b, make([]byte, 8)...)
+		return append(b, make([]byte, 9)...)
 	}())
 
 	refuse("unlock without an end", append(mustEncode(t, samples[6].r)[:7], make([]byte, 8)...))
@@ -153,6 +154,7 @@ func TestEncodeRequestRefusesFieldsTheVerbDoesNotTake(t *testing.T) {
 		"AddWebPlace with ports":        {Verb: AddWebPlace, Place: 7, Backend: netip.MustParseAddrPort("10.20.5.10:8080"), Ports: []ceiling.PortRange{{First: 1, Last: 1}}},
 		"Grant asking for a PSK":        {Verb: Grant, Addr: device, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.0.0/16"), Ports: []ceiling.PortRange{{First: 22, Last: 22}}, WithPSK: true},
 		"RotateServerKey with a place":  {Verb: RotateServerKey, Place: 1},
+		"Lock needing an unlock":        {Verb: Lock, Addr: device, NeedsUnlock: true},
 		"Lock with an empty port list":  {Verb: Lock, Addr: device, Ports: []ceiling.PortRange{}},
 		"unknown verb":                  {Verb: 99},
 		"AddPeer without a key":         {Verb: AddPeer, Addr: device},

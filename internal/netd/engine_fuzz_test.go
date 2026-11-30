@@ -1,0 +1,173 @@
+package netd
+
+import (
+	"net/netip"
+	"testing"
+	"time"
+
+	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/netwire"
+)
+
+// Small pools the fuzzer picks from, mixing what is allowed with what is
+// not: device addresses in and out of the tunnel, networks in and out of
+// the ceiling, backends in and out of it.
+var (
+	fuzzAddrs = []netip.Addr{
+		netip.MustParseAddr("10.77.0.10"), netip.MustParseAddr("10.77.0.11"), netip.MustParseAddr("10.77.0.12"),
+		netip.MustParseAddr("10.77.0.0"), netip.MustParseAddr("10.77.0.1"), netip.MustParseAddr("10.77.0.3"),
+		netip.MustParseAddr("10.77.0.255"), netip.MustParseAddr("10.20.1.5"),
+	}
+	fuzzNetworks = []netip.Prefix{
+		netip.MustParsePrefix("10.20.1.0/24"), netip.MustParsePrefix("10.20.0.0/16"), netip.MustParsePrefix("10.20.0.0/15"),
+		netip.MustParsePrefix("10.77.0.0/24"), netip.MustParsePrefix("10.20.5.10/32"), netip.MustParsePrefix("192.168.1.0/24"),
+	}
+	fuzzPorts = [][]ceiling.PortRange{
+		{{First: 22, Last: 22}}, {{First: 23, Last: 23}}, {{First: 8080, Last: 8080}},
+		{{First: 1, Last: 65535}}, {{First: 22, Last: 22}, {First: 443, Last: 443}}, {{First: 53, Last: 53}},
+	}
+	fuzzBackends = []netip.AddrPort{
+		netip.MustParseAddrPort("10.20.5.10:8080"), netip.MustParseAddrPort("10.20.5.10:8081"),
+		netip.MustParseAddrPort("10.20.1.5:22"), netip.MustParseAddrPort("10.77.0.10:8080"),
+	}
+	fuzzVerbs = []netwire.Verb{
+		netwire.AddPeer, netwire.RemovePeer, netwire.SetExpiry, netwire.Grant, netwire.RevokeGrant, netwire.Unlock,
+		netwire.Lock, netwire.RotateServerKey, netwire.AddWebPlace, netwire.RemoveWebPlace, netwire.GrantWebPlace,
+		netwire.RevokeWebPlace, netwire.May,
+	}
+)
+
+func pick[T any](pool []T, b byte) T { return pool[int(b)%len(pool)] }
+
+// fuzzRequest builds one request from four script bytes.
+func fuzzRequest(op, x, y, z byte, now time.Time) netwire.Request {
+	until := int64(0)
+	if y%4 != 0 {
+		until = now.Add(time.Duration(int(y)-40) * 15 * time.Minute).Unix() // sometimes past, often future
+	}
+	r := netwire.Request{Verb: pick(fuzzVerbs, op)}
+	switch r.Verb {
+	case netwire.AddPeer:
+		r.Key, r.Addr, r.Until, r.WithPSK = keyN(x%4), pick(fuzzAddrs, z), until, y%2 == 1
+	case netwire.RemovePeer:
+		r.Key = keyN(x % 4)
+	case netwire.SetExpiry:
+		r.Key, r.Until = keyN(x%4), until
+	case netwire.Grant:
+		r.Addr, r.Proto, r.Network, r.Ports, r.Until, r.NeedsUnlock = pick(fuzzAddrs, x), []ceiling.Proto{ceiling.TCP, ceiling.UDP}[z%2], pick(fuzzNetworks, z/2), pick(fuzzPorts, y), until, x%2 == 0
+	case netwire.RevokeGrant:
+		r.Addr, r.Proto, r.Network = pick(fuzzAddrs, x), []ceiling.Proto{ceiling.TCP, ceiling.UDP}[z%2], pick(fuzzNetworks, z/2)
+	case netwire.Unlock:
+		r.Addr, r.Until = pick(fuzzAddrs, x), now.Add(time.Duration(y)*10*time.Minute).Unix()
+	case netwire.Lock:
+		r.Addr = pick(fuzzAddrs, x)
+	case netwire.AddWebPlace:
+		r.Place, r.Backend = uint32(x%3)+1, pick(fuzzBackends, z)
+	case netwire.RemoveWebPlace:
+		r.Place = uint32(x%3) + 1
+	case netwire.GrantWebPlace:
+		r.Addr, r.Place, r.Until = pick(fuzzAddrs, z), uint32(x%3)+1, until
+	case netwire.RevokeWebPlace, netwire.May:
+		r.Addr, r.Place = pick(fuzzAddrs, z), uint32(x%3)+1
+	}
+	return r
+}
+
+// FuzzEngineHoldsTheCeiling runs scripts of requests, clock steps and sweeps
+// and checks after every step that nothing reached the kernel outside the
+// ceiling or the tunnel, that the state is consistent, and that the proxy is
+// never told "yes" for a locked device.
+func FuzzEngineHoldsTheCeiling(f *testing.F) {
+	f.Add([]byte{0, 1, 5, 0, 3, 0, 1, 0, 5, 0, 8, 0, 12, 0, 1, 0})
+	f.Add([]byte{0, 1, 1, 0, 8, 0, 0, 0, 10, 0, 3, 0, 5, 0, 30, 0, 12, 0, 0, 0, 15, 20, 0, 0, 12, 0, 0, 0})
+	f.Add([]byte{0, 2, 2, 1, 3, 1, 0, 2, 7, 0, 0, 0, 0, 3, 3, 2, 1, 3, 0, 0})
+	f.Fuzz(func(t *testing.T, script []byte) {
+		e, a, clk := newTestEngine(t)
+		checked := 0
+		for len(script) >= 4 {
+			op, x, y, z := script[0], script[1], script[2], script[3]
+			script = script[4:]
+			if op >= 0xf0 { // advance the clock and sweep
+				clk.add(time.Duration(x) * 10 * time.Minute)
+				if err := e.Sweep(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				req := fuzzRequest(op, x, y, z, clk.t)
+				if _, err := netwire.Encode(req); err != nil {
+					continue // the socket server would have refused it before the engine
+				}
+				r := do(e, req)
+				if req.Verb == netwire.May && r.Status == netwire.OK && e.s.unlocked[req.Addr] <= clk.t.Unix() {
+					t.Fatalf("the proxy was told yes for a locked device: %+v", req)
+				}
+				if r.Status == netwire.OK && req.Verb == netwire.AddPeer && req.WithPSK == (r.PSK == [32]byte{}) {
+					t.Fatalf("a preshared key where none was asked, or none where one was: %+v", r)
+				}
+			}
+			for _, changes := range a.applied[checked:] {
+				for _, c := range changes {
+					checkChange(t, e, c)
+				}
+			}
+			checked = len(a.applied)
+			checkState(t, e, clk.t.Unix())
+		}
+	})
+}
+
+func checkChange(t *testing.T, e *Engine, c Change) {
+	t.Helper()
+	switch c.Op {
+	case OpAllow:
+		if !e.ceiling.Covers(c.Proto, c.Network, c.Ports) {
+			t.Fatalf("an allow outside the ceiling reached the kernel: %+v", c)
+		}
+		fallthrough
+	case OpAddPeer, OpUnlock:
+		if !e.deviceAddr(c.Addr) {
+			t.Fatalf("a change for an address no device may have: %+v", c)
+		}
+	case OpAllowBackend:
+		if !e.ceiling.Allows(ceiling.TCP, c.Backend) || e.tunnel.Block.Contains(c.Backend.Addr()) {
+			t.Fatalf("a backend outside the ceiling reached the kernel: %+v", c)
+		}
+	}
+	if c.HasPSK == (c.PSK == [32]byte{}) {
+		t.Fatalf("a change's preshared key and its flag disagree: %+v", c)
+	}
+}
+
+func checkState(t *testing.T, e *Engine, now int64) {
+	t.Helper()
+	s := e.s
+	if len(s.peers) != len(s.byAddr) {
+		t.Fatalf("%d peers but %d addresses", len(s.peers), len(s.byAddr))
+	}
+	for key, p := range s.peers {
+		if s.byAddr[p.addr] != key || !e.deviceAddr(p.addr) {
+			t.Fatalf("peer %x at %v is inconsistent", key[:2], p.addr)
+		}
+		if until, held := s.quarantine[p.addr]; held && until > now {
+			t.Fatalf("a device uses a quarantined address: %v", p.addr)
+		}
+	}
+	for k := range s.grants {
+		if _, ok := s.byAddr[k.addr]; !ok {
+			t.Fatalf("a grant outlived its device: %+v", k)
+		}
+	}
+	for a := range s.unlocked {
+		if _, ok := s.byAddr[a]; !ok {
+			t.Fatalf("an unlock outlived its device: %v", a)
+		}
+	}
+	for k := range s.web {
+		if _, ok := s.byAddr[k.addr]; !ok {
+			t.Fatalf("a web grant outlived its device: %+v", k)
+		}
+		if _, ok := s.places[k.place]; !ok {
+			t.Fatalf("a web grant outlived its place: %+v", k)
+		}
+	}
+}
