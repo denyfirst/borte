@@ -57,6 +57,16 @@ jobs:
           # Development happens on Windows too.
           GOOS=windows go vet ./...
 
+      - name: Fuzz every parser briefly
+        run: |
+          set -eu
+          targets="$({ grep -rhoE '^func Fuzz[A-Za-z0-9_]+' --include='*_test.go' cmd internal web || true; } | sed 's/^func //' | sort -u)"
+          for target in ${targets}; do
+            dirs="$(grep -rlE "^func ${target}\(" --include='*_test.go' cmd internal web | xargs -n1 dirname | sort -u)"
+            test "$(printf '%s\n' "${dirs}" | wc -l)" -eq 1
+            go test -run='^$' -fuzz="^${target}\$" -fuzztime=30s "./${dirs}"
+          done
+
       - name: Every test the docs cite exists
         run: |
           set -eu
