@@ -276,7 +276,9 @@ func (e *Engine) decide(tx *state, req netwire.Request, now int64) (netwire.Repl
 		if _, known := tx.byAddr[req.Addr]; !known {
 			return notFound, nil
 		}
-		if !future(req.Until, now) {
+		// A device reaches only networks of its own address family: the
+		// kernel's allow sets cannot translate between IPv4 and IPv6.
+		if !future(req.Until, now) || req.Network.Addr().Is4() != req.Addr.Is4() {
 			return invalid, nil
 		}
 		if !e.ceiling.Covers(req.Proto, req.Network, req.Ports) {
@@ -310,8 +312,14 @@ func (e *Engine) decide(tx *state, req netwire.Request, now int64) (netwire.Repl
 		if req.Until <= now || req.Until > now+int64(MaxUnlock/time.Second) || p.until != 0 && req.Until > p.until {
 			return invalid, nil
 		}
+		// The kernel keeps an existing element's timeout, so a new window
+		// replaces the old element instead of adding beside it.
+		var changes []Change
+		if _, open := tx.unlocked[req.Addr]; open {
+			changes = append(changes, Change{Op: OpLock, Addr: req.Addr})
+		}
 		tx.unlocked[req.Addr] = req.Until
-		return ok, []Change{{Op: OpUnlock, Addr: req.Addr, Until: req.Until}}
+		return ok, append(changes, Change{Op: OpUnlock, Addr: req.Addr, Until: req.Until})
 
 	case netwire.Lock:
 		if _, known := tx.byAddr[req.Addr]; !known {

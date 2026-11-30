@@ -1,0 +1,376 @@
+//go:build linux
+
+package firewall
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"net/netip"
+	"sync"
+	"time"
+
+	"github.com/google/nftables"
+	"github.com/google/nftables/binaryutil"
+	"github.com/google/nftables/expr"
+	"golang.org/x/sys/unix"
+
+	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/netd"
+)
+
+// Registers: reg1 holds up to 16 bytes for single matches; concatenations
+// start at the first 32-bit register, as nft itself lays them out.
+const (
+	reg1  = 1
+	reg32 = 8
+)
+
+// Firewall keeps the `inet borte` table. It implements the firewall half
+// of netd.Applier; WireGuard changes are another layer's.
+type Firewall struct {
+	mu    sync.Mutex
+	conn  *nftables.Conn
+	cfg   Config
+	now   func() time.Time
+	table *nftables.Table
+	sets  map[string]*nftables.Set
+}
+
+// New replaces any `inet borte` table with a fresh one in one atomic
+// transaction, so the kernel never holds half a ruleset.
+func New(cfg Config, now func() time.Time) (*Firewall, error) {
+	if err := cfg.check(); err != nil || now == nil {
+		return nil, ErrConfig
+	}
+	conn, err := nftables.New(nftables.AsLasting())
+	if err != nil {
+		return nil, err
+	}
+	f := &Firewall{conn: conn, cfg: cfg, now: now}
+	if err := f.install(); err != nil {
+		_ = conn.CloseLasting()
+		return nil, err
+	}
+	return f, nil
+}
+
+// Close ends the netlink connection. The table stays: grants keep their
+// kernel timeouts whether or not borte-netd runs.
+func (f *Firewall) Close() error { return f.conn.CloseLasting() }
+
+func (f *Firewall) v4() bool { return f.cfg.Block.Addr().Is4() }
+
+func (f *Firewall) install() error {
+	tables, err := f.conn.ListTablesOfFamily(nftables.TableFamilyINet)
+	if err != nil {
+		return err
+	}
+	f.table = &nftables.Table{Name: TableName, Family: nftables.TableFamilyINet}
+	for _, t := range tables {
+		if t.Name == TableName {
+			f.conn.DelTable(f.table)
+		}
+	}
+	f.conn.AddTable(f.table)
+
+	addr := nftables.TypeIPAddr
+	if !f.v4() {
+		addr = nftables.TypeIP6Addr
+	}
+	grantType := nftables.MustConcatSetType(addr, nftables.TypeInetProto, addr, nftables.TypeInetService)
+	f.sets = map[string]*nftables.Set{
+		setGrants:    {Name: setGrants, KeyType: grantType, Interval: true, Concatenation: true, HasTimeout: true},
+		setLocked:    {Name: setLocked, KeyType: grantType, Interval: true, Concatenation: true, HasTimeout: true},
+		setUnlocked:  {Name: setUnlocked, KeyType: addr, HasTimeout: true},
+		setAdmins:    {Name: setAdmins, KeyType: addr},
+		setBackends4: {Name: setBackends4, KeyType: nftables.MustConcatSetType(nftables.TypeIPAddr, nftables.TypeInetService), Concatenation: true},
+		setBackends6: {Name: setBackends6, KeyType: nftables.MustConcatSetType(nftables.TypeIP6Addr, nftables.TypeInetService), Concatenation: true},
+	}
+	for _, name := range []string{setGrants, setLocked, setUnlocked, setAdmins, setBackends4, setBackends6} {
+		s := f.sets[name]
+		s.Table = f.table
+		if err := f.conn.AddSet(s, nil); err != nil {
+			return err
+		}
+	}
+
+	accept, drop := &expr.Verdict{Kind: expr.VerdictAccept}, &expr.Verdict{Kind: expr.VerdictDrop}
+	policy := nftables.ChainPolicyAccept
+	chain := func(name string, hook *nftables.ChainHook, prio *nftables.ChainPriority, kind nftables.ChainType) *nftables.Chain {
+		return f.conn.AddChain(&nftables.Chain{Name: name, Table: f.table, Hooknum: hook, Priority: prio, Type: kind, Policy: &policy})
+	}
+	rule := func(c *nftables.Chain, parts ...[]expr.Any) {
+		var exprs []expr.Any
+		for _, p := range parts {
+			exprs = append(exprs, p...)
+		}
+		f.conn.AddRule(&nftables.Rule{Table: f.table, Chain: c, Exprs: exprs})
+	}
+	v := func(e expr.Any) []expr.Any { return []expr.Any{e} }
+	wg := f.cfg.Interface
+	tcp, udp := byte(ceiling.TCP), byte(ceiling.UDP)
+
+	fwd := chain("forward", nftables.ChainHookForward, nftables.ChainPriorityRef(-10), nftables.ChainTypeFilter)
+	rule(fwd, iif(wg, false), f.family(), f.inBlock(true), v(drop)) // a tunnel address from elsewhere
+	rule(fwd, iif(wg, true), oif(wg, true), v(drop))                // device to device
+	rule(fwd, iif(wg, true), f.family(), f.grantKey(), f.lookup(setGrants, reg32), v(accept))
+	rule(fwd, iif(wg, true), f.family(), f.loadAddr(true, reg1), f.lookup(setUnlocked, reg1), f.grantKey(), f.lookup(setLocked, reg32), v(accept))
+	rule(fwd, iif(wg, true), v(drop))
+	rule(fwd, oif(wg, true), ctState(expr.CtStateBitESTABLISHED|expr.CtStateBitRELATED), v(accept))
+	rule(fwd, oif(wg, true), v(drop))
+
+	in := chain("input", nftables.ChainHookInput, nftables.ChainPriorityRef(-10), nftables.ChainTypeFilter)
+	rule(in, iif(wg, false), f.family(), f.inBlock(false), v(drop)) // the tunnel's listeners only through wg0
+	rule(in, iif(wg, false), f.family(), f.inBlock(true), v(drop))  // a tunnel address from elsewhere
+	rule(in, iif(wg, true), ctState(expr.CtStateBitRELATED), v(accept))
+	rule(in, iif(wg, true), f.family(), f.addrIs(false, f.cfg.Pages), l4(udp), dport(53), v(accept))
+	rule(in, iif(wg, true), f.family(), f.addrIs(false, f.cfg.Pages), l4(tcp), dport(53), v(accept))
+	rule(in, iif(wg, true), f.family(), f.addrIs(false, f.cfg.Pages), l4(tcp), dport(443), v(accept))
+	rule(in, iif(wg, true), f.family(), f.addrIs(false, f.cfg.Places), l4(tcp), dport(443), v(accept))
+	rule(in, iif(wg, true), f.family(), f.addrIs(false, f.cfg.Places), l4(tcp), dport(80), v(accept))
+	rule(in, iif(wg, true), f.family(), f.addrIs(false, f.cfg.Admin), l4(tcp), dport(443), f.loadAddr(true, reg1), f.lookup(setAdmins, reg1), v(accept))
+	rule(in, iif(wg, true), v(drop))
+
+	out := chain("output", nftables.ChainHookOutput, nftables.ChainPriorityRef(-10), nftables.ChainTypeFilter)
+	rule(out, skuid(f.cfg.ProxyUID), localDest(), v(drop)) // the gateway's own addresses, every one of them
+	rule(out, skuid(f.cfg.ProxyUID), ctState(expr.CtStateBitESTABLISHED|expr.CtStateBitRELATED), v(accept))
+	rule(out, skuid(f.cfg.ProxyUID), nfproto(unix.NFPROTO_IPV4), l4(tcp), backendKey4(), f.lookup(setBackends4, reg32), v(accept))
+	rule(out, skuid(f.cfg.ProxyUID), nfproto(unix.NFPROTO_IPV6), l4(tcp), backendKey6(), f.lookup(setBackends6, reg32), v(accept))
+	rule(out, skuid(f.cfg.ProxyUID), v(drop))
+
+	post := chain("postrouting", nftables.ChainHookPostrouting, nftables.ChainPriorityNATSource, nftables.ChainTypeNAT)
+	rule(post, oif(wg, false), f.family(), f.inBlock(true), v(&expr.Masq{}))
+
+	return f.conn.Flush()
+}
+
+func meta(key expr.MetaKey, reg uint32) *expr.Meta { return &expr.Meta{Key: key, Register: reg} }
+
+func cmp(op expr.CmpOp, reg uint32, data []byte) *expr.Cmp {
+	return &expr.Cmp{Op: op, Register: reg, Data: data}
+}
+
+func iif(name string, is bool) []expr.Any {
+	op := expr.CmpOpEq
+	if !is {
+		op = expr.CmpOpNeq
+	}
+	return []expr.Any{meta(expr.MetaKeyIIFNAME, reg1), cmp(op, reg1, ifname(name))}
+}
+
+func oif(name string, is bool) []expr.Any {
+	op := expr.CmpOpEq
+	if !is {
+		op = expr.CmpOpNeq
+	}
+	return []expr.Any{meta(expr.MetaKeyOIFNAME, reg1), cmp(op, reg1, ifname(name))}
+}
+
+func nfproto(p byte) []expr.Any {
+	return []expr.Any{meta(expr.MetaKeyNFPROTO, reg1), cmp(expr.CmpOpEq, reg1, []byte{p})}
+}
+
+// family matches the tunnel's address family. Every rule that reads an
+// address starts with it, so an IPv6 header is never read as IPv4.
+func (f *Firewall) family() []expr.Any {
+	if f.v4() {
+		return nfproto(unix.NFPROTO_IPV4)
+	}
+	return nfproto(unix.NFPROTO_IPV6)
+}
+
+func l4(p byte) []expr.Any {
+	return []expr.Any{meta(expr.MetaKeyL4PROTO, reg1), cmp(expr.CmpOpEq, reg1, []byte{p})}
+}
+
+func dport(p uint16) []expr.Any {
+	return []expr.Any{
+		&expr.Payload{DestRegister: reg1, Base: expr.PayloadBaseTransportHeader, Offset: 2, Len: 2},
+		cmp(expr.CmpOpEq, reg1, binary.BigEndian.AppendUint16(nil, p)),
+	}
+}
+
+func (f *Firewall) addrSpan() (src, dst, size uint32) {
+	if f.v4() {
+		return 12, 16, 4
+	}
+	return 8, 24, 16
+}
+
+func (f *Firewall) loadAddr(source bool, reg uint32) []expr.Any {
+	src, dst, size := f.addrSpan()
+	offset := dst
+	if source {
+		offset = src
+	}
+	return []expr.Any{&expr.Payload{DestRegister: reg, Base: expr.PayloadBaseNetworkHeader, Offset: offset, Len: size}}
+}
+
+func (f *Firewall) addrIs(source bool, a netip.Addr) []expr.Any {
+	return append(f.loadAddr(source, reg1), cmp(expr.CmpOpEq, reg1, a.AsSlice()))
+}
+
+// inBlock matches an address inside the tunnel block.
+func (f *Firewall) inBlock(source bool) []expr.Any {
+	b := f.cfg.Block
+	mask := prefixMask(b)
+	return append(f.loadAddr(source, reg1),
+		&expr.Bitwise{SourceRegister: reg1, DestRegister: reg1, Len: uint32(len(mask)), Mask: mask, Xor: make([]byte, len(mask))}, // #nosec G115 -- 4 or 16.
+		cmp(expr.CmpOpEq, reg1, b.Addr().AsSlice()))
+}
+
+// grantKey loads source . l4proto . destination . destination port into
+// consecutive 32-bit registers, the layout grantKeys encodes.
+func (f *Firewall) grantKey() []expr.Any {
+	_, _, size := f.addrSpan()
+	regs := size / 4
+	src := f.loadAddr(true, reg32)
+	dst := f.loadAddr(false, reg32+regs+1)
+	return append(append(src, meta(expr.MetaKeyL4PROTO, reg32+regs)), append(dst,
+		&expr.Payload{DestRegister: reg32 + 2*regs + 1, Base: expr.PayloadBaseTransportHeader, Offset: 2, Len: 2})...)
+}
+
+func backendKey4() []expr.Any {
+	return []expr.Any{
+		&expr.Payload{DestRegister: reg32, Base: expr.PayloadBaseNetworkHeader, Offset: 16, Len: 4},
+		&expr.Payload{DestRegister: reg32 + 1, Base: expr.PayloadBaseTransportHeader, Offset: 2, Len: 2},
+	}
+}
+
+func backendKey6() []expr.Any {
+	return []expr.Any{
+		&expr.Payload{DestRegister: reg32, Base: expr.PayloadBaseNetworkHeader, Offset: 24, Len: 16},
+		&expr.Payload{DestRegister: reg32 + 4, Base: expr.PayloadBaseTransportHeader, Offset: 2, Len: 2},
+	}
+}
+
+func (f *Firewall) lookup(set string, reg uint32) []expr.Any {
+	s := f.sets[set]
+	return []expr.Any{&expr.Lookup{SourceRegister: reg, SetName: s.Name, SetID: s.ID}}
+}
+
+func ctState(bits uint32) []expr.Any {
+	return []expr.Any{
+		&expr.Ct{Register: reg1, Key: expr.CtKeySTATE},
+		&expr.Bitwise{SourceRegister: reg1, DestRegister: reg1, Len: 4, Mask: binaryutil.NativeEndian.PutUint32(bits), Xor: make([]byte, 4)},
+		cmp(expr.CmpOpNeq, reg1, make([]byte, 4)),
+	}
+}
+
+func skuid(uid uint32) []expr.Any {
+	return []expr.Any{meta(expr.MetaKeySKUID, reg1), cmp(expr.CmpOpEq, reg1, binaryutil.NativeEndian.PutUint32(uid))}
+}
+
+// localDest matches any address of the gateway itself, whatever its
+// interfaces: fib's verdict on the destination's address type.
+func localDest() []expr.Any {
+	return []expr.Any{
+		&expr.Fib{Register: reg1, ResultADDRTYPE: true, FlagDADDR: true},
+		cmp(expr.CmpOpEq, reg1, binaryutil.NativeEndian.PutUint32(unix.RTN_LOCAL)),
+	}
+}
+
+// Apply makes the firewall's part of the changes in one transaction.
+// Elements whose kernel timeout already ended are gone, and deleting a
+// missing element fails the whole transaction, so deletions are checked
+// against the kernel first; if an element expires between that check and
+// the commit, the transaction is built once more.
+func (f *Firewall) Apply(changes []netd.Change) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	err := f.applyOnce(changes)
+	if err != nil {
+		err = f.applyOnce(changes)
+	}
+	return err
+}
+
+type element struct {
+	set     string
+	el      nftables.SetElement
+	removal bool
+}
+
+func (f *Firewall) applyOnce(changes []netd.Change) error {
+	var batch []element
+	for _, c := range changes {
+		switch c.Op {
+		case netd.OpAllow, netd.OpDisallow:
+			set := setGrants
+			if c.NeedsUnlock {
+				set = setLocked
+			}
+			if c.Addr.Is4() != f.v4() || c.Network.Addr().Is4() != f.v4() {
+				return fmt.Errorf("firewall: a grant of the other address family")
+			}
+			for _, p := range c.Ports {
+				key, end := grantKeys(c.Addr, c.Proto, c.Network, p)
+				batch = append(batch, element{set, nftables.SetElement{Key: key, KeyEnd: end, Timeout: f.timeout(c.Until)}, c.Op == netd.OpDisallow})
+			}
+		case netd.OpUnlock, netd.OpLock:
+			batch = append(batch, element{setUnlocked, nftables.SetElement{Key: c.Addr.AsSlice(), Timeout: f.timeout(c.Until)}, c.Op == netd.OpLock})
+		case netd.OpAllowBackend, netd.OpDisallowBackend:
+			set := setBackends4
+			if c.Backend.Addr().Is6() {
+				set = setBackends6
+			}
+			batch = append(batch, element{set, nftables.SetElement{Key: backendKey(c.Backend)}, c.Op == netd.OpDisallowBackend})
+		case netd.OpAddPeer, netd.OpRemovePeer, netd.OpDropConnections:
+			// WireGuard and conntrack: not this layer.
+		default:
+			return fmt.Errorf("firewall: unknown change %d", c.Op)
+		}
+	}
+	present := map[string][]nftables.SetElement{}
+	for _, b := range batch {
+		if _, read := present[b.set]; b.removal && !read {
+			els, err := f.conn.GetSetElements(f.sets[b.set])
+			if err != nil {
+				return err
+			}
+			present[b.set] = els
+		}
+	}
+	for _, b := range batch {
+		s := f.sets[b.set]
+		if !b.removal {
+			if err := f.conn.SetAddElements(s, []nftables.SetElement{{Key: b.el.Key, KeyEnd: b.el.KeyEnd, Timeout: b.el.Timeout}}); err != nil {
+				return err
+			}
+			continue
+		}
+		if !contains(present[b.set], b.el) {
+			continue // already gone: its timeout ended, or it never reached the kernel
+		}
+		if err := f.conn.SetDeleteElements(s, []nftables.SetElement{{Key: b.el.Key, KeyEnd: b.el.KeyEnd}}); err != nil {
+			return err
+		}
+	}
+	return f.conn.Flush()
+}
+
+func contains(els []nftables.SetElement, want nftables.SetElement) bool {
+	for _, e := range els {
+		if bytes.Equal(e.Key, want.Key) && (len(want.KeyEnd) == 0 || bytes.Equal(e.KeyEnd, want.KeyEnd)) {
+			return true
+		}
+	}
+	return false
+}
+
+// timeout turns an end time into a kernel timeout. No end means none; an
+// end that has already come is given one second, the shortest the engine
+// can have meant, so nothing is ever added without a limit by mistake.
+func (f *Firewall) timeout(until int64) time.Duration {
+	if until == 0 {
+		return 0
+	}
+	return max(time.Unix(until, 0).Sub(f.now()), time.Second)
+}
+
+// RotateServerKey is WireGuard's; the firewall has no key.
+func (f *Firewall) RotateServerKey() ([32]byte, error) {
+	return [32]byte{}, errors.New("firewall: the server key belongs to the WireGuard layer")
+}

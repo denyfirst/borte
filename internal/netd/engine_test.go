@@ -171,14 +171,15 @@ func TestEngineRefusesAddressesOutsideTheTunnel(t *testing.T) {
 	e, _, _ := newTestEngine(t)
 	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(1), Addr: netip.MustParseAddr("10.77.0.10")})
 	for name, r := range map[string]netwire.Request{
-		"outside the block":       {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.20.0.10")},
-		"the pages' address":      {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.1")},
-		"the places' address":     {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.3")},
-		"the block's first":       {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.0")},
-		"the broadcast":           {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.255")},
-		"an address in use":       {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.10")},
-		"a key in use":            {Verb: netwire.AddPeer, Key: keyN(1), Addr: netip.MustParseAddr("10.77.0.12")},
-		"a backend in the tunnel": {Verb: netwire.AddWebPlace, Place: 1, Backend: netip.MustParseAddrPort("10.77.0.10:8080")},
+		"outside the block":                  {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.20.0.10")},
+		"the pages' address":                 {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.1")},
+		"the places' address":                {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.3")},
+		"the block's first":                  {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.0")},
+		"the broadcast":                      {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.255")},
+		"an address in use":                  {Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.10")},
+		"a key in use":                       {Verb: netwire.AddPeer, Key: keyN(1), Addr: netip.MustParseAddr("10.77.0.12")},
+		"an IPv6 network for an IPv4 device": {Verb: netwire.Grant, Addr: netip.MustParseAddr("10.77.0.10"), Proto: ceiling.TCP, Network: netip.MustParsePrefix("fd20:1::/64"), Ports: []ceiling.PortRange{{First: 22, Last: 22}}},
+		"a backend in the tunnel":            {Verb: netwire.AddWebPlace, Place: 1, Backend: netip.MustParseAddrPort("10.77.0.10:8080")},
 	} {
 		if r := do(e, r); r.Status != netwire.Invalid {
 			t.Errorf("%s: %+v, want Invalid", name, r)
@@ -190,7 +191,7 @@ func TestEngineRefusesAddressesOutsideTheTunnel(t *testing.T) {
 }
 
 func TestEngineRefusesPastAndOverlongTimes(t *testing.T) {
-	e, _, clk := newTestEngine(t)
+	e, a, clk := newTestEngine(t)
 	dev := netip.MustParseAddr("10.77.0.10")
 	if r := do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(9), Addr: netip.MustParseAddr("10.77.0.9"), Until: clk.at(-time.Second)}); r.Status != netwire.Invalid {
 		t.Fatalf("an enrolment that already ended: %+v", r)
@@ -215,6 +216,11 @@ func TestEngineRefusesPastAndOverlongTimes(t *testing.T) {
 	}
 	if r := do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(MaxUnlock)}); r.Status != netwire.OK {
 		t.Fatalf("an unlock of exactly MaxUnlock: %+v", r)
+	}
+	// A second window replaces the first: the old element goes, then the new one.
+	if r := do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(time.Hour)}); r.Status != netwire.OK ||
+		len(a.last()) != 2 || a.last()[0].Op != OpLock || a.last()[1].Op != OpUnlock || a.last()[1].Until != clk.at(time.Hour) {
+		t.Fatalf("a second unlock: %+v, %+v", r, a.last())
 	}
 }
 

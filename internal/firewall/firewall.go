@@ -1,0 +1,137 @@
+// Package firewall keeps Borte's own nftables table, `inet borte`, the
+// kernel half of the ceiling.
+//
+// It never touches the host's other tables. Its chains run just before the
+// usual filter priority, and every drop in them is final, so the host
+// firewall can only narrow what Borte allows, never widen it:
+//
+//	forward:     device to device: drop
+//	             device . proto . address . port in @grants: accept
+//	             unlocked device and in @grants_locked: accept
+//	             anything else from a device: drop
+//	             to a device: only replies (ct established, related)
+//	             a tunnel address arriving on another interface: drop
+//	input:       to a tunnel address, or from one, on another interface: drop
+//	             from a device: DNS and the unlock page on the pages
+//	             address, 80 and 443 on the places address, 443 on the admin
+//	             address for devices in @admins; anything else: drop
+//	output:      borte-proxy's UID: any address of the gateway itself: drop;
+//	             a backend in @backends4 or @backends6: accept; else: drop
+//	postrouting: from the tunnel to elsewhere: masquerade
+//
+// Set elements carry the end of their grant or unlock window as a kernel
+// timeout, so access ends on time even if borte-netd is not running. The
+// kernel is programmed over netlink; no nft command or file is written.
+package firewall
+
+import (
+	"encoding/binary"
+	"errors"
+	"net/netip"
+
+	"github.com/denyfirst/borte/internal/ceiling"
+)
+
+// Config is what the table is built from.
+type Config struct {
+	Interface string       // the WireGuard interface, "wg0"
+	Block     netip.Prefix // devices' addresses
+	Pages     netip.Addr   // DNS and the unlock page
+	Admin     netip.Addr   // the admin page, for @admins only
+	Places    netip.Addr   // borte-proxy's web places
+	ProxyUID  uint32       // borte-proxy's UID, held by the output chain
+}
+
+// Names in the kernel.
+const (
+	TableName     = "borte"
+	setGrants     = "grants"
+	setLocked     = "grants_locked"
+	setUnlocked   = "unlocked"
+	setAdmins     = "admins"
+	setBackends4  = "backends4"
+	setBackends6  = "backends6"
+	maxIfnameSize = 16 // IFNAMSIZ, including the terminating NUL
+)
+
+// ErrConfig is returned for a configuration New refuses.
+var ErrConfig = errors.New("invalid firewall configuration")
+
+func (c Config) check() error {
+	b := c.Block
+	if c.Interface == "" || len(c.Interface) >= maxIfnameSize || c.ProxyUID == 0 ||
+		!b.IsValid() || b.Masked() != b || b.Addr().Is4In6() {
+		return ErrConfig
+	}
+	for _, r := range c.Interface {
+		if r <= ' ' || r > '~' || r == '/' {
+			return ErrConfig
+		}
+	}
+	for _, a := range []netip.Addr{c.Pages, c.Admin, c.Places} {
+		if !b.Contains(a) || a == b.Addr() {
+			return ErrConfig
+		}
+	}
+	if c.Pages == c.Admin || c.Pages == c.Places || c.Admin == c.Places {
+		return ErrConfig
+	}
+	return nil
+}
+
+// ifname is an interface name as the kernel compares it: NUL-padded.
+func ifname(name string) []byte {
+	b := make([]byte, maxIfnameSize)
+	copy(b, name)
+	return b
+}
+
+// The kernel stores each part of a concatenated key in whole 32-bit
+// registers, so every part is padded to a multiple of four bytes.
+func pad4(b []byte) []byte {
+	for len(b)%4 != 0 {
+		b = append(b, 0)
+	}
+	return b
+}
+
+func lastAddr(p netip.Prefix) netip.Addr {
+	raw := p.Addr().AsSlice()
+	for i := range raw {
+		hostBits := min(max(8*(i+1)-p.Bits(), 0), 8)
+		raw[i] |= byte(1<<hostBits - 1)
+	}
+	a, _ := netip.AddrFromSlice(raw)
+	return a
+}
+
+func port(p uint16) []byte { return binary.BigEndian.AppendUint16(nil, p) }
+
+// grantKeys returns the interval element for one port range of a grant:
+// device . protocol . network . ports, from the first address and port to
+// the last.
+func grantKeys(device netip.Addr, proto ceiling.Proto, network netip.Prefix, ports ceiling.PortRange) (key, keyEnd []byte) {
+	build := func(addr netip.Addr, p uint16) []byte {
+		var b []byte
+		b = append(b, pad4(device.AsSlice())...)
+		b = append(b, pad4([]byte{byte(proto)})...)
+		b = append(b, pad4(addr.AsSlice())...)
+		return append(b, pad4(port(p))...)
+	}
+	return build(network.Addr(), ports.First), build(lastAddr(network), ports.Last)
+}
+
+// backendKey returns the element for one web place backend: address . port.
+func backendKey(b netip.AddrPort) []byte {
+	return append(pad4(b.Addr().AsSlice()), pad4(port(b.Port()))...)
+}
+
+// prefixMask is the network mask of a prefix: its leading bits set, the
+// rest clear, as long as its address.
+func prefixMask(p netip.Prefix) []byte {
+	m := make([]byte, p.Addr().BitLen()/8)
+	for i := range p.Bits() {
+		m[i/8] |= 0x80 >> (i % 8)
+	}
+	return m
+}

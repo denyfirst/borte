@@ -57,6 +57,17 @@ jobs:
           # Development happens on Windows too.
           GOOS=windows go vet ./...
 
+      - name: Kernel tests in a fresh network namespace
+        run: |
+          set -eu
+          go test -c -o "${RUNNER_TEMP}/firewall.test" ./internal/firewall
+          out="${RUNNER_TEMP}/kernel-tests.log"
+          sudo unshare --net -- env BORTE_KERNEL_TESTS=1 \
+            "${RUNNER_TEMP}/firewall.test" -test.v -test.count=1 -test.run '^TestKernel' | tee "${out}"
+          # Every kernel test must have run, not skipped.
+          test "$(grep -c '^--- PASS: TestKernel' "${out}")" -eq "$(grep -c '^func TestKernel' internal/firewall/kernel_linux_test.go)"
+          ! grep -q '^--- SKIP' "${out}"
+
       - name: Fuzz every parser briefly
         run: |
           set -eu

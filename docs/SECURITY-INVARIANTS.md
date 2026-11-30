@@ -28,6 +28,12 @@ its tests.
 | The proxy hears "yes" only for an enrolled, unexpired, unlocked device granted that place, and only until the earliest end; everything else, an unknown place included, gets the same "no" | `Engine.may` | `TestMayAnswersOnlyForUnlockedGrantedDevices`, `FuzzEngineHoldsTheCeiling` |
 | A request the kernel refuses changes nothing: the old state stays and the answer is Failed | `Engine.Handle` | `TestEngineKeepsStateWhenTheKernelRefuses` |
 | No unlock window is longer than 24 hours, ends in the past, or outlasts its device's enrolment | `Engine.decide` | `TestEngineRefusesPastAndOverlongTimes` |
+| A device is granted only networks of its own address family, and a new unlock window replaces the old element instead of leaving it | `Engine.decide` | `TestEngineRefusesAddressesOutsideTheTunnel`, `TestEngineRefusesPastAndOverlongTimes` |
+| The firewall's configuration cannot misdirect a rule: a plain interface name, a canonical block, three distinct listener addresses inside it, a proxy UID that is not root | `firewall.Config.check` | `TestFirewallConfigRefusesWhatCouldMisdirectARule` |
+| Set elements are encoded exactly as the kernel lays out concatenated keys | `grantKeys`, `backendKey`, `prefixMask` | `TestSetElementsMatchTheKernelsLayout`, `TestPrefixMaskSetsOnlyTheNetworkBits` |
+| `inet borte` is replaced in one transaction at start, with exactly its six sets and four chains, and takes grants, unlocks and backends; removing what is already gone never fails a change | `firewall.New`, `Firewall.Apply` | `TestKernelTakesTheTableAndItsChanges` (CI, own network namespace) |
+| Grants and unlock windows end by kernel timeout with nothing else running | `Firewall.Apply`, `timeout` | `TestKernelExpiresGrantsWithoutBorteNetd` (CI, own network namespace) |
+| A grant of the other address family never reaches the kernel, and a refused change leaves nothing behind | `Firewall.applyOnce` | `TestKernelRefusesAGrantOfTheOtherFamily` (CI, own network namespace) |
 
 ## Promised by the design
 
