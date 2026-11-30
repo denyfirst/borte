@@ -30,19 +30,27 @@ Done in Phase 1:
   sweeps and checks the ceiling, the tunnel and the lock after every step.
   The `Grant` message gained `NeedsUnlock`, for places that open only after
   an unlock (ADR 0004); web places always need one.
+- The `inet borte` table (`internal/firewall`), programmed over netlink with
+  `google/nftables`: device-to-device drop, the grant sets with kernel
+  timeouts, the locked and unlocked sets, tunnel listeners only through
+  `wg0`, spoofed tunnel addresses dropped, and the proxy's output rule that
+  drops every address of the gateway itself (`fib daddr type local`).
+  CI builds it in a fresh network namespace and checks that the kernel takes
+  the table and its changes and ends grants by timeout on its own. The
+  engine now refuses grants across address families and replaces an unlock
+  window instead of adding beside it.
 
 Next in Phase 1, in order:
 
-1. The `inet borte` nftables table behind the `Applier`: device-to-device
-   drop, the allow sets with kernel timeouts, the locked and unlocked sets,
-   `wg0`-only tunnel listeners, and the proxy's output rule, which also drops
-   every address of the gateway itself (`fib daddr type local`), because the
-   engine cannot know the host's own addresses.
-2. Kernel WireGuard over netlink: the interface, peers, preshared keys, the
-   server key; then where `borte-netd` keeps its state and keys so a restart
-   reconciles with the kernel instead of starting empty.
-3. The root CLI: install, a QR code in the terminal, revoke.
-4. The network-namespace lab in CI that proves the Phase 1 exit.
+1. Kernel WireGuard over netlink: the interface, peers, preshared keys, the
+   server key, conntrack deletion; then where `borte-netd` keeps its state
+   and keys so a restart reconciles with the kernel instead of starting
+   empty.
+2. The root CLI: install, a QR code in the terminal, revoke.
+3. The network-namespace lab in CI that proves the Phase 1 exit with real
+   packets: only UDP on the public side, no device-to-device traffic, the
+   ceiling holds, revocation within one second, a spoofed tunnel address
+   dropped.
 
 ## Phase 0 — done 30 November 2026
 
