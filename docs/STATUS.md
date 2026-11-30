@@ -9,12 +9,18 @@ Done in Phase 1:
   and the ownership and mode checks on the file and the directories above it.
   The rows it holds are in [SECURITY-INVARIANTS.md](SECURITY-INVARIANTS.md).
 - CI fuzzes every parser for 30 seconds on each run.
+- The message format of `borte-netd`'s two sockets (`internal/netwire`):
+  one bounded binary form per verb, replies that carry a secret only where
+  the verb needs one, and a proxy question that cannot tell an unknown place
+  from a refused one. Writing it found a wording error, now corrected: a
+  device's preshared key does reach `borted` once, inside its QR code
+  ([ADR 0003](adr/0003-device-keys-and-enrolment.md)).
 
 Next in Phase 1, in order:
 
-1. The request protocol between `borted` and `borte-netd` over a Unix
-   seqpacket socket with `SO_PEERCRED`, and the read-only question socket for
-   `borte-proxy` ([ADR 0006](adr/0006-web-places.md)).
+1. The socket server in `borte-netd`: Unix seqpacket, `SO_PEERCRED` that
+   admits only `borted`'s UID on the main socket and `borte-proxy`'s on the
+   question socket, each socket taking only its own verbs.
 2. The `inet borte` nftables table: device-to-device drop, the allow sets with
    kernel timeouts, `wg0`-only tunnel listeners, the proxy's output rule.
 3. Kernel WireGuard over netlink: the interface, peers, preshared keys,

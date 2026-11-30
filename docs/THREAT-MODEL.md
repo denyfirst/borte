@@ -29,7 +29,7 @@ held by code and tests, and grows as code lands.
 | A lost or stolen device | What the device could reach, until revoked | Keep any access after revocation, including connections already open |
 | A hostile page on an internal web service | The browser of a person inside the tunnel; as a web place, it is same-site with the admin pages | Drive an admin's browser into an admin action (CSRF, clickjacking); set or replace the pages' cookies |
 | A stolen admin session or account | The admin page from an admin device | Widen the ceiling; read any private key, preshared key or token; act on the ceiling, the server key or admin devices without a fresh factor |
-| A compromised `borted` | Its database and the helper socket | Widen the ceiling; read the server key, preshared keys or the DNS token; make access outlive its expiry |
+| A compromised `borted` | Its database, the helper socket, and the secrets of devices enrolled while it is compromised | Widen the ceiling; read the server key, the DNS token or the preshared key of a device already enrolled; make access outlive its expiry |
 | A compromised `borte-certd` | The DNS token and ACME account key | More than that token's scope allows |
 | A compromised `borte-proxy` | The plaintext of the web places it opens, and the wildcard key | Connect anywhere but registered backends; widen a grant; read the pages' key, the DNS token or the server key; stand in for the admin pages |
 | A stolen disk or backup | Files at rest | Use the DNS token (TPM-bound credential); find any device private key |

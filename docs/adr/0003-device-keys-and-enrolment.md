@@ -26,7 +26,12 @@ copied.
 - **Remote:** the person creates the tunnel in the app, generates the key and
   sends only the public key, by any channel. No secret moves.
 - **A per-device preshared key** is generated for the QR path and kept by
-  `borte-netd`, not in `borted`'s database. It protects against an attacker
+  `borte-netd`, not in `borted`'s database. `borte-netd` makes it and returns
+  it once, in its answer to the enrolment request; `borted` puts it in the QR
+  code with the device's private key and drops both. No request can read it
+  back. (Corrected on 30 November 2026: an earlier wording said the web
+  process never sees a preshared key, which the QR path cannot keep.) It
+  protects against an attacker
   who records traffic now to decrypt it with a future quantum computer, and
   who never saw the QR code or the configuration. The docs claim nothing more.
 - Imported configurations never carry `PreUp`, `PostUp` or any other command

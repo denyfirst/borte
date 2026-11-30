@@ -173,7 +173,9 @@ their tests in [SECURITY-INVARIANTS.md](SECURITY-INVARIANTS.md). In short:
 - **Keys.** The server key is made by `borte-netd`, stored root-only, loaded
   into the kernel and never shown to `borted`. Only devices' public keys are
   stored. A per-device preshared key adds a post-quantum hedge against
-  record-now-decrypt-later, and the docs claim no more than that.
+  record-now-decrypt-later, and the docs claim no more than that. `borte-netd`
+  makes it and keeps it; `borted` sees it once, to put it in that device's QR
+  code, and can never read it back.
 - **Unlock.** A device can always connect, but until unlocked it reaches only
   the gateway's DNS, the unlock page and the web places' locked page. TOTP is
   the default; passkeys when the
