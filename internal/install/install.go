@@ -1,0 +1,295 @@
+// Package install turns root's answers at install into the exact files
+// Borte's services run from: the system users, the ceiling, the systemd
+// units with their sandboxes, and the kernel settings.
+//
+// Plan is pure: it returns each file's path, owner, mode and content, so the
+// whole installation can be read and tested before anything is written.
+// Applying it is the root CLI's job.
+package install
+
+import (
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/denyfirst/borte/internal/ceiling"
+)
+
+// Answers is what root decides at install.
+type Answers struct {
+	Endpoint  string         // the gateway's public name or address, for devices' configurations
+	Port      int            // the one UDP port
+	Ceiling   []ceiling.Rule // what devices may ever reach
+	Block     netip.Prefix   // devices' addresses, chosen by ChooseBlock
+	BortedUID uint32         // from the system users Plan creates
+	ProxyUID  uint32         //
+	Binary    string         // where borte-netd is installed
+}
+
+// File is one file to write.
+type File struct {
+	Path    string
+	Owner   string // user name, resolved when applying
+	Group   string
+	Mode    uint32
+	Content string
+}
+
+// Fixed paths.
+const (
+	SysusersPath = "/etc/sysusers.d/borte.conf"
+	CeilingPath  = ceiling.Path
+	SettingsPath = "/etc/borte/install.json"
+	SysctlPath   = "/etc/sysctl.d/90-borte.conf"
+	ModulesPath  = "/etc/modules-load.d/borte.conf"
+	UnitDir      = "/etc/systemd/system"
+	MainSocket   = "/run/borte-netd/main.sock"
+	QuestionSock = "/run/borte-netd/question.sock"
+)
+
+// Units are the unit names, in the order systemctl enables them.
+var Units = []string{"borte-netd-main.socket", "borte-netd-question.socket", "borte-netd.service"}
+
+// ErrAnswers is returned for answers Plan refuses.
+var ErrAnswers = errors.New("install: an answer cannot be used")
+
+// Settings is what the root CLI keeps for later commands: enough to write a
+// device's configuration. It holds no secret.
+type Settings struct {
+	Endpoint   string         `json:"endpoint"`
+	Port       int            `json:"port"`
+	Block      netip.Prefix   `json:"block"`
+	Pages      netip.Addr     `json:"pages"`
+	Admin      netip.Addr     `json:"admin"`
+	Places     netip.Addr     `json:"places"`
+	AllowedIPs []netip.Prefix `json:"allowed_ips"`
+}
+
+// Gateway returns the gateway's three tunnel addresses: the block's
+// first three hosts, for the pages, the admin page and the web places.
+func Gateway(block netip.Prefix) (pages, admin, places netip.Addr) {
+	a := block.Addr().Next()
+	return a, a.Next(), a.Next().Next()
+}
+
+// Plan returns every file the installation writes, in writing order.
+func Plan(a Answers) ([]File, error) {
+	if a.Port < 1 || a.Port > 65535 || a.BortedUID == 0 || a.ProxyUID == 0 || a.BortedUID == a.ProxyUID ||
+		!a.Block.IsValid() || a.Block.Masked() != a.Block || a.Block.Bits() > a.Block.Addr().BitLen()-3 ||
+		!plainPath(a.Binary) || !plainEndpointHost(a.Endpoint) || len(a.Ceiling) == 0 {
+		return nil, ErrAnswers
+	}
+	limit, err := ceilingText(a.Ceiling)
+	if err != nil {
+		return nil, err
+	}
+	c, err := ceiling.Parse([]byte(limit))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrAnswers, err)
+	}
+	if c.Overlaps(a.Block) {
+		return nil, fmt.Errorf("%w: the tunnel block is inside the ceiling", ErrAnswers)
+	}
+	pages, admin, places := Gateway(a.Block)
+	settings, err := json.MarshalIndent(Settings{
+		Endpoint: a.Endpoint, Port: a.Port, Block: a.Block, Pages: pages, Admin: admin, Places: places,
+		AllowedIPs: allowedIPs(a.Block, a.Ceiling),
+	}, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	forward := "net.ipv4.ip_forward = 1\n"
+	if a.Block.Addr().Is6() {
+		forward = "net.ipv6.conf.all.forwarding = 1\n"
+	}
+	return []File{
+		{SysusersPath, "root", "root", 0o644, sysusers},
+		{CeilingPath, "root", "borte-netd", 0o640, limit},
+		{SettingsPath, "root", "root", 0o644, string(settings) + "\n"},
+		{SysctlPath, "root", "root", 0o644, "# Borte forwards devices' packets to the networks in its ceiling.\n" + forward},
+		{ModulesPath, "root", "root", 0o644, "# Borte's tunnel.\nwireguard\n"},
+		{UnitDir + "/" + Units[0], "root", "root", 0o644, socketUnit("borted's socket", MainSocket, "main", "borted")},
+		{UnitDir + "/" + Units[1], "root", "root", 0o644, socketUnit("borte-proxy's socket", QuestionSock, "question", "borte-proxy")},
+		{UnitDir + "/" + Units[2], "root", "root", 0o644, serviceUnit(a, pages, admin, places)},
+	}, nil
+}
+
+// sysusers creates Borte's three users: none has a shell, a password or a
+// home outside its state directory.
+const sysusers = `# Borte's system users. None has a shell or a password.
+u borte-netd - "Borte network helper" /var/lib/borte-netd /usr/sbin/nologin
+u borted - "Borte pages" /var/lib/borted /usr/sbin/nologin
+u borte-proxy - "Borte web places" - /usr/sbin/nologin
+`
+
+func ceilingText(rules []ceiling.Rule) (string, error) {
+	var b strings.Builder
+	b.WriteString("# Borte ceiling: what devices may ever reach. Only root may change it.\n")
+	b.WriteString("borte-ceiling v1\n")
+	for _, r := range rules {
+		if r.Proto != ceiling.TCP && r.Proto != ceiling.UDP || len(r.Ports) == 0 {
+			return "", ErrAnswers
+		}
+		ports := make([]string, len(r.Ports))
+		for i, p := range r.Ports {
+			ports[i] = p.String()
+		}
+		fmt.Fprintf(&b, "allow %s %s %s\n", r.Network, r.Proto, strings.Join(ports, ","))
+	}
+	return b.String(), nil
+}
+
+// allowedIPs is what a device routes into the tunnel: the block, and every
+// network of the ceiling once, in the ceiling's order.
+func allowedIPs(block netip.Prefix, rules []ceiling.Rule) []netip.Prefix {
+	out := []netip.Prefix{block}
+	for _, r := range rules {
+		if r.Network.Addr().Is4() == block.Addr().Is4() && !slices.Contains(out, r.Network) {
+			out = append(out, r.Network)
+		}
+	}
+	return out
+}
+
+func socketUnit(what, path, name, group string) string {
+	return `[Unit]
+Description=Borte network helper: ` + what + `
+
+[Socket]
+ListenSequentialPacket=` + path + `
+FileDescriptorName=` + name + `
+SocketUser=root
+SocketGroup=` + group + `
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+Service=borte-netd.service
+
+[Install]
+WantedBy=sockets.target
+`
+}
+
+// serviceUnit runs borte-netd as its own user with CAP_NET_ADMIN and
+// nothing else, in a sandbox that leaves it its state directory, the
+// ceiling to read, and netlink.
+func serviceUnit(a Answers, pages, admin, places netip.Addr) string {
+	args := []string{
+		a.Binary,
+		"-port", strconv.Itoa(a.Port),
+		"-block", a.Block.String(),
+		"-pages", pages.String(), "-admin", admin.String(), "-places", places.String(),
+		"-borted-uid", strconv.FormatUint(uint64(a.BortedUID), 10),
+		"-proxy-uid", strconv.FormatUint(uint64(a.ProxyUID), 10),
+		"-state-dir", "/var/lib/borte-netd",
+	}
+	return `[Unit]
+Description=Borte network helper
+Requires=borte-netd-main.socket borte-netd-question.socket
+After=network-online.target borte-netd-main.socket borte-netd-question.socket
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=borte-netd
+Group=borte-netd
+ExecStart=` + strings.Join(args, " ") + `
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+StateDirectory=borte-netd
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+`
+}
+
+// plainPath is an absolute, clean path of letters, digits and -._/ only,
+// safe to write into a unit's command line without quoting.
+func plainPath(p string) bool {
+	if !strings.HasPrefix(p, "/") || strings.Contains(p, "//") || strings.Contains(p, "/./") || strings.Contains(p, "/../") ||
+		strings.HasSuffix(p, "/") || strings.HasSuffix(p, "/.") || strings.HasSuffix(p, "/..") || len(p) > 255 {
+		return false
+	}
+	return !strings.ContainsFunc(p, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-._/", r))
+	})
+}
+
+// plainEndpointHost is a DNS name or an IP literal, as a device's
+// configuration takes it.
+func plainEndpointHost(h string) bool {
+	if a, err := netip.ParseAddr(h); err == nil {
+		return a.Zone() == "" && !a.Is4In6() && a.IsGlobalUnicast()
+	}
+	if h == "" || len(h) > 253 {
+		return false
+	}
+	for _, l := range strings.Split(h, ".") {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' ||
+			strings.ContainsFunc(l, func(r rune) bool {
+				return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-')
+			}) {
+			return false
+		}
+	}
+	return true
+}
+
+// ChooseBlock picks a random /24 for devices inside 10.0.0.0/8, then
+// 100.64.0.0/10, that overlaps none of avoid (the host's own networks and
+// the ceiling). A random block makes a clash with a device's home network
+// unlikely.
+func ChooseBlock(random io.Reader, avoid []netip.Prefix) (netip.Prefix, error) {
+	for _, space := range []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10")} {
+		for range 256 {
+			var r [4]byte
+			if _, err := io.ReadFull(random, r[:]); err != nil {
+				return netip.Prefix{}, err
+			}
+			base := space.Addr().As4()
+			span := uint32(1) << (24 - space.Bits()) // /24s in the space
+			n := binary.BigEndian.Uint32(r[:]) % span
+			v := binary.BigEndian.Uint32(base[:]) | n<<8
+			var addr [4]byte
+			binary.BigEndian.PutUint32(addr[:], v)
+			candidate := netip.PrefixFrom(netip.AddrFrom4(addr), 24)
+			if !slices.ContainsFunc(avoid, candidate.Overlaps) && !ceiling.Refused(candidate) {
+				return candidate, nil
+			}
+		}
+	}
+	return netip.Prefix{}, errors.New("install: no free /24 for devices in 10.0.0.0/8 or 100.64.0.0/10")
+}
+
+// RandomBlock is ChooseBlock with the system's randomness.
+func RandomBlock(avoid []netip.Prefix) (netip.Prefix, error) { return ChooseBlock(rand.Reader, avoid) }
