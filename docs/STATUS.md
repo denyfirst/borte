@@ -56,6 +56,12 @@ Done in Phase 1:
   ceiling, the firewall, the tunnel, the engine and the sockets, sweeps
   every second and refuses to run as root. Fuzzing the restart found that a
   shorter enrolment left an open unlock window longer; it now shortens it.
+- A device's configuration and its QR code (`internal/wgconf`,
+  `internal/qrcode`): the configuration is written from checked values only,
+  so no value can add a line; the family's QR encoder from Keybash now
+  reaches version 20 at levels L and M (a typical configuration is about 330
+  bytes, past Keybash's 213), still drawing Keybash's codes module for
+  module, and a terminal can show it black on white.
 
 Next in Phase 1, in order:
 

@@ -45,6 +45,9 @@ its tests.
 | A damaged state file (unknown fields, another version, keys not canonical, anything twice) stops `borte-netd` instead of being guessed at | `DecodeSnapshot`, `Engine.Restore` | `TestRestoreRefusesADamagedState` |
 | A shorter enrolment shortens an open unlock window, in the kernel too (found by fuzzing the restart) | `Engine.decide` | `TestEngineRefusesPastAndOverlongTimes`, `FuzzEngineHoldsTheCeiling` |
 | `borte-netd` refuses to run as root, takes its peers' UIDs and its addresses only from root's unit, and reads the ceiling only from its fixed path | `parseConfig`, `run` | `TestNetdConfigTakesOnlyWhatRootMeant` |
+| A device's configuration holds only checked values: canonical addresses and networks, non-zero keys, and an endpoint that is a DNS name or an IP literal and a port, so nothing can add a line (no `PreUp` or `PostUp`, no second peer) | `wgconf.Device.Text` | `TestDeviceConfigurationIsExactlyWhatTheAppsImport`, `TestDeviceConfigurationRefusesWhatCouldAddALine`, `FuzzDeviceEndpointNeverAddsALine` |
+| The QR encoder draws what the standard specifies: Keybash's independently decoded codes module for module at level M, the standard's byte capacities for versions 1 to 20 at levels L and M, its alignment centres, and codes whose every block passes error correction | `qrcode.Encode` | `TestLevelMDrawsWhatKeybashDrew`, `TestCapacitiesMatchTheStandard`, `TestAlignmentCentresMatchTheStandard`, `TestLayoutsFillTheirSymbols`, `TestEveryCodeReadsBack` |
+| A code in the terminal shows every module once, black on white whatever the terminal's colours | `qrcode.Terminal` | `TestTerminalDrawsEveryModuleOnce` |
 
 ## Promised by the design
 
