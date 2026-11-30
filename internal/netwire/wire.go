@@ -85,6 +85,7 @@ const (
 	fUntil                          // 0 for no end, else Unix seconds up to MaxUntil
 	fUntilRequired                  // as fUntil, but 0 is refused
 	fWithPSK                        // 0 or 1
+	fNeedsUnlock                    // 0 or 1
 	fPlace                          // a web place's number, not 0
 	fBackend                        // a web place's backend address and port
 )
@@ -94,7 +95,7 @@ var schema = map[Verb][]field{
 	AddPeer:         {fKey, fAddr, fUntil, fWithPSK},
 	RemovePeer:      {fKey},
 	SetExpiry:       {fKey, fUntil},
-	Grant:           {fAddr, fProto, fNetwork, fPorts, fUntil},
+	Grant:           {fAddr, fProto, fNetwork, fPorts, fUntil, fNeedsUnlock},
 	RevokeGrant:     {fAddr, fProto, fNetwork},
 	Unlock:          {fAddr, fUntilRequired},
 	Lock:            {fAddr},
@@ -108,16 +109,17 @@ var schema = map[Verb][]field{
 
 // Request is one decoded request. Only the fields its verb takes are set.
 type Request struct {
-	Verb    Verb
-	Key     [32]byte            // a device's public key
-	Addr    netip.Addr          // a device's tunnel address
-	Proto   ceiling.Proto       // for grants
-	Network netip.Prefix        // for grants
-	Ports   []ceiling.PortRange // for grants
-	Until   int64               // Unix seconds; 0 means no end where allowed
-	WithPSK bool                // AddPeer: make a preshared key and return it once
-	Place   uint32              // a web place
-	Backend netip.AddrPort      // AddWebPlace: where the proxy connects
+	Verb        Verb
+	Key         [32]byte            // a device's public key
+	Addr        netip.Addr          // a device's tunnel address
+	Proto       ceiling.Proto       // for grants
+	Network     netip.Prefix        // for grants
+	Ports       []ceiling.PortRange // for grants
+	Until       int64               // Unix seconds; 0 means no end where allowed
+	WithPSK     bool                // AddPeer: make a preshared key and return it once
+	NeedsUnlock bool                // Grant: reachable only while the device is unlocked
+	Place       uint32              // a web place
+	Backend     netip.AddrPort      // AddWebPlace: where the proxy connects
 }
 
 // ErrMalformed is returned for any message or request this protocol refuses.
@@ -178,6 +180,7 @@ func onlyTaken(r Request, fields []field) bool {
 		(has(fPorts) || r.Ports == nil) &&
 		(has(fUntil, fUntilRequired) || r.Until == 0) &&
 		(has(fWithPSK) || !r.WithPSK) &&
+		(has(fNeedsUnlock) || !r.NeedsUnlock) &&
 		(has(fPlace) || r.Place == 0) &&
 		(has(fBackend) || r.Backend == netip.AddrPort{})
 }
@@ -208,6 +211,11 @@ func put(b []byte, f field, r Request) ([]byte, bool) {
 		return binary.BigEndian.AppendUint64(b, uint64(r.Until)), ok // #nosec G115 -- checked to be 0..MaxUntil.
 	case fWithPSK:
 		if r.WithPSK {
+			return append(b, 1), true
+		}
+		return append(b, 0), true
+	case fNeedsUnlock:
+		if r.NeedsUnlock {
 			return append(b, 1), true
 		}
 		return append(b, 0), true
@@ -318,6 +326,10 @@ func (in *reader) get(f field, r *Request) bool {
 	case fWithPSK:
 		v, ok := in.take(1)
 		r.WithPSK = ok && v[0] == 1
+		return ok && v[0] <= 1
+	case fNeedsUnlock:
+		v, ok := in.take(1)
+		r.NeedsUnlock = ok && v[0] == 1
 		return ok && v[0] <= 1
 	case fPlace:
 		v, ok := in.take(4)

@@ -21,17 +21,28 @@ Done in Phase 1:
   or oversized message or a passed file descriptor ends the connection;
   connections are bounded per socket. The first dependency arrived with it,
   `golang.org/x/sys` ([third-party](third-party/README.md)).
+- The decision engine behind the sockets (`netd.Engine`): every request
+  checked against the tunnel block, the ceiling and what is enrolled, turned
+  into kernel changes, and committed only after the kernel took them;
+  revocation in four steps with a day's quarantine; expiry by `Sweep`;
+  "Everyone out" on key rotation; the proxy's question answered from the
+  same state. A fuzz test drives random scripts of requests, clock steps and
+  sweeps and checks the ceiling, the tunnel and the lock after every step.
+  The `Grant` message gained `NeedsUnlock`, for places that open only after
+  an unlock (ADR 0004); web places always need one.
 
 Next in Phase 1, in order:
 
-1. The handler behind the sockets: every request checked against the
-   ceiling and the tunnel block, desired state kept so a restart reconciles.
-2. The `inet borte` nftables table: device-to-device drop, the allow sets with
-   kernel timeouts, `wg0`-only tunnel listeners, the proxy's output rule.
-3. Kernel WireGuard over netlink: the interface, peers, preshared keys,
-   revocation in four steps.
-4. The root CLI: install, a QR code in the terminal, revoke.
-5. The network-namespace lab in CI that proves the Phase 1 exit.
+1. The `inet borte` nftables table behind the `Applier`: device-to-device
+   drop, the allow sets with kernel timeouts, the locked and unlocked sets,
+   `wg0`-only tunnel listeners, and the proxy's output rule, which also drops
+   every address of the gateway itself (`fib daddr type local`), because the
+   engine cannot know the host's own addresses.
+2. Kernel WireGuard over netlink: the interface, peers, preshared keys, the
+   server key; then where `borte-netd` keeps its state and keys so a restart
+   reconciles with the kernel instead of starting empty.
+3. The root CLI: install, a QR code in the terminal, revoke.
+4. The network-namespace lab in CI that proves the Phase 1 exit.
 
 ## Phase 0 — done 30 November 2026
 

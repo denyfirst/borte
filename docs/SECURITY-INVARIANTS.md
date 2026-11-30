@@ -22,6 +22,12 @@ its tests.
 | A reply the protocol forbids, such as a secret its verb does not carry, never leaves `borte-netd` | `netd.serveConn` | `TestServeConnNeverSendsAReplyTheProtocolForbids` |
 | `borte-netd`'s refusal logs name only the socket and the verb, as numbers, never a message's contents | `netd.serveConn` | `TestServeConnNeverLogsMessageContents` |
 | Each socket holds a bounded number of connections, and a freed slot is reused | `netd.acceptLoop` | `TestServeLimitsConnectionsPerSocket` (Linux) |
+| A grant or a web place becomes a kernel change only if the ceiling covers it, and the tunnel block can never be inside the ceiling | `Engine.decide`, `NewEngine` | `TestEngineRefusesGrantsOutsideTheCeiling`, `TestNewEngineRefusesATunnelTheCeilingCouldReach`, `FuzzEngineHoldsTheCeiling` |
+| A device's address lies in the tunnel block and is never the gateway's own, the block's first or (IPv4) broadcast address, another device's, or in quarantine | `Engine.deviceAddr`, `Engine.decide` | `TestEngineRefusesAddressesOutsideTheTunnel`, `TestEngineEnrolsAndRevokesInFourSteps`, `FuzzEngineHoldsTheCeiling` |
+| Revocation is four steps: the peer, every allow set, the open connections, and the address into quarantine for a day; expiry and "Everyone out" revoke the same way | `state.revoke`, `Engine.Sweep`, `Engine.rotate` | `TestEngineEnrolsAndRevokesInFourSteps`, `TestSweepEndsExpiredAccess`, `TestRotateServerKeySendsEveryoneOut` |
+| The proxy hears "yes" only for an enrolled, unexpired, unlocked device granted that place, and only until the earliest end; everything else, an unknown place included, gets the same "no" | `Engine.may` | `TestMayAnswersOnlyForUnlockedGrantedDevices`, `FuzzEngineHoldsTheCeiling` |
+| A request the kernel refuses changes nothing: the old state stays and the answer is Failed | `Engine.Handle` | `TestEngineKeepsStateWhenTheKernelRefuses` |
+| No unlock window is longer than 24 hours, ends in the past, or outlasts its device's enrolment | `Engine.decide` | `TestEngineRefusesPastAndOverlongTimes` |
 
 ## Promised by the design
 
