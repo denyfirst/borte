@@ -70,7 +70,10 @@ jobs:
               "${RUNNER_TEMP}/${name}.test" -test.v -test.count=1 -test.run '^TestKernel' | tee "${out}"
             # Every kernel test in the package ran; none was skipped.
             test "$(grep -c '^--- PASS: TestKernel' "${out}")" -eq "$(cat "${pkg}"/*_test.go | grep -c '^func TestKernel')"
-            ! grep -q '^--- SKIP' "${out}"
+            if grep -q '^--- SKIP' "${out}"; then
+              echo "a kernel test in ${pkg} was skipped" >&2
+              exit 1
+            fi
           done
 
       - name: Fuzz every parser briefly

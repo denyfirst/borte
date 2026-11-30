@@ -37,8 +37,12 @@ func TestKernelRevokesInFourStepsForReal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer fw.Close()
+	keyDir := t.TempDir()
+	if err := os.Chmod(keyDir, 0o700); err != nil { // t.TempDir makes it 0755, which the key store refuses
+		t.Fatal(err)
+	}
 	wg, err := wireguard.Open(wireguard.Config{Interface: "wg0", ListenPort: 51820, MTU: 1420, Block: block,
-		Addresses: []netip.Addr{pages, admin, places}, KeyDir: t.TempDir()})
+		Addresses: []netip.Addr{pages, admin, places}, KeyDir: keyDir})
 	if err != nil {
 		t.Fatal(err)
 	}

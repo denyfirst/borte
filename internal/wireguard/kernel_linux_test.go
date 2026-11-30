@@ -28,7 +28,11 @@ func kernel(t *testing.T) Config {
 	}
 	cfg := good
 	cfg.Addresses = append([]netip.Addr(nil), good.Addresses...)
-	cfg.KeyDir = t.TempDir() // 0700, owned by the test's own UID
+	// t.TempDir makes its directory 0755; the key store rightly refuses that.
+	cfg.KeyDir = t.TempDir()
+	if err := os.Chmod(cfg.KeyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	return cfg
 }
 
