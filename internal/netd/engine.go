@@ -29,7 +29,24 @@ type Engine struct {
 	now       func() time.Time
 	log       *slog.Logger
 	serverKey [32]byte
+	store     Store
 	s         state
+}
+
+// Store keeps the engine's state across restarts. Save is called with the
+// new state before the kernel is changed, and with the old state again if
+// the kernel refuses, so a crash at any point restarts into a state the
+// kernel either reached or is about to reach, and a revocation is never
+// undone by a restart.
+type Store interface {
+	Save(Snapshot) error
+}
+
+// SetStore makes the engine save its state to s from now on.
+func (e *Engine) SetStore(s Store) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.store = s
 }
 
 // Tunnel is the tunnel's own address space.
@@ -89,8 +106,10 @@ const (
 var ErrEngine = errors.New("invalid netd engine configuration")
 
 type peer struct {
-	addr  netip.Addr
-	until int64
+	addr   netip.Addr
+	until  int64
+	psk    [32]byte // kept to restore the peer after a restart; never answered
+	hasPSK bool
 }
 
 type grantKey struct {
@@ -211,14 +230,36 @@ func (e *Engine) Handle(_ context.Context, socket netwire.Socket, req netwire.Re
 	if reply.Status != netwire.OK {
 		return reply
 	}
+	if err := e.commit(tx, changes); err != nil {
+		e.log.Error("netd: a change was not made", "verb", int(req.Verb))
+		return netwire.Reply{Status: netwire.Failed}
+	}
+	return reply
+}
+
+// commit saves tx, makes the kernel changes, and then takes tx as the
+// state. A kernel refusal puts the old state back on disk and keeps it.
+func (e *Engine) commit(tx state, changes []Change) error {
+	if err := e.save(tx); err != nil {
+		return err
+	}
 	if len(changes) > 0 {
 		if err := e.apply.Apply(changes); err != nil {
-			e.log.Error("netd: the kernel refused a change", "verb", int(req.Verb))
-			return netwire.Reply{Status: netwire.Failed}
+			if rerr := e.save(e.s); rerr != nil {
+				e.log.Error("netd: the saved state could not be put back after a kernel refusal; the next start restores the newer one")
+			}
+			return err
 		}
 	}
 	e.s = tx
-	return reply
+	return nil
+}
+
+func (e *Engine) save(s state) error {
+	if e.store == nil {
+		return nil
+	}
+	return e.store.Save(s.snapshot())
 }
 
 func future(until, now int64) bool { return until == 0 || until > now }
@@ -240,8 +281,6 @@ func (e *Engine) decide(tx *state, req netwire.Request, now int64) (netwire.Repl
 			return invalid, nil
 		}
 		delete(tx.quarantine, req.Addr)
-		tx.peers[req.Key] = peer{addr: req.Addr, until: req.Until}
-		tx.byAddr[req.Addr] = req.Key
 		c := Change{Op: OpAddPeer, Key: req.Key, Addr: req.Addr, HasPSK: req.WithPSK}
 		reply := netwire.Reply{Status: netwire.OK, ServerKey: e.serverKey}
 		if req.WithPSK {
@@ -250,6 +289,8 @@ func (e *Engine) decide(tx *state, req netwire.Request, now int64) (netwire.Repl
 			}
 			reply.PSK = c.PSK
 		}
+		tx.peers[req.Key] = peer{addr: req.Addr, until: req.Until, psk: c.PSK, hasPSK: c.HasPSK}
+		tx.byAddr[req.Addr] = req.Key
 		return reply, []Change{c}
 
 	case netwire.RemovePeer:
@@ -263,13 +304,17 @@ func (e *Engine) decide(tx *state, req netwire.Request, now int64) (netwire.Repl
 		if !known {
 			return notFound, nil
 		}
-		// A shorter enrolment may end inside an open unlock window: Sweep
-		// revokes the device at its end, and revoking locks it.
 		if !future(req.Until, now) {
 			return invalid, nil
 		}
 		p.until = req.Until
 		tx.peers[req.Key] = p
+		// An unlock window never outlasts the enrolment: a shorter one
+		// shortens an open window too, in the kernel as well.
+		if open, unlocked := tx.unlocked[p.addr]; unlocked && req.Until != 0 && open > req.Until {
+			tx.unlocked[p.addr] = req.Until
+			return ok, []Change{{Op: OpLock, Addr: p.addr}, {Op: OpUnlock, Addr: p.addr, Until: req.Until}}
+		}
 		return ok, nil
 
 	case netwire.Grant:
@@ -429,13 +474,10 @@ func (e *Engine) rotate(now int64) netwire.Reply {
 	for _, key := range sortedKeys(tx.peers) {
 		changes = append(changes, tx.revoke(key, now)...)
 	}
-	if len(changes) > 0 {
-		if err := e.apply.Apply(changes); err != nil {
-			e.log.Error("netd: the kernel refused to send everyone out")
-			return netwire.Reply{Status: netwire.Failed}
-		}
+	if err := e.commit(tx, changes); err != nil {
+		e.log.Error("netd: everyone could not be sent out")
+		return netwire.Reply{Status: netwire.Failed}
 	}
-	e.s = tx
 	key, err := e.apply.RotateServerKey()
 	if err != nil || key == [32]byte{} {
 		e.log.Error("netd: the server key could not be replaced")
@@ -508,13 +550,7 @@ func (e *Engine) Sweep() error {
 			delete(tx.quarantine, a)
 		}
 	}
-	if len(changes) > 0 {
-		if err := e.apply.Apply(changes); err != nil {
-			return err
-		}
-	}
-	e.s = tx
-	return nil
+	return e.commit(tx, changes)
 }
 
 func allow(k grantKey, g grant) Change {

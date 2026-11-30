@@ -1,0 +1,87 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/netip"
+	"strconv"
+)
+
+// config is borte-netd's whole configuration. It comes from the command
+// line in the root-owned systemd unit that the installer writes, never from
+// anything borted can change. The ceiling comes from /etc/borte/ceiling.
+type config struct {
+	Interface   string
+	ListenPort  int
+	MTU         int
+	Block       netip.Prefix
+	Pages       netip.Addr
+	Admin       netip.Addr
+	Places      netip.Addr
+	StateDir    string
+	BortedUID   uint32
+	ProxyUID    uint32
+	SweepPeriod int // seconds
+}
+
+var errUsage = errors.New("usage")
+
+// parseConfig reads the flags. Every flag is required except the
+// interface, MTU and sweep period, which have Borte's defaults; anything
+// unparsable or out of range is refused here, before a socket is touched.
+func parseConfig(args []string, stderr io.Writer) (config, error) {
+	fs := flag.NewFlagSet("borte-netd", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	c := config{}
+	var block, pages, admin, places, borted, proxy string
+	fs.StringVar(&c.Interface, "interface", "wg0", "the WireGuard interface")
+	fs.IntVar(&c.ListenPort, "port", 0, "the one UDP port the internet sees")
+	fs.IntVar(&c.MTU, "mtu", 1420, "the tunnel's MTU")
+	fs.StringVar(&block, "block", "", "devices' addresses, such as 10.77.0.0/24")
+	fs.StringVar(&pages, "pages", "", "the gateway's address for DNS and the unlock page")
+	fs.StringVar(&admin, "admin", "", "the gateway's address for the admin page")
+	fs.StringVar(&places, "places", "", "the gateway's address for web places")
+	fs.StringVar(&c.StateDir, "state-dir", "/var/lib/borte-netd", "borte-netd's own directory: the server key and the state")
+	fs.StringVar(&borted, "borted-uid", "", "borted's UID, the only peer of the main socket")
+	fs.StringVar(&proxy, "proxy-uid", "", "borte-proxy's UID, the only peer of the question socket")
+	fs.IntVar(&c.SweepPeriod, "sweep", 1, "seconds between sweeps of what has expired")
+	if err := fs.Parse(args); err != nil {
+		return config{}, errUsage
+	}
+	if fs.NArg() != 0 {
+		return config{}, fmt.Errorf("%w: unexpected argument %q", errUsage, fs.Arg(0))
+	}
+	var err error
+	if c.Block, err = netip.ParsePrefix(block); err != nil || c.Block.Masked() != c.Block {
+		return config{}, fmt.Errorf("%w: -block must be a canonical network", errUsage)
+	}
+	for _, a := range []struct {
+		name string
+		text string
+		to   *netip.Addr
+	}{{"pages", pages, &c.Pages}, {"admin", admin, &c.Admin}, {"places", places, &c.Places}} {
+		if *a.to, err = netip.ParseAddr(a.text); err != nil || a.to.Zone() != "" {
+			return config{}, fmt.Errorf("%w: -%s must be an address", errUsage, a.name)
+		}
+	}
+	for _, u := range []struct {
+		name string
+		text string
+		to   *uint32
+	}{{"borted-uid", borted, &c.BortedUID}, {"proxy-uid", proxy, &c.ProxyUID}} {
+		n, err := strconv.ParseUint(u.text, 10, 32)
+		if err != nil || n == 0 || strconv.FormatUint(n, 10) != u.text {
+			return config{}, fmt.Errorf("%w: -%s must be a UID other than root", errUsage, u.name)
+		}
+		*u.to = uint32(n) // #nosec G115 -- ParseUint with bit size 32 bounds n.
+	}
+	if c.BortedUID == c.ProxyUID {
+		return config{}, fmt.Errorf("%w: borted and borte-proxy must be different users", errUsage)
+	}
+	if c.SweepPeriod < 1 || c.SweepPeriod > 60 {
+		return config{}, fmt.Errorf("%w: -sweep must be 1 to 60 seconds", errUsage)
+	}
+	return c, nil
+}

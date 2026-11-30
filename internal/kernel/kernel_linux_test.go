@@ -149,3 +149,87 @@ func TestKernelRevokesInFourStepsForReal(t *testing.T) {
 		t.Fatalf("%d peers after everyone out", p)
 	}
 }
+
+// TestKernelRestoresTheSavedStateAfterARestart saves through the real file
+// store, then starts over as borte-netd does: a fresh table, a tunnel with
+// no peers, a new engine restored from the file. The device's peer, its
+// preshared key and its grant must be back in the kernel.
+func TestKernelRestoresTheSavedStateAfterARestart(t *testing.T) {
+	if os.Getenv("BORTE_KERNEL_TESTS") != "1" || os.Geteuid() != 0 {
+		t.Skip("kernel tests run only as root in a fresh network namespace (BORTE_KERNEL_TESTS=1)")
+	}
+	block := netip.MustParsePrefix("10.77.0.0/24")
+	gateway := []netip.Addr{netip.MustParseAddr("10.77.0.1"), netip.MustParseAddr("10.77.0.2"), netip.MustParseAddr("10.77.0.3")}
+	stateDir := t.TempDir()
+	if err := os.Chmod(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	limit, err := ceiling.Parse([]byte("borte-ceiling v1\nallow 10.20.0.0/16 tcp 22\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := netd.FileStore{Dir: stateDir, Owner: uint32(os.Geteuid())} // #nosec G115 -- a Linux UID fits in uint32.
+	start := func() (*netd.Engine, func()) {
+		fw, err := firewall.New(firewall.Config{Interface: "wg0", Block: block, Pages: gateway[0], Admin: gateway[1], Places: gateway[2], ProxyUID: 981}, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wg, err := wireguard.Open(wireguard.Config{Interface: "wg0", ListenPort: 51820, MTU: 1420, Block: block, Addresses: gateway, KeyDir: stateDir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := netd.NewEngine(limit, netd.Tunnel{Block: block, Gateway: gateway}, wg.PublicKey(), &Kernel{Firewall: fw, WireGuard: wg}, time.Now, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := store.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Restore(saved); err != nil {
+			t.Fatal(err)
+		}
+		e.SetStore(store)
+		return e, func() { wg.Close(); _ = fw.Close() }
+	}
+
+	e, stop := start()
+	peer, _ := wgtypes.GeneratePrivateKey()
+	dev := netip.MustParseAddr("10.77.0.10")
+	r := e.Handle(context.Background(), netwire.MainSocket, netwire.Request{Verb: netwire.AddPeer, Key: peer.PublicKey(), Addr: dev, WithPSK: true})
+	if r.Status != netwire.OK {
+		t.Fatalf("AddPeer: %+v", r)
+	}
+	grant := netwire.Request{Verb: netwire.Grant, Addr: dev, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.1.0/24"),
+		Ports: []ceiling.PortRange{{First: 22, Last: 22}}}
+	if g := e.Handle(context.Background(), netwire.MainSocket, grant); g.Status != netwire.OK {
+		t.Fatalf("Grant: %+v", g)
+	}
+	stop()
+
+	_, stop = start() // the restart
+	defer stop()
+	wc, err := wgctrl.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wc.Close()
+	d, err := wc.Device("wg0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Peers) != 1 || d.Peers[0].PublicKey != peer.PublicKey() || d.Peers[0].PresharedKey != wgtypes.Key(r.PSK) {
+		t.Fatalf("after the restart: %d peers", len(d.Peers))
+	}
+	nc, err := nftables.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := nc.GetSetByName(&nftables.Table{Name: firewall.TableName, Family: nftables.TableFamilyINet}, "grants")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if els, err := nc.GetSetElements(s); err != nil || len(els) != 1 {
+		t.Fatalf("after the restart: %d grant elements, %v", len(els), err)
+	}
+}

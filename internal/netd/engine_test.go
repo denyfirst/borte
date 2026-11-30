@@ -217,6 +217,11 @@ func TestEngineRefusesPastAndOverlongTimes(t *testing.T) {
 	if r := do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(MaxUnlock)}); r.Status != netwire.OK {
 		t.Fatalf("an unlock of exactly MaxUnlock: %+v", r)
 	}
+	// A shorter enrolment shortens the open window with it.
+	if r := do(e, netwire.Request{Verb: netwire.SetExpiry, Key: keyN(1), Until: clk.at(2 * time.Hour)}); r.Status != netwire.OK ||
+		len(a.last()) != 2 || a.last()[0].Op != OpLock || a.last()[1].Op != OpUnlock || a.last()[1].Until != clk.at(2*time.Hour) || e.s.unlocked[dev] != clk.at(2*time.Hour) {
+		t.Fatalf("a shorter enrolment left the unlock window: %+v, %+v", r, a.last())
+	}
 	// A second window replaces the first: the old element goes, then the new one.
 	if r := do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(time.Hour)}); r.Status != netwire.OK ||
 		len(a.last()) != 2 || a.last()[0].Op != OpLock || a.last()[1].Op != OpUnlock || a.last()[1].Until != clk.at(time.Hour) {

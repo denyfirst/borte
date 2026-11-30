@@ -38,6 +38,9 @@ held by code and tests, and grows as code lands.
 ## Outside the boundary, said plainly
 
 - Root on the gateway can do anything Borte can.
+- Root, or anyone holding the gateway's disk, can read `borte-netd`'s
+  directory: the server key and the devices' preshared keys, which a restart
+  needs. Encrypting the disk is the host's job.
 - Borte does not protect the internal services from a person who is allowed
   to reach them, nor the services' own vulnerabilities.
 - A compromised device that is allowed somewhere can act there until it is
