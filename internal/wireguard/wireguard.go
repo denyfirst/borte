@@ -10,7 +10,6 @@ package wireguard
 
 import (
 	"errors"
-	"io/fs"
 	"net/netip"
 	"path"
 	"slices"
@@ -52,29 +51,4 @@ func plainName(name string) bool {
 		return false
 	}
 	return !strings.ContainsFunc(name, func(r rune) bool { return r <= ' ' || r > '~' || r == '/' || r == ':' })
-}
-
-var (
-	errKeyDir  = errors.New("the key directory must be borte-netd's own, with mode 0700 or less")
-	errKeyFile = errors.New("the server key must be a regular file owned by borte-netd, mode 0600 or less")
-)
-
-// checkKeyDir holds the key's directory to its owner alone: a real
-// directory, owned by owner, with no group or other permission at all.
-func checkKeyDir(mode fs.FileMode, uid, owner uint32) error {
-	if !mode.IsDir() || mode&fs.ModeSymlink != 0 || uid != owner || mode.Perm()&0o077 != 0 ||
-		mode&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky) != 0 {
-		return errKeyDir
-	}
-	return nil
-}
-
-// checkKeyFile holds the key file to its owner: a regular file, owned by
-// owner, readable and writable by owner only.
-func checkKeyFile(mode fs.FileMode, uid, owner uint32) error {
-	if !mode.IsRegular() || uid != owner || mode.Perm()&0o177 != 0 ||
-		mode&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky) != 0 {
-		return errKeyFile
-	}
-	return nil
 }

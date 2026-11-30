@@ -48,15 +48,21 @@ Done in Phase 1:
   kernel and reads back that a revoked device's peer, set elements and
   connections are gone. The weekly version check now understands Go
   pseudo-versions, because `wgctrl` has never been tagged.
+- `borte-netd` keeps its state and restarts into it (`netd.Snapshot`,
+  `internal/privfile`): saved before every kernel change and put back if the
+  kernel refuses, so a restart never undoes a revocation; restored against
+  today's ceiling, tunnel and clock, so a narrower ceiling takes effect at
+  the next start; a damaged file stops it. `cmd/borte-netd` joins the
+  ceiling, the firewall, the tunnel, the engine and the sockets, sweeps
+  every second and refuses to run as root. Fuzzing the restart found that a
+  shorter enrolment left an open unlock window longer; it now shortens it.
 
 Next in Phase 1, in order:
 
-1. Where `borte-netd` keeps its desired state (peers, preshared keys,
-   grants, web places) so a restart restores the kernel instead of starting
-   with no peers, and `cmd/borte-netd` that joins the sockets, the engine
-   and the kernel, with a sweep every second.
-2. The root CLI: install, a QR code in the terminal, revoke.
-3. The network-namespace lab in CI that proves the Phase 1 exit with real
+1. The root CLI and the systemd units: install (users, directories, the
+   ceiling, the units with `CAP_NET_ADMIN` only), a QR code in the
+   terminal, revoke.
+2. The network-namespace lab in CI that proves the Phase 1 exit with real
    packets: only UDP on the public side, no device-to-device traffic, the
    ceiling holds, revocation within one second, a spoofed tunnel address
    dropped.

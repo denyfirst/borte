@@ -113,6 +113,30 @@ func FuzzEngineHoldsTheCeiling(f *testing.F) {
 			checked = len(a.applied)
 			checkState(t, e, clk.t.Unix())
 		}
+		// Whatever the script left, once swept, survives a save and a
+		// restart exactly: the file loses nothing and adds nothing.
+		if err := e.Sweep(); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := EncodeSnapshot(e.s.snapshot())
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, err := DecodeSnapshot(saved)
+		if err != nil {
+			t.Fatalf("a saved state does not decode: %v", err)
+		}
+		fresh, err := NewEngine(e.ceiling, e.tunnel, serverKey, &fakeApplier{}, clk.now, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := fresh.Restore(snap); err != nil {
+			t.Fatalf("a saved state does not restore: %v", err)
+		}
+		again, _ := EncodeSnapshot(fresh.s.snapshot())
+		if string(again) != string(saved) {
+			t.Fatalf("a restart changed the state:\n%s\nwant\n%s", again, saved)
+		}
 	})
 }
 

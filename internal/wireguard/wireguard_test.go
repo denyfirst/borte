@@ -2,7 +2,6 @@ package wireguard
 
 import (
 	"errors"
-	"io/fs"
 	"net/netip"
 	"strings"
 	"testing"
@@ -78,42 +77,5 @@ func TestKeyFileHoldsExactlyOneKey(t *testing.T) {
 		if _, err := decodeKey([]byte(bad)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
-	}
-}
-
-func TestKeyFileModesBorteNetdMustHold(t *testing.T) {
-	const me = 991
-	for mode, want := range map[fs.FileMode]error{
-		fs.ModeDir | 0o700:                 nil,
-		fs.ModeDir | 0o500:                 nil,
-		fs.ModeDir | 0o750:                 errKeyDir, // its group could list it
-		fs.ModeDir | 0o701:                 errKeyDir,
-		fs.ModeDir | fs.ModeSticky | 0o700: errKeyDir,
-		fs.ModeSymlink | 0o700:             errKeyDir,
-		0o700:                              errKeyDir,
-	} {
-		if err := checkKeyDir(mode, me, me); !errors.Is(err, want) {
-			t.Errorf("directory %v: %v, want %v", mode, err, want)
-		}
-	}
-	if !errors.Is(checkKeyDir(fs.ModeDir|0o700, 0, me), errKeyDir) {
-		t.Fatal("a directory someone else owns was accepted")
-	}
-	for mode, want := range map[fs.FileMode]error{
-		0o600:                    nil,
-		0o400:                    nil,
-		0o640:                    errKeyFile,
-		0o604:                    errKeyFile,
-		0o700:                    errKeyFile,
-		0o600 | fs.ModeSetuid:    errKeyFile,
-		0o600 | fs.ModeSymlink:   errKeyFile,
-		0o600 | fs.ModeNamedPipe: errKeyFile,
-	} {
-		if err := checkKeyFile(mode, me, me); !errors.Is(err, want) {
-			t.Errorf("file %v: %v, want %v", mode, err, want)
-		}
-	}
-	if !errors.Is(checkKeyFile(0o600, 0, me), errKeyFile) {
-		t.Fatal("a key file someone else owns was accepted")
 	}
 }
