@@ -14,6 +14,8 @@ held by code and tests, and grows as code lands.
 - The network ceiling.
 - The audit log's completeness.
 - The DNS provider token and the ACME account key held by `borte-certd`.
+- The web places' wildcard key held by `borte-proxy`, and the traffic of the
+  web places it opens.
 
 ## Who attacks, and from where
 
@@ -21,13 +23,15 @@ held by code and tests, and grows as code lands.
 |---|---|---|
 | Anyone on the internet | The one UDP port | Learn that Borte runs; reach any parser before WireGuard authentication; reach any page |
 | A network on the path (café Wi-Fi, ISP) | Encrypted WireGuard packets | Read or change traffic; learn which places are used beyond packet sizes and timing |
-| An enrolled device, locked | The gateway's DNS and unlock page | Reach any place; reach the admin page; reach another device |
-| An enrolled device, unlocked | Its own allowed places | Reach other places, other devices, the admin page, the gateway's own addresses |
+| An enrolled device, locked | The gateway's DNS, the unlock page, and the web places' locked page | Reach any place or any web place's backend; reach the admin page; reach another device |
+| An enrolled device, unlocked | Its own allowed places | Reach other places, other devices, the admin page, the gateway's own addresses; reach a web place it was not granted through the `Host`, the TLS name or the address; learn which places exist |
+| A host on the gateway's internal network | The gateway's internal interface | Pass for a device by sending from a tunnel address |
 | A lost or stolen device | What the device could reach, until revoked | Keep any access after revocation, including connections already open |
-| A hostile page on an internal web service | The browser of a person inside the tunnel | Drive an admin's browser into an admin action (CSRF, clickjacking) |
+| A hostile page on an internal web service | The browser of a person inside the tunnel; as a web place, it is same-site with the admin pages | Drive an admin's browser into an admin action (CSRF, clickjacking); set or replace the pages' cookies |
 | A stolen admin session or account | The admin page from an admin device | Widen the ceiling; read any private key, preshared key or token; act on the ceiling, the server key or admin devices without a fresh factor |
 | A compromised `borted` | Its database and the helper socket | Widen the ceiling; read the server key, preshared keys or the DNS token; make access outlive its expiry |
 | A compromised `borte-certd` | The DNS token and ACME account key | More than that token's scope allows |
+| A compromised `borte-proxy` | The plaintext of the web places it opens, and the wildcard key | Connect anywhere but registered backends; widen a grant; read the pages' key, the DNS token or the server key; stand in for the admin pages |
 | A stolen disk or backup | Files at rest | Use the DNS token (TPM-bound credential); find any device private key |
 | A malicious update or dependency | The build | Ship unnoticed: builds are reproducible, signed by a key GitHub does not hold, and rebuilt by a second party |
 
@@ -42,7 +46,10 @@ held by code and tests, and grows as code lands.
   fix a bug in them.
 - MFA covers an unlock window, not each connection.
 - Traffic analysis (sizes, timing) is not hidden.
-- Certificate Transparency makes the pages' host name public.
+- Certificate Transparency makes the pages' host name public, and the web
+  places' wildcard under it; the places' own names stay private.
+- Borte reads the traffic of the web places it opens. A place the gateway must
+  not read stays Direct.
 
 ## Lessons this model is built on
 
@@ -57,3 +64,8 @@ private keys stored on servers, user text written into `wg-quick` files,
 mass assignment and IDOR in admin APIs, default passwords, web setup wizards,
 secrets in debug logs, vendor calls by default, security features behind a
 paywall. Hence ADRs 0001–0005 and the planned invariants.
+
+From Nginx Proxy Manager (2024–2026): admin-typed DNS credentials reaching a
+shell three times, and a field for raw proxy configuration. Hence web places
+inside the tunnel only, written in Go with no configuration file
+([ADR 0006](adr/0006-web-places.md)).
