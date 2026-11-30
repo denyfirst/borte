@@ -40,6 +40,9 @@ held by a test.
 - **One UDP port faces the internet** ([ADR 0001](adr/0001-one-udp-port.md)).
 - **Admin and unlock pages only inside the tunnel;** the admin page only from
   the admin-device set.
+- **Web places only inside the tunnel** ([ADR 0006](adr/0006-web-places.md)):
+  Borte gives internal web services a name and HTTPS for people in the
+  tunnel. Publishing a service to the internet is not a Borte feature.
 - **Root sets the network ceiling** ([ADR 0002](adr/0002-privilege-split-and-ceiling.md)).
   A stolen admin account or a compromised web process cannot widen it.
 - **The official WireGuard apps,** no client of ours in the first version
@@ -70,6 +73,7 @@ app", "File server", "Servers"), not raw address ranges.
    `gate.company.example`, recognises the DNS provider from the domain's NS
    records, takes the narrowest token that provider allows, and obtains the
    certificate before anything else ([ADR 0005](adr/0005-certificates.md)).
+   The same DNS step later proves the web places' wildcard under that name.
 5. A QR code for the first admin device is printed in the terminal. There is
    no web setup wizard and no default password.
 6. A self-check: only the UDP port is open on the public side, the nftables
@@ -81,6 +85,12 @@ app", "File server", "Servers"), not raw address ranges.
 ### 3.2 Admin, day to day
 
 - **Add person** → name and groups (which places they may reach).
+- **Add place** → a name and the internal address. Borte checks that the
+  address is inside the ceiling, says in plain words what answers there ("a
+  web app over plain HTTP"), and proposes how people reach it: **Borte opens
+  it** at `https://wiki.gate.company.example` with a real certificate, or
+  **Direct** for a service with its own HTTPS, SSH, RDP or a database
+  ([ADR 0006](adr/0006-web-places.md)).
 - **Add device**, two ways ([ADR 0003](adr/0003-device-keys-and-enrolment.md)):
   in the same room, a QR code shown once for two minutes; remote, the person
   makes the key in the app and sends only the public key.
@@ -101,10 +111,13 @@ app", "File server", "Servers"), not raw address ranges.
 2. The first time a locked place is needed that day, open the company's
    unlock page (visible only inside the tunnel) and confirm with a TOTP code
    or a passkey.
-3. The page says: "You can reach Accounting and Wiki until 18:30." Nothing
-   else is asked that day.
+3. The page says: "You can reach Accounting and Wiki until 18:30," each a
+   link. Web places open by name with the browser's lock. Nothing else is
+   asked that day.
 4. Per group, the admin chooses which places are always open (a printer) and
-   which need unlocking (servers, accounting).
+   which need unlocking (servers, accounting). A locked device that opens a
+   web place sees "Locked — unlock to continue", with a link to the unlock
+   page.
 
 ### 3.4 Admin notices (opt-in)
 
@@ -119,8 +132,9 @@ Telegram as in Rootwell. All off by default.
 | Kernel WireGuard (`wg0`) | The encrypted tunnel; silent to packets without a key | Kernel |
 | `borte-netd` | `wg0`, routes, nftables, conntrack; enforces the ceiling and expiry | Only `CAP_NET_ADMIN`, not root |
 | `borted` | Admin and unlock pages, API, DNS resolver, audit log | None; own user, systemd sandbox |
-| `borte-certd` | Obtains and renews the pages' certificate; the only holder of the DNS token | None; own user |
-| systemd sockets | Bind 443 and 53 on tunnel addresses only and hand them to `borted` | `borted` never binds a port itself |
+| `borte-proxy` | Web places: names, HTTPS, access checked per request, the locked page | None; own user; may connect only to registered backends |
+| `borte-certd` | Obtains and renews the pages' certificate and the web places' wildcard; the only holder of the DNS token | None; own user |
+| systemd sockets | Bind 443 and 53 on tunnel addresses only and hand them to `borted`; 443 and 80 on the places address to `borte-proxy` | Neither binds a port itself |
 | Ceiling file | The outer limit of what devices may ever reach | Root-owned; the web process can neither read nor write it |
 | bbolt database | Public keys, people, places, rules, audit | `borted` only; no private key inside |
 
@@ -132,14 +146,22 @@ reconciles desired and actual state, so a crash leaves no stale peer.
 
 Borte keeps its own nftables table (`inet borte`) and leaves the host's
 firewall alone. Forwarding drops device-to-device traffic first, lets locked
-devices reach only the gateway's DNS and unlock page, then allows
+devices reach only the gateway's DNS, the unlock page and the web places'
+locked page, then allows
 `saddr . daddr . dport` from the allow sets, and drops the rest. The admin
 page has its own listener, because nftables cannot see URL paths. The
 gateway's own loopback, link-local and cloud metadata addresses can never be
 inside the ceiling. Set elements carry kernel timeouts, so access ends even if
-the daemon dies.
+the daemon dies. Every tunnel listener accepts packets only from `wg0`, so a
+tunnel source address arriving on another interface is dropped.
 
-Borte runs a resolver on its tunnel address: it answers internal names and
+Web places ([ADR 0006](adr/0006-web-places.md)) have a tunnel address of their
+own. `borte-proxy` answers there, asks `borte-netd` for each request whether
+the device may reach the place now, and connects to backends through an
+nftables output rule that allows its UID only the registered backends.
+
+Borte runs a resolver on its tunnel address: it answers internal names,
+answers every name under the pages' name with the places address, and
 forwards the rest. On iOS every DNS query goes to it while the tunnel is up,
 so **DNS queries are not logged by default**.
 
@@ -153,7 +175,8 @@ their tests in [SECURITY-INVARIANTS.md](SECURITY-INVARIANTS.md). In short:
   stored. A per-device preshared key adds a post-quantum hedge against
   record-now-decrypt-later, and the docs claim no more than that.
 - **Unlock.** A device can always connect, but until unlocked it reaches only
-  the gateway's DNS and unlock page. TOTP is the default; passkeys when the
+  the gateway's DNS, the unlock page and the web places' locked page. TOTP is
+  the default; passkeys when the
   organisation has its own domain and certificate. An unlock is bound to the
   device's public key and tunnel address.
 - **Admin.** Admin device plus passkey or TOTP, recovery codes, and a factor
@@ -164,12 +187,20 @@ their tests in [SECURITY-INVARIANTS.md](SECURITY-INVARIANTS.md). In short:
   Fetch Metadata; exact `Host` and `Origin`; a strict CSP without inline
   script; Trusted Types. Pages inside the tunnel are treated as if they were
   on the internet: a hostile internal page can still drive an admin's browser.
+  Web places are same-site with the pages, so the pages accept a change only
+  from their own origin.
+- **Web places.** One wildcard certificate under the pages' name, its key
+  only in `borte-proxy`. The `Host` must match the TLS name (`421`
+  otherwise); client forwarding headers are removed; HTTPS backends are
+  verified or pinned, never unchecked; an unknown place and one the device may
+  not reach get the same answer.
 - **Logs.** Always, append-only and hash-chained: admin actions, enrolment,
   unlock results, revocation, expiry, updates, refused ceiling requests. By
   default: session start and end, byte totals, the endpoint's public address.
   Opt-in: per-place flow metadata. Never by default: DNS queries, packet
-  captures, keys, tokens, QR contents. Optional forwarding to the
-  organisation's second host over TLS syslog.
+  captures, keys, tokens, QR contents, and for web places URLs, query
+  strings, headers and bodies. Optional forwarding to the organisation's
+  second host over TLS syslog.
 
 ## 6. Design
 
@@ -186,9 +217,12 @@ explain, never frighten.
   "Widen access" first shows exactly what will change and asks for a factor.
 - **The unlock page is designed for a phone first:** one field, large code
   boxes, paste and autofill, a clear error.
+- **The unlock page is the start page:** it lists what the person can reach,
+  as links, so nobody has to remember a name or an address.
 - **The page makes up for the app's silence:** the official app always says
   "active", so the pages say "Locked — unlock to continue" or "Removed by your
-  admin".
+  admin", and a web place that does not exist or is not yours says "No such
+  place, or not yours".
 - **Accessible:** WCAG 2.2 AA, visible focus, light and dark, reduced motion,
   complete at 360 px.
 - **Family design:** Schibsted Grotesk served by Borte itself, nothing loaded
@@ -236,17 +270,19 @@ network-namespace lab.
 | Phase | Work | Exit |
 |---|---|---|
 | 0 | Name, colour, icon; ADRs; repository, signed commits, CI gates, version check | CI green; threat model written |
-| 1 | `borte-netd`, kernel WireGuard, the nftables ceiling, the root CLI (install, QR in the terminal, revoke) — no web yet | In the namespace lab: only UDP on the public side; no device-to-device; the ceiling holds; revocation within one second |
+| 1 | `borte-netd`, kernel WireGuard, the nftables ceiling, the root CLI (install, QR in the terminal, revoke) — no web yet; built with ADR 0006's netd parts (the proxy's output rule and question, `wg0`-only tunnel listeners) | In the namespace lab: only UDP on the public side; no device-to-device; the ceiling holds; revocation within one second; a spoofed tunnel address from another interface is dropped |
 | 2 | The admin pages inside the tunnel: People, Devices, Places, QR once, revoke, expiry, audit, certificate | The authorisation suite (IDOR, mass assignment, no secret in answers) passes; CSP and cookie tests |
 | 3 | Locked state and unlock: TOTP, then passkeys; the admin-device set | Unlock works with the official iOS and Android apps; expiry holds with `borted` stopped |
-| 4 | Diagnostics, notices, backup and restore, the opt-in update check, syslog forwarding | Restore on an empty server; no outbound connection by default |
-| 5 | Testing as real users: test VMs, default Windows, iOS, Android, macOS; Keybash behind the door; design polish | First phone connected within ten minutes of starting the install |
-| 6 | First release | Only with the owner's go-ahead |
+| 4 | Web places ([ADR 0006](adr/0006-web-places.md)): `borte-proxy`, the wildcard certificate, "Borte opens it" or "Direct", access per request through `borte-netd`, WebSocket, the locked and "No such place" pages | No backend reached without a grant, whatever the `Host`, TLS name or address; unknown and not granted look the same; a desync and fuzz corpus passes; Keybash, a wiki and Git work behind a name |
+| 5 | Diagnostics, notices, backup and restore, the opt-in update check, syslog forwarding | Restore on an empty server; no outbound connection by default |
+| 6 | Testing as real users: test VMs, default Windows, iOS, Android, macOS; Keybash behind the door; design polish | First phone connected within ten minutes of starting the install |
+| 7 | First release | Only with the owner's go-ahead |
 
 ## 10. Decided, open, and honest limits
 
 Decided by the owner: the name Borte, Borte blue, the family icon recipe,
-AGPL-3.0, and the certificate path in [ADR 0005](adr/0005-certificates.md).
+AGPL-3.0, the certificate path in [ADR 0005](adr/0005-certificates.md), and
+web places inside the tunnel in [ADR 0006](adr/0006-web-places.md).
 
 Still open: the default unlock window (for example ten hours) and which places
 need unlocking by default.
@@ -258,7 +294,9 @@ To find out in prototypes:
 - how the locked state meets iOS and Android captive-portal detection;
 - Android's DNS behaviour, and IPv6 leaks when the tunnel is IPv4 only;
 - nftables and conntrack through a Go library or a fixed-argument binary;
-- passkeys through a library or a narrow verifier of our own.
+- passkeys through a library or a narrow verifier of our own;
+- which common apps misbehave behind a new name, and the few place options
+  they need.
 
 Said plainly in the docs and on the pages:
 
@@ -269,6 +307,8 @@ Said plainly in the docs and on the pages:
   promise. UDP 443 may be offered as an extra port.
 - The official app shows "active" after a revocation or a lock; only Borte's
   pages can say otherwise.
+- Borte reads the traffic of the web places it opens; a place the gateway
+  must not read stays Direct.
 - An attacker with root on the gateway can do anything; that is the edge of
   the trust boundary.
 
@@ -281,6 +321,8 @@ Said plainly in the docs and on the pages:
 - Expiry holds with `borted` stopped.
 - The web process cannot add a place outside the ceiling; the attempt is in
   the audit log.
+- No device reaches a web place's backend without a grant; an unknown place
+  and one not granted look the same.
 - No log holds a key, preshared key, TOTP secret or token.
 - A release builds to the same bytes in two separate environments.
 - A non-expert reaches the first connected phone within ten minutes.

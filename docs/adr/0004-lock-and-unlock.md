@@ -21,7 +21,9 @@ until the person re-imports the configuration.
   version.
 - A device's peer exists for its whole enrolment. Until it is unlocked, its
   tunnel address is allowed only to the gateway's DNS and the unlock page;
-  every place is dropped in nftables.
+  every place is dropped in nftables. Since [ADR 0006](0006-web-places.md) it
+  may also reach the web places' address, which shows a locked device only
+  the locked page.
 - Unlocking with a TOTP code (default) or a passkey moves the device's address
   into an "unlocked" set for a window the admin chooses, with a kernel
   timeout. The unlock is bound to the device's public key and tunnel address:

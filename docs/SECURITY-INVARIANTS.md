@@ -23,6 +23,9 @@ None yet. Phase 0 ships no product code.
 | Revocation stops traffic within one second, open connections included | 1 | Revocation during a live TCP stream; conntrack checked |
 | Expiry holds with `borted` stopped | 1, 3 | Stop `borted`, move the clock, check traffic |
 | The gateway's own loopback, link-local and metadata addresses are never reachable | 1 | Probes to each from a peer |
+| Tunnel listeners accept packets only from `wg0` | 1 | A tunnel source address sent from another interface is dropped |
+| `borte-proxy`'s UID can connect only to registered backends inside the ceiling | 1, 4 | Connections from that UID to other addresses, the gateway's own listeners and metadata addresses dropped |
+| `borte-netd`'s question socket accepts only `borte-proxy`'s UID and only the read-only question | 1, 4 | Other UIDs refused; any other verb on it refused |
 | No user text reaches a configuration file or command | 1, 2 | Names with control characters refused; no `wg-quick` or shell anywhere |
 | Devices' private keys are never stored, logged or shown twice | 2 | Database, log and answer scans after QR enrolment |
 | No API answer carries a secret | 2 | Every response schema checked |
@@ -30,7 +33,17 @@ None yet. Phase 0 ships no product code.
 | Only allow-listed fields are accepted (no mass assignment) | 2 | Requests with extra fields such as `admin` |
 | The admin page is reachable only from admin devices | 2 | Requests from an ordinary device dropped by nftables |
 | Changing the ceiling, server key or admin devices needs a factor proved within ten minutes | 2 | Stale and fresh factor cases |
-| A locked device reaches only DNS and the unlock page | 3 | Probes to every place before and after unlock |
+| The admin and unlock pages refuse a change that is not same-origin, though web places are same-site | 2 | Requests from a web place's origin carrying valid cookies |
+| A locked device reaches only DNS, the unlock page and the web places' locked page | 3, 4 | Probes to every place before and after unlock |
 | An unlock is bound to its device's key and address | 3 | Unlock from one device, traffic from another |
-| No log holds a key, preshared key, TOTP secret or token | 1–4 | Every test's log output scanned for key formats |
-| A default install opens no outbound connection | 4 | A namespace without a route out; egress counters |
+| A device reaches a web place only with a grant, whatever the `Host`, TLS name or address it sends | 4 | Requests naming every other place, a `Host` unlike the TLS name (`421`), absolute-form URIs and IP literals |
+| An unknown web place and one not granted get the same answer, in DNS and HTTP | 4 | Byte comparison of both answers and of the DNS replies |
+| A locked device's requests never reach a backend | 4 | Backend connection counters while locked |
+| Web place access ends with `borted` stopped, and open connections close within one second when a grant ends or a device is locked or revoked | 4 | Stop `borted` and expire a grant; revoke during a WebSocket |
+| The wildcard's key never leaves `borte-proxy`, and the wildcard never covers the pages' own name | 4 | `borte-certd` receives only the request; certificate names checked |
+| Client-sent forwarding headers never reach a backend | 4 | Requests carrying `Forwarded`, `X-Forwarded-For` and `X-Real-IP` |
+| An HTTPS backend is verified or pinned; nothing switches verification off | 4 | A backend with a changed certificate refused |
+| Ambiguous message framing is refused | 4 | A request-smuggling corpus and fuzzing of the proxy |
+| Web place logs hold no URL, query string, header or body by default | 4 | Requests with tokens in the query; log scans |
+| No log holds a key, preshared key, TOTP secret or token | 1–5 | Every test's log output scanned for key formats |
+| A default install opens no outbound connection | 5 | A namespace without a route out; egress counters |

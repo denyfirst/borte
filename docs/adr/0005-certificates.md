@@ -31,8 +31,10 @@ ignore the warning.
 - **Name:** a subdomain of the organisation's domain, such as
   `gate.company.example`. No public A record: Borte's own resolver answers the
   name inside the tunnel, so the internal address is never published. The
-  name appears in Certificate Transparency logs; a neutral name or a wildcard
-  under it is suggested.
+  name appears in Certificate Transparency logs, so a neutral name is
+  suggested. The wildcard under it belongs to web places and their own key
+  ([ADR 0006](0006-web-places.md)); the pages' certificate names only the
+  pages' name.
 - **Now:** Let's Encrypt with DNS-01. At install Borte reads the domain's NS
   records, recognises the provider, and shows how to make the narrowest token
   it allows (one record, else one zone). If the provider only offers zone-wide
