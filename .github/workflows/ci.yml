@@ -60,7 +60,7 @@ jobs:
       - name: Every test the docs cite exists
         run: |
           set -eu
-          cited="$({ grep -ohE '`(Test|Fuzz)[A-Za-z0-9_]+`' docs/*.md docs/adr/*.md || true; } | tr -d '`' | sort -u)"
+          cited="$({ grep -ohE '`(Test|Fuzz)[A-Za-z0-9_]+' docs/*.md docs/adr/*.md || true; } | tr -d '`' | sort -u)"
           missing=0
           for name in ${cited}; do
             if ! grep -rqE "^func ${name}\(" --include='*_test.go' .; then
