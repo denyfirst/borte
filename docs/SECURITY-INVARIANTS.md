@@ -16,6 +16,12 @@ its tests.
 | Every message to and from `borte-netd` has one bounded form for its verb: no trailing byte, no field the verb does not take, only canonical addresses, networks and ports, and a truncated message never crashes the reader | `netwire.Encode`, `netwire.Decode`, `netwire.DecodeReply` | `TestRequestsRoundTripInOneCanonicalForm`, `TestDecodeRequestRefusesMalformedInput`, `TestEncodeRequestRefusesFieldsTheVerbDoesNotTake`, `FuzzDecodeRequest`, `FuzzDecodeReply` |
 | A reply carries a secret only where its verb needs one: a preshared key only in an accepted enrolment that asked for it; the proxy's question is answered only "yes, until" or "no", never "no such place" | `netwire.EncodeReply`, `netwire.DecodeReply` | `TestReplyCarriesOnlyWhatItsVerbNeeds`, `FuzzDecodeReply` |
 | The protocol gives every verb one socket, and the proxy's question socket only the read-only question | `Verb.Socket` | `TestOnlyTheQuestionBelongsToTheQuestionSocket` |
+| `borte-netd` takes its sockets only from systemd and only by name: another process's sockets, a missing, repeated or unknown name, or anything but a listening Unix seqpacket socket is refused, and the claim is cleared so no child inherits it | `activation.SeqpacketListeners` | `TestActivationHandsOverOnlyTheNamedSockets`, `TestActivationTakesOnlySeqpacketListeners` (Linux) |
+| Each socket admits one peer UID, `borted`'s on the main socket and `borte-proxy`'s on the question socket, never root and never one UID on both; a refused peer is cut off unanswered | `netd.Serve`, `Config.check` | `TestServeAdmitsOnlyTheRightPeerAndVerbs` (Linux), `TestConfigRefusesBlurredSockets` |
+| A verb on the wrong socket, a malformed or oversized message, or a passed file descriptor ends the connection before the handler sees it | `netd.serveConn`, `readPacket` | `TestServeConnEndsOnAnyRefusal`, `TestServeAdmitsOnlyTheRightPeerAndVerbs` (Linux) |
+| A reply the protocol forbids, such as a secret its verb does not carry, never leaves `borte-netd` | `netd.serveConn` | `TestServeConnNeverSendsAReplyTheProtocolForbids` |
+| `borte-netd`'s refusal logs name only the socket and the verb, as numbers, never a message's contents | `netd.serveConn` | `TestServeConnNeverLogsMessageContents` |
+| Each socket holds a bounded number of connections, and a freed slot is reused | `netd.acceptLoop` | `TestServeLimitsConnectionsPerSocket` (Linux) |
 
 ## Promised by the design
 
@@ -23,14 +29,12 @@ its tests.
 |---|---|---|
 | The public side has one WireGuard UDP port; keyless UDP gets no answer; no TCP listener | 1 | Namespace lab scanning every TCP port and sending random UDP |
 | Nothing reachable from `borted` can widen the ceiling | 1 | Requests outside the ceiling straight to the helper socket; a simulated compromised `borted` |
-| The helper socket accepts only `borted`'s UID | 1 | Connections from other UIDs refused |
 | No device-to-device traffic | 1 | Ping and TCP between two peers |
 | Revocation stops traffic within one second, open connections included | 1 | Revocation during a live TCP stream; conntrack checked |
 | Expiry holds with `borted` stopped | 1, 3 | Stop `borted`, move the clock, check traffic |
 | The gateway's own loopback, link-local and metadata addresses are never reachable | 1 | Probes to each from a peer |
 | Tunnel listeners accept packets only from `wg0` | 1 | A tunnel source address sent from another interface is dropped |
 | `borte-proxy`'s UID can connect only to registered backends inside the ceiling | 1, 4 | Connections from that UID to other addresses, the gateway's own listeners and metadata addresses dropped |
-| `borte-netd`'s question socket accepts only `borte-proxy`'s UID and only the read-only question | 1, 4 | Other UIDs refused; any other verb on it refused |
 | No user text reaches a configuration file or command | 1, 2 | Names with control characters refused; no `wg-quick` or shell anywhere |
 | Devices' private keys and preshared keys are never stored by `borted`, logged or shown twice | 2 | Database, log and answer scans after QR enrolment |
 | No API answer carries a secret | 2 | Every response schema checked |

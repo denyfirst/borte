@@ -15,12 +15,17 @@ Done in Phase 1:
   from a refused one. Writing it found a wording error, now corrected: a
   device's preshared key does reach `borted` once, inside its QR code
   ([ADR 0003](adr/0003-device-keys-and-enrolment.md)).
+- The socket server (`internal/netd`, `internal/activation`): systemd
+  creates both sockets as root and hands them over by name; each admits only
+  its one peer UID by `SO_PEERCRED`; a verb on the wrong socket, a malformed
+  or oversized message or a passed file descriptor ends the connection;
+  connections are bounded per socket. The first dependency arrived with it,
+  `golang.org/x/sys` ([third-party](third-party/README.md)).
 
 Next in Phase 1, in order:
 
-1. The socket server in `borte-netd`: Unix seqpacket, `SO_PEERCRED` that
-   admits only `borted`'s UID on the main socket and `borte-proxy`'s on the
-   question socket, each socket taking only its own verbs.
+1. The handler behind the sockets: every request checked against the
+   ceiling and the tunnel block, desired state kept so a restart reconciles.
 2. The `inet borte` nftables table: device-to-device drop, the allow sets with
    kernel timeouts, `wg0`-only tunnel listeners, the proxy's output rule.
 3. Kernel WireGuard over netlink: the interface, peers, preshared keys,
