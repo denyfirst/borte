@@ -48,6 +48,10 @@ its tests.
 | A device's configuration holds only checked values: canonical addresses and networks, non-zero keys, and an endpoint that is a DNS name or an IP literal and a port, so nothing can add a line (no `PreUp` or `PostUp`, no second peer) | `wgconf.Device.Text` | `TestDeviceConfigurationIsExactlyWhatTheAppsImport`, `TestDeviceConfigurationRefusesWhatCouldAddALine`, `FuzzDeviceEndpointNeverAddsALine` |
 | The QR encoder draws what the standard specifies: Keybash's independently decoded codes module for module at level M, the standard's byte capacities for versions 1 to 20 at levels L and M, its alignment centres, and codes whose every block passes error correction | `qrcode.Encode` | `TestLevelMDrawsWhatKeybashDrew`, `TestCapacitiesMatchTheStandard`, `TestAlignmentCentresMatchTheStandard`, `TestLayoutsFillTheirSymbols`, `TestEveryCodeReadsBack` |
 | A code in the terminal shows every module once, black on white whatever the terminal's colours | `qrcode.Terminal` | `TestTerminalDrawsEveryModuleOnce` |
+| The installation writes exactly its eight files with fixed owners and modes: the ceiling `root:borte-netd 0640`, so the web process can neither read nor write it, and each socket in one group | `install.Plan` | `TestPlanWritesExactlyTheseFiles` |
+| `borte-netd` runs as its own user with `CAP_NET_ADMIN` alone, `NoNewPrivileges` and a systemd sandbox; no Borte user can log in | `install.Plan` | `TestBorteNetdRunsWithOneCapabilityInASandbox` |
+| No answer at install can add a line to a unit or a configuration: the binary's path, the endpoint and the ceiling are checked before anything is written | `install.Plan` | `TestPlanRefusesAnswersThatCouldMisdirect` |
+| The tunnel block is a random /24 that overlaps none of the host's networks or the ceiling, and never holds a metadata endpoint | `install.ChooseBlock` | `TestChooseBlockAvoidsEveryNetwork` |
 
 ## Promised by the design
 

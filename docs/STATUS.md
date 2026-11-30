@@ -62,12 +62,18 @@ Done in Phase 1:
   reaches version 20 at levels L and M (a typical configuration is about 330
   bytes, past Keybash's 213), still drawing Keybash's codes module for
   module, and a terminal can show it black on white.
+- The installation's plan (`internal/install`): the system users, the
+  ceiling, `borte-netd`'s two socket units and its service with
+  `CAP_NET_ADMIN` alone in a systemd sandbox, forwarding and the WireGuard
+  module, every file with its owner and mode, and a random tunnel block
+  clear of the host's networks. Nothing is written yet.
 
 Next in Phase 1, in order:
 
-1. The root CLI and the systemd units: install (users, directories, the
-   ceiling, the units with `CAP_NET_ADMIN` only), a QR code in the
-   terminal, revoke.
+1. The root CLI on a real Linux host: `borte install` applying the plan
+   (users, files, `systemctl`), `borte device add` with the QR code in the
+   terminal, `borte device revoke`. It needs systemd, so it is checked on a
+   test VM, not in CI; the sandbox options are confirmed there too.
 2. The network-namespace lab in CI that proves the Phase 1 exit with real
    packets: only UDP on the public side, no device-to-device traffic, the
    ceiling holds, revocation within one second, a spoofed tunnel address

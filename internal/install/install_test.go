@@ -1,0 +1,198 @@
+package install
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/denyfirst/borte/internal/ceiling"
+)
+
+func answers() Answers {
+	return Answers{
+		Endpoint: "gate.example.com",
+		Port:     51820,
+		Ceiling: []ceiling.Rule{
+			{Network: netip.MustParsePrefix("10.20.0.0/16"), Proto: ceiling.TCP, Ports: []ceiling.PortRange{{First: 22, Last: 22}, {First: 443, Last: 443}}},
+			{Network: netip.MustParsePrefix("10.20.0.0/16"), Proto: ceiling.UDP, Ports: []ceiling.PortRange{{First: 53, Last: 53}}},
+			{Network: netip.MustParsePrefix("fd20:1::/64"), Proto: ceiling.TCP, Ports: []ceiling.PortRange{{First: 5432, Last: 5432}}},
+		},
+		Block:     netip.MustParsePrefix("10.77.0.0/24"),
+		BortedUID: 981,
+		ProxyUID:  982,
+		Binary:    "/usr/local/bin/borte-netd",
+	}
+}
+
+func file(t *testing.T, files []File, path string) File {
+	t.Helper()
+	i := slices.IndexFunc(files, func(f File) bool { return f.Path == path })
+	if i < 0 {
+		t.Fatalf("no %s in the plan", path)
+	}
+	return files[i]
+}
+
+func TestPlanWritesExactlyTheseFiles(t *testing.T) {
+	files, err := Plan(answers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]struct {
+		owner, group string
+		mode         uint32
+	}{
+		SysusersPath:                            {"root", "root", 0o644},
+		CeilingPath:                             {"root", "borte-netd", 0o640}, // the web process can neither read nor write it
+		SettingsPath:                            {"root", "root", 0o644},
+		SysctlPath:                              {"root", "root", 0o644},
+		ModulesPath:                             {"root", "root", 0o644},
+		UnitDir + "/borte-netd-main.socket":     {"root", "root", 0o644},
+		UnitDir + "/borte-netd-question.socket": {"root", "root", 0o644},
+		UnitDir + "/borte-netd.service":         {"root", "root", 0o644},
+	}
+	if len(files) != len(want) {
+		t.Fatalf("%d files, want %d", len(files), len(want))
+	}
+	for _, f := range files {
+		w, ok := want[f.Path]
+		if !ok || f.Owner != w.owner || f.Group != w.group || f.Mode != w.mode {
+			t.Errorf("%s: %s:%s %o", f.Path, f.Owner, f.Group, f.Mode)
+		}
+		if !strings.HasSuffix(f.Content, "\n") || strings.Contains(f.Content, "\r") {
+			t.Errorf("%s does not end in one newline", f.Path)
+		}
+	}
+
+	// The ceiling is root's rules, in a form the strict reader takes.
+	c, err := ceiling.Parse([]byte(file(t, files, CeilingPath).Content))
+	if err != nil || len(c.Rules()) != 3 {
+		t.Fatalf("ceiling: %v", err)
+	}
+
+	// The settings name the gateway's addresses and what devices route.
+	var s Settings
+	if err := json.Unmarshal([]byte(file(t, files, SettingsPath).Content), &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.Pages != netip.MustParseAddr("10.77.0.1") || s.Admin != netip.MustParseAddr("10.77.0.2") || s.Places != netip.MustParseAddr("10.77.0.3") ||
+		!slices.Equal(s.AllowedIPs, []netip.Prefix{netip.MustParsePrefix("10.77.0.0/24"), netip.MustParsePrefix("10.20.0.0/16")}) {
+		t.Fatalf("settings: %+v", s) // the IPv6 network cannot be routed through an IPv4 tunnel
+	}
+
+	// Each socket belongs to one group.
+	for path, group := range map[string]string{UnitDir + "/borte-netd-main.socket": "borted", UnitDir + "/borte-netd-question.socket": "borte-proxy"} {
+		u := file(t, files, path).Content
+		if !strings.Contains(u, "SocketGroup="+group+"\n") || !strings.Contains(u, "SocketMode=0660\n") || !strings.Contains(u, "SocketUser=root\n") {
+			t.Errorf("%s:\n%s", path, u)
+		}
+	}
+	if !strings.Contains(file(t, files, SysctlPath).Content, "net.ipv4.ip_forward = 1\n") {
+		t.Error("forwarding is not turned on")
+	}
+}
+
+func TestBorteNetdRunsWithOneCapabilityInASandbox(t *testing.T) {
+	files, err := Plan(answers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := file(t, files, UnitDir+"/borte-netd.service").Content
+	for _, line := range []string{
+		"User=borte-netd", "Group=borte-netd",
+		"AmbientCapabilities=CAP_NET_ADMIN", "CapabilityBoundingSet=CAP_NET_ADMIN", "NoNewPrivileges=yes",
+		"StateDirectory=borte-netd", "StateDirectoryMode=0700", "UMask=0077",
+		"ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes",
+		"ProtectKernelModules=yes", "RestrictSUIDSGID=yes", "MemoryDenyWriteExecute=yes",
+		"RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6", "SystemCallFilter=@system-service",
+		"ExecStart=/usr/local/bin/borte-netd -port 51820 -block 10.77.0.0/24 -pages 10.77.0.1 -admin 10.77.0.2 -places 10.77.0.3 -borted-uid 981 -proxy-uid 982 -state-dir /var/lib/borte-netd",
+	} {
+		if !strings.Contains(u, "\n"+line+"\n") {
+			t.Errorf("the service lacks %q", line)
+		}
+	}
+	for _, never := range []string{"User=root", "CAP_SYS_ADMIN", "CAP_DAC_OVERRIDE", "PermissionsStartOnly", "ExecStartPre", "-ceiling"} {
+		if strings.Contains(u, never) {
+			t.Errorf("the service holds %q", never)
+		}
+	}
+	if strings.Count(u, "ExecStart=") != 1 || strings.Count(u, "CAP_") != 2 {
+		t.Fatal("the service has more than one command or capability")
+	}
+	if !strings.Contains(file(t, files, SysusersPath).Content, "/usr/sbin/nologin") || strings.Contains(file(t, files, SysusersPath).Content, "/bin/sh") {
+		t.Fatal("a Borte user could log in")
+	}
+}
+
+func TestPlanRefusesAnswersThatCouldMisdirect(t *testing.T) {
+	for name, mutate := range map[string]func(*Answers){
+		"port zero":                func(a *Answers) { a.Port = 0 },
+		"port too big":             func(a *Answers) { a.Port = 65536 },
+		"borted as root":           func(a *Answers) { a.BortedUID = 0 },
+		"one UID for both":         func(a *Answers) { a.ProxyUID = a.BortedUID },
+		"host bits in the block":   func(a *Answers) { a.Block = netip.PrefixFrom(netip.MustParseAddr("10.77.0.5"), 24) },
+		"a block too small":        func(a *Answers) { a.Block = netip.MustParsePrefix("10.77.0.0/30") },
+		"the block in the ceiling": func(a *Answers) { a.Block = netip.MustParsePrefix("10.20.7.0/24") },
+		"a relative binary":        func(a *Answers) { a.Binary = "borte-netd" },
+		"a binary with a space":    func(a *Answers) { a.Binary = "/usr/local/bin/borte netd" },
+		"a binary with a newline":  func(a *Answers) { a.Binary = "/usr/local/bin/borte-netd\nExecStartPre=/bin/sh -c id" },
+		"a binary with a quote":    func(a *Answers) { a.Binary = "/usr/local/bin/'x'" },
+		"a binary going up":        func(a *Answers) { a.Binary = "/usr/local/../../tmp/borte-netd" },
+		"an endpoint with a port":  func(a *Answers) { a.Endpoint = "gate.example.com:51820" },
+		"an endpoint with a line":  func(a *Answers) { a.Endpoint = "gate.example.com\nPostUp = id" },
+		"a loopback endpoint":      func(a *Answers) { a.Endpoint = "127.0.0.1" },
+		"no ceiling":               func(a *Answers) { a.Ceiling = nil },
+		"a ceiling on link-local": func(a *Answers) {
+			a.Ceiling = []ceiling.Rule{{Network: netip.MustParsePrefix("169.254.0.0/16"), Proto: ceiling.TCP, Ports: []ceiling.PortRange{{First: 80, Last: 80}}}}
+		},
+		"a rule without ports": func(a *Answers) {
+			a.Ceiling = []ceiling.Rule{{Network: netip.MustParsePrefix("10.20.0.0/16"), Proto: ceiling.TCP}}
+		},
+		"an unknown protocol": func(a *Answers) {
+			a.Ceiling = []ceiling.Rule{{Network: netip.MustParsePrefix("10.20.0.0/16"), Proto: 1, Ports: []ceiling.PortRange{{First: 1, Last: 1}}}}
+		},
+	} {
+		a := answers()
+		mutate(&a)
+		if files, err := Plan(a); !errors.Is(err, ErrAnswers) || files != nil {
+			t.Errorf("%s: planned %d files (%v)", name, len(files), err)
+		}
+	}
+}
+
+func TestChooseBlockAvoidsEveryNetwork(t *testing.T) {
+	avoid := []netip.Prefix{netip.MustParsePrefix("10.20.0.0/16"), netip.MustParsePrefix("192.168.1.0/24")}
+	for range 2000 {
+		b, err := RandomBlock(avoid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Bits() != 24 || b.Masked() != b || slices.ContainsFunc(avoid, b.Overlaps) || !netip.MustParsePrefix("10.0.0.0/8").Overlaps(b) {
+			t.Fatalf("chose %v", b)
+		}
+	}
+	// With 10/8 taken, it moves to the shared space and never onto
+	// Alibaba's metadata endpoint.
+	taken := append(avoid, netip.MustParsePrefix("10.0.0.0/8"))
+	for range 2000 {
+		b, err := RandomBlock(taken)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !netip.MustParsePrefix("100.64.0.0/10").Overlaps(b) || b.Contains(netip.MustParseAddr("100.100.100.200")) {
+			t.Fatalf("chose %v", b)
+		}
+	}
+	all := append(taken, netip.MustParsePrefix("100.64.0.0/10"))
+	if _, err := ChooseBlock(rand.Reader, all); err == nil {
+		t.Fatal("a block was chosen with nothing free")
+	}
+	if _, err := ChooseBlock(bytes.NewReader(nil), avoid); err == nil {
+		t.Fatal("a block was chosen without randomness")
+	}
+}
