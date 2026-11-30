@@ -170,7 +170,8 @@ so **DNS queries are not logged by default**.
 The full model is in [THREAT-MODEL.md](THREAT-MODEL.md) and the rules with
 their tests in [SECURITY-INVARIANTS.md](SECURITY-INVARIANTS.md). In short:
 
-- **Keys.** The server key is made by `borte-netd`, stored root-only, loaded
+- **Keys.** The server key is made by `borte-netd`, stored in its own
+  directory readable by `borte-netd` alone (mode 0700, the file 0600), loaded
   into the kernel and never shown to `borted`. Only devices' public keys are
   stored. A per-device preshared key adds a post-quantum hedge against
   record-now-decrypt-later, and the docs claim no more than that. `borte-netd`

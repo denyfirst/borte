@@ -55,14 +55,66 @@ func plainVersion(raw string) (string, error) {
 	return v, nil
 }
 
-// Older reports whether plain version a is older than plain version b.
-// Numbers are compared, not text, and a missing part counts as zero.
+// Go's two pseudo-version forms for a module without a tag, or for a commit
+// after one: vX.0.0-yyyymmddhhmmss-commit and vX.Y.Z-0.yyyymmddhhmmss-commit,
+// where vX.Y.Z is one past the last tag. Nothing else in a pre-release
+// position is accepted.
+var (
+	pseudoUntagged = regexp.MustCompile(`^([0-9]{1,6})\.0\.0-([0-9]{14})-([0-9a-f]{12})$`)
+	pseudoAfterTag = regexp.MustCompile(`^([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})-0\.([0-9]{14})-([0-9a-f]{12})$`)
+)
+
+// moduleVersion is plainVersion that also accepts a Go pseudo-version, for
+// modules that publish no tags (such as WireGuard's wgctrl). Tools and the
+// Go toolchain stay on plainVersion: they are pinned to tags.
+func moduleVersion(raw string) (string, error) {
+	if v, err := plainVersion(raw); err == nil {
+		return v, nil
+	}
+	v := strings.TrimPrefix(raw, "v")
+	if pseudoUntagged.MatchString(v) || pseudoAfterTag.MatchString(v) {
+		return v, nil
+	}
+	if len(raw) > 40 {
+		raw = raw[:40]
+	}
+	return "", fmt.Errorf("not a plain or pseudo-version: %q", raw)
+}
+
+// parsedVersion is a version's numbers and, for a pseudo-version, the
+// commit time that orders it before the numbers' own release.
+type parsedVersion struct {
+	parts  []string
+	pseudo bool
+	stamp  string
+}
+
+func parseVersion(v string) parsedVersion {
+	if m := pseudoUntagged.FindStringSubmatch(v); m != nil {
+		return parsedVersion{parts: []string{m[1], "0", "0"}, pseudo: true, stamp: m[2]}
+	}
+	if m := pseudoAfterTag.FindStringSubmatch(v); m != nil {
+		return parsedVersion{parts: []string{m[1], m[2], m[3]}, pseudo: true, stamp: m[4]}
+	}
+	return parsedVersion{parts: strings.Split(v, ".")}
+}
+
+// Older reports whether version a is older than version b. Numbers are
+// compared, not text, and a missing part counts as zero. A pseudo-version
+// comes before the release its numbers name, and two pseudo-versions with
+// the same numbers are ordered by commit time.
 func Older(a, b string) bool {
-	as, bs := strings.Split(a, "."), strings.Split(b, ".")
-	for i := range max(len(as), len(bs)) {
-		if x, y := versionPart(as, i), versionPart(bs, i); x != y {
+	pa, pb := parseVersion(a), parseVersion(b)
+	for i := range max(len(pa.parts), len(pb.parts)) {
+		if x, y := versionPart(pa.parts, i), versionPart(pb.parts, i); x != y {
 			return x < y
 		}
+	}
+	switch {
+	case pa.pseudo && pb.pseudo:
+		return pa.stamp < pb.stamp // fixed-width digits: text order is time order
+	case pa.pseudo != pb.pseudo:
+		return pa.pseudo
 	}
 	return false
 }
@@ -141,7 +193,7 @@ func Pins(root fs.FS) ([]Pin, error) {
 		if m == nil {
 			return nil, fmt.Errorf("%s: unreadable requirement %q", goModFile, entry)
 		}
-		v, err := plainVersion(m[2])
+		v, err := moduleVersion(m[2])
 		if err != nil {
 			return nil, fmt.Errorf("%s: %s: %w", goModFile, m[1], err)
 		}
@@ -285,7 +337,7 @@ func (u Upstream) Newest(ctx context.Context, pin Pin) (string, error) {
 		if err := u.getJSON(ctx, u.Proxy+"/"+escapeModule(pin.Key)+"/@latest", &info); err != nil {
 			return "", err
 		}
-		return plainVersion(info.Version)
+		return moduleVersion(info.Version)
 	}
 	return "", fmt.Errorf("unknown source %q", pin.Source)
 }

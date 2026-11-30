@@ -34,6 +34,10 @@ its tests.
 | `inet borte` is replaced in one transaction at start, with exactly its six sets and four chains, and takes grants, unlocks and backends; removing what is already gone never fails a change | `firewall.New`, `Firewall.Apply` | `TestKernelTakesTheTableAndItsChanges` (CI, own network namespace) |
 | Grants and unlock windows end by kernel timeout with nothing else running | `Firewall.Apply`, `timeout` | `TestKernelExpiresGrantsWithoutBorteNetd` (CI, own network namespace) |
 | A grant of the other address family never reaches the kernel, and a refused change leaves nothing behind | `Firewall.applyOnce` | `TestKernelRefusesAGrantOfTheOtherFamily` (CI, own network namespace) |
+| The server key lives in one file readable by `borte-netd` alone (directory 0700, file 0600, both its own, no symlink), holds exactly one key in WireGuard's form, survives a restart, and is replaced by one rename | `loadOrCreateKey`, `rotateKey`, `checkKeyDir`, `checkKeyFile`, `decodeKey` | `TestKeyFileModesBorteNetdMustHold`, `TestKeyFileHoldsExactlyOneKey`, `TestKernelOpensTheTunnelAndKeepsItsKey`, `TestKernelRotatesTheServerKey` (CI) |
+| The tunnel interface is WireGuard or nothing: an interface of that name of another kind is refused, and the interface holds exactly the gateway's addresses | `wireguard.Open` | `TestKernelRefusesAnInterfaceThatIsNotWireGuard`, `TestKernelOpensTheTunnelAndKeepsItsKey` (CI) |
+| A peer gets exactly one tunnel address, inside the block, and its preshared key; removing a peer twice is harmless | `Device.ApplyPeers` | `TestKernelAddsAndRemovesPeers` (CI) |
+| Revocation reaches the kernel in four steps: the peer, the allow sets, then the device's conntrack entries, others' untouched; "Everyone out" leaves no peer and a new key | `kernel.Kernel`, `Device.DropConnections` | `TestKernelRevokesInFourStepsForReal`, `TestKernelDropsOnlyTheRevokedDevicesConnections` (CI) |
 
 ## Promised by the design
 

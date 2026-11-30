@@ -57,16 +57,24 @@ jobs:
           # Development happens on Windows too.
           GOOS=windows go vet ./...
 
-      - name: Kernel tests in a fresh network namespace
+      - name: Kernel tests, each package in a fresh network namespace
         run: |
-          set -eu
-          go test -c -o "${RUNNER_TEMP}/firewall.test" ./internal/firewall
-          out="${RUNNER_TEMP}/kernel-tests.log"
-          sudo unshare --net -- env BORTE_KERNEL_TESTS=1 \
-            "${RUNNER_TEMP}/firewall.test" -test.v -test.count=1 -test.run '^TestKernel' | tee "${out}"
-          # Every kernel test must have run, not skipped.
-          test "$(grep -c '^--- PASS: TestKernel' "${out}")" -eq "$(grep -c '^func TestKernel' internal/firewall/kernel_linux_test.go)"
-          ! grep -q '^--- SKIP' "${out}"
+          set -euo pipefail
+          packages="$(grep -rlE '^func TestKernel' --include='*_test.go' internal | xargs -n1 dirname | sort -u)"
+          test -n "${packages}"
+          for pkg in ${packages}; do
+            name="$(basename "${pkg}")"
+            go test -c -o "${RUNNER_TEMP}/${name}.test" "./${pkg}"
+            out="${RUNNER_TEMP}/${name}-kernel.log"
+            sudo unshare --net -- env BORTE_KERNEL_TESTS=1 \
+              "${RUNNER_TEMP}/${name}.test" -test.v -test.count=1 -test.run '^TestKernel' | tee "${out}"
+            # Every kernel test in the package ran; none was skipped.
+            test "$(grep -c '^--- PASS: TestKernel' "${out}")" -eq "$(cat "${pkg}"/*_test.go | grep -c '^func TestKernel')"
+            if grep -q '^--- SKIP' "${out}"; then
+              echo "a kernel test in ${pkg} was skipped" >&2
+              exit 1
+            fi
+          done
 
       - name: Fuzz every parser briefly
         run: |

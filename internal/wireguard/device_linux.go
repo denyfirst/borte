@@ -1,0 +1,268 @@
+//go:build linux
+
+package wireguard
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"os"
+	"slices"
+	"sync"
+
+	"github.com/jsimonetti/rtnetlink/v2"
+	"github.com/ti-mo/conntrack"
+	"golang.org/x/sys/unix"
+	"golang.zx2c4.com/wireguard/wgctrl"
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
+
+	"github.com/denyfirst/borte/internal/netd"
+)
+
+// Device is the WireGuard interface borte-netd keeps.
+type Device struct {
+	mu    sync.Mutex
+	cfg   Config
+	owner uint32
+	wg    *wgctrl.Client
+	rt    *rtnetlink.Conn
+	ct    *conntrack.Conn
+	key   wgtypes.Key
+	index uint32
+}
+
+// Open makes the interface match cfg: it creates it if missing, refuses an
+// interface of that name that is not WireGuard, sets the MTU and exactly
+// the gateway's addresses, loads the server key, listens on the one port,
+// and starts with no peers. It brings the interface up last.
+func Open(cfg Config) (*Device, error) {
+	if err := cfg.check(); err != nil {
+		return nil, err
+	}
+	owner := uint32(os.Geteuid()) // #nosec G115 -- a Linux UID fits in uint32.
+	key, err := loadOrCreateKey(cfg.KeyDir, owner)
+	if err != nil {
+		return nil, err
+	}
+	d := &Device{cfg: cfg, owner: owner, key: key}
+	if d.rt, err = rtnetlink.Dial(nil); err != nil {
+		return nil, err
+	}
+	if d.wg, err = wgctrl.New(); err != nil {
+		d.Close()
+		return nil, err
+	}
+	if d.ct, err = conntrack.Dial(nil); err != nil {
+		d.Close()
+		return nil, err
+	}
+	if err := d.setup(); err != nil {
+		d.Close()
+		return nil, err
+	}
+	return d, nil
+}
+
+// Close ends the netlink connections. The interface stays.
+func (d *Device) Close() {
+	for _, c := range []interface{ Close() error }{d.rt, d.wg, d.ct} {
+		if c != nil {
+			_ = c.Close()
+		}
+	}
+}
+
+// PublicKey is the server's public key, for devices' configurations.
+func (d *Device) PublicKey() [32]byte {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.key.PublicKey()
+}
+
+func (d *Device) setup() error {
+	idx, err := d.ensureLink()
+	if err != nil {
+		return err
+	}
+	d.index = idx
+	if err := d.ensureAddresses(); err != nil {
+		return err
+	}
+	port := d.cfg.ListenPort
+	if err := d.wg.ConfigureDevice(d.cfg.Interface, wgtypes.Config{PrivateKey: &d.key, ListenPort: &port, ReplacePeers: true}); err != nil {
+		return err
+	}
+	return d.rt.Link.Set(&rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Index: idx, Flags: unix.IFF_UP, Change: unix.IFF_UP})
+}
+
+func (d *Device) find() (rtnetlink.LinkMessage, bool, error) {
+	links, err := d.rt.Link.List()
+	if err != nil {
+		return rtnetlink.LinkMessage{}, false, err
+	}
+	for _, l := range links {
+		if l.Attributes != nil && l.Attributes.Name == d.cfg.Interface {
+			return l, true, nil
+		}
+	}
+	return rtnetlink.LinkMessage{}, false, nil
+}
+
+func (d *Device) ensureLink() (uint32, error) {
+	l, found, err := d.find()
+	if err != nil {
+		return 0, err
+	}
+	mtu := uint32(d.cfg.MTU) // #nosec G115 -- check bounds it to 1280..9000.
+	if !found {
+		err := d.rt.Link.New(&rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Attributes: &rtnetlink.LinkAttributes{
+			Name: d.cfg.Interface, MTU: mtu, Info: &rtnetlink.LinkInfo{Kind: "wireguard"}}})
+		if err != nil {
+			return 0, err
+		}
+		if l, found, err = d.find(); err != nil || !found {
+			return 0, errors.Join(err, errors.New("wireguard: the new interface did not appear"))
+		}
+	}
+	if l.Attributes.Info == nil || l.Attributes.Info.Kind != "wireguard" {
+		return 0, fmt.Errorf("wireguard: %s exists and is not a WireGuard interface", d.cfg.Interface)
+	}
+	if l.Attributes.MTU != mtu {
+		if err := d.rt.Link.Set(&rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Index: l.Index, Attributes: &rtnetlink.LinkAttributes{MTU: mtu}}); err != nil {
+			return 0, err
+		}
+	}
+	return l.Index, nil
+}
+
+// wanted is the interface's addresses: the first carries the block's
+// prefix, and so its route; the others are host addresses.
+func (d *Device) wanted() []netip.Prefix {
+	out := []netip.Prefix{netip.PrefixFrom(d.cfg.Addresses[0], d.cfg.Block.Bits())}
+	for _, a := range d.cfg.Addresses[1:] {
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out
+}
+
+func (d *Device) ensureAddresses() error {
+	all, err := d.rt.Address.List()
+	if err != nil {
+		return err
+	}
+	want := d.wanted()
+	var have []netip.Prefix
+	for _, m := range all {
+		if m.Index != d.index || m.Attributes == nil {
+			continue
+		}
+		a, ok := netip.AddrFromSlice(m.Attributes.Address)
+		if !ok {
+			continue
+		}
+		p := netip.PrefixFrom(a.Unmap(), int(m.PrefixLength))
+		if slices.Contains(want, p) {
+			have = append(have, p)
+			continue
+		}
+		// An address that is not ours: remove it, so the tunnel holds
+		// exactly what the firewall's rules were written for.
+		if err := d.rt.Address.Delete(&m); err != nil {
+			return err
+		}
+	}
+	for _, p := range want {
+		if slices.Contains(have, p) {
+			continue
+		}
+		family := uint8(unix.AF_INET)
+		if p.Addr().Is6() {
+			family = unix.AF_INET6
+		}
+		ip := net.IP(p.Addr().AsSlice())
+		err := d.rt.Address.New(&rtnetlink.AddressMessage{Family: family, PrefixLength: uint8(p.Bits()), Index: d.index, // #nosec G115 -- 0..128.
+			Attributes: &rtnetlink.AddressAttributes{Address: ip, Local: ip}})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ApplyPeers makes the peer part of the changes: peers added with their
+// preshared keys and one tunnel address each, and peers removed. Firewall
+// and conntrack changes are applied separately, in that order.
+func (d *Device) ApplyPeers(changes []netd.Change) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var peers []wgtypes.PeerConfig
+	for _, c := range changes {
+		switch c.Op {
+		case netd.OpAddPeer:
+			if !d.cfg.Block.Contains(c.Addr) {
+				return fmt.Errorf("wireguard: a peer address outside the tunnel")
+			}
+			p := wgtypes.PeerConfig{PublicKey: c.Key, ReplaceAllowedIPs: true,
+				AllowedIPs: []net.IPNet{{IP: net.IP(c.Addr.AsSlice()), Mask: net.CIDRMask(c.Addr.BitLen(), c.Addr.BitLen())}}}
+			if c.HasPSK {
+				psk := wgtypes.Key(c.PSK)
+				p.PresharedKey = &psk
+			}
+			peers = append(peers, p)
+		case netd.OpRemovePeer:
+			peers = append(peers, wgtypes.PeerConfig{PublicKey: c.Key, Remove: true})
+		}
+	}
+	if len(peers) > 0 {
+		return d.wg.ConfigureDevice(d.cfg.Interface, wgtypes.Config{Peers: peers})
+	}
+	return nil
+}
+
+// DropConnections deletes every conntrack entry whose original source is a
+// revoked device, so nothing of its connections, NAT entries included, can
+// reach whoever gets its address after quarantine.
+func (d *Device) DropConnections(changes []netd.Change) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var addrs []netip.Addr
+	for _, c := range changes {
+		if c.Op == netd.OpDropConnections {
+			addrs = append(addrs, c.Addr)
+		}
+	}
+	if len(addrs) == 0 {
+		return nil
+	}
+	flows, err := d.ct.Dump(nil)
+	if err != nil {
+		return err
+	}
+	for _, f := range flows {
+		if !slices.Contains(addrs, f.TupleOrig.IP.SourceAddress.Unmap()) {
+			continue
+		}
+		if err := d.ct.Delete(f); err != nil && !errors.Is(err, unix.ENOENT) {
+			return err
+		}
+	}
+	return nil
+}
+
+// RotateServerKey replaces the server's key on disk and in the kernel. The
+// engine has already removed every peer: their configurations name the old
+// key, and every device enrols again.
+func (d *Device) RotateServerKey() ([32]byte, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	k, err := rotateKey(d.cfg.KeyDir, d.owner)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	if err := d.wg.ConfigureDevice(d.cfg.Interface, wgtypes.Config{PrivateKey: &k}); err != nil {
+		return [32]byte{}, err
+	}
+	d.key = k
+	return k.PublicKey(), nil
+}
