@@ -37,7 +37,11 @@ a lookup failed (`go run` shows any non-zero exit as 1).
 
 It reads the repository's own files and asks only fixed endpoints. Every
 version, pinned or fetched, must be two to four dotted numbers; anything else
-fails the check rather than reaching the report. Answers are capped at 8 MiB
+fails the check rather than reaching the report. The one exception is a Go
+module that publishes no tags, such as WireGuard's `wgctrl`: its pin is a Go
+pseudo-version (`v0.0.0-<commit time>-<12 hex digits>`, or `vX.Y.Z-0.<time>-<hex>`
+after a tag), checked against exactly those two forms and ordered by commit
+time. The Go toolchain and the analysis tools are always pinned to tags. Answers are capped at 8 MiB
 and must be HTTP 200. Error text never enters the table. The GitHub token goes
 to the GitHub API only. Nothing fetched is run or stored.
 

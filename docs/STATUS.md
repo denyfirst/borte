@@ -39,13 +39,22 @@ Done in Phase 1:
   the table and its changes and ends grants by timeout on its own. The
   engine now refuses grants across address families and replaces an unlock
   window instead of adding beside it.
+- Kernel WireGuard over netlink (`internal/wireguard`): the `wg0` link, its
+  MTU and exactly the gateway's addresses, the server key in a file only
+  `borte-netd` can read and replaced by one rename, peers with one address
+  and a preshared key, and a revoked device's conntrack entries deleted.
+  `internal/kernel` joins it with the firewall in revocation order: peer,
+  allow sets, connections. A CI test drives the real engine against the real
+  kernel and reads back that a revoked device's peer, set elements and
+  connections are gone. The weekly version check now understands Go
+  pseudo-versions, because `wgctrl` has never been tagged.
 
 Next in Phase 1, in order:
 
-1. Kernel WireGuard over netlink: the interface, peers, preshared keys, the
-   server key, conntrack deletion; then where `borte-netd` keeps its state
-   and keys so a restart reconciles with the kernel instead of starting
-   empty.
+1. Where `borte-netd` keeps its desired state (peers, preshared keys,
+   grants, web places) so a restart restores the kernel instead of starting
+   with no peers, and `cmd/borte-netd` that joins the sockets, the engine
+   and the kernel, with a sweep every second.
 2. The root CLI: install, a QR code in the terminal, revoke.
 3. The network-namespace lab in CI that proves the Phase 1 exit with real
    packets: only UDP on the public side, no device-to-device traffic, the

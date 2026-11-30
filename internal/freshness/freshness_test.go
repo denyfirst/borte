@@ -18,7 +18,11 @@ func TestPinsFromTheRepository(t *testing.T) {
 	}
 	found := map[string]Pin{}
 	for _, p := range pins {
-		if _, err := plainVersion(p.Version); err != nil {
+		check := plainVersion
+		if p.Source == GoModule && p.File == goModFile {
+			check = moduleVersion // untagged modules such as wgctrl pin pseudo-versions
+		}
+		if _, err := check(p.Version); err != nil {
 			t.Fatalf("%s: %v", p.Name, err)
 		}
 		found[p.Name] = p
@@ -104,6 +108,60 @@ func TestOlderComparesNumbersNotText(t *testing.T) {
 	}
 }
 
+func TestOlderOrdersPseudoVersions(t *testing.T) {
+	const (
+		dec24 = "0.0.0-20241231184526-a9ab2273dd10"
+		jan25 = "0.0.0-20250101000000-bbbbbbbbbbbb"
+		after = "1.2.4-0.20240101000000-abcdefabcdef" // a commit after v1.2.3
+	)
+	for _, c := range []struct {
+		a, b  string
+		older bool
+	}{
+		{dec24, jan25, true}, {jan25, dec24, false}, {dec24, dec24, false},
+		{dec24, "0.1.0", true}, {"0.1.0", dec24, false}, // a first tag is newer than any untagged commit
+		{after, "1.2.4", true}, {"1.2.4", after, false}, // the release comes after its pseudo-versions
+		{"1.2.3", after, true}, {after, "1.2.3", false}, // and the pseudo-version after the tag it follows
+	} {
+		if got := Older(c.a, c.b); got != c.older {
+			t.Errorf("Older(%s, %s) = %v", c.a, c.b, got)
+		}
+	}
+}
+
+func TestModuleVersionAcceptsOnlyPlainOrPseudoVersions(t *testing.T) {
+	for raw, want := range map[string]string{
+		"v0.59.0":                              "0.59.0",
+		"v0.0.0-20241231184526-a9ab2273dd10":   "0.0.0-20241231184526-a9ab2273dd10",
+		"v1.2.4-0.20240101000000-abcdefabcd":   "", // 10 hex digits: refused
+		"v1.2.4-0.20240101000000-abcdefabcdef": "1.2.4-0.20240101000000-abcdefabcdef",
+	} {
+		got, err := moduleVersion(raw)
+		if want == "" {
+			if err == nil {
+				t.Errorf("%q accepted as %q", raw, got)
+			}
+			continue
+		}
+		if err != nil || got != want {
+			t.Errorf("%q: %q, %v; want %q", raw, got, err, want)
+		}
+	}
+	for _, bad := range []string{
+		"v1.2.3-rc.1", "v1.2.3-pre.0.20240101000000-abcdefabcdef", "v0.0.0-2024123118452-a9ab2273dd10",
+		"v0.0.0-20241231184526-A9AB2273DD10", "v0.1.0-20241231184526-a9ab2273dd10", "v0.0.0-20241231184526-a9ab2273dd10+incompatible",
+		"v0.0.0-20241231184526-a9ab2273dd10\n| x |", "v0.0.0-20241231184526-a9ab2273dd1](https://e.example)",
+	} {
+		if got, err := moduleVersion(bad); err == nil {
+			t.Errorf("%q accepted as %q", bad, got)
+		}
+	}
+	// The toolchain and tool pins stay on tags.
+	if _, err := plainVersion("v0.0.0-20241231184526-a9ab2273dd10"); err == nil {
+		t.Fatal("plainVersion accepted a pseudo-version")
+	}
+}
+
 func TestPlainVersionRefusesEverythingElse(t *testing.T) {
 	for _, ok := range []string{"go1.27.4", "v0.59.0", "3.33.1", "1.6", "v26.13.1"} {
 		if _, err := plainVersion(ok); err != nil {
@@ -141,19 +199,22 @@ func fakeUpstream(t *testing.T, answers map[string]string) Upstream {
 func TestCheckAgainstAFakeUpstream(t *testing.T) {
 	u := fakeUpstream(t, map[string]string{
 		"/dl": `[{"version":"go1.28rc1","stable":false},{"version":"go1.26.12","stable":true},{"version":"go1.27.5","stable":true}]`,
-		"/proxy/github.com/!burnt!sushi/toml/@latest": `{"Version":"v1.6.0"}`,
-		"/proxy/honnef.co/go/tools/@latest":           `{"Version":"v0.9.0"}`,
+		"/proxy/github.com/!burnt!sushi/toml/@latest":      `{"Version":"v1.6.0"}`,
+		"/proxy/honnef.co/go/tools/@latest":                `{"Version":"v0.9.0"}`,
+		"/proxy/golang.zx2c4.com/wireguard/wgctrl/@latest": `{"Version":"v0.0.0-20260301000000-cccccccccccc"}`,
 	})
 	pins := []Pin{
 		{Name: "Go", Version: "1.27.4", Source: GoToolchain},
 		{Name: "toml", Version: "1.6.0", Source: GoModule, Key: "github.com/BurntSushi/toml"},
 		{Name: "staticcheck", Version: "0.8.2", Source: GoModule, Key: "honnef.co/go/tools"},
+		{Name: "wgctrl", Version: "0.0.0-20241231184526-a9ab2273dd10", Source: GoModule, Key: "golang.zx2c4.com/wireguard/wgctrl"},
 	}
 	want := map[string]struct {
 		newest string
 		behind bool
 	}{
 		"Go": {"1.27.5", true}, "toml": {"1.6.0", false}, "staticcheck": {"0.9.0", true},
+		"wgctrl": {"0.0.0-20260301000000-cccccccccccc", true},
 	}
 	for _, r := range Check(context.Background(), u, pins) {
 		if r.Err != nil {
