@@ -16,7 +16,9 @@ Prefer removing a feature to adding a step or an exposed surface.
   WireGuard and nftables, and it refuses anything outside the ceiling root
   wrote at install. Nothing reachable from the web may widen the ceiling.
 - Devices' private keys are never stored or shown twice. The server's private
-  key and preshared keys never reach the web process.
+  key never reaches the web process. A device's preshared key reaches it once,
+  inside that device's QR code with its private key, and no stored preshared
+  key can be read back.
 - No secret in any log, API answer, URL or error text. User text never
   reaches a configuration file or a command: WireGuard and nftables are
   programmed over netlink.

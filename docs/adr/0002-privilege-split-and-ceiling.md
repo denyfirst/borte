@@ -39,7 +39,10 @@ admin account cannot widen them.
 ## Consequences
 
 - A compromised `borted` can enrol devices and grant places, but only inside
-  the ceiling; it never sees the server's private key or any preshared key.
+  the ceiling; it never sees the server's private key, and it cannot read the
+  preshared key of any device already enrolled. It sees a new device's
+  preshared key once, as it sees that device's private key, to put both in
+  the QR code ([ADR 0003](0003-device-keys-and-enrolment.md)).
 - Widening the ceiling is a root operation on the server, by design. The page
   explains this when an admin asks for a place outside it.
 - The helper's API becomes the most important code in the product; each verb

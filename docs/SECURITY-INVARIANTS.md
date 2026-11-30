@@ -13,6 +13,9 @@ its tests.
 | The ceiling is read exactly as root wrote it: printable ASCII only, one canonical form, and errors that name the line without repeating it | `ceiling.Parse` | `TestParseCeilingRefusesMalformedInput`, `TestParseCeilingErrorsNeverRepeatTheLine`, `FuzzParseCeiling` |
 | A destination or request is inside the ceiling only if rules holding all of its network cover every port it names, for its protocol | `Ceiling.Allows`, `Ceiling.Covers` | `TestCeilingAllowsOnlyItsDestinations`, `TestCeilingCoversOnlyWhatRootWrote` |
 | The ceiling loads only from a regular file owned by root with mode 0640 or less, through no symlink, below directories only root can write | `ceiling.Load` | `TestCeilingFileModesRootMustHold`, `TestLoadCeilingRefusesFilesRootDoesNotHold` (Linux) |
+| Every message to and from `borte-netd` has one bounded form for its verb: no trailing byte, no field the verb does not take, only canonical addresses, networks and ports, and a truncated message never crashes the reader | `netwire.Encode`, `netwire.Decode`, `netwire.DecodeReply` | `TestRequestsRoundTripInOneCanonicalForm`, `TestDecodeRequestRefusesMalformedInput`, `TestEncodeRequestRefusesFieldsTheVerbDoesNotTake`, `FuzzDecodeRequest`, `FuzzDecodeReply` |
+| A reply carries a secret only where its verb needs one: a preshared key only in an accepted enrolment that asked for it; the proxy's question is answered only "yes, until" or "no", never "no such place" | `netwire.EncodeReply`, `netwire.DecodeReply` | `TestReplyCarriesOnlyWhatItsVerbNeeds`, `FuzzDecodeReply` |
+| The protocol gives every verb one socket, and the proxy's question socket only the read-only question | `Verb.Socket` | `TestOnlyTheQuestionBelongsToTheQuestionSocket` |
 
 ## Promised by the design
 
@@ -29,7 +32,7 @@ its tests.
 | `borte-proxy`'s UID can connect only to registered backends inside the ceiling | 1, 4 | Connections from that UID to other addresses, the gateway's own listeners and metadata addresses dropped |
 | `borte-netd`'s question socket accepts only `borte-proxy`'s UID and only the read-only question | 1, 4 | Other UIDs refused; any other verb on it refused |
 | No user text reaches a configuration file or command | 1, 2 | Names with control characters refused; no `wg-quick` or shell anywhere |
-| Devices' private keys are never stored, logged or shown twice | 2 | Database, log and answer scans after QR enrolment |
+| Devices' private keys and preshared keys are never stored by `borted`, logged or shown twice | 2 | Database, log and answer scans after QR enrolment |
 | No API answer carries a secret | 2 | Every response schema checked |
 | Every object is checked against its owner (no IDOR) | 2 | Each endpoint called with another person's object |
 | Only allow-listed fields are accepted (no mass assignment) | 2 | Requests with extra fields such as `admin` |
