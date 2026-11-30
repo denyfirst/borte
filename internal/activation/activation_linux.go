@@ -3,6 +3,7 @@
 package activation
 
 import (
+	"errors"
 	"net"
 	"os"
 
@@ -57,4 +58,32 @@ func isSeqpacketListener(fd int) bool {
 	listening, err3 := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_ACCEPTCONN)
 	return err1 == nil && err2 == nil && err3 == nil &&
 		domain == unix.AF_UNIX && kind == unix.SOCK_SEQPACKET && listening == 1
+}
+
+// ErrNotify is returned when NOTIFY_SOCKET names no Unix socket.
+var ErrNotify = errors.New("NOTIFY_SOCKET is not a Unix socket path")
+
+// Notify tells systemd the service is ready (Type=notify), then clears
+// NOTIFY_SOCKET so no child can speak for the service. Without the variable
+// (run by hand) it does nothing. Only a socket path or an abstract name is
+// taken.
+func Notify(state string) error {
+	path := os.Getenv("NOTIFY_SOCKET")
+	_ = os.Unsetenv("NOTIFY_SOCKET")
+	if path == "" {
+		return nil
+	}
+	if path[0] != '/' && path[0] != '@' || len(path) > 107 {
+		return ErrNotify
+	}
+	if path[0] == '@' {
+		path = "\x00" + path[1:]
+	}
+	conn, err := net.DialUnix("unixgram", nil, &net.UnixAddr{Name: path, Net: "unixgram"})
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	_, err = conn.Write([]byte(state))
+	return err
 }

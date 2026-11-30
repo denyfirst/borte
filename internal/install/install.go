@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/wgconf"
 )
 
 // Answers is what root decides at install.
@@ -31,6 +32,11 @@ type Answers struct {
 	BortedUID uint32         // from the system users Plan creates
 	ProxyUID  uint32         //
 	Binary    string         // where borte-netd is installed
+	Sysctl    string         // where sysctl is, to turn forwarding on once the firewall is in place
+	// ForwardOnlyTunnel is set when the host forwarded nothing before Borte:
+	// borte-netd then drops forwarding that does not involve the tunnel, so
+	// Borte turning forwarding on does not make the host a router.
+	ForwardOnlyTunnel bool
 }
 
 // File is one file to write.
@@ -47,7 +53,7 @@ const (
 	SysusersPath = "/etc/sysusers.d/borte.conf"
 	CeilingPath  = ceiling.Path
 	SettingsPath = "/etc/borte/install.json"
-	SysctlPath   = "/etc/sysctl.d/90-borte.conf"
+	NetdStateDir = "/var/lib/borte-netd"
 	ModulesPath  = "/etc/modules-load.d/borte.conf"
 	UnitDir      = "/etc/systemd/system"
 	MainSocket   = "/run/borte-netd/main.sock"
@@ -55,7 +61,7 @@ const (
 )
 
 // Units are the unit names, in the order systemctl enables them.
-var Units = []string{"borte-netd-main.socket", "borte-netd-question.socket", "borte-netd.service"}
+var Units = []string{"borte-netd-main.socket", "borte-netd-question.socket", "borte-netd.service", "borte-forwarding.service"}
 
 // ErrAnswers is returned for answers Plan refuses.
 var ErrAnswers = errors.New("install: an answer cannot be used")
@@ -82,8 +88,8 @@ func Gateway(block netip.Prefix) (pages, admin, places netip.Addr) {
 // Plan returns every file the installation writes, in writing order.
 func Plan(a Answers) ([]File, error) {
 	if a.Port < 1 || a.Port > 65535 || a.BortedUID == 0 || a.ProxyUID == 0 || a.BortedUID == a.ProxyUID ||
-		!a.Block.IsValid() || a.Block.Masked() != a.Block || a.Block.Bits() > a.Block.Addr().BitLen()-3 ||
-		!plainPath(a.Binary) || !plainEndpointHost(a.Endpoint) || len(a.Ceiling) == 0 {
+		!a.Block.IsValid() || a.Block.Masked() != a.Block || a.Block.Bits() > a.Block.Addr().BitLen()-3 || ceiling.Refused(a.Block) ||
+		!plainPath(a.Binary) || !plainPath(a.Sysctl) || !plainEndpointHost(a.Endpoint) || len(a.Ceiling) == 0 {
 		return nil, ErrAnswers
 	}
 	limit, err := ceilingText(a.Ceiling)
@@ -98,27 +104,68 @@ func Plan(a Answers) ([]File, error) {
 		return nil, fmt.Errorf("%w: the tunnel block is inside the ceiling", ErrAnswers)
 	}
 	pages, admin, places := Gateway(a.Block)
+	routes := allowedIPs(a.Block, a.Ceiling)
+	if len(routes) > wgconf.MaxAllowedIPs {
+		return nil, fmt.Errorf("%w: more networks than one device configuration routes (%d)", ErrAnswers, wgconf.MaxAllowedIPs)
+	}
 	settings, err := json.MarshalIndent(Settings{
 		Endpoint: a.Endpoint, Port: a.Port, Block: a.Block, Pages: pages, Admin: admin, Places: places,
-		AllowedIPs: allowedIPs(a.Block, a.Ceiling),
+		AllowedIPs: routes,
 	}, "", "  ")
 	if err != nil {
 		return nil, err
 	}
-	forward := "net.ipv4.ip_forward = 1\n"
-	if a.Block.Addr().Is6() {
-		forward = "net.ipv6.conf.all.forwarding = 1\n"
-	}
 	return []File{
-		{SysusersPath, "root", "root", 0o644, sysusers},
+		SysusersFile(),
 		{CeilingPath, "root", "borte-netd", 0o640, limit},
-		{SettingsPath, "root", "root", 0o644, string(settings) + "\n"},
-		{SysctlPath, "root", "root", 0o644, "# Borte forwards devices' packets to the networks in its ceiling.\n" + forward},
 		{ModulesPath, "root", "root", 0o644, "# Borte's tunnel.\nwireguard\n"},
 		{UnitDir + "/" + Units[0], "root", "root", 0o644, socketUnit("borted's socket", MainSocket, "main", "borted")},
 		{UnitDir + "/" + Units[1], "root", "root", 0o644, socketUnit("borte-proxy's socket", QuestionSock, "question", "borte-proxy")},
 		{UnitDir + "/" + Units[2], "root", "root", 0o644, serviceUnit(a, pages, admin, places)},
+		{UnitDir + "/" + Units[3], "root", "root", 0o644, forwardingUnit(a)},
+		// Last: the settings file marks a finished installation.
+		{SettingsPath, "root", "root", 0o644, string(settings) + "\n"},
 	}, nil
+}
+
+// forwardingUnit turns forwarding on at every boot only once borte-netd
+// is ready, so its firewall, and with ForwardOnlyTunnel its drop of every
+// other forwarded packet, is in place first. A sysctl.d file would turn it
+// on early in boot, before the firewall, for every interface. It runs as
+// root to write one setting and holds no capability.
+func forwardingUnit(a Answers) string {
+	setting := "net.ipv4.ip_forward=1"
+	if a.Block.Addr().Is6() {
+		setting = "net.ipv6.conf.all.forwarding=1"
+	}
+	return `[Unit]
+Description=Borte: forward devices' packets once borte-netd's firewall is in place
+Requires=borte-netd.service
+After=borte-netd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=` + a.Sysctl + ` -q -w ` + setting + `
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
+`
 }
 
 // sysusers creates Borte's three users: none has a shell, a password or a
@@ -188,7 +235,10 @@ func serviceUnit(a Answers, pages, admin, places netip.Addr) string {
 		"-pages", pages.String(), "-admin", admin.String(), "-places", places.String(),
 		"-borted-uid", strconv.FormatUint(uint64(a.BortedUID), 10),
 		"-proxy-uid", strconv.FormatUint(uint64(a.ProxyUID), 10),
-		"-state-dir", "/var/lib/borte-netd",
+		"-state-dir", NetdStateDir,
+	}
+	if a.ForwardOnlyTunnel {
+		args = append(args, "-forward-only-tunnel")
 	}
 	return `[Unit]
 Description=Borte network helper
@@ -197,7 +247,8 @@ After=network-online.target borte-netd-main.socket borte-netd-question.socket
 Wants=network-online.target
 
 [Service]
-Type=exec
+Type=notify
+NotifyAccess=main
 User=borte-netd
 Group=borte-netd
 ExecStart=` + strings.Join(args, " ") + `

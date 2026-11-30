@@ -67,17 +67,45 @@ Done in Phase 1:
   `CAP_NET_ADMIN` alone in a systemd sandbox, forwarding and the WireGuard
   module, every file with its owner and mode, and a random tunnel block
   clear of the host's networks. Nothing is written yet.
+- Root's command line, `borte` (`cmd/borte`, `internal/devices`):
+  - `borte install` creates the users, writes each file of the plan private to
+    root, then hands it to its owner and mode and renames it into place, and
+    starts `borte-netd`.
+  - `borte-netd` now tells systemd it is ready only once its firewall is in
+    the kernel (`Type=notify`). Forwarding is turned on by a unit ordered
+    after it, so it never runs ahead of the firewall at boot.
+  - On a host that forwarded nothing before, the firewall now drops all other
+    forwarded traffic. Turning forwarding on for devices no longer makes the
+    host a router between its other networks. Writing the installer found
+    this gap.
+  - `borte device add` draws a new device's QR code on the terminal only,
+    once and for two minutes. Ctrl+C removes the device again.
+  - `borte device add --public-key` enrols a device whose owner made the key,
+    without any secret moving. `borte device list` and `borte device revoke`
+    complete the set.
+  - `borte-netd` refuses root. The CLI therefore asks through a child that
+    holds `borted`'s UID alone and cannot be traced; the child never sees a
+    device's private key.
+  - The tunnel block is now also refused in ranges the ceiling refuses, such
+    as link-local.
+  - CI checks the installer's file writing and the relay as root. The whole
+    command, systemd and the sandbox included, is checked on a test VM.
 
-Next in Phase 1, in order:
+Next in Phase 1:
 
-1. The root CLI on a real Linux host: `borte install` applying the plan
-   (users, files, `systemctl`), `borte device add` with the QR code in the
-   terminal, `borte device revoke`. It needs systemd, so it is checked on a
-   test VM, not in CI; the sandbox options are confirmed there too.
-2. The network-namespace lab in CI that proves the Phase 1 exit with real
+1. The network-namespace lab in CI that proves the Phase 1 exit with real
    packets: only UDP on the public side, no device-to-device traffic, the
    ceiling holds, revocation within one second, a spoofed tunnel address
-   dropped.
+   dropped, and no forwarding outside the tunnel. The kernel-side mutations
+   run there.
+
+Open for Phase 2: devices enrolled by root's CLI are known to `borte-netd`
+alone. When `borted` arrives, it must learn of them, or root's CLI must ask
+it, so the admin pages and the kernel agree. Granting access, which the CLI
+does not offer, is the admin pages' job.
+
+Open for real-user testing: Docker's `FORWARD` policy is `DROP`, which would
+drop devices' traffic on a host that also runs Docker.
 
 ## Phase 0 — done 30 November 2026
 

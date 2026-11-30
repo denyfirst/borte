@@ -69,3 +69,35 @@ func TestActivationTakesOnlySeqpacketListeners(t *testing.T) {
 		}
 	}
 }
+
+func TestNotifyTellsSystemdOnceAndClearsTheVariable(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notify")
+	ln, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: path, Net: "unixgram"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	t.Setenv("NOTIFY_SOCKET", path)
+	if err := Notify("READY=1"); err != nil {
+		t.Fatal(err)
+	}
+	if os.Getenv("NOTIFY_SOCKET") != "" {
+		t.Fatal("NOTIFY_SOCKET is still set for children")
+	}
+	buf := make([]byte, 64)
+	n, err := ln.Read(buf)
+	if err != nil || string(buf[:n]) != "READY=1" {
+		t.Fatalf("systemd read %q (%v)", buf[:n], err)
+	}
+	// Run by hand there is nothing to tell.
+	if err := Notify("READY=1"); err != nil {
+		t.Fatalf("without NOTIFY_SOCKET: %v", err)
+	}
+	for _, bad := range []string{"relative/notify", "vsock:2:1234", "/" + string(make([]byte, 120))} {
+		t.Setenv("NOTIFY_SOCKET", bad)
+		if err := Notify("READY=1"); !errors.Is(err, ErrNotify) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

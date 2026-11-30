@@ -11,6 +11,7 @@
 //	             anything else from a device: drop
 //	             to a device: only replies (ct established, related)
 //	             a tunnel address arriving on another interface: drop
+//	             with ForwardOnlyTunnel, anything else forwarded: drop
 //	input:       to a tunnel address, or from one, on another interface: drop
 //	             from a device: DNS and the unlock page on the pages
 //	             address, 80 and 443 on the places address, 443 on the admin
@@ -40,6 +41,11 @@ type Config struct {
 	Admin     netip.Addr   // the admin page, for @admins only
 	Places    netip.Addr   // borte-proxy's web places
 	ProxyUID  uint32       // borte-proxy's UID, held by the output chain
+	// ForwardOnlyTunnel drops every forwarded packet that neither comes from
+	// nor goes to the tunnel. The installer sets it when the host forwarded
+	// nothing before Borte, so turning forwarding on for devices does not
+	// make the host a router between its other networks.
+	ForwardOnlyTunnel bool
 }
 
 // Names in the kernel.

@@ -1,0 +1,224 @@
+//go:build linux
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/netip"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/install"
+)
+
+// Where the installer looks for the programs it runs. Each must be root's
+// alone; no PATH from the caller is used.
+var programDirs = []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin"}
+
+func runInstall(c command, stdout io.Writer) error {
+	if _, err := os.Lstat(install.SettingsPath); err == nil {
+		return fmt.Errorf("this host already has Borte installed (%s)", install.SettingsPath)
+	}
+	if info, err := os.Stat("/run/systemd/system"); err != nil || !info.IsDir() {
+		return errors.New("systemd must be the init system: Borte needs it")
+	}
+	if err := install.RootOnly(c.netd); err != nil {
+		return fmt.Errorf("borte-netd at %s: %w. Install it with: install -m 0755 -o root -g root borte-netd /usr/local/bin/", c.netd, err)
+	}
+	if exe, err := os.Executable(); err != nil {
+		return err
+	} else if err := install.RootOnly(exe); err != nil {
+		return fmt.Errorf("borte itself: %w. Install it with: install -m 0755 -o root -g root borte /usr/local/bin/", err)
+	}
+	sysusers, err := program("systemd-sysusers")
+	if err != nil {
+		return err
+	}
+	systemctl, err := program("systemctl")
+	if err != nil {
+		return err
+	}
+	sysctl, err := program("sysctl")
+	if err != nil {
+		return err
+	}
+
+	// The tunnel block: clear of every network this host is on and of the
+	// ceiling, so no device address hides a real one.
+	hostNets, err := hostNetworks()
+	if err != nil {
+		return err
+	}
+	block := c.block
+	avoid := slices.Clone(hostNets)
+	for _, r := range c.allow {
+		avoid = append(avoid, r.Network)
+	}
+	if !block.IsValid() {
+		if block, err = install.RandomBlock(avoid); err != nil {
+			return err
+		}
+	} else if slices.ContainsFunc(hostNets, block.Overlaps) {
+		return fmt.Errorf("--block %s overlaps a network this host is on", block)
+	}
+
+	// Whether the host forwarded packets before Borte: if not, borte-netd
+	// keeps forwarding to the tunnel's own traffic.
+	forwarding := "/proc/sys/net/ipv4/ip_forward"
+	if block.Addr().Is6() {
+		forwarding = "/proc/sys/net/ipv6/conf/all/forwarding"
+	}
+	before, err := os.ReadFile(forwarding) // #nosec G304 -- one of two fixed kernel paths.
+	if err != nil {
+		return err
+	}
+	onlyTunnel := strings.TrimSpace(string(before)) == "0"
+
+	fmt.Fprintln(stdout, "Creating Borte's system users…")
+	ids := install.IDs{Users: map[string]uint32{"root": 0}, Groups: map[string]uint32{"root": 0}}
+	if err := install.Write("/", []install.File{install.SysusersFile()}, ids); err != nil {
+		return err
+	}
+	if err := run(sysusers, install.SysusersPath); err != nil {
+		return err
+	}
+	for _, name := range install.Users {
+		uid, _, err := lookupUser(name)
+		if err != nil {
+			return err
+		}
+		gid, err := lookupGroup(name)
+		if err != nil {
+			return err
+		}
+		ids.Users[name], ids.Groups[name] = uid, gid
+	}
+
+	files, err := install.Plan(install.Answers{
+		Endpoint: c.endpoint, Port: c.port, Ceiling: c.allow, Block: block,
+		BortedUID: ids.Users["borted"], ProxyUID: ids.Users["borte-proxy"],
+		Binary: c.netd, Sysctl: sysctl, ForwardOnlyTunnel: onlyTunnel,
+	})
+	if err != nil {
+		return err
+	}
+	// Everything but the settings, which mark a finished installation and
+	// are written only once borte-netd runs.
+	settings := files[len(files)-1]
+	if settings.Path != install.SettingsPath {
+		return errors.New("the plan does not end with its settings")
+	}
+	fmt.Fprintln(stdout, "Writing the ceiling and borte-netd's units…")
+	if err := install.Write("/", files[:len(files)-1], ids); err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, "Starting borte-netd…")
+	if err := run(systemctl, "daemon-reload"); err != nil {
+		return err
+	}
+	// The kernel's WireGuard module, from the file just written, as at every boot.
+	if err := run(systemctl, "restart", "systemd-modules-load.service"); err != nil {
+		return fmt.Errorf("loading the kernel's WireGuard module: %w", err)
+	}
+	// borte-netd is ready only once its firewall is in the kernel, and the
+	// forwarding unit is ordered after it.
+	if err := run(systemctl, append([]string{"enable", "--now"}, install.Units...)...); err != nil {
+		return fmt.Errorf("borte-netd did not start: %w\nSee why: journalctl -u borte-netd -b", err)
+	}
+	if err := install.Write("/", []install.File{settings}, ids); err != nil {
+		return err
+	}
+
+	pages, _, _ := install.Gateway(block)
+	fmt.Fprintf(stdout, "\nBorte is installed.\n\n")
+	fmt.Fprintf(stdout, "  Devices reach the gate at   %s, UDP port %d (open only this port to the internet)\n", c.endpoint, c.port)
+	fmt.Fprintf(stdout, "  Devices' addresses          %s (the gate is %s)\n", block, pages)
+	fmt.Fprintf(stdout, "  Devices may ever reach      ")
+	for i, r := range c.allow {
+		if i > 0 {
+			fmt.Fprintf(stdout, "\n                              ")
+		}
+		fmt.Fprintf(stdout, "%s %s %s", r.Network, r.Proto, portsText(r))
+	}
+	fmt.Fprintln(stdout)
+	if onlyTunnel {
+		fmt.Fprintln(stdout, "  This host forwarded nothing before, and still forwards nothing but the tunnel's traffic.")
+	}
+	fmt.Fprintf(stdout, "\nNext, enrol a device in front of you: borte device add\n")
+	return nil
+}
+
+func portsText(r ceiling.Rule) string {
+	ports := make([]string, len(r.Ports))
+	for i, p := range r.Ports {
+		ports[i] = p.String()
+	}
+	return strings.Join(ports, ",")
+}
+
+// program finds a system program in the fixed directories and checks that
+// only root can have written it.
+func program(name string) (string, error) {
+	for _, dir := range programDirs {
+		p := dir + "/" + name
+		if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err := install.RootOnly(p); err != nil {
+			continue // a link, such as /sbin on a merged /usr: the real one is found under /usr
+		}
+		return p, nil
+	}
+	return "", fmt.Errorf("%s was not found in %s", name, strings.Join(programDirs, ", "))
+}
+
+// run runs a system program with fixed arguments and an empty environment,
+// and on failure returns what it printed.
+func run(name string, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	var out bytes.Buffer
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- a root-owned system program found in fixed directories, with arguments from the plan.
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "SYSTEMD_PAGER=", "SYSTEMD_COLORS=0"}
+	cmd.Dir = "/"
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Run(); err != nil {
+		text := strings.TrimSpace(out.String())
+		if len(text) > 2000 {
+			text = text[:2000] + "…"
+		}
+		return fmt.Errorf("%s %s: %w\n%s", name, strings.Join(args, " "), err, text)
+	}
+	return nil
+}
+
+// hostNetworks returns every network an interface of this host is on.
+func hostNetworks() ([]netip.Prefix, error) {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil, err
+	}
+	var out []netip.Prefix
+	for _, a := range addrs {
+		n, ok := a.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		p, err := netip.ParsePrefix(n.String())
+		if err != nil {
+			continue
+		}
+		out = append(out, p.Masked())
+	}
+	return out, nil
+}

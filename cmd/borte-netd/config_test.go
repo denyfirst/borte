@@ -17,8 +17,12 @@ func TestNetdConfigTakesOnlyWhatRootMeant(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Interface != "wg0" || c.MTU != 1420 || c.SweepPeriod != 1 || c.StateDir != "/var/lib/borte-netd" ||
-		c.Block != netip.MustParsePrefix("10.77.0.0/24") || c.BortedUID != 981 || c.ProxyUID != 982 || c.ListenPort != 51820 {
+		c.Block != netip.MustParsePrefix("10.77.0.0/24") || c.BortedUID != 981 || c.ProxyUID != 982 || c.ListenPort != 51820 ||
+		c.ForwardOnlyTunnel {
 		t.Fatalf("parsed %+v", c)
+	}
+	if c, err := parseConfig(append(append([]string(nil), goodArgs...), "-forward-only-tunnel"), io.Discard); err != nil || !c.ForwardOnlyTunnel {
+		t.Fatalf("-forward-only-tunnel: %+v, %v", c, err)
 	}
 	replace := func(flag, value string) []string {
 		out := append([]string(nil), goodArgs...)

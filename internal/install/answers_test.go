@@ -1,0 +1,145 @@
+package install
+
+import (
+	"errors"
+	"io/fs"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/denyfirst/borte/internal/ceiling"
+)
+
+func TestParseAllowTakesOneCeilingLine(t *testing.T) {
+	r, err := ParseAllow("10.20.0.0/16 tcp 22,443,8000-8099")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Network != netip.MustParsePrefix("10.20.0.0/16") || r.Proto != ceiling.TCP || len(r.Ports) != 3 {
+		t.Fatalf("parsed %+v", r)
+	}
+	for name, line := range map[string]string{
+		"empty":                  "",
+		"a second rule":          "10.20.0.0/16 tcp 22\nallow 10.30.0.0/16 tcp 22",
+		"a carriage return":      "10.20.0.0/16 tcp 22\r",
+		"a comment":              "10.20.0.0/16 tcp 22 # ssh",
+		"host bits":              "10.20.0.1/16 tcp 22",
+		"loopback":               "127.0.0.0/8 tcp 22",
+		"a metadata endpoint":    "169.254.169.254/32 tcp 80",
+		"an unknown protocol":    "10.20.0.0/16 icmp 0",
+		"no ports":               "10.20.0.0/16 tcp",
+		"ports out of order":     "10.20.0.0/16 tcp 443,22",
+		"the word allow again":   "allow 10.20.0.0/16 tcp 22",
+		"a header in the middle": "borte-ceiling v1",
+	} {
+		if _, err := ParseAllow(line); !errors.Is(err, ErrAnswers) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestPlanRoutesAtMostOneConfigurationsNetworks(t *testing.T) {
+	a := answers()
+	a.Ceiling = nil
+	for i := range 63 { // with the block, 64 networks: the most one configuration takes
+		a.Ceiling = append(a.Ceiling, ceiling.Rule{Network: netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 20, byte(i), 0}), 24),
+			Proto: ceiling.TCP, Ports: []ceiling.PortRange{{First: 22, Last: 22}}})
+	}
+	files, err := Plan(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := DecodeSettings([]byte(file(t, files, SettingsPath).Content))
+	if err != nil || len(s.AllowedIPs) != 64 {
+		t.Fatalf("%d networks routed: %v", len(s.AllowedIPs), err)
+	}
+}
+
+func TestDecodeSettingsTakesOnlyWhatPlanWrites(t *testing.T) {
+	files, err := Plan(answers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := file(t, files, SettingsPath).Content
+	s, err := DecodeSettings([]byte(good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Endpoint != "gate.example.com" || s.Port != 51820 || s.Block != netip.MustParsePrefix("10.77.0.0/24") ||
+		!slices.Equal(s.AllowedIPs, []netip.Prefix{netip.MustParsePrefix("10.77.0.0/24"), netip.MustParsePrefix("10.20.0.0/16")}) {
+		t.Fatalf("decoded %+v", s)
+	}
+	for name, text := range map[string]string{
+		"an unknown field":       strings.Replace(good, `"port"`, `"postup": "id", "port"`, 1),
+		"a second object":        good + "{}",
+		"an endpoint with a cmd": strings.Replace(good, `"gate.example.com"`, `"gate.example.com\nPostUp = id"`, 1),
+		"port zero":              strings.Replace(good, `51820`, `0`, 1),
+		"a moved gateway":        strings.Replace(good, `"10.77.0.2"`, `"10.77.0.9"`, 1),
+		"routes not led by the block": strings.Replace(good, `"10.77.0.0/24",
+    "10.20.0.0/16"`, `"10.20.0.0/16",
+    "10.77.0.0/24"`, 1),
+		"a route of the other family": strings.Replace(good, `"10.20.0.0/16"`, `"fd20::/64"`, 1),
+		"a route with host bits":      strings.Replace(good, `"10.20.0.0/16"`, `"10.20.0.1/16"`, 1),
+		"a repeated route":            strings.Replace(good, `"10.20.0.0/16"`, `"10.77.0.0/24"`, 1),
+		"a block too small":           strings.ReplaceAll(good, `10.77.0.0/24`, `10.77.0.0/30`),
+		"too large":                   good + strings.Repeat(" ", MaxSettings),
+		"not JSON":                    "endpoint = gate.example.com\n",
+	} {
+		if _, err := DecodeSettings([]byte(text)); !errors.Is(err, ErrSettings) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestOnlyRootsDirectoriesAndPlainPathsAreWritten(t *testing.T) {
+	for name, c := range map[string]struct {
+		mode fs.FileMode
+		uid  uint32
+		ok   bool
+	}{
+		"root's 0755":        {fs.ModeDir | 0o755, 0, true},
+		"root's 0700":        {fs.ModeDir | 0o700, 0, true},
+		"group-writable":     {fs.ModeDir | 0o775, 0, false},
+		"world-writable":     {fs.ModeDir | 0o757, 0, false},
+		"sticky /tmp":        {fs.ModeDir | fs.ModeSticky | 0o777, 0, false},
+		"another owner":      {fs.ModeDir | 0o755, 1000, false},
+		"a link":             {fs.ModeSymlink | 0o777, 0, false},
+		"a file, not a dir":  {0o755, 0, false},
+		"a link to a dir":    {fs.ModeDir | fs.ModeSymlink | 0o755, 0, false},
+		"root's, read-only":  {fs.ModeDir | 0o555, 0, true},
+		"group-writable 070": {fs.ModeDir | 0o070, 0, false},
+	} {
+		if rootOnlyDir(c.mode, c.uid) != c.ok {
+			t.Errorf("%s: %v", name, !c.ok)
+		}
+	}
+	for name, c := range map[string]struct {
+		mode fs.FileMode
+		uid  uint32
+		ok   bool
+	}{
+		"root's 0755":    {0o755, 0, true},
+		"root's 0700":    {0o700, 0, true},
+		"group-writable": {0o775, 0, false},
+		"world-writable": {0o757, 0, false},
+		"another owner":  {0o755, 1000, false},
+		"setuid":         {fs.ModeSetuid | 0o755, 0, false},
+		"setgid":         {fs.ModeSetgid | 0o755, 0, false},
+		"a link":         {fs.ModeSymlink | 0o777, 0, false},
+		"a directory":    {fs.ModeDir | 0o755, 0, false},
+	} {
+		if rootOnlyFile(c.mode, c.uid) != c.ok {
+			t.Errorf("program %s: %v", name, !c.ok)
+		}
+	}
+	for p, ok := range map[string]bool{
+		"/etc/borte/ceiling": true, "/etc/systemd/system/borte-netd.service": true,
+		"/": false, "etc/borte/ceiling": false, "/etc/borte/": false, "/etc/../tmp/x": false, "/etc//borte": false,
+		"/etc/borte/ceiling\n": false, "/etc/borte/a b": false,
+	} {
+		if plainFilePath(p) != ok {
+			t.Errorf("%q: %v", p, !ok)
+		}
+	}
+}
