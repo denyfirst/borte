@@ -7,10 +7,12 @@ its tests.
 
 ## Held by code
 
-None yet. Phase 0 ships no product code.
-
 | Invariant | Enforcement | Evidence |
 |---|---|---|
+| The ceiling can never hold loopback, link-local, multicast, reserved or address-translation ranges, or a cloud platform's metadata endpoint | `ceiling.Parse` refuses the rule | `TestCeilingRefusesGatewayAndSpecialAddresses`, `FuzzParseCeiling` |
+| The ceiling is read exactly as root wrote it: printable ASCII only, one canonical form, and errors that name the line without repeating it | `ceiling.Parse` | `TestParseCeilingRefusesMalformedInput`, `TestParseCeilingErrorsNeverRepeatTheLine`, `FuzzParseCeiling` |
+| A destination or request is inside the ceiling only if rules holding all of its network cover every port it names, for its protocol | `Ceiling.Allows`, `Ceiling.Covers` | `TestCeilingAllowsOnlyItsDestinations`, `TestCeilingCoversOnlyWhatRootWrote` |
+| The ceiling loads only from a regular file owned by root with mode 0640 or less, through no symlink, below directories only root can write | `ceiling.Load` | `TestCeilingFileModesRootMustHold`, `TestLoadCeilingRefusesFilesRootDoesNotHold` (Linux) |
 
 ## Promised by the design
 
