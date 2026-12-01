@@ -57,10 +57,10 @@ jobs:
           # Development happens on Windows too.
           GOOS=windows go vet ./...
 
-      - name: Kernel tests, each package in a fresh network namespace
+      - name: Kernel tests and the namespace lab, each package in a fresh network namespace
         run: |
           set -euo pipefail
-          packages="$(grep -rlE '^func TestKernel' --include='*_test.go' internal | xargs -n1 dirname | sort -u)"
+          packages="$(grep -rlE '^func TestKernel' --include='*_test.go' cmd internal | xargs -n1 dirname | sort -u)"
           test -n "${packages}"
           for pkg in ${packages}; do
             name="$(basename "${pkg}")"
