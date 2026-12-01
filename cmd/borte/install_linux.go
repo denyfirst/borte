@@ -130,10 +130,21 @@ func runInstall(c command, stdout io.Writer) error {
 	if err := run(systemctl, "restart", "systemd-modules-load.service"); err != nil {
 		return fmt.Errorf("loading the kernel's WireGuard module: %w", err)
 	}
-	// borte-netd is ready only once its firewall is in the kernel, and the
-	// forwarding unit is ordered after it.
-	if err := run(systemctl, append([]string{"enable", "--now"}, install.Units...)...); err != nil {
-		return fmt.Errorf("borte-netd did not start: %w\nSee why: journalctl -u borte-netd -b", err)
+	// Enabled, then started apart: systemd 255's "enable --now" reports
+	// success even when a unit fails to start. borte-netd is ready only once
+	// its firewall is in the kernel, and the forwarding unit is ordered
+	// after it.
+	if err := run(systemctl, append([]string{"enable"}, install.Units...)...); err != nil {
+		return err
+	}
+	startErr := run(systemctl, append([]string{"start"}, install.Units...)...)
+	for _, unit := range install.Units {
+		if run(systemctl, "is-active", "--quiet", unit) != nil {
+			return fmt.Errorf("%s did not start. See why: journalctl -u %s -b", unit, strings.TrimSuffix(unit, ".service"))
+		}
+	}
+	if startErr != nil {
+		return startErr
 	}
 	if err := install.Write("/", []install.File{settings}, ids); err != nil {
 		return err

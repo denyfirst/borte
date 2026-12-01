@@ -33,7 +33,12 @@ func ParseAllow(line string) (ceiling.Rule, error) {
 	}
 	c, err := ceiling.Parse([]byte("borte-ceiling v1\nallow " + line + "\n"))
 	if err != nil {
-		return ceiling.Rule{}, fmt.Errorf("%w: %v", ErrAnswers, err)
+		// The ceiling names its line; root typed one rule, not a file.
+		reason := err.Error()
+		if _, after, found := strings.Cut(reason, "line 2: "); found {
+			reason = after
+		}
+		return ceiling.Rule{}, fmt.Errorf("%w: %s", ErrAnswers, reason)
 	}
 	if len(c.Rules()) != 1 {
 		return ceiling.Rule{}, fmt.Errorf("%w: a rule is one line", ErrAnswers)
@@ -82,3 +87,11 @@ func DecodeSettings(data []byte) (Settings, error) {
 	}
 	return s, nil
 }
+
+// PlainPath reports whether p can be written into a unit's command line as
+// it is: absolute, clean, of letters, digits and -._/ only.
+func PlainPath(p string) bool { return plainPath(p) }
+
+// PlainEndpoint reports whether h is a DNS name or a public IP literal, as
+// a device's configuration takes it.
+func PlainEndpoint(h string) bool { return plainEndpointHost(h) }

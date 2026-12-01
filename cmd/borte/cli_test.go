@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/base64"
 	"errors"
-	"io"
 	"net/netip"
 	"strings"
 	"testing"
@@ -11,7 +10,7 @@ import (
 
 func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
 	good := []string{"install", "--endpoint", "gate.example.com", "--allow", "10.20.0.0/16 tcp 22,443", "--allow", "10.20.0.0/16 udp 53"}
-	c, err := parse(good, io.Discard)
+	c, err := parse(good)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +19,7 @@ func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
 		t.Fatalf("parsed %+v", c)
 	}
 	with := func(extra ...string) []string { return append(append([]string(nil), good...), extra...) }
-	if c, err := parse(with("--block", "10.99.0.0/24", "--port", "443"), io.Discard); err != nil ||
+	if c, err := parse(with("--block", "10.99.0.0/24", "--port", "443")); err != nil ||
 		c.block != netip.MustParsePrefix("10.99.0.0/24") || c.port != 443 {
 		t.Fatalf("--block and --port: %+v, %v", c, err)
 	}
@@ -41,24 +40,24 @@ func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
 		"a stray argument":             with("now"),
 		"an unknown flag":              with("--ceiling", "/tmp/c"),
 	} {
-		if _, err := parse(args, io.Discard); !errors.Is(err, errUsage) {
+		if _, err := parse(args); !errors.Is(err, errUsage) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
 
 func TestDeviceCommandsTakeOnlyAnAddressOrAKey(t *testing.T) {
-	if c, err := parse([]string{"device", "add"}, io.Discard); err != nil || c.name != cmdAdd || c.remote {
+	if c, err := parse([]string{"device", "add"}); err != nil || c.name != cmdAdd || c.remote {
 		t.Fatalf("device add: %+v, %v", c, err)
 	}
 	key := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))
-	if c, err := parse([]string{"device", "add", "--public-key", key}, io.Discard); err != nil || !c.remote || c.publicKey[0] != 'k' {
+	if c, err := parse([]string{"device", "add", "--public-key", key}); err != nil || !c.remote || c.publicKey[0] != 'k' {
 		t.Fatalf("device add --public-key: %+v, %v", c, err)
 	}
-	if c, err := parse([]string{"device", "revoke", "10.77.0.4"}, io.Discard); err != nil || c.name != cmdRevoke || c.addr != netip.MustParseAddr("10.77.0.4") {
+	if c, err := parse([]string{"device", "revoke", "10.77.0.4"}); err != nil || c.name != cmdRevoke || c.addr != netip.MustParseAddr("10.77.0.4") {
 		t.Fatalf("device revoke: %+v, %v", c, err)
 	}
-	if c, err := parse([]string{"device", "list"}, io.Discard); err != nil || c.name != cmdList {
+	if c, err := parse([]string{"device", "list"}); err != nil || c.name != cmdList {
 		t.Fatalf("device list: %+v, %v", c, err)
 	}
 	for name, args := range map[string][]string{
@@ -77,13 +76,32 @@ func TestDeviceCommandsTakeOnlyAnAddressOrAKey(t *testing.T) {
 		"add with a stray argument":  {"device", "add", "phone"},
 		"the relay as a user's word": {"device", "relay-as-borted"},
 	} {
-		if _, err := parse(args, io.Discard); !errors.Is(err, errUsage) {
+		if _, err := parse(args); !errors.Is(err, errUsage) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// A refused key is not repeated: it could be a private key pasted by mistake.
-	_, err := parse([]string{"device", "add", "--public-key", key[:43] + "!"}, io.Discard)
+	_, err := parse([]string{"device", "add", "--public-key", key[:43] + "!"})
 	if err == nil || strings.Contains(err.Error(), key[:43]) {
 		t.Fatalf("the refusal repeats the key: %v", err)
+	}
+}
+
+// TestInstallSaysWhichAnswerIsWrong: a refusal names the flag to fix, not
+// an inner layer's wording.
+func TestInstallSaysWhichAnswerIsWrong(t *testing.T) {
+	base := []string{"install", "--endpoint", "gate.example.com", "--allow", "10.20.0.0/16 tcp 22"}
+	for flag, args := range map[string][]string{
+		"--endpoint": {"install", "--endpoint", "gate.example.com:51820", "--allow", "10.20.0.0/16 tcp 22"},
+		"--port":     append(append([]string(nil), base...), "--port", "0"),
+		"--netd":     append(append([]string(nil), base...), "--netd", "borte-netd"),
+		"--block":    append(append([]string(nil), base...), "--block", "10.99.0.1/24"),
+		"-allow":     {"install", "--endpoint", "gate.example.com", "--allow", "169.254.169.254/32 tcp 80"},
+	} {
+		_, err := parse(args)
+		if err == nil || !strings.Contains(err.Error(), flag) || strings.Contains(err.Error(), "line 2") ||
+			strings.Contains(err.Error(), "an answer cannot be used") {
+			t.Errorf("%s: %v", flag, err)
+		}
 	}
 }

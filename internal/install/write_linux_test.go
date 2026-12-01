@@ -128,7 +128,7 @@ func TestKernelRootOnlyTakesOnlyRootsPrograms(t *testing.T) {
 	}
 	for name, change := range map[string]func() error{
 		"group-writable":  func() error { return os.Chmod(prog, 0o775) },
-		"setuid":          func() error { return os.Chmod(prog, 0o4755) },
+		"setuid":          func() error { return os.Chmod(prog, fs.ModeSetuid|0o755) },
 		"another's owner": func() error { return os.Chown(prog, 4242, 0) },
 	} {
 		if err := change(); err != nil {

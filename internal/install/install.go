@@ -131,8 +131,9 @@ func Plan(a Answers) ([]File, error) {
 // forwardingUnit turns forwarding on at every boot only once borte-netd
 // is ready, so its firewall, and with ForwardOnlyTunnel its drop of every
 // other forwarded packet, is in place first. A sysctl.d file would turn it
-// on early in boot, before the firewall, for every interface. It runs as
-// root to write one setting and holds no capability.
+// on early in boot, before the firewall, for every interface. It runs as a
+// passing user of its own, not root, with CAP_NET_ADMIN alone: the kernel
+// takes the forwarding setting only from a holder of that capability.
 func forwardingUnit(a Answers) string {
 	setting := "net.ipv4.ip_forward=1"
 	if a.Block.Addr().Is6() {
@@ -147,7 +148,9 @@ After=borte-netd.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=` + a.Sysctl + ` -q -w ` + setting + `
-CapabilityBoundingSet=
+DynamicUser=yes
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -273,9 +276,16 @@ RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+RemoveIPC=yes
+PrivateIPC=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
 Restart=on-failure
 RestartSec=2
 

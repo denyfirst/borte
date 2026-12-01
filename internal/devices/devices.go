@@ -23,7 +23,7 @@ import (
 
 // ErrKey is returned for text that is not a WireGuard public key. It does
 // not repeat the text, which could be a private key pasted by mistake.
-var ErrKey = errors.New("devices: not a WireGuard public key (44 characters of base64)")
+var ErrKey = errors.New("not a WireGuard public key (44 characters of base64)")
 
 // ErrFull is returned when every address in the block is taken or held.
 var ErrFull = errors.New("devices: no address is free in the tunnel block")

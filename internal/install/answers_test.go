@@ -143,3 +143,10 @@ func TestOnlyRootsDirectoriesAndPlainPathsAreWritten(t *testing.T) {
 		}
 	}
 }
+
+func TestParseAllowNamesTheReasonNotTheLine(t *testing.T) {
+	_, err := ParseAllow("169.254.169.254/32 tcp 80")
+	if err == nil || strings.Contains(err.Error(), "line") || !strings.Contains(err.Error(), "metadata") {
+		t.Fatalf("%v", err)
+	}
+}

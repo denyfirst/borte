@@ -125,8 +125,9 @@ func TestKernelRelayConnectsAsItsOwnUserAndCannotBeRead(t *testing.T) {
 			return
 		}
 		s.uid = cred.Uid
-		// A process that is not dumpable has its /proc directory owned by root.
-		if info, err := os.Stat("/proc/" + strconv.Itoa(int(cred.Pid))); err == nil {
+		// The kernel hands a process's /proc files, though not the directory
+		// itself, to root when the process is not dumpable.
+		if info, err := os.Stat("/proc/" + strconv.Itoa(int(cred.Pid)) + "/environ"); err == nil {
 			s.procOwner = info.Sys().(*syscall.Stat_t).Uid
 		} else {
 			s.err = err
@@ -150,7 +151,7 @@ func TestKernelRelayConnectsAsItsOwnUserAndCannotBeRead(t *testing.T) {
 		t.Fatalf("the relay connected as UID %d, want its own %d", s.uid, nobody)
 	}
 	if s.procOwner != 0 {
-		t.Fatalf("the relay's /proc entry belongs to UID %d: it is dumpable, so its own UID could read it", s.procOwner)
+		t.Fatalf("the relay's /proc files belong to UID %d: it is dumpable, so its own UID could read it", s.procOwner)
 	}
 	if !bytes.Equal(s.msg, msg) || !bytes.Equal(out, reply) {
 		t.Fatalf("the relay changed what it carried: sent %x, returned %x", s.msg, out)

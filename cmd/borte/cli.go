@@ -61,15 +61,15 @@ var errUsage = errors.New("usage")
 
 // parse reads the command line. Everything is checked here, before
 // anything on the host is touched.
-func parse(args []string, stderr io.Writer) (command, error) {
+func parse(args []string) (command, error) {
 	if len(args) == 0 {
 		return command{}, errUsage
 	}
 	switch {
 	case args[0] == "install":
-		return parseInstall(args[1:], stderr)
+		return parseInstall(args[1:])
 	case args[0] == "device" && len(args) > 1 && args[1] == "add":
-		return parseAdd(args[2:], stderr)
+		return parseAdd(args[2:])
 	case args[0] == "device" && len(args) == 3 && args[1] == "revoke":
 		a, err := netip.ParseAddr(args[2])
 		if err != nil || a.Zone() != "" || a.Is4In6() {
@@ -82,17 +82,17 @@ func parse(args []string, stderr io.Writer) (command, error) {
 	return command{}, errUsage
 }
 
-func parseInstall(args []string, stderr io.Writer) (command, error) {
+func parseInstall(args []string) (command, error) {
 	c := command{name: cmdInstall}
 	fs := flag.NewFlagSet("borte install", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs.SetOutput(io.Discard) // the usage text above is ours
 	var block string
 	fs.StringVar(&c.endpoint, "endpoint", "", "the name or address devices reach the gate at")
 	fs.IntVar(&c.port, "port", 51820, "the one UDP port the internet sees")
 	fs.Func("allow", `a network and ports devices may ever reach: "10.20.0.0/16 tcp 22,443" (repeat for more)`, func(v string) error {
 		r, err := install.ParseAllow(v)
 		if err != nil {
-			return err
+			return errors.New(strings.TrimPrefix(err.Error(), install.ErrAnswers.Error()+": "))
 		}
 		c.allow = append(c.allow, r)
 		return nil
@@ -100,7 +100,7 @@ func parseInstall(args []string, stderr io.Writer) (command, error) {
 	fs.StringVar(&block, "block", "", "devices' addresses, a /24 or larger (default: a random free /24)")
 	fs.StringVar(&c.netd, "netd", "/usr/local/bin/borte-netd", "where borte-netd is installed")
 	if err := fs.Parse(args); err != nil {
-		return command{}, errUsage
+		return command{}, flagError(err)
 	}
 	if fs.NArg() != 0 {
 		return command{}, fmt.Errorf("%w: unexpected argument %q", errUsage, fs.Arg(0))
@@ -110,6 +110,15 @@ func parseInstall(args []string, stderr io.Writer) (command, error) {
 	}
 	if len(c.allow) == 0 {
 		return command{}, fmt.Errorf("%w: at least one --allow is needed: what devices may reach", errUsage)
+	}
+	if !install.PlainEndpoint(c.endpoint) {
+		return command{}, fmt.Errorf("%w: --endpoint must be a DNS name or a public IP address, without a port", errUsage)
+	}
+	if c.port < 1 || c.port > 65535 {
+		return command{}, fmt.Errorf("%w: --port must be 1 to 65535", errUsage)
+	}
+	if !install.PlainPath(c.netd) {
+		return command{}, fmt.Errorf("%w: --netd must be an absolute path of letters, digits and -._/", errUsage)
 	}
 	if block != "" {
 		p, err := netip.ParsePrefix(block)
@@ -139,14 +148,14 @@ func parseInstall(args []string, stderr io.Writer) (command, error) {
 	return c, nil
 }
 
-func parseAdd(args []string, stderr io.Writer) (command, error) {
+func parseAdd(args []string) (command, error) {
 	c := command{name: cmdAdd}
 	fs := flag.NewFlagSet("borte device add", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs.SetOutput(io.Discard) // the usage text above is ours
 	var key string
 	fs.StringVar(&key, "public-key", "", "the device's public key, from its WireGuard app")
 	if err := fs.Parse(args); err != nil {
-		return command{}, errUsage
+		return command{}, flagError(err)
 	}
 	if fs.NArg() != 0 {
 		return command{}, fmt.Errorf("%w: unexpected argument", errUsage)
@@ -159,4 +168,13 @@ func parseAdd(args []string, stderr io.Writer) (command, error) {
 		c.publicKey, c.remote = k, true
 	}
 	return c, nil
+}
+
+// flagError turns the flag package's error into one line for the person:
+// -h asks only for the usage text.
+func flagError(err error) error {
+	if errors.Is(err, flag.ErrHelp) {
+		return errUsage
+	}
+	return fmt.Errorf("%w: %v", errUsage, err)
 }

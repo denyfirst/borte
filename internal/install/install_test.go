@@ -122,12 +122,12 @@ func TestForwardingTurnsOnOnlyAfterBorteNetd(t *testing.T) {
 			want = "ExecStart=/usr/sbin/sysctl -q -w net.ipv6.conf.all.forwarding=1"
 		}
 		for _, line := range []string{"Requires=borte-netd.service", "After=borte-netd.service", "Type=oneshot", want,
-			"CapabilityBoundingSet=", "NoNewPrivileges=yes", "ProtectSystem=strict", "WantedBy=multi-user.target"} {
+			"DynamicUser=yes", "AmbientCapabilities=CAP_NET_ADMIN", "CapabilityBoundingSet=CAP_NET_ADMIN", "NoNewPrivileges=yes", "ProtectSystem=strict", "WantedBy=multi-user.target"} {
 			if !strings.Contains(u, "\n"+line+"\n") {
 				t.Errorf("%s: the forwarding unit lacks %q", block, line)
 			}
 		}
-		if strings.Contains(u, "ProtectKernelTunables") || strings.Count(u, "ExecStart") != 1 || strings.Contains(u, "CAP_") {
+		if strings.Contains(u, "ProtectKernelTunables") || strings.Count(u, "ExecStart") != 1 || strings.Count(u, "CAP_") != 2 || strings.Contains(u, "User=root") {
 			t.Errorf("%s: the forwarding unit:\n%s", block, u)
 		}
 		if !strings.Contains(file(t, files, UnitDir+"/borte-netd.service").Content, "\nType=notify\n") {
@@ -148,14 +148,15 @@ func TestBorteNetdRunsWithOneCapabilityInASandbox(t *testing.T) {
 		"StateDirectory=borte-netd", "StateDirectoryMode=0700", "UMask=0077",
 		"ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes",
 		"ProtectKernelModules=yes", "RestrictSUIDSGID=yes", "MemoryDenyWriteExecute=yes",
-		"RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6", "SystemCallFilter=@system-service",
+		"RestrictAddressFamilies=AF_UNIX AF_NETLINK", "IPAddressDeny=any", "SystemCallFilter=@system-service", "SystemCallFilter=~@privileged @resources",
+		"ProtectProc=invisible", "ProcSubset=pid", "PrivateIPC=yes",
 		"ExecStart=/usr/local/bin/borte-netd -port 51820 -block 10.77.0.0/24 -pages 10.77.0.1 -admin 10.77.0.2 -places 10.77.0.3 -borted-uid 981 -proxy-uid 982 -state-dir /var/lib/borte-netd",
 	} {
 		if !strings.Contains(u, "\n"+line+"\n") {
 			t.Errorf("the service lacks %q", line)
 		}
 	}
-	for _, never := range []string{"User=root", "CAP_SYS_ADMIN", "CAP_DAC_OVERRIDE", "PermissionsStartOnly", "ExecStartPre", "-ceiling"} {
+	for _, never := range []string{"User=root", "CAP_SYS_ADMIN", "CAP_DAC_OVERRIDE", "PermissionsStartOnly", "ExecStartPre", "-ceiling", "AF_INET"} {
 		if strings.Contains(u, never) {
 			t.Errorf("the service holds %q", never)
 		}

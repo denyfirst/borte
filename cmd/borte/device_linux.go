@@ -163,7 +163,10 @@ func runAdd(c command, stdout io.Writer) error {
 		}
 		return nil
 	case waitTimedOut:
-		fmt.Fprintf(stdout, "The code was taken off the screen after %d minutes. If the device did not scan it, remove it: borte device revoke %s\n", int(showFor/time.Minute), addr)
+		fmt.Fprintf(stdout, "The code was taken off the screen after %d minutes. Device %s stays enrolled; "+
+			"it reaches nothing behind the gate until it is given access.\nIf the device did not scan the code, remove it: borte device revoke %s\n",
+			int(showFor/time.Minute), addr, addr)
+		return nil
 	default:
 		fmt.Fprintf(stdout, "Device %s is enrolled.\n", addr)
 	}

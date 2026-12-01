@@ -88,8 +88,29 @@ Done in Phase 1:
     device's private key.
   - The tunnel block is now also refused in ranges the ceiling refuses, such
     as link-local.
-  - CI checks the installer's file writing and the relay as root. The whole
-    command, systemd and the sandbox included, is checked on a test VM.
+  - CI checks the installer's file writing and the relay as root.
+  - Run on a test VM (Ubuntu 24.04.5, systemd 255, kernel 6.8):
+    - The install took under two seconds.
+    - Each refusal said which answer to fix.
+    - A failing `borte-netd` was reported, and no settings were written, so
+      the install can be run again.
+    - A QR code was read back by an independent decoder (zbar), and a device
+      in its own network namespace completed a handshake with the preshared
+      key. A device enrolled by its public key connected too. Ctrl+C removed
+      a device, and the two-minute limit cleared the screen.
+    - After revocation the device got no new handshake, and its address was
+      held for a day.
+    - After a reboot, forwarding stayed off until `borte-netd`'s firewall was
+      in place (57 ms later), and the device reconnected.
+  - The VM run found two faults, now fixed:
+    - The kernel takes the forwarding setting only from a holder of
+      `CAP_NET_ADMIN`, so the forwarding unit now runs as a passing user
+      with that one capability.
+    - systemd 255's `enable --now` reports success even when a unit fails,
+      so the installer now starts the units apart and checks each one.
+  - `borte-netd`'s sandbox was tightened on the VM: no internet sockets, no
+    privileged or resource system calls, `/proc` limited to itself. The
+    `systemd-analyze security` exposure went from 2.0 to 1.1.
 
 Next in Phase 1:
 
