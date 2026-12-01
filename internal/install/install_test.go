@@ -26,6 +26,7 @@ func answers() Answers {
 		BortedUID: 981,
 		ProxyUID:  982,
 		Binary:    "/usr/local/bin/borte-netd",
+		Sysctl:    "/usr/sbin/sysctl",
 	}
 }
 
@@ -50,7 +51,7 @@ func TestPlanWritesExactlyTheseFiles(t *testing.T) {
 		SysusersPath:                            {"root", "root", 0o644},
 		CeilingPath:                             {"root", "borte-netd", 0o640}, // the web process can neither read nor write it
 		SettingsPath:                            {"root", "root", 0o644},
-		SysctlPath:                              {"root", "root", 0o644},
+		UnitDir + "/borte-forwarding.service":   {"root", "root", 0o644},
 		ModulesPath:                             {"root", "root", 0o644},
 		UnitDir + "/borte-netd-main.socket":     {"root", "root", 0o644},
 		UnitDir + "/borte-netd-question.socket": {"root", "root", 0o644},
@@ -92,8 +93,46 @@ func TestPlanWritesExactlyTheseFiles(t *testing.T) {
 			t.Errorf("%s:\n%s", path, u)
 		}
 	}
-	if !strings.Contains(file(t, files, SysctlPath).Content, "net.ipv4.ip_forward = 1\n") {
-		t.Error("forwarding is not turned on")
+	// The users come first, so the rest can name them; the settings come
+	// last, as the mark of a finished installation.
+	if files[0].Path != SysusersPath || files[len(files)-1].Path != SettingsPath {
+		t.Fatalf("written in the wrong order: first %s, last %s", files[0].Path, files[len(files)-1].Path)
+	}
+	for _, f := range files {
+		if strings.HasPrefix(f.Path, "/etc/sysctl") {
+			t.Fatalf("%s would turn forwarding on early in boot, before the firewall", f.Path)
+		}
+	}
+}
+
+// TestForwardingTurnsOnOnlyAfterBorteNetd: forwarding is turned on by a
+// unit ordered after borte-netd, which is ready only once its firewall is
+// in the kernel, and that unit holds no capability.
+func TestForwardingTurnsOnOnlyAfterBorteNetd(t *testing.T) {
+	for _, block := range []string{"10.77.0.0/24", "fd77:1::/64"} {
+		a := answers()
+		a.Block = netip.MustParsePrefix(block)
+		files, err := Plan(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u := file(t, files, UnitDir+"/borte-forwarding.service").Content
+		want := "ExecStart=/usr/sbin/sysctl -q -w net.ipv4.ip_forward=1"
+		if a.Block.Addr().Is6() {
+			want = "ExecStart=/usr/sbin/sysctl -q -w net.ipv6.conf.all.forwarding=1"
+		}
+		for _, line := range []string{"Requires=borte-netd.service", "After=borte-netd.service", "Type=oneshot", want,
+			"DynamicUser=yes", "AmbientCapabilities=CAP_NET_ADMIN", "CapabilityBoundingSet=CAP_NET_ADMIN", "NoNewPrivileges=yes", "ProtectSystem=strict", "WantedBy=multi-user.target"} {
+			if !strings.Contains(u, "\n"+line+"\n") {
+				t.Errorf("%s: the forwarding unit lacks %q", block, line)
+			}
+		}
+		if strings.Contains(u, "ProtectKernelTunables") || strings.Count(u, "ExecStart") != 1 || strings.Count(u, "CAP_") != 2 || strings.Contains(u, "User=root") {
+			t.Errorf("%s: the forwarding unit:\n%s", block, u)
+		}
+		if !strings.Contains(file(t, files, UnitDir+"/borte-netd.service").Content, "\nType=notify\n") {
+			t.Error("borte-netd does not tell systemd when its firewall is in place")
+		}
 	}
 }
 
@@ -109,20 +148,27 @@ func TestBorteNetdRunsWithOneCapabilityInASandbox(t *testing.T) {
 		"StateDirectory=borte-netd", "StateDirectoryMode=0700", "UMask=0077",
 		"ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes",
 		"ProtectKernelModules=yes", "RestrictSUIDSGID=yes", "MemoryDenyWriteExecute=yes",
-		"RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6", "SystemCallFilter=@system-service",
+		"RestrictAddressFamilies=AF_UNIX AF_NETLINK", "IPAddressDeny=any", "SystemCallFilter=@system-service", "SystemCallFilter=~@privileged @resources",
+		"ProtectProc=invisible", "ProcSubset=pid", "PrivateIPC=yes",
 		"ExecStart=/usr/local/bin/borte-netd -port 51820 -block 10.77.0.0/24 -pages 10.77.0.1 -admin 10.77.0.2 -places 10.77.0.3 -borted-uid 981 -proxy-uid 982 -state-dir /var/lib/borte-netd",
 	} {
 		if !strings.Contains(u, "\n"+line+"\n") {
 			t.Errorf("the service lacks %q", line)
 		}
 	}
-	for _, never := range []string{"User=root", "CAP_SYS_ADMIN", "CAP_DAC_OVERRIDE", "PermissionsStartOnly", "ExecStartPre", "-ceiling"} {
+	for _, never := range []string{"User=root", "CAP_SYS_ADMIN", "CAP_DAC_OVERRIDE", "PermissionsStartOnly", "ExecStartPre", "-ceiling", "AF_INET"} {
 		if strings.Contains(u, never) {
 			t.Errorf("the service holds %q", never)
 		}
 	}
-	if strings.Count(u, "ExecStart=") != 1 || strings.Count(u, "CAP_") != 2 {
+	if strings.Count(u, "ExecStart=") != 1 || strings.Count(u, "CAP_") != 2 || strings.Contains(u, "forward-only-tunnel") {
 		t.Fatal("the service has more than one command or capability")
+	}
+	a := answers()
+	a.ForwardOnlyTunnel = true
+	if files, err := Plan(a); err != nil || !strings.Contains(file(t, files, UnitDir+"/borte-netd.service").Content,
+		" -state-dir /var/lib/borte-netd -forward-only-tunnel\n") {
+		t.Fatalf("a host that forwarded nothing does not keep borte-netd to the tunnel's traffic: %v", err)
 	}
 	if !strings.Contains(file(t, files, SysusersPath).Content, "/usr/sbin/nologin") || strings.Contains(file(t, files, SysusersPath).Content, "/bin/sh") {
 		t.Fatal("a Borte user could log in")
@@ -131,7 +177,18 @@ func TestBorteNetdRunsWithOneCapabilityInASandbox(t *testing.T) {
 
 func TestPlanRefusesAnswersThatCouldMisdirect(t *testing.T) {
 	for name, mutate := range map[string]func(*Answers){
-		"port zero":                func(a *Answers) { a.Port = 0 },
+		"port zero":             func(a *Answers) { a.Port = 0 },
+		"a block on link-local": func(a *Answers) { a.Block = netip.MustParsePrefix("169.254.169.0/24") },
+		"a block on loopback":   func(a *Answers) { a.Block = netip.MustParsePrefix("127.0.0.0/24") },
+		"a relative sysctl":     func(a *Answers) { a.Sysctl = "sysctl" },
+		"a sysctl with a space": func(a *Answers) { a.Sysctl = "/usr/sbin/sysctl -w kernel.x=1" },
+		"more networks than a configuration routes": func(a *Answers) {
+			a.Ceiling = nil
+			for i := range 64 {
+				a.Ceiling = append(a.Ceiling, ceiling.Rule{Network: netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 20, byte(i), 0}), 24),
+					Proto: ceiling.TCP, Ports: []ceiling.PortRange{{First: 22, Last: 22}}})
+			}
+		},
 		"port too big":             func(a *Answers) { a.Port = 65536 },
 		"borted as root":           func(a *Answers) { a.BortedUID = 0 },
 		"one UID for both":         func(a *Answers) { a.ProxyUID = a.BortedUID },

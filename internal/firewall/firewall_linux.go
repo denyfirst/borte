@@ -120,6 +120,9 @@ func (f *Firewall) install() error {
 	rule(fwd, iif(wg, true), v(drop))
 	rule(fwd, oif(wg, true), ctState(expr.CtStateBitESTABLISHED|expr.CtStateBitRELATED), v(accept))
 	rule(fwd, oif(wg, true), v(drop))
+	if f.cfg.ForwardOnlyTunnel {
+		rule(fwd, f.family(), v(drop)) // neither from nor to the tunnel: the host routed none of it before Borte
+	}
 
 	in := chain("input", nftables.ChainHookInput, nftables.ChainPriorityRef(-10), nftables.ChainTypeFilter)
 	rule(in, iif(wg, false), f.family(), f.inBlock(false), v(drop)) // the tunnel's listeners only through wg0

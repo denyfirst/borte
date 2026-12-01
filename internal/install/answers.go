@@ -1,0 +1,97 @@
+package install
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/wgconf"
+)
+
+// Users are Borte's system users, created from the sysusers file before
+// anything else is written: borte-netd, borted and borte-proxy.
+var Users = []string{"borte-netd", "borted", "borte-proxy"}
+
+// SysusersFile is the plan's first file, which has to be in place, and its
+// users created, before the rest of the plan can name their UIDs.
+func SysusersFile() File {
+	return File{SysusersPath, "root", "root", 0o644, sysusers}
+}
+
+// ParseAllow reads one ceiling rule as root types it at install:
+// "<network> <tcp|udp> <ports>", the ceiling file's line without "allow".
+// It goes through the ceiling's own reader, so it is held to exactly what
+// the file will be.
+func ParseAllow(line string) (ceiling.Rule, error) {
+	if strings.ContainsAny(line, "\r\n#") {
+		return ceiling.Rule{}, fmt.Errorf("%w: a rule is one line", ErrAnswers)
+	}
+	c, err := ceiling.Parse([]byte("borte-ceiling v1\nallow " + line + "\n"))
+	if err != nil {
+		// The ceiling names its line; root typed one rule, not a file.
+		reason := err.Error()
+		if _, after, found := strings.Cut(reason, "line 2: "); found {
+			reason = after
+		}
+		return ceiling.Rule{}, fmt.Errorf("%w: %s", ErrAnswers, reason)
+	}
+	if len(c.Rules()) != 1 {
+		return ceiling.Rule{}, fmt.Errorf("%w: a rule is one line", ErrAnswers)
+	}
+	return c.Rules()[0], nil
+}
+
+// MaxSettings bounds the settings file.
+const MaxSettings = 64 << 10
+
+// ErrSettings is returned for a settings file DecodeSettings refuses.
+var ErrSettings = errors.New("install: the settings file is damaged")
+
+// DecodeSettings reads the settings the installer wrote and accepts only
+// what Plan could have written: the CLI builds devices' configurations from
+// them.
+func DecodeSettings(data []byte) (Settings, error) {
+	if len(data) > MaxSettings {
+		return Settings{}, ErrSettings
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var s Settings
+	if err := dec.Decode(&s); err != nil {
+		return Settings{}, ErrSettings
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return Settings{}, ErrSettings
+	}
+	b := s.Block
+	if !plainEndpointHost(s.Endpoint) || s.Port < 1 || s.Port > 65535 ||
+		!b.IsValid() || b.Masked() != b || b.Addr().Is4In6() || b.Bits() > b.Addr().BitLen()-3 {
+		return Settings{}, ErrSettings
+	}
+	if pages, admin, places := Gateway(b); s.Pages != pages || s.Admin != admin || s.Places != places {
+		return Settings{}, ErrSettings
+	}
+	if len(s.AllowedIPs) == 0 || len(s.AllowedIPs) > wgconf.MaxAllowedIPs || s.AllowedIPs[0] != b {
+		return Settings{}, ErrSettings
+	}
+	for i, p := range s.AllowedIPs {
+		if !p.IsValid() || p.Masked() != p || p.Addr().Is4() != b.Addr().Is4() || p.Addr().Zone() != "" ||
+			slices.Contains(s.AllowedIPs[:i], p) {
+			return Settings{}, ErrSettings
+		}
+	}
+	return s, nil
+}
+
+// PlainPath reports whether p can be written into a unit's command line as
+// it is: absolute, clean, of letters, digits and -._/ only.
+func PlainPath(p string) bool { return plainPath(p) }
+
+// PlainEndpoint reports whether h is a DNS name or a public IP literal, as
+// a device's configuration takes it.
+func PlainEndpoint(h string) bool { return plainEndpointHost(h) }

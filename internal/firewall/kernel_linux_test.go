@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/nftables"
+	"github.com/google/nftables/expr"
+	"golang.org/x/sys/unix"
 
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/netd"
@@ -178,5 +180,53 @@ func TestKernelRefusesAGrantOfTheOtherFamily(t *testing.T) {
 	}
 	if len(elements(t, f, setGrants)) != 0 {
 		t.Fatal("a refused batch left an element behind")
+	}
+}
+
+// TestKernelForwardsOnlyTunnelTrafficWhenAsked reads the forward chain back:
+// with ForwardOnlyTunnel its last rule drops whatever of the tunnel's
+// family neither came from nor goes to wg0; without it, that traffic is
+// left to the host's own firewall. The packets themselves are the lab's.
+func TestKernelForwardsOnlyTunnelTrafficWhenAsked(t *testing.T) {
+	kernel(t)
+	last := func(cfg Config) (int, []expr.Any) {
+		t.Helper()
+		f, err := New(cfg, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		rules, err := f.conn.GetRules(f.table, &nftables.Chain{Name: "forward", Table: f.table})
+		if err != nil || len(rules) == 0 {
+			t.Fatalf("forward chain: %d rules, %v", len(rules), err)
+		}
+		return len(rules), rules[len(rules)-1].Exprs
+	}
+	open, openLast := last(good)
+	only := good
+	only.ForwardOnlyTunnel = true
+	closed, closedLast := last(only)
+	listing(t)
+	if closed != open+1 {
+		t.Fatalf("forward chain: %d rules with ForwardOnlyTunnel, %d without", closed, open)
+	}
+	names := func(exprs []expr.Any) (iface bool, family []byte, verdict expr.VerdictKind) {
+		for _, e := range exprs {
+			switch e := e.(type) {
+			case *expr.Meta:
+				iface = iface || e.Key == expr.MetaKeyIIFNAME || e.Key == expr.MetaKeyOIFNAME
+			case *expr.Cmp:
+				family = e.Data
+			case *expr.Verdict:
+				verdict = e.Kind
+			}
+		}
+		return
+	}
+	if iface, family, verdict := names(closedLast); iface || !slices.Equal(family, []byte{unix.NFPROTO_IPV4}) || verdict != expr.VerdictDrop {
+		t.Fatalf("the last rule is not a drop of every other IPv4 packet: %#v", closedLast)
+	}
+	if iface, _, _ := names(openLast); !iface {
+		t.Fatal("without ForwardOnlyTunnel the chain still ends in a drop of everything")
 	}
 }

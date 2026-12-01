@@ -24,6 +24,9 @@ type config struct {
 	BortedUID   uint32
 	ProxyUID    uint32
 	SweepPeriod int // seconds
+	// ForwardOnlyTunnel: the host forwarded nothing before Borte, so the
+	// firewall drops forwarding that does not involve the tunnel.
+	ForwardOnlyTunnel bool
 }
 
 var errUsage = errors.New("usage")
@@ -47,6 +50,7 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&borted, "borted-uid", "", "borted's UID, the only peer of the main socket")
 	fs.StringVar(&proxy, "proxy-uid", "", "borte-proxy's UID, the only peer of the question socket")
 	fs.IntVar(&c.SweepPeriod, "sweep", 1, "seconds between sweeps of what has expired")
+	fs.BoolVar(&c.ForwardOnlyTunnel, "forward-only-tunnel", false, "drop forwarded packets that neither come from nor go to the tunnel")
 	if err := fs.Parse(args); err != nil {
 		return config{}, errUsage
 	}

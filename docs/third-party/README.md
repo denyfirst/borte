@@ -12,7 +12,7 @@ and `govulncheck` runs on every pull request and every night.
 |---|---|---|---|---|---|
 | `golang.org/x/sys` | v0.50.0 | BSD-3-Clause | `internal/netd`, `internal/activation`, `internal/firewall` | `SO_PEERCRED`, socket type checks, `SCM_RIGHTS` parsing, netfilter constants | No |
 | `github.com/google/nftables` | v0.3.0 | Apache-2.0 | `internal/firewall` | Programs the `inet borte` table over netlink, so no `nft` command or rules file is ever written | No: netlink to the local kernel only |
-| `golang.zx2c4.com/wireguard/wgctrl` | v0.0.0-20241231184526-a9ab2273dd10 | MIT | `internal/wireguard` | WireGuard's own control library, by WireGuard's author: the server key, listen port and peers over generic netlink | No: netlink to the local kernel only |
+| `golang.zx2c4.com/wireguard/wgctrl` | v0.0.0-20241231184526-a9ab2273dd10 | MIT | `internal/wireguard`, `cmd/borte` | WireGuard's own control library, by WireGuard's author: the server key, listen port and peers over generic netlink; in root's CLI, `wgtypes` makes a new device's key pair as `wg genkey` does | No: netlink to the local kernel only |
 | `github.com/jsimonetti/rtnetlink/v2` | v2.3.0 | MIT | `internal/wireguard` | Creates the `wg0` link, sets its MTU, its addresses and brings it up | No |
 | `github.com/ti-mo/conntrack` | v0.6.0 | MIT | `internal/wireguard` | Deletes a revoked device's conntrack entries, the last step of revocation | No |
 

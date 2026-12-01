@@ -49,7 +49,7 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	gateway := []netip.Addr{cfg.Pages, cfg.Admin, cfg.Places}
 	fw, err := firewall.New(firewall.Config{Interface: cfg.Interface, Block: cfg.Block, Pages: cfg.Pages, Admin: cfg.Admin,
-		Places: cfg.Places, ProxyUID: cfg.ProxyUID}, time.Now)
+		Places: cfg.Places, ProxyUID: cfg.ProxyUID, ForwardOnlyTunnel: cfg.ForwardOnlyTunnel}, time.Now)
 	if err != nil {
 		return fmt.Errorf("the firewall: %w", err)
 	}
@@ -82,7 +82,14 @@ func run(cfg config, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	go sweep(ctx, engine, time.Duration(cfg.SweepPeriod)*time.Second, log)
-	log.Info("borte-netd is ready", "interface", cfg.Interface, "port", cfg.ListenPort, "block", cfg.Block.String())
+	// The kernel holds the saved state and the sockets are taken: systemd
+	// may now let `systemctl start` return. Requests already wait in the
+	// sockets' queues.
+	if err := activation.Notify("READY=1"); err != nil {
+		return fmt.Errorf("telling systemd it is ready: %w", err)
+	}
+	log.Info("borte-netd is ready", "interface", cfg.Interface, "port", cfg.ListenPort, "block", cfg.Block.String(),
+		"forward_only_tunnel", cfg.ForwardOnlyTunnel)
 	return netd.Serve(ctx, netd.Config{MainUID: cfg.BortedUID, QuestionUID: cfg.ProxyUID, Handler: engine, Log: log},
 		sockets["main"], sockets["question"])
 }
