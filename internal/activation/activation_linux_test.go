@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -94,7 +95,7 @@ func TestNotifyTellsSystemdOnceAndClearsTheVariable(t *testing.T) {
 	if err := Notify("READY=1"); err != nil {
 		t.Fatalf("without NOTIFY_SOCKET: %v", err)
 	}
-	for _, bad := range []string{"relative/notify", "vsock:2:1234", "/" + string(make([]byte, 120))} {
+	for _, bad := range []string{"relative/notify", "vsock:2:1234", "/" + strings.Repeat("a", 120)} {
 		t.Setenv("NOTIFY_SOCKET", bad)
 		if err := Notify("READY=1"); !errors.Is(err, ErrNotify) {
 			t.Errorf("%q: %v", bad, err)
