@@ -1,0 +1,334 @@
+package pages
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/denyfirst/borte/web"
+)
+
+// live is a certificate valid around the real clock, for real handshakes.
+func live(t *testing.T) *Certificates {
+	t.Helper()
+	chain, key := issue(t, spec{notBefore: time.Now().Add(-time.Hour), notAfter: time.Now().Add(time.Hour)})
+	cert, err := ParseCertificate(chain, key, name, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	certs := NewCertificates(name)
+	certs.Set(cert)
+	return certs
+}
+
+// start serves the pages on a loopback port and returns its address.
+func start(t *testing.T, certs *Certificates) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(Guard(name, Routes()), certs, slog.New(slog.DiscardHandler))
+	go func() { _ = srv.ServeTLS(ln, "", "") }()
+	t.Cleanup(func() { _ = srv.Close() })
+	return ln.Addr().String()
+}
+
+func clientTLS(edit func(*tls.Config)) *tls.Config {
+	c := &tls.Config{RootCAs: caPool(), ServerName: name, NextProtos: []string{"h2", "http/1.1"}}
+	if edit != nil {
+		edit(c)
+	}
+	return c
+}
+
+func handshake(addr string, c *tls.Config) (tls.ConnectionState, error) {
+	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", addr, c)
+	if err != nil {
+		return tls.ConnectionState{}, err
+	}
+	defer conn.Close()
+	return conn.ConnectionState(), nil
+}
+
+// The pages speak TLS 1.3 alone, prefer the hybrid post-quantum key
+// exchange, and complete a handshake only for their own name.
+func TestPagesSpeakOnlyTLS13AndPreferTheHybridExchange(t *testing.T) {
+	addr := start(t, live(t))
+	st, err := handshake(addr, clientTLS(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Version != tls.VersionTLS13 || st.CurveID != tls.X25519MLKEM768 || st.NegotiatedProtocol != "h2" {
+		t.Fatalf("version %x, key exchange %v, protocol %q", st.Version, st.CurveID, st.NegotiatedProtocol)
+	}
+	// A browser without the hybrid gets X25519.
+	st, err = handshake(addr, clientTLS(func(c *tls.Config) { c.CurvePreferences = []tls.CurveID{tls.X25519} }))
+	if err != nil || st.CurveID != tls.X25519 {
+		t.Fatalf("X25519 alone: %v, %v", st.CurveID, err)
+	}
+	// Even when the browser lists X25519 first, the hybrid is chosen.
+	st, err = handshake(addr, clientTLS(func(c *tls.Config) {
+		c.CurvePreferences = []tls.CurveID{tls.X25519, tls.X25519MLKEM768}
+	}))
+	if err != nil || st.CurveID != tls.X25519MLKEM768 {
+		t.Fatalf("X25519 listed first: %v, %v", st.CurveID, err)
+	}
+	for label, edit := range map[string]func(*tls.Config){
+		"TLS 1.2":     func(c *tls.Config) { c.MaxVersion = tls.VersionTLS12 },
+		"P-256 alone": func(c *tls.Config) { c.CurvePreferences = []tls.CurveID{tls.CurveP256} },
+		"a hybrid the pages do not take": func(c *tls.Config) {
+			c.CurvePreferences = []tls.CurveID{tls.SecP256r1MLKEM768}
+		},
+		"another name": func(c *tls.Config) { c.ServerName, c.InsecureSkipVerify = "other.example.org", true },
+		"no name, as for an address": func(c *tls.Config) {
+			c.ServerName, c.InsecureSkipVerify = "", true
+		},
+		"the name in capitals": func(c *tls.Config) { c.ServerName, c.InsecureSkipVerify = "GATE.example.org", true },
+	} {
+		if _, err := handshake(addr, clientTLS(edit)); err == nil {
+			t.Errorf("%s: a handshake completed", label)
+		}
+	}
+}
+
+// Before borted has a certificate no handshake completes; once it has one,
+// the next handshake gets it.
+func TestPagesServeACertificateOnceTheyHaveOne(t *testing.T) {
+	certs := NewCertificates(name)
+	addr := start(t, certs)
+	if _, err := handshake(addr, clientTLS(nil)); err == nil {
+		t.Fatal("a handshake completed without a certificate")
+	}
+	certs.Set(live(t).Current())
+	if _, err := handshake(addr, clientTLS(nil)); err != nil {
+		t.Fatalf("after Set: %v", err)
+	}
+	// A replacement is served from the next handshake on.
+	next := live(t).Current()
+	certs.Set(next)
+	st, err := handshake(addr, clientTLS(nil))
+	if err != nil || !bytes.Equal(st.PeerCertificates[0].Raw, next.Leaf.Raw) {
+		t.Fatalf("after a replacement: %v", err)
+	}
+}
+
+func httpClient(addr string, protocols ...string) *http.Client {
+	return &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+			},
+			TLSClientConfig: clientTLS(func(c *tls.Config) { c.NextProtos = protocols }),
+			Protocols:       only(protocols),
+		},
+	}
+}
+
+func only(alpn []string) *http.Protocols {
+	var p http.Protocols
+	for _, a := range alpn {
+		p.SetHTTP1(p.HTTP1() || a == "http/1.1")
+		p.SetHTTP2(p.HTTP2() || a == "h2")
+	}
+	return &p
+}
+
+func get(t *testing.T, c *http.Client, host, path string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, "https://"+name+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = host
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	return resp
+}
+
+// wantHeaders are written out here, apart from the code's own list, so a
+// header dropped from that list is a header missed here.
+var wantHeaders = map[string]string{
+	"Content-Security-Policy":      CSP,
+	"Strict-Transport-Security":    "max-age=63072000; includeSubDomains",
+	"X-Content-Type-Options":       "nosniff",
+	"Referrer-Policy":              "no-referrer",
+	"Cross-Origin-Opener-Policy":   "same-origin",
+	"Cross-Origin-Resource-Policy": "same-origin",
+	"Cross-Origin-Embedder-Policy": "require-corp",
+	"Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), " +
+		"bluetooth=(), display-capture=(), clipboard-read=(), browsing-topics=()",
+	"X-Frame-Options": "DENY",
+}
+
+func checkHeaders(t *testing.T, label string, h http.Header) {
+	t.Helper()
+	for k, v := range wantHeaders {
+		if got := h.Get(k); got != v {
+			t.Errorf("%s: %s = %q", label, k, got)
+		}
+	}
+}
+
+// A request for any name but the pages' gets 421 over HTTP/1.1 and HTTP/2,
+// with every header the pages always send.
+func TestPagesAnswerOnlyTheirOwnName(t *testing.T) {
+	addr := start(t, live(t))
+	for _, proto := range []string{"h2", "http/1.1"} {
+		c := httpClient(addr, proto)
+		for _, host := range []string{"10.77.0.3", "10.77.0.3:443", "[fd77::3]", name + ":443", "GATE.example.org",
+			"other.example.org", "wiki." + name, name + "."} {
+			resp := get(t, c, host, "/assets/borte.css")
+			if resp.StatusCode != http.StatusMisdirectedRequest {
+				t.Errorf("%s, Host %s: %d", proto, host, resp.StatusCode)
+			}
+			checkHeaders(t, proto+" 421", resp.Header)
+			if resp.Header.Get("Cache-Control") != "no-store" {
+				t.Errorf("%s: a refusal may be stored", proto)
+			}
+		}
+		resp := get(t, c, name, "/assets/borte.css")
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK || !bytes.Equal(body, web.Style) {
+			t.Fatalf("%s, the pages' own name: %d", proto, resp.StatusCode)
+		}
+		if want := map[string]int{"h2": 2, "http/1.1": 1}[proto]; resp.ProtoMajor != want {
+			t.Errorf("%s spoken as %s", proto, resp.Proto)
+		}
+		checkHeaders(t, proto+" 200", resp.Header)
+	}
+}
+
+// Guard on its own: without TLS nothing is served, methods the pages never
+// take are refused, and a body is bounded.
+func TestGuardRefusesWhatThePagesNeverTake(t *testing.T) {
+	var read []byte
+	var readErr error
+	g := Guard(name, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		read, readErr = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	serve := func(method string, body io.Reader, tlsName string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://"+name+"/x", body)
+		r.TLS = nil // httptest fills one in for an https address
+		if tlsName != "" {
+			r.TLS = &tls.ConnectionState{ServerName: tlsName}
+		}
+		w := httptest.NewRecorder()
+		g.ServeHTTP(w, r)
+		return w
+	}
+	if w := serve(http.MethodGet, nil, ""); w.Code != http.StatusMisdirectedRequest {
+		t.Errorf("without TLS: %d", w.Code)
+	}
+	if w := serve(http.MethodGet, nil, "other.example.org"); w.Code != http.StatusMisdirectedRequest {
+		t.Errorf("a connection for another name: %d", w.Code)
+	}
+	for _, m := range []string{http.MethodTrace, http.MethodOptions, "PROPFIND", "get"} {
+		w := serve(m, nil, name)
+		if w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s: %d", m, w.Code)
+		}
+		checkHeaders(t, m, w.Header())
+	}
+	// CONNECT names a host and port, never the pages' name alone, so it is
+	// refused as misdirected before its method is looked at.
+	if w := serve(http.MethodConnect, nil, name); w.Code != http.StatusMisdirectedRequest && w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("CONNECT: %d", w.Code)
+	}
+	for _, m := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		if w := serve(m, nil, name); w.Code != http.StatusNoContent {
+			t.Errorf("%s: %d", m, w.Code)
+		}
+	}
+	serve(http.MethodPost, bytes.NewReader(make([]byte, MaxBody)), name)
+	if readErr != nil || len(read) != MaxBody {
+		t.Errorf("a body at the limit: %d bytes, %v", len(read), readErr)
+	}
+	serve(http.MethodPost, bytes.NewReader(make([]byte, MaxBody+1)), name)
+	var tooLarge *http.MaxBytesError
+	if !errors.As(readErr, &tooLarge) {
+		t.Errorf("a body past the limit: %d bytes, %v", len(read), readErr)
+	}
+}
+
+// The static files are the embedded ones with their own types; the
+// browser keeps them but asks each time whether they changed. Nothing
+// else is served.
+func TestPagesServeOnlyTheirStaticFiles(t *testing.T) {
+	h := Guard(name, Routes())
+	do := func(method, path string, edit func(*http.Request)) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://"+name+path, nil)
+		r.TLS = &tls.ConnectionState{ServerName: name}
+		if edit != nil {
+			edit(r)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	for path, want := range map[string]struct {
+		body []byte
+		kind string
+	}{
+		"/assets/borte.css":               {web.Style, "text/css; charset=utf-8"},
+		"/assets/icons.svg":               {web.Icons, "image/svg+xml"},
+		"/assets/schibsted-grotesk.woff2": {web.Font, "font/woff2"},
+		"/favicon.svg":                    {web.Icon, "image/svg+xml"},
+	} {
+		w := do(http.MethodGet, path, nil)
+		if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), want.body) || w.Header().Get("Content-Type") != want.kind ||
+			w.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: %d, %s, %s", path, w.Code, w.Header().Get("Content-Type"), w.Header().Get("Cache-Control"))
+		}
+		checkHeaders(t, path, w.Header())
+		etag := w.Header().Get("ETag")
+		if w := do(http.MethodGet, path, func(r *http.Request) { r.Header.Set("If-None-Match", etag) }); w.Code != http.StatusNotModified || w.Body.Len() != 0 {
+			t.Errorf("%s unchanged: %d", path, w.Code)
+		}
+		if w := do(http.MethodHead, path, nil); w.Code != http.StatusOK || w.Body.Len() != 0 {
+			t.Errorf("HEAD %s: %d, %d bytes", path, w.Code, w.Body.Len())
+		}
+	}
+	for _, path := range []string{"/", "/assets/", "/assets/borte-icon.svg", "/assets/web.go", "/assets/../web/web.go",
+		"/assets/borte.css/", "/ASSETS/borte.css", "/assets/borte.css%00", "/etc/passwd"} {
+		w := do(http.MethodGet, path, nil)
+		if w.Code == http.StatusOK || bytes.Contains(w.Body.Bytes(), []byte("package")) {
+			t.Errorf("%s: %d", path, w.Code)
+		}
+		if w.Header().Get("Cache-Control") != "no-store" && w.Code != http.StatusMovedPermanently {
+			t.Errorf("%s may be stored", path)
+		}
+	}
+	if w := do(http.MethodPost, "/assets/borte.css", nil); w.Code == http.StatusOK {
+		t.Error("a static file took a POST")
+	}
+}
+
+// The policy the pages send is the one ADR 0007 decided, word for word.
+func TestTheContentSecurityPolicyIsTheADRs(t *testing.T) {
+	adr, err := os.ReadFile("../../docs/adr/0007-admin-pages-and-sign-in.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	flat := strings.Join(strings.Fields(string(adr)), " ")
+	m := regexp.MustCompile("`(default-src [^`]+)`").FindStringSubmatch(flat)
+	if m == nil || m[1] != CSP {
+		t.Fatalf("the ADR's policy %q\nis not the pages' %q", m, CSP)
+	}
+}

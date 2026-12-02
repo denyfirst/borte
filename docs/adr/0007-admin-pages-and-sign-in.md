@@ -99,12 +99,15 @@ protocol and network, so whoever sends grants must send whole port lists.
 
 ### The web
 
-- **TLS:** TLS 1.3 only, with `X25519MLKEM768` offered first.
-- **`Host`:** exactly the pages' name. An IP literal or another name gets
-  `421`.
+- **TLS:** TLS 1.3 only, with `X25519MLKEM768` offered first and `X25519` for
+  browsers without it; no other key exchange.
+- **`Host`:** exactly the pages' name. A request for an IP literal or another
+  name gets `421`, and a TLS handshake for another name or none is refused
+  before HTTP.
 - **Content Security Policy:**
   `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types borte`.
-  HSTS without preload.
+  HSTS for the name and every name under it, which are all web places served
+  over HTTPS ([ADR 0006](0006-web-places.md)), without preload.
 - **Changes are accepted only when all three checks pass:** the
   `Sec-Fetch-Site` header says `same-origin`, `Origin` exactly matches the
   pages, and a per-session CSRF token comes in a header.
@@ -136,6 +139,10 @@ Phase 2 serves the pages with a certificate in one of two ways:
   [ADR 0005](0005-certificates.md);
 - one `borte-certd` obtains from Let's Encrypt by DNS-01, which is the
   default.
+
+Either way, the certificate names the pages' name and nothing else: no other
+name, wildcard or address, so its key can stand in for nothing else. An
+uploaded certificate is held to the same rule.
 
 Tests use a test CA of their own. Testing `borte-certd` for real needs a test
 domain and a DNS token from the owner.
