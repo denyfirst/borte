@@ -1,0 +1,279 @@
+package audit
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"net/netip"
+	"strings"
+	"testing"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/store"
+	"github.com/denyfirst/borte/internal/store/storetest"
+)
+
+func open(t *testing.T) *store.Store {
+	t.Helper()
+	s, err := store.Open(storetest.Dir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+func rec(i int) Record {
+	return Record{Time: 1764666000 + int64(i), Actor: "Leyla Aliyeva", Device: netip.MustParseAddr("10.77.0.5"),
+		Action: "revoke", Outcome: Done, Say: "Leyla Aliyeva revoked Murad's old phone."}
+}
+
+func appendN(t *testing.T, s *store.Store, n int) []Record {
+	t.Helper()
+	var out []Record
+	for i := range n {
+		if err := s.Update(func(tx *bolt.Tx) error {
+			r, err := Append(tx, rec(i))
+			out = append(out, r)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return out
+}
+
+func verify(s *store.Store) (c Check) {
+	_ = s.View(func(tx *bolt.Tx) error { c = Verify(tx); return nil })
+	return c
+}
+
+// Records are numbered from 1, each holding the hash of the one before, and
+// come back newest first, a page at a time.
+func TestAppendChainsRecords(t *testing.T) {
+	s := open(t)
+	if c := verify(s); !c.Whole || c.Records != 0 {
+		t.Fatalf("an empty log: %+v", c)
+	}
+	rs := appendN(t, s, 5)
+	for i, r := range rs {
+		if r.Seq != uint64(i+1) || (i > 0 && r.Prev != rs[i-1].Hash) || (i == 0 && r.Prev != [32]byte{}) || r.Hash != r.hash() {
+			t.Fatalf("record %d: %+v", i+1, r)
+		}
+	}
+	if c := verify(s); !c.Whole || c.Records != 5 || c.Why != "" {
+		t.Fatalf("a whole log: %+v", c)
+	}
+	_ = s.View(func(tx *bolt.Tx) error {
+		for _, p := range []struct {
+			before uint64
+			limit  int
+			want   []uint64
+		}{
+			{0, 2, []uint64{5, 4}}, {4, 2, []uint64{3, 2}}, {2, 10, []uint64{1}}, {1, 10, nil}, {99, 1, []uint64{5}}, {0, 0, nil},
+		} {
+			got, err := Newest(tx, p.before, p.limit)
+			var seqs []uint64
+			for _, r := range got {
+				seqs = append(seqs, r.Seq)
+			}
+			if err != nil || !equal(seqs, p.want) {
+				t.Errorf("Newest(%d, %d) = %v, %v; want %v", p.before, p.limit, seqs, err, p.want)
+			}
+		}
+		return nil
+	})
+}
+
+func equal(a, b []uint64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// What the log does not take is refused, and the log stays as it was.
+func TestAppendRefusesWhatTheLogDoesNotTake(t *testing.T) {
+	s := open(t)
+	appendN(t, s, 1)
+	key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x5a, 0x17, 0xc3}, 11)[:32])
+	for name, change := range map[string]func(*Record){
+		"no time":                 func(r *Record) { r.Time = 0 },
+		"an unknown outcome":      func(r *Record) { r.Outcome = 4 },
+		"no outcome":              func(r *Record) { r.Outcome = 0 },
+		"a capital in the action": func(r *Record) { r.Action = "Revoke" },
+		"a space in the action":   func(r *Record) { r.Action = "re voke" },
+		"no action":               func(r *Record) { r.Action = "" },
+		"a long action":           func(r *Record) { r.Action = strings.Repeat("a", 33) },
+		"no actor":                func(r *Record) { r.Actor = "" },
+		"a long actor":            func(r *Record) { r.Actor = strings.Repeat("a", MaxActor+1) },
+		"a line break":            func(r *Record) { r.Say = "first\nsecond" },
+		"a tab":                   func(r *Record) { r.Say = "a\tb" },
+		"an escape":               func(r *Record) { r.Say = "red \x1b[31m" },
+		"broken UTF-8":            func(r *Record) { r.Say = "a\xffb" },
+		"nothing to say":          func(r *Record) { r.Say = "" },
+		"too much to say":         func(r *Record) { r.Say = strings.Repeat("a", MaxSay+1) },
+		"a key in the sentence":   func(r *Record) { r.Say = "Enrolled with " + key },
+		"a code in the sentence":  func(r *Record) { r.Say = "Signed in with 407291." },
+		"a recovery code":         func(r *Record) { r.Say = "Used 7KQ4-M2XD-P9TA." },
+		"a token as the actor":    func(r *Record) { r.Actor = key },
+		"a mapped device":         func(r *Record) { r.Device = netip.MustParseAddr("::ffff:10.77.0.5") },
+		"a device with a zone":    func(r *Record) { r.Device = netip.MustParseAddr("fe80::1%wg0") },
+	} {
+		r := rec(9)
+		change(&r)
+		err := s.Update(func(tx *bolt.Tx) error { _, err := Append(tx, r); return err })
+		if !errors.Is(err, ErrRecord) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if c := verify(s); !c.Whole || c.Records != 1 {
+		t.Fatalf("refusals changed the log: %+v", c)
+	}
+	// Numbers and hashes are the log's to set, not the caller's.
+	r := rec(3)
+	r.Seq, r.Prev, r.Hash = 77, [32]byte{1}, [32]byte{2}
+	_ = s.Update(func(tx *bolt.Tx) error {
+		got, err := Append(tx, r)
+		if err != nil || got.Seq != 2 || got.Prev == ([32]byte{1}) || got.Hash != got.hash() {
+			t.Errorf("a record with its own numbers: %+v, %v", got, err)
+		}
+		return err
+	})
+}
+
+// Verify says in plain words where the chain breaks, whatever was done to it.
+func TestVerifySaysWhereTheChainBreaks(t *testing.T) {
+	for name, c := range map[string]struct {
+		damage func(t *testing.T, tx *bolt.Tx, rs []Record)
+		at     uint64
+		why    string
+	}{
+		"a changed sentence": {func(t *testing.T, tx *bolt.Tx, rs []Record) {
+			v := bytes.Clone(tx.Bucket(store.Audit).Get(key(3)))
+			i := bytes.Index(v, []byte("revoked"))
+			copy(v[i:], "removed")
+			put(t, tx, key(3), v)
+		}, 3, "Record 3 was changed after it was written."},
+		"a changed record whose hash was made again": {func(t *testing.T, tx *bolt.Tx, rs []Record) {
+			r := rs[2]
+			r.Say = "Nothing happened."
+			r.Hash = r.hash()
+			put(t, tx, key(3), append(r.encode(), r.Hash[:]...))
+		}, 4, "Record 4 does not follow record 3."},
+		"a removed record": {func(t *testing.T, tx *bolt.Tx, _ []Record) {
+			if err := tx.Bucket(store.Audit).Delete(key(3)); err != nil {
+				t.Fatal(err)
+			}
+		}, 3, "Record 3 is missing."},
+		"records swapped": {func(t *testing.T, tx *bolt.Tx, _ []Record) {
+			b := tx.Bucket(store.Audit)
+			two, three := bytes.Clone(b.Get(key(2))), bytes.Clone(b.Get(key(3)))
+			put(t, tx, key(2), three)
+			put(t, tx, key(3), two)
+		}, 2, "Record 2 cannot be read."},
+		"the last record cut off": {func(t *testing.T, tx *bolt.Tx, _ []Record) {
+			if err := tx.Bucket(store.Audit).Delete(key(5)); err != nil {
+				t.Fatal(err)
+			}
+		}, 5, "The log ends at record 4, but 5 were written."},
+		"every record cut off": {func(t *testing.T, tx *bolt.Tx, _ []Record) {
+			for i := range uint64(5) {
+				if err := tx.Bucket(store.Audit).Delete(key(i + 1)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}, 1, "The log ends at record 0, but 5 were written."},
+		"the head removed": {func(t *testing.T, tx *bolt.Tx, _ []Record) {
+			if err := tx.Bucket(store.Meta).Delete(keyHead); err != nil {
+				t.Fatal(err)
+			}
+		}, 5, "The log's head does not match record 5, its last."},
+		"the head garbled": {func(t *testing.T, tx *bolt.Tx, _ []Record) {
+			put(t, tx, keyHead, []byte("nonsense"))
+		}, 0, "The log's head cannot be read."},
+		"garbage for a record": {func(t *testing.T, tx *bolt.Tx, _ []Record) {
+			put(t, tx, key(2), []byte{1, 2, 3})
+		}, 2, "Record 2 cannot be read."},
+		"something after the records": {func(t *testing.T, tx *bolt.Tx, _ []Record) {
+			if err := tx.Bucket(store.Audit).Put([]byte("zzz"), []byte("x")); err != nil {
+				t.Fatal(err)
+			}
+		}, 6, "Record 5 is followed by something that is not a record."},
+	} {
+		s := open(t)
+		rs := appendN(t, s, 5)
+		if err := s.Update(func(tx *bolt.Tx) error { c.damage(t, tx, rs); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		got := verify(s)
+		if got.Whole || got.At != c.at || got.Why != c.why {
+			t.Errorf("%s: %+v; want at %d, %q", name, got, c.at, c.why)
+		}
+	}
+}
+
+func put(t *testing.T, tx *bolt.Tx, k, v []byte) {
+	t.Helper()
+	b := tx.Bucket(store.Audit)
+	if bytes.Equal(k, keyHead) {
+		b = tx.Bucket(store.Meta)
+	}
+	if err := b.Put(k, v); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// FuzzDecodeRecord holds, for any stored bytes: decode never panics, and
+// what it accepts is exactly what Append would have written.
+func FuzzDecodeRecord(f *testing.F) {
+	r := rec(1)
+	r.Seq = 1
+	r.Hash = r.hash()
+	f.Add(append(r.encode(), r.Hash[:]...))
+	r.Device = netip.MustParseAddr("fd77::5")
+	f.Add(append(r.encode(), r.Hash[:]...))
+	r.Device = netip.Addr{}
+	f.Add(append(r.encode(), r.Hash[:]...))
+	f.Add([]byte{1})
+	f.Fuzz(func(t *testing.T, v []byte) {
+		got, ok := decode(v)
+		if !ok {
+			return
+		}
+		if again := append(got.encode(), got.Hash[:]...); !bytes.Equal(again, v) {
+			t.Fatalf("accepted %x, which encodes to %x", v, again)
+		}
+	})
+}
+
+// The record's form is fixed: the bytes below are written out by hand from
+// the format, and a record's hash is the SHA-256 of the domain and them. A
+// change to either would break every log already written.
+func TestARecordsHashCoversTheDomainAndEveryField(t *testing.T) {
+	r := Record{Seq: 2, Time: 1764666000, Actor: "root", Device: netip.MustParseAddr("10.77.0.5"),
+		Action: "enrol", Outcome: Refused, Say: "Hi.", Prev: [32]byte{0xab}}
+	want := []byte{1}                                       // the form's version
+	want = append(want, 0, 0, 0, 0, 0, 0, 0, 2)             // the number
+	want = append(want, 0, 0, 0, 0, 0x69, 0x2e, 0xaa, 0x90) // the time
+	want = append(want, 2)                                  // Refused
+	want = append(want, 4, 10, 77, 0, 5)                    // the device
+	want = append(want, 4, 'r', 'o', 'o', 't')
+	want = append(want, 5, 'e', 'n', 'r', 'o', 'l')
+	want = append(want, 0, 3, 'H', 'i', '.')
+	want = append(want, 0xab)
+	want = append(want, make([]byte, 31)...)
+	if got := r.encode(); !bytes.Equal(got, want) {
+		t.Fatalf("encode =\n%x\nwant\n%x", got, want)
+	}
+	if got, want := r.hash(), sha256.Sum256(append([]byte("borte audit v1\x00"), want...)); got != want {
+		t.Fatalf("hash = %x, want %x", got, want)
+	}
+}

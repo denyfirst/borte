@@ -36,6 +36,13 @@ pull request or more:
    with an uploaded or test certificate, the bbolt store, the hash-chained
    audit log, the secret filter on the logs, the client of `borte-netd`, and
    the installer's new files.
+   - *Done 2 December 2026:* the store (`internal/store`, bbolt with a schema
+     version, in a directory only `borted` may enter), the audit log
+     (`internal/audit`, a SHA-256 chain with its head kept apart) and the
+     secret filter (`internal/logsafe`), which `borte-netd`'s log already
+     passes through.
+   - *Next:* the process, its sockets and TLS, the client of `borte-netd`,
+     and the installer's new files.
 4. **DNS inside the tunnel:** the resolver answers the pages' name and
    forwards the rest without logging queries. Device configurations gain a
    `DNS` line.

@@ -95,3 +95,27 @@ func open(dir, name string, owner uint32) (*os.Root, error) {
 	}
 	return os.OpenRoot(dir)
 }
+
+// Check holds name inside dir to the rules Read and Write keep, without
+// reading it: the directory is the owner's alone and, if the file exists, it
+// is the owner's regular file with mode 0600 or less. A missing file passes,
+// because the owner's process is about to create it.
+func Check(dir, name string, owner uint32) error {
+	root, err := open(dir, name, owner)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	info, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return ErrFile
+	}
+	return checkFile(info.Mode(), st.Uid, owner)
+}

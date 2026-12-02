@@ -56,6 +56,11 @@ held by code and tests, and grows as code lands.
   places' wildcard under it; the places' own names stay private.
 - Borte reads the traffic of the web places it opens. A place the gateway must
   not read stays Direct.
+- The audit log's hash chain shows a record changed, removed or cut off by
+  someone who did not also rewrite the chain. Whoever can write `borted`'s
+  database, a compromised `borted` included, can write a new consistent
+  chain; Phase 5 sends the log to the organisation's own syslog as well, so a
+  copy lives where `borted` cannot reach.
 
 ## Lessons this model is built on
 

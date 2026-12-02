@@ -15,6 +15,7 @@ and `govulncheck` runs on every pull request and every night.
 | `golang.zx2c4.com/wireguard/wgctrl` | v0.0.0-20241231184526-a9ab2273dd10 | MIT | `internal/wireguard`, `cmd/borte` | WireGuard's own control library, by WireGuard's author: the server key, listen port and peers over generic netlink; in root's CLI, `wgtypes` makes a new device's key pair as `wg genkey` does | No: netlink to the local kernel only |
 | `github.com/jsimonetti/rtnetlink/v2` | v2.3.0 | MIT | `internal/wireguard` | Creates the `wg0` link, sets its MTU, its addresses and brings it up | No |
 | `github.com/ti-mo/conntrack` | v0.6.0 | MIT | `internal/wireguard` | Deletes a revoked device's conntrack entries, the last step of revocation | No |
+| `go.etcd.io/bbolt` | v1.5.0 | MIT | `internal/store` | `borted`'s one database: a single file with transactions, so a change and its audit record land together or not at all. The family's other products keep their data in it too | No: a local file only |
 
 ## Compiled in through them
 

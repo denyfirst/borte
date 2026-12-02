@@ -94,3 +94,43 @@ func TestPrivateFilesRoundTripAndRefuseWhatOthersCouldTouch(t *testing.T) {
 		t.Fatalf("read back %q", got)
 	}
 }
+
+// Check passes a missing file and the owner's own, and refuses what Read
+// would: a file others could read, a link, and a directory others could
+// enter.
+func TestCheckHoldsAFileWithoutReadingIt(t *testing.T) {
+	d, me := dir(t)
+	if err := Check(d, "borted.db", me); err != nil {
+		t.Fatalf("a missing file: %v", err)
+	}
+	if err := Write(d, "borted.db", me, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(d, "borted.db", me); err != nil {
+		t.Fatalf("the owner's own file: %v", err)
+	}
+	if err := Check(d, "borted.db", me+1); !errors.Is(err, ErrDir) {
+		t.Fatalf("another owner: %v", err)
+	}
+	if err := os.Chmod(filepath.Join(d, "borted.db"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(d, "borted.db", me); !errors.Is(err, ErrFile) {
+		t.Fatalf("a file the group may read: %v", err)
+	}
+	if err := os.Symlink(filepath.Join(d, "borted.db"), filepath.Join(d, "link.db")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(d, "link.db", me); !errors.Is(err, ErrFile) {
+		t.Fatalf("a link: %v", err)
+	}
+	if err := os.Chmod(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(d, "borted.db", me); !errors.Is(err, ErrDir) {
+		t.Fatalf("a directory others may enter: %v", err)
+	}
+	if err := Check(d, "../borted.db", me); !errors.Is(err, ErrName) {
+		t.Fatalf("a name with a path: %v", err)
+	}
+}
