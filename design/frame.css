@@ -3,3 +3,10 @@ body { display: flex; gap: 24px; margin: 0; padding: 16px; background: #d9dde3; 
 figure { margin: 0; }
 figcaption { margin: 0 0 8px 2px; }
 iframe { display: block; width: 390px; border: 0; border-radius: 12px; background: #ffffff; }
+/* check.html: the report, with the pages it opens kept out of sight. */
+body.check { display: block; padding: 32px; font: 15px/1.5 system-ui, sans-serif; color: #0f1218; background: #f4f6f9; }
+.check h1 { margin: 0 0 8px; font-size: 22px; }
+.check #out { padding-left: 20px; }
+.check .bad { color: #b3202e; }
+#stage { position: absolute; top: 0; left: -10000px; }
+#stage iframe { width: auto; border-radius: 0; }

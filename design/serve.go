@@ -2,9 +2,9 @@
 
 // Serve shows the mockups on this computer only, under the Content Security
 // Policy the admin pages will have (ADR 0007), so a mockup that needs an
-// inline style or script breaks here first. The one difference is
-// frame-ancestors 'self', and frame-src 'self' on frame.html alone, which
-// let frame.html show the phone views side by side.
+// inline style or script breaks here first. The differences are
+// frame-ancestors 'self', and frame-src 'self' on frame.html and check.html
+// alone, which open the mockups inside themselves.
 //
 // From the repository's root:
 //
@@ -34,7 +34,7 @@ func main() {
 	headers := func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			csp := policy
-			if r.URL.Path == "/design/frame.html" {
+			if r.URL.Path == "/design/frame.html" || r.URL.Path == "/design/check.html" {
 				csp += "; frame-src 'self'"
 			}
 			w.Header().Set("Content-Security-Policy", csp)

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Add admin · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <nav class="rail" aria-label="Borte">
+      <div class="rail-head">
+        <a class="wordmark" href="reach.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+        <p class="rail-gate">gate.example.org</p>
+      </div>
+      <ul class="nav">
+        <li><a href="reach.html" data-tip="Who can reach what"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg>Who can reach what</a></li>
+        <li><a href="people.html" data-tip="People"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>People<span class="count">12</span></a></li>
+        <li><a href="devices.html" data-tip="Devices"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg>Devices<span class="count">19</span></a></li>
+        <li><a href="places.html" data-tip="Places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Places<span class="count">7</span></a></li>
+        <li><a href="audit.html" data-tip="Audit log"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg>Audit log</a></li>
+        <li><a href="gate.html" data-tip="The gate" aria-current="page"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg>The gate</a></li>
+      </ul>
+      <div class="rail-foot">
+        <div class="me">
+          <span class="face small" data-tint="3">LA</span>
+          <div><p class="me-name">Leyla Aliyeva</p><p class="me-where">Admin, on Laptop · 13 min left</p></div>
+        </div>
+        <div class="rail-row">
+          <div class="segmented" role="group" aria-label="Theme">
+            <button type="button" data-set-theme="system">Auto</button><button type="button" data-set-theme="light">Light</button><button type="button" data-set-theme="dark">Dark</button>
+          </div>
+          <a class="icon-btn" href="sign-in.html" aria-label="Sign out" title="Sign out"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg></a>
+        </div>
+        <p class="credit">by <b>denyfirst<span class="wordmark-stop">.</span></b> · keeps nothing</p>
+      </div>
+    </nav>
+    <header class="topbar">
+      <a class="wordmark" href="reach.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+      <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-menu"/></svg></button>
+    </header>
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <div>
+            <h1>The gate</h1>
+            <p class="lede">Who runs Borte, how these pages prove they are yours, and the one switch for the worst day.</p>
+          </div>
+        </div>
+        <dl class="card facts">
+          <div class="fact"><dt>The internet sees</dt><dd class="mono">203.0.113.10 · UDP 51820</dd></div>
+          <div class="fact"><dt>Tunnel addresses</dt><dd class="mono">10.77.0.0/24</dd></div>
+          <div class="fact"><dt>These pages</dt><dd class="mono">gate.example.org</dd></div>
+          <div class="fact"><dt>Installed</dt><dd>30 Nov 2026, by root</dd></div>
+        </dl>
+        <section class="section">
+          <div class="section-head">
+            <div><h2>Admins</h2><p class="faint">An admin signs in only from an admin device, with a code from an authenticator app.</p></div>
+            <a class="btn secondary small" href="add-admin.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>Add admin</a>
+          </div>
+          <div class="card list admins">
+            <div class="list-head"><span>Admin</span><span>Admin devices</span><span>Recovery codes</span><span></span></div>
+          <div class="list-row">
+            <div class="cell-main"><span class="face" data-tint="3">LA</span><div class="cell-text"><span class="cell-title">Leyla Aliyeva</span><span class="cell-sub">Signed in now</span></div></div>
+            <div><span class="label">Admin devices</span><div class="admin-devices"><span class="admin-device is-here" title="You are signed in from this device"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg>Leyla's laptop<span class="here">· this one</span></span><span class="admin-device"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg>Leyla's phone<a class="remove" href="confirm.html" aria-label="Remove Leyla's phone from the admin devices" title="Remove from the admin devices"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></a></span></div></div>
+            <div><span class="label">Recovery codes</span><span class="muted">9 of 10 left</span></div>
+            <button class="icon-btn row-menu" type="button" aria-label="More for Leyla Aliyeva"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="face" data-tint="6">FM</span><div class="cell-text"><span class="cell-title">Farid Mammadov</span><span class="cell-sub">Last signed in yesterday, 17:42</span></div></div>
+            <div><span class="label">Admin devices</span><div class="admin-devices"><span class="admin-device"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg>Farid's laptop<a class="remove" href="confirm.html" aria-label="Remove Farid's laptop from the admin devices" title="Remove from the admin devices"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></a></span><span class="admin-device"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg>Farid's phone<a class="remove" href="confirm.html" aria-label="Remove Farid's phone from the admin devices" title="Remove from the admin devices"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></a></span></div></div>
+            <div><span class="label">Recovery codes</span><span class="state warn">2 of 10 left</span></div>
+            <button class="icon-btn row-menu" type="button" aria-label="More for Farid Mammadov"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+          </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>Lost every admin device or every code? Root runs <code>sudo borte admin add</code> on the server. There is no other way in.</span></p>
+          </div>
+        </section>
+        <section class="section">
+          <div class="section-head"><div><h2>Certificate</h2><p class="faint">How these pages prove they are yours.</p></div></div>
+          <div class="card cert">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span>
+            <div>
+              <h3>Valid until 14 January 2027</h3>
+              <p class="cert-say">From Let's Encrypt. Borte renews it on its own when Let's Encrypt suggests; the next try is around 15 December.</p>
+              <dl class="cert-facts">
+                <dt>Names</dt><dd class="mono">gate.example.org, *.gate.example.org</dd>
+                <dt>Proved by</dt><dd>A DNS record. Borte's token can change only <span class="mono"><span class="nobr">_acme-challenge</span>.<wbr>gate.<wbr>example.<wbr>org</span>.</dd>
+                <dt>Key</dt><dd>ECDSA P-256, made on this server and never sent anywhere</dd>
+                <dt>SHA-256</dt><dd class="mono">3f:9a:c2:71:0b:44:…:8d:5e:c2:1e</dd>
+              </dl>
+            </div>
+            <div class="actions">
+              <a class="btn secondary small" href="#">Renew now</a>
+              <a class="btn quiet small" href="#">Upload one instead</a>
+            </div>
+          </div>
+        </section>
+        <section class="section">
+          <div class="card worst-day">
+            <div>
+              <h3>Everyone out</h3>
+              <p>For the day the server's key may have leaked. Every device leaves at once, yours too, and the server gets a new key. Then every device needs a new QR code, starting with an admin's from root's terminal.</p>
+            </div>
+            <a class="btn danger-outline" href="everyone-out.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg>Everyone out…</a>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <div class="scrim">
+    <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="admin-title">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">New admin</p>
+          <h2 id="admin-title">Nigar Rzayeva's sign-in code</h2>
+        </div>
+        <a class="icon-btn" href="gate.html" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></a>
+      </div>
+      <div class="dialog-body">
+        <div class="enrol">
+          <div>
+            <div class="qr"><svg class="qr-code" viewBox="0 0 57 57" role="img" aria-label="The sign-in code's QR code" shape-rendering="crispEdges"><rect width="57" height="57" fill="#ffffff"/><path fill="#0f1218" d="M4 4h1v1h-1zM5 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM10 4h1v1h-1zM13 4h1v1h-1zM15 4h1v1h-1zM16 4h1v1h-1zM17 4h1v1h-1zM21 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM27 4h1v1h-1zM28 4h1v1h-1zM29 4h1v1h-1zM30 4h1v1h-1zM31 4h1v1h-1zM32 4h1v1h-1zM33 4h1v1h-1zM36 4h1v1h-1zM38 4h1v1h-1zM41 4h1v1h-1zM44 4h1v1h-1zM46 4h1v1h-1zM47 4h1v1h-1zM48 4h1v1h-1zM49 4h1v1h-1zM50 4h1v1h-1zM51 4h1v1h-1zM52 4h1v1h-1zM4 5h1v1h-1zM10 5h1v1h-1zM13 5h1v1h-1zM14 5h1v1h-1zM15 5h1v1h-1zM16 5h1v1h-1zM17 5h1v1h-1zM19 5h1v1h-1zM20 5h1v1h-1zM21 5h1v1h-1zM22 5h1v1h-1zM23 5h1v1h-1zM24 5h1v1h-1zM26 5h1v1h-1zM28 5h1v1h-1zM32 5h1v1h-1zM34 5h1v1h-1zM35 5h1v1h-1zM36 5h1v1h-1zM37 5h1v1h-1zM39 5h1v1h-1zM41 5h1v1h-1zM42 5h1v1h-1zM43 5h1v1h-1zM44 5h1v1h-1zM46 5h1v1h-1zM52 5h1v1h-1zM4 6h1v1h-1zM6 6h1v1h-1zM7 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM13 6h1v1h-1zM17 6h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM21 6h1v1h-1zM25 6h1v1h-1zM28 6h1v1h-1zM32 6h1v1h-1zM33 6h1v1h-1zM36 6h1v1h-1zM37 6h1v1h-1zM43 6h1v1h-1zM44 6h1v1h-1zM46 6h1v1h-1zM48 6h1v1h-1zM49 6h1v1h-1zM50 6h1v1h-1zM52 6h1v1h-1zM4 7h1v1h-1zM6 7h1v1h-1zM7 7h1v1h-1zM8 7h1v1h-1zM10 7h1v1h-1zM12 7h1v1h-1zM13 7h1v1h-1zM16 7h1v1h-1zM17 7h1v1h-1zM18 7h1v1h-1zM19 7h1v1h-1zM20 7h1v1h-1zM22 7h1v1h-1zM27 7h1v1h-1zM30 7h1v1h-1zM31 7h1v1h-1zM35 7h1v1h-1zM37 7h1v1h-1zM38 7h1v1h-1zM39 7h1v1h-1zM40 7h1v1h-1zM41 7h1v1h-1zM43 7h1v1h-1zM46 7h1v1h-1zM48 7h1v1h-1zM49 7h1v1h-1zM50 7h1v1h-1zM52 7h1v1h-1zM4 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM8 8h1v1h-1zM10 8h1v1h-1zM12 8h1v1h-1zM13 8h1v1h-1zM14 8h1v1h-1zM15 8h1v1h-1zM18 8h1v1h-1zM21 8h1v1h-1zM23 8h1v1h-1zM24 8h1v1h-1zM25 8h1v1h-1zM26 8h1v1h-1zM27 8h1v1h-1zM28 8h1v1h-1zM29 8h1v1h-1zM30 8h1v1h-1zM33 8h1v1h-1zM34 8h1v1h-1zM39 8h1v1h-1zM40 8h1v1h-1zM41 8h1v1h-1zM46 8h1v1h-1zM48 8h1v1h-1zM49 8h1v1h-1zM50 8h1v1h-1zM52 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM12 9h1v1h-1zM13 9h1v1h-1zM14 9h1v1h-1zM17 9h1v1h-1zM24 9h1v1h-1zM26 9h1v1h-1zM30 9h1v1h-1zM31 9h1v1h-1zM35 9h1v1h-1zM37 9h1v1h-1zM38 9h1v1h-1zM40 9h1v1h-1zM41 9h1v1h-1zM42 9h1v1h-1zM46 9h1v1h-1zM52 9h1v1h-1zM4 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM10 10h1v1h-1zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h1v1h-1zM32 10h1v1h-1zM34 10h1v1h-1zM36 10h1v1h-1zM38 10h1v1h-1zM40 10h1v1h-1zM42 10h1v1h-1zM44 10h1v1h-1zM46 10h1v1h-1zM47 10h1v1h-1zM48 10h1v1h-1zM49 10h1v1h-1zM50 10h1v1h-1zM51 10h1v1h-1zM52 10h1v1h-1zM12 11h1v1h-1zM13 11h1v1h-1zM17 11h1v1h-1zM19 11h1v1h-1zM20 11h1v1h-1zM21 11h1v1h-1zM22 11h1v1h-1zM23 11h1v1h-1zM24 11h1v1h-1zM25 11h1v1h-1zM26 11h1v1h-1zM30 11h1v1h-1zM34 11h1v1h-1zM35 11h1v1h-1zM37 11h1v1h-1zM39 11h1v1h-1zM40 11h1v1h-1zM44 11h1v1h-1zM4 12h1v1h-1zM6 12h1v1h-1zM7 12h1v1h-1zM8 12h1v1h-1zM9 12h1v1h-1zM10 12h1v1h-1zM14 12h1v1h-1zM17 12h1v1h-1zM18 12h1v1h-1zM19 12h1v1h-1zM22 12h1v1h-1zM24 12h1v1h-1zM25 12h1v1h-1zM26 12h1v1h-1zM27 12h1v1h-1zM28 12h1v1h-1zM29 12h1v1h-1zM30 12h1v1h-1zM34 12h1v1h-1zM35 12h1v1h-1zM37 12h1v1h-1zM39 12h1v1h-1zM40 12h1v1h-1zM43 12h1v1h-1zM46 12h1v1h-1zM47 12h1v1h-1zM48 12h1v1h-1zM49 12h1v1h-1zM50 12h1v1h-1zM6 13h1v1h-1zM7 13h1v1h-1zM11 13h1v1h-1zM12 13h1v1h-1zM13 13h1v1h-1zM17 13h1v1h-1zM18 13h1v1h-1zM20 13h1v1h-1zM21 13h1v1h-1zM33 13h1v1h-1zM34 13h1v1h-1zM35 13h1v1h-1zM39 13h1v1h-1zM40 13h1v1h-1zM41 13h1v1h-1zM44 13h1v1h-1zM46 13h1v1h-1zM6 14h1v1h-1zM10 14h1v1h-1zM12 14h1v1h-1zM16 14h1v1h-1zM19 14h1v1h-1zM20 14h1v1h-1zM21 14h1v1h-1zM24 14h1v1h-1zM26 14h1v1h-1zM27 14h1v1h-1zM29 14h1v1h-1zM30 14h1v1h-1zM32 14h1v1h-1zM34 14h1v1h-1zM35 14h1v1h-1zM36 14h1v1h-1zM37 14h1v1h-1zM39 14h1v1h-1zM43 14h1v1h-1zM44 14h1v1h-1zM45 14h1v1h-1zM47 14h1v1h-1zM49 14h1v1h-1zM50 14h1v1h-1zM51 14h1v1h-1zM52 14h1v1h-1zM4 15h1v1h-1zM9 15h1v1h-1zM14 15h1v1h-1zM17 15h1v1h-1zM18 15h1v1h-1zM19 15h1v1h-1zM20 15h1v1h-1zM21 15h1v1h-1zM23 15h1v1h-1zM32 15h1v1h-1zM38 15h1v1h-1zM41 15h1v1h-1zM42 15h1v1h-1zM44 15h1v1h-1zM45 15h1v1h-1zM46 15h1v1h-1zM48 15h1v1h-1zM51 15h1v1h-1zM52 15h1v1h-1zM9 16h1v1h-1zM10 16h1v1h-1zM12 16h1v1h-1zM13 16h1v1h-1zM16 16h1v1h-1zM17 16h1v1h-1zM19 16h1v1h-1zM21 16h1v1h-1zM22 16h1v1h-1zM23 16h1v1h-1zM25 16h1v1h-1zM26 16h1v1h-1zM27 16h1v1h-1zM28 16h1v1h-1zM31 16h1v1h-1zM34 16h1v1h-1zM35 16h1v1h-1zM37 16h1v1h-1zM39 16h1v1h-1zM40 16h1v1h-1zM41 16h1v1h-1zM42 16h1v1h-1zM43 16h1v1h-1zM44 16h1v1h-1zM46 16h1v1h-1zM47 16h1v1h-1zM49 16h1v1h-1zM50 16h1v1h-1zM51 16h1v1h-1zM52 16h1v1h-1zM5 17h1v1h-1zM12 17h1v1h-1zM13 17h1v1h-1zM16 17h1v1h-1zM18 17h1v1h-1zM19 17h1v1h-1zM21 17h1v1h-1zM22 17h1v1h-1zM25 17h1v1h-1zM27 17h1v1h-1zM28 17h1v1h-1zM29 17h1v1h-1zM33 17h1v1h-1zM34 17h1v1h-1zM36 17h1v1h-1zM39 17h1v1h-1zM41 17h1v1h-1zM45 17h1v1h-1zM46 17h1v1h-1zM47 17h1v1h-1zM51 17h1v1h-1zM5 18h1v1h-1zM7 18h1v1h-1zM9 18h1v1h-1zM10 18h1v1h-1zM13 18h1v1h-1zM14 18h1v1h-1zM19 18h1v1h-1zM21 18h1v1h-1zM22 18h1v1h-1zM23 18h1v1h-1zM36 18h1v1h-1zM37 18h1v1h-1zM38 18h1v1h-1zM39 18h1v1h-1zM41 18h1v1h-1zM42 18h1v1h-1zM43 18h1v1h-1zM44 18h1v1h-1zM47 18h1v1h-1zM51 18h1v1h-1zM52 18h1v1h-1zM4 19h1v1h-1zM6 19h1v1h-1zM9 19h1v1h-1zM11 19h1v1h-1zM13 19h1v1h-1zM14 19h1v1h-1zM16 19h1v1h-1zM19 19h1v1h-1zM20 19h1v1h-1zM22 19h1v1h-1zM25 19h1v1h-1zM28 19h1v1h-1zM34 19h1v1h-1zM35 19h1v1h-1zM37 19h1v1h-1zM39 19h1v1h-1zM40 19h1v1h-1zM43 19h1v1h-1zM45 19h1v1h-1zM47 19h1v1h-1zM48 19h1v1h-1zM51 19h1v1h-1zM4 20h1v1h-1zM5 20h1v1h-1zM6 20h1v1h-1zM7 20h1v1h-1zM8 20h1v1h-1zM9 20h1v1h-1zM10 20h1v1h-1zM11 20h1v1h-1zM12 20h1v1h-1zM16 20h1v1h-1zM17 20h1v1h-1zM22 20h1v1h-1zM23 20h1v1h-1zM24 20h1v1h-1zM27 20h1v1h-1zM28 20h1v1h-1zM29 20h1v1h-1zM31 20h1v1h-1zM33 20h1v1h-1zM34 20h1v1h-1zM40 20h1v1h-1zM41 20h1v1h-1zM45 20h1v1h-1zM46 20h1v1h-1zM50 20h1v1h-1zM51 20h1v1h-1zM4 21h1v1h-1zM5 21h1v1h-1zM6 21h1v1h-1zM7 21h1v1h-1zM12 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM15 21h1v1h-1zM16 21h1v1h-1zM20 21h1v1h-1zM22 21h1v1h-1zM25 21h1v1h-1zM26 21h1v1h-1zM27 21h1v1h-1zM34 21h1v1h-1zM35 21h1v1h-1zM37 21h1v1h-1zM39 21h1v1h-1zM40 21h1v1h-1zM45 21h1v1h-1zM46 21h1v1h-1zM5 22h1v1h-1zM6 22h1v1h-1zM9 22h1v1h-1zM10 22h1v1h-1zM11 22h1v1h-1zM12 22h1v1h-1zM14 22h1v1h-1zM18 22h1v1h-1zM20 22h1v1h-1zM23 22h1v1h-1zM28 22h1v1h-1zM30 22h1v1h-1zM31 22h1v1h-1zM33 22h1v1h-1zM34 22h1v1h-1zM40 22h1v1h-1zM41 22h1v1h-1zM45 22h1v1h-1zM46 22h1v1h-1zM47 22h1v1h-1zM49 22h1v1h-1zM51 22h1v1h-1zM52 22h1v1h-1zM4 23h1v1h-1zM8 23h1v1h-1zM14 23h1v1h-1zM16 23h1v1h-1zM17 23h1v1h-1zM19 23h1v1h-1zM21 23h1v1h-1zM23 23h1v1h-1zM24 23h1v1h-1zM31 23h1v1h-1zM35 23h1v1h-1zM36 23h1v1h-1zM38 23h1v1h-1zM41 23h1v1h-1zM44 23h1v1h-1zM45 23h1v1h-1zM46 23h1v1h-1zM47 23h1v1h-1zM48 23h1v1h-1zM52 23h1v1h-1zM5 24h1v1h-1zM6 24h1v1h-1zM8 24h1v1h-1zM9 24h1v1h-1zM10 24h1v1h-1zM11 24h1v1h-1zM13 24h1v1h-1zM14 24h1v1h-1zM15 24h1v1h-1zM17 24h1v1h-1zM18 24h1v1h-1zM21 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1zM25 24h1v1h-1zM26 24h1v1h-1zM27 24h1v1h-1zM28 24h1v1h-1zM29 24h1v1h-1zM33 24h1v1h-1zM34 24h1v1h-1zM35 24h1v1h-1zM38 24h1v1h-1zM39 24h1v1h-1zM40 24h1v1h-1zM43 24h1v1h-1zM44 24h1v1h-1zM45 24h1v1h-1zM46 24h1v1h-1zM47 24h1v1h-1zM50 24h1v1h-1zM52 24h1v1h-1zM4 25h1v1h-1zM5 25h1v1h-1zM6 25h1v1h-1zM8 25h1v1h-1zM9 25h1v1h-1zM11 25h1v1h-1zM13 25h1v1h-1zM18 25h1v1h-1zM19 25h1v1h-1zM20 25h1v1h-1zM21 25h1v1h-1zM22 25h1v1h-1zM26 25h1v1h-1zM31 25h1v1h-1zM33 25h1v1h-1zM34 25h1v1h-1zM35 25h1v1h-1zM41 25h1v1h-1zM43 25h1v1h-1zM45 25h1v1h-1zM46 25h1v1h-1zM47 25h1v1h-1zM49 25h1v1h-1zM5 26h1v1h-1zM6 26h1v1h-1zM8 26h1v1h-1zM9 26h1v1h-1zM10 26h1v1h-1zM11 26h1v1h-1zM12 26h1v1h-1zM14 26h1v1h-1zM15 26h1v1h-1zM16 26h1v1h-1zM17 26h1v1h-1zM18 26h1v1h-1zM19 26h1v1h-1zM21 26h1v1h-1zM23 26h1v1h-1zM25 26h1v1h-1zM26 26h1v1h-1zM27 26h1v1h-1zM28 26h1v1h-1zM29 26h1v1h-1zM30 26h1v1h-1zM31 26h1v1h-1zM32 26h1v1h-1zM36 26h1v1h-1zM38 26h1v1h-1zM39 26h1v1h-1zM40 26h1v1h-1zM42 26h1v1h-1zM44 26h1v1h-1zM45 26h1v1h-1zM46 26h1v1h-1zM47 26h1v1h-1zM48 26h1v1h-1zM50 26h1v1h-1zM52 26h1v1h-1zM4 27h1v1h-1zM6 27h1v1h-1zM7 27h1v1h-1zM8 27h1v1h-1zM12 27h1v1h-1zM19 27h1v1h-1zM22 27h1v1h-1zM23 27h1v1h-1zM26 27h1v1h-1zM30 27h1v1h-1zM31 27h1v1h-1zM33 27h1v1h-1zM38 27h1v1h-1zM40 27h1v1h-1zM41 27h1v1h-1zM42 27h1v1h-1zM44 27h1v1h-1zM48 27h1v1h-1zM51 27h1v1h-1zM4 28h1v1h-1zM5 28h1v1h-1zM6 28h1v1h-1zM8 28h1v1h-1zM10 28h1v1h-1zM12 28h1v1h-1zM13 28h1v1h-1zM14 28h1v1h-1zM16 28h1v1h-1zM18 28h1v1h-1zM21 28h1v1h-1zM23 28h1v1h-1zM24 28h1v1h-1zM25 28h1v1h-1zM26 28h1v1h-1zM28 28h1v1h-1zM30 28h1v1h-1zM34 28h1v1h-1zM35 28h1v1h-1zM37 28h1v1h-1zM39 28h1v1h-1zM40 28h1v1h-1zM44 28h1v1h-1zM46 28h1v1h-1zM48 28h1v1h-1zM50 28h1v1h-1zM52 28h1v1h-1zM5 29h1v1h-1zM6 29h1v1h-1zM7 29h1v1h-1zM8 29h1v1h-1zM12 29h1v1h-1zM14 29h1v1h-1zM16 29h1v1h-1zM17 29h1v1h-1zM19 29h1v1h-1zM21 29h1v1h-1zM26 29h1v1h-1zM30 29h1v1h-1zM33 29h1v1h-1zM34 29h1v1h-1zM35 29h1v1h-1zM39 29h1v1h-1zM40 29h1v1h-1zM41 29h1v1h-1zM44 29h1v1h-1zM48 29h1v1h-1zM49 29h1v1h-1zM50 29h1v1h-1zM4 30h1v1h-1zM7 30h1v1h-1zM8 30h1v1h-1zM9 30h1v1h-1zM10 30h1v1h-1zM11 30h1v1h-1zM12 30h1v1h-1zM13 30h1v1h-1zM18 30h1v1h-1zM23 30h1v1h-1zM25 30h1v1h-1zM26 30h1v1h-1zM27 30h1v1h-1zM28 30h1v1h-1zM29 30h1v1h-1zM30 30h1v1h-1zM31 30h1v1h-1zM34 30h1v1h-1zM37 30h1v1h-1zM40 30h1v1h-1zM43 30h1v1h-1zM44 30h1v1h-1zM45 30h1v1h-1zM46 30h1v1h-1zM47 30h1v1h-1zM48 30h1v1h-1zM51 30h1v1h-1zM52 30h1v1h-1zM4 31h1v1h-1zM7 31h1v1h-1zM8 31h1v1h-1zM9 31h1v1h-1zM12 31h1v1h-1zM15 31h1v1h-1zM16 31h1v1h-1zM19 31h1v1h-1zM21 31h1v1h-1zM22 31h1v1h-1zM26 31h1v1h-1zM29 31h1v1h-1zM31 31h1v1h-1zM32 31h1v1h-1zM33 31h1v1h-1zM35 31h1v1h-1zM36 31h1v1h-1zM43 31h1v1h-1zM45 31h1v1h-1zM47 31h1v1h-1zM51 31h1v1h-1zM4 32h1v1h-1zM5 32h1v1h-1zM7 32h1v1h-1zM8 32h1v1h-1zM9 32h1v1h-1zM10 32h1v1h-1zM12 32h1v1h-1zM13 32h1v1h-1zM14 32h1v1h-1zM16 32h1v1h-1zM17 32h1v1h-1zM18 32h1v1h-1zM19 32h1v1h-1zM25 32h1v1h-1zM27 32h1v1h-1zM28 32h1v1h-1zM31 32h1v1h-1zM33 32h1v1h-1zM34 32h1v1h-1zM38 32h1v1h-1zM40 32h1v1h-1zM42 32h1v1h-1zM43 32h1v1h-1zM45 32h1v1h-1zM48 32h1v1h-1zM50 32h1v1h-1zM52 32h1v1h-1zM4 33h1v1h-1zM8 33h1v1h-1zM12 33h1v1h-1zM14 33h1v1h-1zM16 33h1v1h-1zM22 33h1v1h-1zM23 33h1v1h-1zM24 33h1v1h-1zM25 33h1v1h-1zM26 33h1v1h-1zM28 33h1v1h-1zM31 33h1v1h-1zM32 33h1v1h-1zM34 33h1v1h-1zM35 33h1v1h-1zM40 33h1v1h-1zM41 33h1v1h-1zM43 33h1v1h-1zM45 33h1v1h-1zM46 33h1v1h-1zM47 33h1v1h-1zM49 33h1v1h-1zM7 34h1v1h-1zM8 34h1v1h-1zM10 34h1v1h-1zM11 34h1v1h-1zM12 34h1v1h-1zM13 34h1v1h-1zM15 34h1v1h-1zM16 34h1v1h-1zM18 34h1v1h-1zM19 34h1v1h-1zM20 34h1v1h-1zM21 34h1v1h-1zM22 34h1v1h-1zM24 34h1v1h-1zM26 34h1v1h-1zM27 34h1v1h-1zM28 34h1v1h-1zM29 34h1v1h-1zM31 34h1v1h-1zM33 34h1v1h-1zM35 34h1v1h-1zM37 34h1v1h-1zM38 34h1v1h-1zM40 34h1v1h-1zM41 34h1v1h-1zM42 34h1v1h-1zM43 34h1v1h-1zM46 34h1v1h-1zM47 34h1v1h-1zM48 34h1v1h-1zM49 34h1v1h-1zM50 34h1v1h-1zM51 34h1v1h-1zM52 34h1v1h-1zM5 35h1v1h-1zM6 35h1v1h-1zM9 35h1v1h-1zM11 35h1v1h-1zM14 35h1v1h-1zM15 35h1v1h-1zM17 35h1v1h-1zM18 35h1v1h-1zM19 35h1v1h-1zM21 35h1v1h-1zM23 35h1v1h-1zM24 35h1v1h-1zM26 35h1v1h-1zM28 35h1v1h-1zM29 35h1v1h-1zM31 35h1v1h-1zM33 35h1v1h-1zM38 35h1v1h-1zM40 35h1v1h-1zM41 35h1v1h-1zM42 35h1v1h-1zM44 35h1v1h-1zM45 35h1v1h-1zM47 35h1v1h-1zM48 35h1v1h-1zM51 35h1v1h-1zM6 36h1v1h-1zM10 36h1v1h-1zM13 36h1v1h-1zM14 36h1v1h-1zM16 36h1v1h-1zM20 36h1v1h-1zM21 36h1v1h-1zM22 36h1v1h-1zM23 36h1v1h-1zM24 36h1v1h-1zM26 36h1v1h-1zM29 36h1v1h-1zM30 36h1v1h-1zM32 36h1v1h-1zM35 36h1v1h-1zM36 36h1v1h-1zM37 36h1v1h-1zM38 36h1v1h-1zM39 36h1v1h-1zM42 36h1v1h-1zM43 36h1v1h-1zM44 36h1v1h-1zM47 36h1v1h-1zM48 36h1v1h-1zM49 36h1v1h-1zM50 36h1v1h-1zM6 37h1v1h-1zM14 37h1v1h-1zM17 37h1v1h-1zM18 37h1v1h-1zM20 37h1v1h-1zM21 37h1v1h-1zM22 37h1v1h-1zM27 37h1v1h-1zM28 37h1v1h-1zM31 37h1v1h-1zM32 37h1v1h-1zM33 37h1v1h-1zM36 37h1v1h-1zM38 37h1v1h-1zM41 37h1v1h-1zM42 37h1v1h-1zM43 37h1v1h-1zM44 37h1v1h-1zM46 37h1v1h-1zM47 37h1v1h-1zM49 37h1v1h-1zM51 37h1v1h-1zM4 38h1v1h-1zM5 38h1v1h-1zM8 38h1v1h-1zM10 38h1v1h-1zM14 38h1v1h-1zM17 38h1v1h-1zM18 38h1v1h-1zM23 38h1v1h-1zM24 38h1v1h-1zM25 38h1v1h-1zM26 38h1v1h-1zM28 38h1v1h-1zM29 38h1v1h-1zM32 38h1v1h-1zM34 38h1v1h-1zM35 38h1v1h-1zM36 38h1v1h-1zM37 38h1v1h-1zM39 38h1v1h-1zM46 38h1v1h-1zM47 38h1v1h-1zM48 38h1v1h-1zM49 38h1v1h-1zM51 38h1v1h-1zM52 38h1v1h-1zM5 39h1v1h-1zM6 39h1v1h-1zM7 39h1v1h-1zM12 39h1v1h-1zM13 39h1v1h-1zM14 39h1v1h-1zM16 39h1v1h-1zM17 39h1v1h-1zM19 39h1v1h-1zM20 39h1v1h-1zM22 39h1v1h-1zM25 39h1v1h-1zM27 39h1v1h-1zM28 39h1v1h-1zM31 39h1v1h-1zM33 39h1v1h-1zM34 39h1v1h-1zM36 39h1v1h-1zM37 39h1v1h-1zM41 39h1v1h-1zM42 39h1v1h-1zM43 39h1v1h-1zM44 39h1v1h-1zM45 39h1v1h-1zM6 40h1v1h-1zM7 40h1v1h-1zM8 40h1v1h-1zM10 40h1v1h-1zM13 40h1v1h-1zM17 40h1v1h-1zM19 40h1v1h-1zM20 40h1v1h-1zM21 40h1v1h-1zM22 40h1v1h-1zM25 40h1v1h-1zM26 40h1v1h-1zM27 40h1v1h-1zM28 40h1v1h-1zM29 40h1v1h-1zM33 40h1v1h-1zM35 40h1v1h-1zM37 40h1v1h-1zM38 40h1v1h-1zM40 40h1v1h-1zM41 40h1v1h-1zM42 40h1v1h-1zM43 40h1v1h-1zM44 40h1v1h-1zM46 40h1v1h-1zM47 40h1v1h-1zM48 40h1v1h-1zM49 40h1v1h-1zM50 40h1v1h-1zM51 40h1v1h-1zM52 40h1v1h-1zM7 41h1v1h-1zM12 41h1v1h-1zM14 41h1v1h-1zM15 41h1v1h-1zM17 41h1v1h-1zM18 41h1v1h-1zM19 41h1v1h-1zM21 41h1v1h-1zM22 41h1v1h-1zM23 41h1v1h-1zM25 41h1v1h-1zM26 41h1v1h-1zM27 41h1v1h-1zM28 41h1v1h-1zM30 41h1v1h-1zM32 41h1v1h-1zM33 41h1v1h-1zM34 41h1v1h-1zM36 41h1v1h-1zM39 41h1v1h-1zM40 41h1v1h-1zM41 41h1v1h-1zM43 41h1v1h-1zM45 41h1v1h-1zM47 41h1v1h-1zM49 41h1v1h-1zM51 41h1v1h-1zM5 42h1v1h-1zM9 42h1v1h-1zM10 42h1v1h-1zM13 42h1v1h-1zM14 42h1v1h-1zM16 42h1v1h-1zM18 42h1v1h-1zM26 42h1v1h-1zM27 42h1v1h-1zM28 42h1v1h-1zM29 42h1v1h-1zM31 42h1v1h-1zM38 42h1v1h-1zM39 42h1v1h-1zM40 42h1v1h-1zM41 42h1v1h-1zM42 42h1v1h-1zM43 42h1v1h-1zM45 42h1v1h-1zM46 42h1v1h-1zM47 42h1v1h-1zM49 42h1v1h-1zM50 42h1v1h-1zM52 42h1v1h-1zM5 43h1v1h-1zM6 43h1v1h-1zM7 43h1v1h-1zM12 43h1v1h-1zM13 43h1v1h-1zM14 43h1v1h-1zM17 43h1v1h-1zM22 43h1v1h-1zM23 43h1v1h-1zM24 43h1v1h-1zM25 43h1v1h-1zM26 43h1v1h-1zM27 43h1v1h-1zM28 43h1v1h-1zM30 43h1v1h-1zM31 43h1v1h-1zM33 43h1v1h-1zM34 43h1v1h-1zM40 43h1v1h-1zM41 43h1v1h-1zM46 43h1v1h-1zM47 43h1v1h-1zM4 44h1v1h-1zM5 44h1v1h-1zM6 44h1v1h-1zM10 44h1v1h-1zM14 44h1v1h-1zM17 44h1v1h-1zM18 44h1v1h-1zM20 44h1v1h-1zM22 44h1v1h-1zM24 44h1v1h-1zM25 44h1v1h-1zM26 44h1v1h-1zM27 44h1v1h-1zM28 44h1v1h-1zM29 44h1v1h-1zM30 44h1v1h-1zM33 44h1v1h-1zM34 44h1v1h-1zM35 44h1v1h-1zM39 44h1v1h-1zM40 44h1v1h-1zM41 44h1v1h-1zM43 44h1v1h-1zM44 44h1v1h-1zM45 44h1v1h-1zM46 44h1v1h-1zM47 44h1v1h-1zM48 44h1v1h-1zM49 44h1v1h-1zM50 44h1v1h-1zM52 44h1v1h-1zM12 45h1v1h-1zM13 45h1v1h-1zM15 45h1v1h-1zM17 45h1v1h-1zM19 45h1v1h-1zM21 45h1v1h-1zM22 45h1v1h-1zM23 45h1v1h-1zM25 45h1v1h-1zM26 45h1v1h-1zM30 45h1v1h-1zM32 45h1v1h-1zM33 45h1v1h-1zM34 45h1v1h-1zM35 45h1v1h-1zM36 45h1v1h-1zM39 45h1v1h-1zM41 45h1v1h-1zM43 45h1v1h-1zM44 45h1v1h-1zM48 45h1v1h-1zM49 45h1v1h-1zM51 45h1v1h-1zM4 46h1v1h-1zM5 46h1v1h-1zM6 46h1v1h-1zM7 46h1v1h-1zM8 46h1v1h-1zM9 46h1v1h-1zM10 46h1v1h-1zM13 46h1v1h-1zM14 46h1v1h-1zM15 46h1v1h-1zM17 46h1v1h-1zM19 46h1v1h-1zM20 46h1v1h-1zM21 46h1v1h-1zM22 46h1v1h-1zM24 46h1v1h-1zM25 46h1v1h-1zM26 46h1v1h-1zM28 46h1v1h-1zM30 46h1v1h-1zM31 46h1v1h-1zM33 46h1v1h-1zM34 46h1v1h-1zM40 46h1v1h-1zM41 46h1v1h-1zM44 46h1v1h-1zM46 46h1v1h-1zM48 46h1v1h-1zM50 46h1v1h-1zM51 46h1v1h-1zM52 46h1v1h-1zM4 47h1v1h-1zM10 47h1v1h-1zM12 47h1v1h-1zM16 47h1v1h-1zM17 47h1v1h-1zM18 47h1v1h-1zM21 47h1v1h-1zM23 47h1v1h-1zM25 47h1v1h-1zM26 47h1v1h-1zM30 47h1v1h-1zM32 47h1v1h-1zM33 47h1v1h-1zM36 47h1v1h-1zM38 47h1v1h-1zM39 47h1v1h-1zM41 47h1v1h-1zM43 47h1v1h-1zM44 47h1v1h-1zM48 47h1v1h-1zM51 47h1v1h-1zM4 48h1v1h-1zM6 48h1v1h-1zM7 48h1v1h-1zM8 48h1v1h-1zM10 48h1v1h-1zM12 48h1v1h-1zM13 48h1v1h-1zM14 48h1v1h-1zM15 48h1v1h-1zM18 48h1v1h-1zM22 48h1v1h-1zM23 48h1v1h-1zM26 48h1v1h-1zM27 48h1v1h-1zM28 48h1v1h-1zM29 48h1v1h-1zM30 48h1v1h-1zM33 48h1v1h-1zM34 48h1v1h-1zM35 48h1v1h-1zM38 48h1v1h-1zM39 48h1v1h-1zM40 48h1v1h-1zM44 48h1v1h-1zM45 48h1v1h-1zM46 48h1v1h-1zM47 48h1v1h-1zM48 48h1v1h-1zM50 48h1v1h-1zM51 48h1v1h-1zM4 49h1v1h-1zM6 49h1v1h-1zM7 49h1v1h-1zM8 49h1v1h-1zM10 49h1v1h-1zM12 49h1v1h-1zM14 49h1v1h-1zM15 49h1v1h-1zM19 49h1v1h-1zM21 49h1v1h-1zM22 49h1v1h-1zM25 49h1v1h-1zM27 49h1v1h-1zM29 49h1v1h-1zM30 49h1v1h-1zM33 49h1v1h-1zM34 49h1v1h-1zM40 49h1v1h-1zM41 49h1v1h-1zM44 49h1v1h-1zM46 49h1v1h-1zM47 49h1v1h-1zM48 49h1v1h-1zM49 49h1v1h-1zM50 49h1v1h-1zM51 49h1v1h-1zM4 50h1v1h-1zM6 50h1v1h-1zM7 50h1v1h-1zM8 50h1v1h-1zM10 50h1v1h-1zM12 50h1v1h-1zM13 50h1v1h-1zM14 50h1v1h-1zM15 50h1v1h-1zM18 50h1v1h-1zM19 50h1v1h-1zM23 50h1v1h-1zM27 50h1v1h-1zM28 50h1v1h-1zM30 50h1v1h-1zM31 50h1v1h-1zM33 50h1v1h-1zM34 50h1v1h-1zM35 50h1v1h-1zM38 50h1v1h-1zM39 50h1v1h-1zM40 50h1v1h-1zM42 50h1v1h-1zM43 50h1v1h-1zM47 50h1v1h-1zM51 50h1v1h-1zM52 50h1v1h-1zM4 51h1v1h-1zM10 51h1v1h-1zM14 51h1v1h-1zM16 51h1v1h-1zM18 51h1v1h-1zM19 51h1v1h-1zM25 51h1v1h-1zM29 51h1v1h-1zM30 51h1v1h-1zM34 51h1v1h-1zM35 51h1v1h-1zM37 51h1v1h-1zM39 51h1v1h-1zM40 51h1v1h-1zM44 51h1v1h-1zM46 51h1v1h-1zM47 51h1v1h-1zM52 51h1v1h-1zM4 52h1v1h-1zM5 52h1v1h-1zM6 52h1v1h-1zM7 52h1v1h-1zM8 52h1v1h-1zM9 52h1v1h-1zM10 52h1v1h-1zM12 52h1v1h-1zM14 52h1v1h-1zM17 52h1v1h-1zM18 52h1v1h-1zM19 52h1v1h-1zM21 52h1v1h-1zM22 52h1v1h-1zM23 52h1v1h-1zM24 52h1v1h-1zM28 52h1v1h-1zM31 52h1v1h-1zM33 52h1v1h-1zM34 52h1v1h-1zM40 52h1v1h-1zM41 52h1v1h-1zM43 52h1v1h-1zM45 52h1v1h-1zM49 52h1v1h-1zM50 52h1v1h-1zM51 52h1v1h-1zM52 52h1v1h-1z"/></svg></div>
+            <p class="qr-alt hint">Can't scan it? <a href="#">Show the key as text</a></p>
+          </div>
+          <div>
+            <p class="say"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg><span><strong>Nigar's laptop</strong> becomes an admin device. <a href="#">Change</a></span></p>
+            <ol class="howto">
+              <li><span>Nigar opens an authenticator app and scans this code.</span></li>
+              <li><span>Nigar types the six digits the app shows, to prove the scan worked.</span></li>
+            </ol>
+            <span class="code-label" id="new-label">The code Nigar's app shows</span>
+          <div class="code small" role="group" aria-labelledby="new-label">
+            <input inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="Digit 1" value="4">
+            <input inputmode="numeric" maxlength="1" aria-label="Digit 2" value="0">
+            <input inputmode="numeric" maxlength="1" aria-label="Digit 3" value="7">
+            <input inputmode="numeric" maxlength="1" aria-label="Digit 4" value="2">
+            <input inputmode="numeric" maxlength="1" aria-label="Digit 5" value="9">
+            <input inputmode="numeric" maxlength="1" aria-label="Digit 6" value="1">
+          </div>
+            <p class="check ok code-check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg><span>The scan worked: the code matches.</span></p>
+          </div>
+        </div>
+        <div class="codes-head"><h3>Ten recovery codes</h3><a class="btn quiet small" href="#"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-download"/></svg>Save as a file</a></div>
+        <ol class="codes"><li>7KQ4-M2XD-P9TA</li><li>R6BC-J8LV-Z2FE</li><li>K4QS-H7MW-T5GY</li><li>C3XN-V9RP-L8DK</li><li>B2WZ-Q5JH-F6MT</li><li>N4SY-X7CE-W9GR</li><li>D3KA-M8PV-T2HQ</li><li>G5LN-R7XC-K9WB</li><li>Y6FD-S3JM-P4ZE</li><li>J8TE-W4QA-C6XN</li></ol>
+        <p class="hint codes-hint">Each works once, in place of a code from the app. Nigar keeps them somewhere safe, away from the laptop.</p>
+        <div class="once"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg><p><strong>Shown once.</strong> Borte keeps the sign-in key sealed and the recovery codes only as hashes, so neither can be shown again.</p></div>
+        <div class="dialog-foot">
+          <a class="btn secondary" href="gate.html">Cancel</a>
+          <a class="btn" href="gate.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>Done</a>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

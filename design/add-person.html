@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Add a person · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <nav class="rail" aria-label="Borte">
+      <div class="rail-head">
+        <a class="wordmark" href="reach.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+        <p class="rail-gate">gate.example.org</p>
+      </div>
+      <ul class="nav">
+        <li><a href="reach.html" data-tip="Who can reach what"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg>Who can reach what</a></li>
+        <li><a href="people.html" data-tip="People" aria-current="page"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>People<span class="count">12</span></a></li>
+        <li><a href="devices.html" data-tip="Devices"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg>Devices<span class="count">19</span></a></li>
+        <li><a href="places.html" data-tip="Places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Places<span class="count">7</span></a></li>
+        <li><a href="audit.html" data-tip="Audit log"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg>Audit log</a></li>
+        <li><a href="gate.html" data-tip="The gate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg>The gate</a></li>
+      </ul>
+      <div class="rail-foot">
+        <div class="me">
+          <span class="face small" data-tint="3">LA</span>
+          <div><p class="me-name">Leyla Aliyeva</p><p class="me-where">Admin, on Laptop · 13 min left</p></div>
+        </div>
+        <div class="rail-row">
+          <div class="segmented" role="group" aria-label="Theme">
+            <button type="button" data-set-theme="system">Auto</button><button type="button" data-set-theme="light">Light</button><button type="button" data-set-theme="dark">Dark</button>
+          </div>
+          <a class="icon-btn" href="sign-in.html" aria-label="Sign out" title="Sign out"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg></a>
+        </div>
+        <p class="credit">by <b>denyfirst<span class="wordmark-stop">.</span></b> · keeps nothing</p>
+      </div>
+    </nav>
+    <header class="topbar">
+      <a class="wordmark" href="reach.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+      <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-menu"/></svg></button>
+    </header>
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <div>
+            <h1>People</h1>
+            <p class="lede">A person reaches the places their groups open, from each device they hold, until the day you set.</p>
+          </div>
+          <div class="actions">
+            <a class="btn secondary" href="new-group.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>New group</a>
+            <a class="btn" href="add-person.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>Add person</a>
+          </div>
+        </div>
+        <div class="banner warn">
+          <svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg>
+          <p><strong>2 devices are not assigned to anyone yet.</strong> They were enrolled in the terminal before the admin pages existed. Give each one a person.</p>
+          <a class="btn secondary small" href="assign.html">Assign them</a>
+        </div>
+        <section class="section">
+          <nav class="tabs" aria-label="Show">
+            <a href="#" aria-current="true">Everyone <span class="count">12</span></a>
+            <a href="#">Connected now <span class="count">6</span></a>
+            <a href="#">Ending soon <span class="count">1</span></a>
+            <a href="#">Admins <span class="count">2</span></a>
+          </nav>
+          <div class="card list people">
+            <div class="list-head"><span>Person</span><span>Groups</span><span>Devices</span><span>Until</span><span></span></div>
+          <div class="list-row">
+            <div class="cell-main"><span class="face" data-tint="1">AK</span><div class="cell-text"><span class="cell-title">Aysel Karimova</span><span class="cell-sub">aysel@example.org</span></div></div>
+            <div class="chips"><span class="chip">Finance</span></div>
+            <div><span class="label">Devices</span><span class="state on">2 devices, 1 on</span></div>
+            <div><span class="label">Until</span><span class="until">Fri 18:00</span></div>
+            <button class="icon-btn row-menu" type="button" aria-label="More for Aysel Karimova"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="face" data-tint="3">LA</span><div class="cell-text"><span class="cell-title">Leyla Aliyeva</span><span class="cell-sub">Admin · leyla@example.org</span></div></div>
+            <div class="chips"><span class="chip">Admins</span><span class="chip">Engineering</span></div>
+            <div><span class="label">Devices</span><span class="state on">2 devices, 1 on</span></div>
+            <div><span class="label">Until</span><span class="until no-end">No end</span></div>
+            <button class="icon-btn row-menu" type="button" aria-label="More for Leyla Aliyeva"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="face" data-tint="2">MH</span><div class="cell-text"><span class="cell-title">Murad Huseynov</span><span class="cell-sub">murad@example.org</span></div></div>
+            <div class="chips"><span class="chip">Engineering</span></div>
+            <div><span class="label">Devices</span><span class="state on">3 devices, 2 on</span></div>
+            <div><span class="label">Until</span><span class="until no-end">No end</span></div>
+            <button class="icon-btn row-menu" type="button" aria-label="More for Murad Huseynov"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="face" data-tint="4">NR</span><div class="cell-text"><span class="cell-title">Nigar Rzayeva</span><span class="cell-sub">nigar@example.org</span></div></div>
+            <div class="chips"><span class="chip">Finance</span><span class="chip">Everyone</span></div>
+            <div><span class="label">Devices</span><span class="state off">1 device, off</span></div>
+            <div><span class="label">Until</span><span class="until no-end">No end</span></div>
+            <button class="icon-btn row-menu" type="button" aria-label="More for Nigar Rzayeva"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="face" data-tint="5">SB</span><div class="cell-text"><span class="cell-title">Sam Becker</span><span class="cell-sub">Contractor · sam@contractor.example</span></div></div>
+            <div class="chips"><span class="chip">Contractors</span></div>
+            <div><span class="label">Devices</span><span class="state on">1 device, on</span></div>
+            <div><span class="label">Until</span><span class="until">Fri 18:00</span></div>
+            <button class="icon-btn row-menu" type="button" aria-label="More for Sam Becker"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="face" data-tint="6">TM</span><div class="cell-text"><span class="cell-title">Tural Mammadov</span><span class="cell-sub">tural@example.org</span></div></div>
+            <div class="chips"><span class="chip">Engineering</span></div>
+            <div><span class="label">Devices</span><span class="state on">2 devices, 1 on</span></div>
+            <div><span class="label">Until</span><span class="until no-end">No end</span></div>
+            <button class="icon-btn row-menu" type="button" aria-label="More for Tural Mammadov"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+          </div>
+          </div>
+        </section>
+        <section class="section" id="groups">
+          <div class="section-head"><h2>Groups</h2><p class="faint">A group opens places. A person can be in several.</p></div>
+          <div class="groups">
+          <article class="card group">
+            <div class="group-head"><h3>Finance</h3><div class="stack"><span class="face small" data-tint="1">AK</span><span class="face small" data-tint="4">NR</span></div></div>
+            <p>Opens Accounting and the file server.</p>
+            <div class="chips"><span class="chip">Accounting</span><span class="chip">File server</span></div>
+          </article>
+          <article class="card group">
+            <div class="group-head"><h3>Engineering</h3><div class="stack"><span class="face small" data-tint="3">LA</span><span class="face small" data-tint="2">MH</span><span class="face small" data-tint="6">TM</span></div></div>
+            <p>Opens Git, the servers and Keybash.</p>
+            <div class="chips"><span class="chip">Git</span><span class="chip">Servers</span><span class="chip">Keybash</span></div>
+          </article>
+          <article class="card group">
+            <div class="group-head"><h3>Everyone</h3><div class="stack"><span class="face small" data-tint="1">AK</span><span class="face small" data-tint="3">LA</span><span class="face small" data-tint="2">MH</span><span class="face small" data-tint="4">NR</span><span class="more-faces">+8</span></div></div>
+            <p>Opens the wiki and the office printer.</p>
+            <div class="chips"><span class="chip">Wiki</span><span class="chip">Office printer</span></div>
+          </article>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <div class="scrim">
+    <section class="dialog medium" role="dialog" aria-modal="true" aria-labelledby="person-title">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">People</p>
+          <h2 id="person-title">Add a person</h2>
+        </div>
+        <a class="icon-btn" href="people.html" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></a>
+      </div>
+      <form class="dialog-body stack-form" action="people.html">
+        <div class="field"><label for="person-name">Name</label><input class="input" id="person-name" value="Rauf Aliyev" autocomplete="off"></div>
+        <div class="field">
+          <label for="person-mail">Email <span class="hint">· optional</span></label>
+          <input class="input" id="person-mail" value="rauf@example.org" autocomplete="off" aria-describedby="person-mail-hint">
+          <p class="hint" id="person-mail-hint">Only to tell people apart. Borte sends no mail.</p>
+        </div>
+        <fieldset>
+          <legend>Groups</legend>
+          <div class="tags"><label class="tag"><input type="checkbox" checked><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>Finance</label><label class="tag"><input type="checkbox"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>Engineering</label><label class="tag"><input type="checkbox"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>Contractors</label><label class="tag"><input type="checkbox" checked><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>Everyone</label></div>
+        </fieldset>
+        <fieldset>
+          <legend>Access ends</legend>
+          <div class="when">
+            <div class="choice">
+              <label><b>No end</b>Until you remove them</label>
+              <label class="is-on"><b>On a date</b>It ends by itself</label>
+            </div>
+            <input class="input" type="datetime-local" value="2026-12-05T18:00" aria-label="Access ends on">
+          </div>
+          <p class="hint when-hint">It ends at that minute even if these pages are down.</p>
+        </fieldset>
+        <p class="say"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg><span><strong>Rauf Aliyev</strong> will reach <strong>Accounting, File server, Wiki and Office printer</strong> from each device you add, until <strong>Friday 18:00</strong>.</span></p>
+        <div class="dialog-foot">
+          <p class="fresh"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-info"/></svg>Next, add Rauf's devices.</p>
+          <a class="btn secondary" href="people.html">Cancel</a>
+          <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>Add person</button>
+        </div>
+      </form>
+    </section>
+  </div>
+</body>
+</html>

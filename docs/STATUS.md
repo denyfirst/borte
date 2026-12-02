@@ -10,14 +10,19 @@ pull request or more:
    approved, so no page is redone.
    - *Done 2 December 2026, approved by the owner:* sign-in, "Who can reach
      what", People, Devices, adding a device with the QR code shown once,
-     Places and the audit log ([design/](../design/README.md)), checked at
-     390, 800, 1024 and 1360 pixels wide, light and dark. The style sheet,
-     icons and font are in `web/`, and tests hold the palette's contrast,
-     Borte blue's distance from the verdict colours, and the mockups'
-     freedom from inline style and script.
-   - *Still to draw, before step 6:* "Everyone out", the admins and their
-     admin devices, the certificate, the fresh-factor prompt, and the dialogs
-     that add a person, a group and a place or assign an unassigned device.
+     Places and the audit log ([design/](../design/README.md)). The style
+     sheet, icons and font are in `web/`, and tests hold the palette's
+     contrast, Borte blue's distance from the verdict colours, and the
+     mockups' freedom from inline style and script.
+   - *Done 2 December 2026, approved by the owner:* the gate's page (what
+     the internet sees, the admins and their admin devices, the certificate,
+     "Everyone out"), the fresh-code prompt, "Everyone out" itself, a new
+     admin's codes shown once, and the dialogs that add a person or a group
+     and assign the devices root enrolled. Adding a place is drawn on the
+     Places page. Every colour now comes from the palette, and
+     `design/check.html` finds nothing cut off or wider than the screen at
+     ten widths from 360 to 1360 pixels. Between 761 and 960 pixels the menu
+     keeps only its icons.
 2. **Three new `borte-netd` verbs:** `Peers`, `AddAdmin` and `RemoveAdmin`.
    The lab gains a test that only admin devices reach the admin page.
 3. **`borted`'s foundation:** the process and its systemd sockets, TLS 1.3
