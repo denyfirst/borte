@@ -1,0 +1,148 @@
+# 0007 — The admin pages: `borted`, admin sign-in and sessions
+
+Date: 2026-12-02. Status: proposed for Phase 2.
+
+## Context
+
+Phase 2 builds the admin pages inside the tunnel: People, Devices, Places,
+the QR code shown once, revocation, expiry, the audit log and the
+certificate. Its exit is an authorisation suite (IDOR, mass assignment, no
+secret in answers) and CSP and cookie tests.
+
+The phase table put the admin-device set in Phase 3, with unlocking. But an
+admin page cannot exist before its admins can sign in, so the admin-device
+set and an admin factor must come in Phase 2. Unlocking for everyone else
+stays in Phase 3.
+
+Phase 1 left two open items. Devices enrolled by root's CLI are known only
+to `borte-netd`. And a grant replaces the earlier grant for the same
+protocol and network, so whoever sends grants must send whole port lists.
+
+## Decision
+
+### `borted`
+
+- **Its own user, no privilege.** It runs as `borted` in a systemd sandbox
+  with no capability. systemd binds its listeners on tunnel addresses only,
+  with `FreeBind=yes`, and hands them over:
+  - the admin page on the admin address, TCP 443;
+  - the pages (later the unlock page) on the pages address, TCP 443;
+  - DNS on the pages address, UDP and TCP 53.
+- **Its only way to the kernel** is `borte-netd`'s main socket.
+- **One store:** a bbolt file in `borted`'s own 0700 directory, with a
+  schema version. It refuses a file it does not understand, as
+  `borte-netd`'s state does.
+- **The audit log** is append-only and hash-chained, with each record
+  holding the previous record's SHA-256. The admin page verifies the chain
+  and says plainly where it breaks.
+- **Logs** pass through a filter that refuses key, preshared-key, TOTP and
+  token formats. Tests hold the filter.
+
+### Who decides what
+
+- **`borted` is the only writer of people, devices, places and grants.** It
+  turns a person's groups into each device's grants and always sends the
+  whole port list.
+- **Root's CLI asks `borted`** once `borted` is installed, over a root-only
+  Unix socket that admits UID 0 by `SO_PEERCRED`. Before that, it asks
+  `borte-netd` through the relay, as in Phase 1.
+- **On first start, `borted` adopts every peer `borte-netd` already holds**
+  as an unnamed device of a person called "Not yet assigned". The admin page
+  shows these until someone names them. This needs a read-only `Peers` verb
+  on the main socket. It returns each peer's address, public key, latest
+  handshake, byte counters and endpoint, and never a preshared key. The same
+  verb feeds the sentences on the Devices page ("connected 2 minutes ago").
+- **The admin-device set** is changed by two new verbs on the main socket,
+  `AddAdmin` and `RemoveAdmin`. `borte-netd` takes only enrolled devices'
+  addresses, and revoking a device takes it out of the set.
+
+### Admin sign-in
+
+- **Reaching the admin page:** only devices in the admin-device set reach
+  its listener. nftables drops everyone else, so a stolen password alone is
+  worth nothing.
+- **Signing in:**
+  - A TOTP code (RFC 6238; SHA-1, six digits, 30 seconds, which every app
+    accepts).
+  - A code works once; a second use in its window is refused.
+  - Failures are limited per admin and per device.
+  - Ten recovery codes, each usable once, stored as Argon2id hashes.
+  - Passkeys come in Phase 3 with unlocking, once the certificate is real.
+- **TOTP secrets at rest** are sealed with a key held as a systemd encrypted
+  credential, bound to the TPM2 when the host has one, like the DNS token.
+  A stolen disk does not give them away. A compromised `borted` can read
+  them, which the threat model already admits.
+- **The first admin comes from root's terminal:** `borte admin add`.
+  - It enrols the admin's device with its QR code.
+  - It puts the device in the admin-device set.
+  - It shows the TOTP code's QR once and prints the recovery codes once.
+  - There is no web setup wizard and no default password.
+  - Root runs the same command to recover when every admin is lost.
+- **Sessions:**
+  - The cookie is `__Host-borte`: `Secure`, `HttpOnly`,
+    `SameSite=Strict`, `Path=/`.
+  - The token is 256 random bits, stored only as a hash.
+  - A session is bound to the device it started on. A request from another
+    tunnel address ends it.
+  - A session ends after 15 minutes idle and 8 hours in all. It also ends at
+    once when its device is revoked or leaves the admin-device set, or its
+    admin is removed.
+- **A fresh factor** (a TOTP code within the last ten minutes) is needed for
+  "Everyone out", for adding or removing an admin or an admin device, and for
+  anything that widens a person's reach.
+
+### The web
+
+- **TLS:** TLS 1.3 only, with `X25519MLKEM768` offered first.
+- **`Host`:** exactly the pages' name. An IP literal or another name gets
+  `421`.
+- **Content Security Policy:**
+  `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types borte`.
+  HSTS without preload.
+- **Changes are accepted only when all three checks pass:** the
+  `Sec-Fetch-Site` header says `same-origin`, `Origin` exactly matches the
+  pages, and a per-session CSRF token comes in a header.
+- **Web places are same-site with the pages** ([ADR 0006](0006-web-places.md)),
+  so `SameSite` alone is not enough there.
+- **The API:**
+  - It takes JSON only, decoded with unknown fields refused, so there is
+    nothing to mass-assign.
+  - Every object is named by a random ID and checked against what the
+    session may touch.
+  - No answer carries a secret, except the one enrolment answer that holds a
+    new device's configuration. That answer is sent once, with
+    `Cache-Control: no-store`.
+- **The pages are framework-free** HTML, CSS and JavaScript embedded in the
+  binary. Schibsted Grotesk is served by Borte itself, and nothing loads
+  from elsewhere.
+
+### Grants until Phase 3
+
+Until the unlock page exists, every place a person's groups name is always
+open. Phase 3 adds the per-group choice between "Always open" and "Needs
+unlock", together with the page that unlocks.
+
+### The certificate
+
+Phase 2 serves the pages with a certificate in one of two ways:
+
+- one the organisation uploads, which is the fallback in
+  [ADR 0005](0005-certificates.md);
+- one `borte-certd` obtains from Let's Encrypt by DNS-01, which is the
+  default.
+
+Tests use a test CA of their own. Testing `borte-certd` for real needs a test
+domain and a DNS token from the owner.
+
+## Consequences
+
+- The phase table moves the admin-device set and the admin factor from
+  Phase 3 to Phase 2. Phase 3 keeps unlocking for everyone, passkeys, and
+  the test with the official iOS and Android apps.
+- `borte-netd` gains three verbs: `Peers`, `AddAdmin` and `RemoveAdmin`.
+  Each comes with the same refusal, malformed-input and fuzz tests as the
+  others.
+- An admin who loses both the device and the recovery codes needs root.
+  That is deliberate.
+- Until Phase 3, people reach their places without unlocking. Phase 2 is
+  not a release, so no one depends on that.

@@ -1,5 +1,38 @@
 # Where Borte stands
 
+## Phase 2 — begun 2 December 2026
+
+The admin pages inside the tunnel. The decisions are in
+[ADR 0007](adr/0007-admin-pages-and-sign-in.md). The steps, in order, each one
+pull request or more:
+
+1. **The design, before any page.** Mockups of sign-in, "Who can reach
+   what", People, Devices with the QR code shown once, Places and the audit
+   log, at 1360 and 390 pixels wide, light and dark, for the owner's
+   approval. No page is built before that, so no page is redone.
+2. **Three new `borte-netd` verbs:** `Peers`, `AddAdmin` and `RemoveAdmin`.
+   The lab gains a test that only admin devices reach the admin page.
+3. **`borted`'s foundation:** the process and its systemd sockets, TLS 1.3
+   with an uploaded or test certificate, the bbolt store, the hash-chained
+   audit log, the secret filter on the logs, the client of `borte-netd`, and
+   the installer's new files.
+4. **DNS inside the tunnel:** the resolver answers the pages' name and
+   forwards the rest without logging queries. Device configurations gain a
+   `DNS` line.
+5. **Admin sign-in:** `borte admin add` in root's terminal, TOTP and
+   recovery codes, sessions, the fresh factor, and the root-only socket the
+   CLI uses.
+6. **The pages:** People and groups, Places, Devices (QR once, by public
+   key, lost device, until), "Who can reach what", "Everyone out", and the
+   adoption of devices root enrolled.
+7. **The audit page,** with the chain checked.
+8. **`borte-certd`:** Let's Encrypt by DNS-01 with the narrowest token, the
+   CNAME route, and renewal by ACME Renewal Information. This needs a test
+   domain and a DNS token from the owner.
+9. **The exit suite:** IDOR, mass assignment and secrets in answers for
+   every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
+   revoked device's admin session ends.
+
 ## Phase 1 — done 1 December 2026
 
 Begun 30 November 2026. Done in Phase 1:
@@ -139,17 +172,14 @@ Begun 30 November 2026. Done in Phase 1:
 - CI's kernel step looked only in `internal/`, so the relay's root test in
   `cmd/borte` had not run there. It runs now.
 
-Next: Phase 2, the admin pages inside the tunnel.
+Left for Phase 2:
 
-Open for Phase 2:
-
-- Devices enrolled by root's CLI are known to `borte-netd` alone. When
-  `borted` arrives, it must learn of them, or root's CLI must ask it, so the
-  admin pages and the kernel agree. Granting access, which the CLI does not
-  offer, is the admin pages' job.
+- Devices enrolled by root's CLI are known to `borte-netd` alone. Settled in
+  ADR 0007: `borted` adopts them on its first start, and root's CLI asks
+  `borted` from then on.
 - A grant replaces the device's earlier grant for the same protocol and
-  network; it does not add to it. The admin pages must send the whole list
-  of ports each time. The lab found this.
+  network; it does not add to it. The lab found this. Settled in ADR 0007:
+  `borted` always sends the whole list of ports.
 - Promised rows that name Phase 1 but need later parts: a compromised
   `borted` on the real socket (Phase 2), expiry with `borted` stopped (Phase
   3), `borte-proxy`'s output rule with real packets (Phase 4), user text kept
