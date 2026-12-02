@@ -1,0 +1,182 @@
+package pages
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+// The certificate's files in borted's own directory: the chain, leaf first,
+// and its private key. Both are borted's alone.
+const (
+	CertFile = "pages.crt"
+	KeyFile  = "pages.key"
+	// MaxCertFile bounds each file: a chain of a few certificates is a few
+	// kilobytes.
+	MaxCertFile = 64 << 10
+	// maxChain bounds the certificates in the chain.
+	maxChain = 6
+)
+
+// ErrCertificate is returned for a certificate the pages will not serve.
+// Its text, after the colon, tells the person what to fix.
+var ErrCertificate = errors.New("the certificate cannot be used")
+
+func refuse(why string, a ...any) error {
+	return fmt.Errorf("%w: %s", ErrCertificate, fmt.Sprintf(why, a...))
+}
+
+// ParseCertificate reads the pages' certificate and its key and accepts
+// them only for the pages' name, now:
+//
+//   - the chain holds certificates only, leaf first, and the key file one
+//     private key, the leaf's;
+//   - the leaf names the pages' name and nothing else: no other name, no
+//     wildcard, no address, so a key that serves the pages can never stand
+//     in for a web place or another of the organisation's names;
+//   - it is for serving TLS, is not a CA, and is valid now;
+//   - its key is ECDSA P-256 or P-384, or RSA of at least 2048 bits, the
+//     kinds every browser takes.
+func ParseCertificate(chainPEM, keyPEM []byte, name string, now time.Time) (*tls.Certificate, error) {
+	if len(chainPEM) > MaxCertFile || len(keyPEM) > MaxCertFile {
+		return nil, refuse("a file is larger than %d KiB", MaxCertFile>>10)
+	}
+	var chain [][]byte
+	for rest := chainPEM; ; {
+		var b *pem.Block
+		b, rest = pem.Decode(rest)
+		if b == nil {
+			if strings.TrimSpace(string(rest)) != "" {
+				return nil, refuse("the certificate file holds something that is not a certificate")
+			}
+			break
+		}
+		if b.Type != "CERTIFICATE" || len(b.Headers) != 0 {
+			return nil, refuse("the certificate file holds a %q block; it must hold certificates only", b.Type)
+		}
+		chain = append(chain, b.Bytes)
+	}
+	if len(chain) == 0 || len(chain) > maxChain {
+		return nil, refuse("the certificate file must hold 1 to %d certificates, the pages' own first", maxChain)
+	}
+	if n := countBlocks(keyPEM); n != 1 {
+		return nil, refuse("the key file must hold exactly one private key")
+	}
+	pair, err := tls.X509KeyPair(chainPEM, keyPEM)
+	if err != nil {
+		return nil, refuse("the key is not the certificate's, or one of them cannot be read")
+	}
+	leaf, err := x509.ParseCertificate(chain[0])
+	if err != nil {
+		return nil, refuse("the first certificate cannot be read")
+	}
+	for i, der := range chain[1:] {
+		if _, err := x509.ParseCertificate(der); err != nil {
+			return nil, refuse("certificate %d of the chain cannot be read", i+2)
+		}
+	}
+	switch {
+	case len(leaf.DNSNames) != 1 || leaf.DNSNames[0] != name:
+		return nil, refuse("it must name %s and nothing else; it names %s", name, names(leaf))
+	case len(leaf.IPAddresses) != 0 || len(leaf.EmailAddresses) != 0 || len(leaf.URIs) != 0:
+		return nil, refuse("it must name %s and nothing else; it also names addresses", name)
+	case leaf.IsCA:
+		return nil, refuse("it is a certificate authority's, not a server's")
+	case len(leaf.ExtKeyUsage) != 0 && !slices.Contains(leaf.ExtKeyUsage, x509.ExtKeyUsageServerAuth):
+		return nil, refuse("it is not for serving TLS")
+	case leaf.KeyUsage != 0 && leaf.KeyUsage&x509.KeyUsageDigitalSignature == 0:
+		return nil, refuse("its key may not sign, which TLS 1.3 needs")
+	case now.Before(leaf.NotBefore):
+		return nil, refuse("it is valid only from %s", leaf.NotBefore.UTC().Format(time.DateTime+" MST"))
+	case !now.Before(leaf.NotAfter):
+		return nil, refuse("it expired on %s", leaf.NotAfter.UTC().Format(time.DateTime+" MST"))
+	}
+	switch k := leaf.PublicKey.(type) {
+	case *ecdsa.PublicKey:
+		if k.Curve != elliptic.P256() && k.Curve != elliptic.P384() {
+			return nil, refuse("its ECDSA key must be P-256 or P-384")
+		}
+	case *rsa.PublicKey:
+		if k.N.BitLen() < 2048 {
+			return nil, refuse("its RSA key has %d bits; at least 2048 are needed", k.N.BitLen())
+		}
+	default:
+		return nil, refuse("its key must be ECDSA P-256 or P-384, or RSA, which every browser takes")
+	}
+	pair.Leaf = leaf
+	return &pair, nil
+}
+
+// countBlocks counts the PEM blocks in b and refuses anything between or
+// after them.
+func countBlocks(b []byte) int {
+	n := 0
+	for {
+		var block *pem.Block
+		block, b = pem.Decode(b)
+		if block == nil {
+			if strings.TrimSpace(string(b)) != "" {
+				return -1
+			}
+			return n
+		}
+		n++
+	}
+}
+
+func names(c *x509.Certificate) string {
+	all := slices.Clone(c.DNSNames)
+	for _, ip := range c.IPAddresses {
+		all = append(all, ip.String())
+	}
+	if len(all) == 0 {
+		return "no name"
+	}
+	if len(all) > 4 {
+		return strings.Join(all[:4], ", ") + fmt.Sprintf(" and %d more", len(all)-4)
+	}
+	return strings.Join(all, ", ")
+}
+
+// Certificates holds the certificate the pages serve. It starts empty, when
+// borted has none yet, and can be replaced while connections are open.
+type Certificates struct {
+	name    string
+	current atomic.Pointer[tls.Certificate]
+}
+
+// NewCertificates returns an empty holder for the pages' name.
+func NewCertificates(name string) *Certificates { return &Certificates{name: name} }
+
+// Set replaces the certificate served from the next handshake on.
+func (c *Certificates) Set(cert *tls.Certificate) { c.current.Store(cert) }
+
+// Current returns the certificate served now, or nil.
+func (c *Certificates) Current() *tls.Certificate { return c.current.Load() }
+
+var (
+	errNoCertificate = errors.New("borted has no certificate yet")
+	errUnknownName   = errors.New("a handshake for a name other than the pages'")
+)
+
+// get picks the certificate for a handshake: only for the pages' name, so a
+// connection by address or for another name is refused before HTTP.
+func (c *Certificates) get(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	if hello.ServerName != c.name {
+		return nil, errUnknownName
+	}
+	cert := c.current.Load()
+	if cert == nil {
+		return nil, errNoCertificate
+	}
+	return cert, nil
+}

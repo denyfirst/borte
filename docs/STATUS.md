@@ -41,8 +41,20 @@ pull request or more:
      (`internal/audit`, a SHA-256 chain with its head kept apart) and the
      secret filter (`internal/logsafe`), which `borte-netd`'s log already
      passes through.
-   - *Next:* the process, its sockets and TLS, the client of `borte-netd`,
-     and the installer's new files.
+   - *Done 2 December 2026:* the process (`cmd/borted`). It refuses root
+     and cannot be read through `/proc` even by its own user. It takes from
+     systemd only its two HTTPS sockets, each bound to exactly its tunnel
+     address. It serves the pages over TLS 1.3, `X25519MLKEM768` first, and
+     only for the pages' name (`internal/pages`); any other `Host` gets
+     `421`, and every answer carries ADR 0007's headers. It takes a
+     certificate that names the pages' name and nothing else, and reloads
+     it on `SIGHUP` without dropping the one in use. It asks `borte-netd`
+     through a client that takes only whole replies, from a socket root
+     made (`internal/netclient`). The test VM found that Go's own listeners
+     use Multipath TCP since Go 1.24; the socket check takes it as TCP.
+   - *Next:* the installer's new files: `borted`'s sandboxed service and its
+     two socket units, the pages' name at install, and putting a
+     certificate in place.
 4. **DNS inside the tunnel:** the resolver answers the pages' name and
    forwards the rest without logging queries. Device configurations gain a
    `DNS` line.

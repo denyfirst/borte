@@ -1,0 +1,65 @@
+package main
+
+import (
+	"errors"
+	"io"
+	"net/netip"
+	"slices"
+	"testing"
+)
+
+var goodArgs = []string{"-name", "gate.example.org", "-admin", "10.77.0.2", "-pages", "10.77.0.1"}
+
+func TestBortedConfigTakesOnlyWhatRootMeant(t *testing.T) {
+	c, err := parseConfig(goodArgs, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Name != "gate.example.org" || c.Admin != netip.MustParseAddr("10.77.0.2") || c.Pages != netip.MustParseAddr("10.77.0.1") ||
+		c.StateDir != "/var/lib/borted" || c.Netd != "/run/borte-netd/main.sock" {
+		t.Fatalf("parsed %+v", c)
+	}
+	if c, err := parseConfig([]string{"-name", "gate.example.org", "-admin", "fd77::2", "-pages", "fd77::1"}, io.Discard); err != nil ||
+		c.Admin != netip.MustParseAddr("fd77::2") {
+		t.Fatalf("IPv6: %+v, %v", c, err)
+	}
+	replace := func(flag, value string) []string {
+		out := slices.Clone(goodArgs)
+		if i := slices.Index(out, flag); i >= 0 {
+			out[i+1] = value
+			return out
+		}
+		return append(out, flag, value)
+	}
+	without := func(flag string) []string {
+		out := slices.Clone(goodArgs)
+		i := slices.Index(out, flag)
+		return slices.Delete(out, i, i+2)
+	}
+	for name, args := range map[string][]string{
+		"no name":                   without("-name"),
+		"a name in capitals":        replace("-name", "Gate.example.org"),
+		"an address for a name":     replace("-name", "10.77.0.1"),
+		"a wildcard name":           replace("-name", "*.example.org"),
+		"no admin address":          without("-admin"),
+		"every address":             replace("-admin", "0.0.0.0"),
+		"every IPv6 address":        replace("-admin", "::"),
+		"a mapped address":          replace("-admin", "::ffff:10.77.0.2"),
+		"an address with a zone":    replace("-admin", "fe80::2%wg0"),
+		"a network":                 replace("-pages", "10.77.0.0/24"),
+		"one address for both":      replace("-pages", "10.77.0.2"),
+		"a relative directory":      replace("-state-dir", "var/lib/borted"),
+		"an unclean directory":      replace("-state-dir", "/var/lib/../lib/borted"),
+		"a relative socket":         replace("-netd", "main.sock"),
+		"an unknown flag":           append(slices.Clone(goodArgs), "-listen", "0.0.0.0:443"),
+		"a stray argument":          append(slices.Clone(goodArgs), "serve"),
+		"a name with a port":        replace("-name", "gate.example.org:443"),
+		"a name with a final dot":   replace("-name", "gate.example.org."),
+		"a name of one label":       replace("-name", "gate"),
+		"an admin address of words": replace("-admin", "gate"),
+	} {
+		if _, err := parseConfig(args, io.Discard); !errors.Is(err, errUsage) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

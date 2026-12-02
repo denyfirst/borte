@@ -9,3 +9,19 @@ import _ "embed"
 //
 //go:embed borte-icon.svg
 var Icon []byte
+
+// Style is the pages' one style sheet. Its colours are held by the palette
+// tests.
+//
+//go:embed borte.css
+var Style []byte
+
+// Icons are the pages' icons, one SVG symbol each, drawn as shapes only.
+//
+//go:embed icons.svg
+var Icons []byte
+
+// Font is Schibsted Grotesk, the family's typeface, served by Borte itself.
+//
+//go:embed schibsted-grotesk.woff2
+var Font []byte
