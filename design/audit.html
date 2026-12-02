@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Audit log · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <nav class="rail" aria-label="Borte">
+      <div class="rail-head">
+        <a class="wordmark" href="reach.html">borte<span class="wordmark-stop">.</span></a>
+        <p class="rail-gate">gate.example.org</p>
+      </div>
+      <ul class="nav">
+        <li><a href="reach.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg>Who can reach what</a></li>
+        <li><a href="people.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>People<span class="count">12</span></a></li>
+        <li><a href="devices.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg>Devices<span class="count">19</span></a></li>
+        <li><a href="places.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Places<span class="count">7</span></a></li>
+        <li><a href="audit.html" aria-current="page"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg>Audit log</a></li>
+      </ul>
+      <div class="rail-foot">
+        <div class="me">
+          <span class="face small" data-tint="3">LA</span>
+          <div><p class="me-name">Leyla Aliyeva</p><p class="me-where">Admin, on Laptop · 13 min left</p></div>
+        </div>
+        <div class="rail-row">
+          <div class="segmented" role="group" aria-label="Theme">
+            <button type="button" data-set-theme="system">Auto</button><button type="button" data-set-theme="light">Light</button><button type="button" data-set-theme="dark">Dark</button>
+          </div>
+          <a class="icon-btn" href="sign-in.html" aria-label="Sign out" title="Sign out"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg></a>
+        </div>
+        <p class="credit">by <b>denyfirst<span class="wordmark-stop">.</span></b> · keeps nothing</p>
+      </div>
+    </nav>
+    <header class="topbar">
+      <a class="wordmark" href="reach.html">borte<span class="wordmark-stop">.</span></a>
+      <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-menu"/></svg></button>
+    </header>
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <div>
+            <h1>Audit log</h1>
+            <p class="lede">Every change, enrolment, sign-in and refusal, in order. Each record holds the one before it, so a record changed or removed later shows.</p>
+          </div>
+          <div class="actions"><a class="btn secondary" href="#">Download</a></div>
+        </div>
+        <div class="banner ok">
+          <svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg>
+          <p><strong>The chain is whole:</strong> 1,284 records, from the install on 2 December to now. Checked a minute ago.</p>
+          <a class="btn secondary small" href="#">Check again</a>
+        </div>
+        <section class="day">
+          <span class="eyebrow">Today</span>
+          <ol class="card events">
+            <li class="event refused">
+              <time>14:32</time>
+              <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg></span>
+              <div><p class="event-say"><strong>borte-netd refused</strong> a request for 10.30.0.0/16 TCP 3389: outside the ceiling. Nothing changed.</p><p class="event-meta">record 1,284 · asked by borted</p></div>
+              <div class="event-tag"><span class="badge bad">Refused</span></div>
+            </li>
+            <li class="event">
+              <time>14:31</time>
+              <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg></span>
+              <div><p class="event-say"><strong>Leyla Aliyeva</strong> revoked <strong>Murad's old phone</strong>. Its tunnel, its places and its open connections are gone; its address waits a day.</p><p class="event-meta">record 1,283 · sha256 9f2c 41d0 … 7be3</p></div>
+              <div class="event-tag"><span class="badge">Revoke</span></div>
+            </li>
+            <li class="event">
+              <time>14:05</time>
+              <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg></span>
+              <div><p class="event-say"><strong>Leyla Aliyeva</strong> signed in on her laptop with a code from her app.</p><p class="event-meta">record 1,282 · from 10.77.0.10</p></div>
+              <div class="event-tag"><span class="badge">Sign-in</span></div>
+            </li>
+            <li class="event">
+              <time>11:48</time>
+              <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-qr"/></svg></span>
+              <div><p class="event-say"><strong>Leyla Aliyeva</strong> added <strong>Aysel's phone</strong> for Aysel Karimova. Its code was shown once and scanned.</p><p class="event-meta">record 1,281 · sha256 03aa 9e11 … c40f</p></div>
+              <div class="event-tag"><span class="badge">Enrol</span></div>
+            </li>
+            <li class="event">
+              <time>09:15</time>
+              <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg></span>
+              <div><p class="event-say"><strong>Sam Becker's</strong> access was set to end on <strong>Friday 18:00</strong>.</p><p class="event-meta">record 1,280 · by Leyla Aliyeva</p></div>
+              <div class="event-tag"><span class="badge">Until</span></div>
+            </li>
+          </ol>
+        </section>
+        <section class="day">
+          <span class="eyebrow">Yesterday</span>
+          <ol class="card events">
+            <li class="event">
+              <time>17:52</time>
+              <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg></span>
+              <div><p class="event-say"><strong>Leyla Aliyeva</strong> added <strong>Sam Becker</strong> to <strong>Contractors</strong>, which opens Git.</p><p class="event-meta">record 1,279 · fresh code entered 2 minutes before</p></div>
+              <div class="event-tag"><span class="badge">Widen</span></div>
+            </li>
+            <li class="event">
+              <time>08:03</time>
+              <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span>
+              <div><p class="event-say"><strong>Root</strong> made <strong>Leyla Aliyeva</strong> an admin, in the terminal.</p><p class="event-meta">record 1,278 · from borte admin add</p></div>
+              <div class="event-tag"><span class="badge">Admin</span></div>
+            </li>
+          </ol>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

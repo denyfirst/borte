@@ -31,14 +31,26 @@ from every verdict colour.
 
 | Token | Light | Dark | Contrast (WCAG) |
 |---|---|---|---|
-| `--tool`, `--stop` | `#2453c7` | `#8fb0ff` | 6.19:1 on `#f5f6f7`; 8.97:1 on `#0e0f11` |
+| `--tool`, `--stop` | `#2453c7` | `#8fb0ff` | 6.18:1 and 9.10:1 on the paper; 5.86:1 and 7.54:1 on the blue wash |
 | `--accent` (buttons) | `#2453c7` | `#2f5fd0` | white text 6.69:1 and 5.72:1 |
 | `--accent-hover` | `#1a3f99` | `#3563d6` | white text 9.48:1 and 5.37:1 |
-| `--link` | `#1f4fb5` | `#93b4ff` | 6.82:1 and 9.33:1 |
+| `--link` | `#1f4fb5` | `#93b4ff` | 6.82:1 and 9.46:1 on the paper; 6.46:1 and 7.85:1 on the blue wash |
 | `--on-accent` | `#ffffff` | `#ffffff` | — |
 
-When the pages arrive, a test holds every text colour against every surface
-in both schemes, and another keeps Borte blue apart from the verdict colours.
+Borte's paper is `#f4f6f9` in light and `#0b0d11` in dark, and the blue wash
+behind the current place is `#eaf0fd` and `#16203a`
+([web/borte.css](../web/borte.css)). Tests read that file:
+
+- `TestEveryTextColourReadsOnEverySurface` holds every text colour against
+  every surface it stands on, in both schemes, at WCAG's 4.5:1.
+- `TestBorteBlueIsTheOneBrandNames` holds the values in this table.
+- `TestBorteBlueStaysApartFromTheVerdicts` keeps the verdict colours and the
+  denyfirst red at the family's values, with Borte blue at least 60° of hue
+  from each.
+- `TestBothDarkBlocksAreTheSame` and `TestEveryColourHasADarkValue` keep the
+  system's dark and a chosen dark identical and complete.
+
+The pages look as the [mockups](../design/README.md) show.
 
 ## Icon and wordmark
 

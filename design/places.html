@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Places · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <nav class="rail" aria-label="Borte">
+      <div class="rail-head">
+        <a class="wordmark" href="reach.html">borte<span class="wordmark-stop">.</span></a>
+        <p class="rail-gate">gate.example.org</p>
+      </div>
+      <ul class="nav">
+        <li><a href="reach.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg>Who can reach what</a></li>
+        <li><a href="people.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>People<span class="count">12</span></a></li>
+        <li><a href="devices.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg>Devices<span class="count">19</span></a></li>
+        <li><a href="places.html" aria-current="page"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Places<span class="count">7</span></a></li>
+        <li><a href="audit.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg>Audit log</a></li>
+      </ul>
+      <div class="rail-foot">
+        <div class="me">
+          <span class="face small" data-tint="3">LA</span>
+          <div><p class="me-name">Leyla Aliyeva</p><p class="me-where">Admin, on Laptop · 13 min left</p></div>
+        </div>
+        <div class="rail-row">
+          <div class="segmented" role="group" aria-label="Theme">
+            <button type="button" data-set-theme="system">Auto</button><button type="button" data-set-theme="light">Light</button><button type="button" data-set-theme="dark">Dark</button>
+          </div>
+          <a class="icon-btn" href="sign-in.html" aria-label="Sign out" title="Sign out"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg></a>
+        </div>
+        <p class="credit">by <b>denyfirst<span class="wordmark-stop">.</span></b> · keeps nothing</p>
+      </div>
+    </nav>
+    <header class="topbar">
+      <a class="wordmark" href="reach.html">borte<span class="wordmark-stop">.</span></a>
+      <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-menu"/></svg></button>
+    </header>
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <div>
+            <h1>Places</h1>
+            <p class="lede">The services behind the door, each with a name people know. A place can only be where the ceiling allows.</p>
+          </div>
+        </div>
+        <section class="card ceiling" aria-label="The ceiling">
+          <svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>
+          <div>
+            <h2>The ceiling, set by root at install</h2>
+            <p class="muted">No place, group or admin can go past it. Only root can change it, on the server itself.</p>
+            <div class="ceiling-rules"><span class="rule">10.20.0.0/16 · TCP 22, 80, 443, 445, 631</span><span class="rule">10.20.0.0/16 · UDP 53</span></div>
+          </div>
+        </section>
+        <div class="places-layout section">
+          <div class="place-cards">
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg></span><div class="cell-text"><h3>Accounting</h3><span class="cell-sub">A web app over plain HTTP</span></div></div>
+              <div class="how"><span class="how-mode">Borte opens it</span><span class="how-where"><a href="#">accounting.gate.example.org</a></span></div>
+              <div class="place-card-foot"><div class="chips"><span class="chip">Finance</span></div><button class="icon-btn" type="button" aria-label="More for Accounting"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button></div>
+            </article>
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-book"/></svg></span><div class="cell-text"><h3>Wiki</h3><span class="cell-sub">A web app over HTTPS</span></div></div>
+              <div class="how"><span class="how-mode">Borte opens it</span><span class="how-where"><a href="#">wiki.gate.example.org</a></span></div>
+              <div class="place-card-foot"><div class="chips"><span class="chip">Everyone</span></div><button class="icon-btn" type="button" aria-label="More for Wiki"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button></div>
+            </article>
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg></span><div class="cell-text"><h3>File server</h3><span class="cell-sub">Windows file sharing</span></div></div>
+              <div class="how"><span class="how-mode">Direct</span><span class="how-where">10.20.1.20 · TCP 445</span></div>
+              <div class="place-card-foot"><div class="chips"><span class="chip">Finance</span></div><button class="icon-btn" type="button" aria-label="More for File server"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button></div>
+            </article>
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg></span><div class="cell-text"><h3>Servers</h3><span class="cell-sub">SSH on 14 machines</span></div></div>
+              <div class="how"><span class="how-mode">Direct</span><span class="how-where">10.20.2.0/24 · TCP 22</span></div>
+              <div class="place-card-foot"><div class="chips"><span class="chip">Engineering</span></div><button class="icon-btn" type="button" aria-label="More for Servers"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button></div>
+            </article>
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-git"/></svg></span><div class="cell-text"><h3>Git</h3><span class="cell-sub">A web app over HTTPS</span></div></div>
+              <div class="how"><span class="how-mode">Borte opens it</span><span class="how-where"><a href="#">git.gate.example.org</a></span></div>
+              <div class="place-card-foot"><div class="chips"><span class="chip">Engineering</span></div><button class="icon-btn" type="button" aria-label="More for Git"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button></div>
+            </article>
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-printer"/></svg></span><div class="cell-text"><h3>Office printer</h3><span class="cell-sub">Printing over IPP</span></div></div>
+              <div class="how"><span class="how-mode">Direct</span><span class="how-where">10.20.1.40 · TCP 631</span></div>
+              <div class="place-card-foot"><div class="chips"><span class="chip">Everyone</span></div><button class="icon-btn" type="button" aria-label="More for Office printer"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button></div>
+            </article>
+          </div>
+          <form class="card form" id="add" aria-labelledby="add-title">
+            <h2 id="add-title">Add a place</h2>
+            <div class="field"><label for="p-name">Name people will see</label><input class="input" id="p-name" value="Remote desktops"></div>
+            <div class="field">
+              <label for="p-addr">Where it is</label>
+              <input class="input mono is-bad" id="p-addr" value="10.20.3.0/24:3389" aria-describedby="p-check">
+              <p class="check bad" id="p-check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span>Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 3389. Ask root to widen it on the server.</span></p>
+            </div>
+            <div class="field">
+              <span class="code-label">How people reach it</span>
+              <div class="choice">
+                <label class="is-on"><b>Direct</b>The device connects to it: SSH, RDP, files</label>
+                <label><b>Borte opens it</b>A name and HTTPS, for a web app</label>
+              </div>
+            </div>
+            <div class="field"><label for="p-groups">Groups that open it</label><input class="input" id="p-groups" value="Engineering"></div>
+            <button class="btn wide" type="button" disabled><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>Add place</button>
+          </form>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

@@ -6,10 +6,18 @@ The admin pages inside the tunnel. The decisions are in
 [ADR 0007](adr/0007-admin-pages-and-sign-in.md). The steps, in order, each one
 pull request or more:
 
-1. **The design, before any page.** Mockups of sign-in, "Who can reach
-   what", People, Devices with the QR code shown once, Places and the audit
-   log, at 1360 and 390 pixels wide, light and dark, for the owner's
-   approval. No page is built before that, so no page is redone.
+1. **The design, before any page.** No page is built before its design is
+   approved, so no page is redone.
+   - *Done 2 December 2026, approved by the owner:* sign-in, "Who can reach
+     what", People, Devices, adding a device with the QR code shown once,
+     Places and the audit log ([design/](../design/README.md)), checked at
+     390, 800, 1024 and 1360 pixels wide, light and dark. The style sheet,
+     icons and font are in `web/`, and tests hold the palette's contrast,
+     Borte blue's distance from the verdict colours, and the mockups'
+     freedom from inline style and script.
+   - *Still to draw, before step 6:* "Everyone out", the admins and their
+     admin devices, the certificate, the fresh-factor prompt, and the dialogs
+     that add a person, a group and a place or assign an unassigned device.
 2. **Three new `borte-netd` verbs:** `Peers`, `AddAdmin` and `RemoveAdmin`.
    The lab gains a test that only admin devices reach the admin page.
 3. **`borted`'s foundation:** the process and its systemd sockets, TLS 1.3
