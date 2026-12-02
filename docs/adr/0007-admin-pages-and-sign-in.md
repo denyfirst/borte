@@ -23,11 +23,18 @@ protocol and network, so whoever sends grants must send whole port lists.
 ### `borted`
 
 - **Its own user, no privilege.** It runs as `borted` in a systemd sandbox
-  with no capability. systemd binds its listeners on tunnel addresses only,
-  with `FreeBind=yes`, and hands them over:
+  with no capability, in a user namespace of its own. systemd binds its
+  listeners on tunnel addresses only, with `FreeBind=yes`, lets only
+  devices' addresses connect to them, and hands them over:
   - the admin page on the admin address, TCP 443;
   - the pages (later the unlock page) on the pages address, TCP 443;
   - DNS on the pages address, UDP and TCP 53.
+
+  Until the resolver needs a way out, `borted` has no network of its own
+  (`PrivateNetwork=yes`): the listeners are its only way in. The resolver's
+  design decides how forwarded queries leave.
+- **Its name** is the pages' name root gives at install (`--name`), such as
+  `gate.example.org`.
 - **Its only way to the kernel** is `borte-netd`'s main socket.
 - **One store:** a bbolt file in `borted`'s own 0700 directory, with a
   schema version. It refuses a file it does not understand, as
@@ -143,6 +150,12 @@ Phase 2 serves the pages with a certificate in one of two ways:
 Either way, the certificate names the pages' name and nothing else: no other
 name, wildcard or address, so its key can stand in for nothing else. An
 uploaded certificate is held to the same rule.
+
+Until the admin page takes uploads, root uploads one with
+`borte certificate --chain FILE --key FILE`. Root's CLI holds it to
+`borted`'s own rules before anything is written, so a refused certificate
+changes nothing. It then hands both files to `borted` in `borted`'s own
+directory and has `borted` read them again.
 
 Tests use a test CA of their own. Testing `borte-certd` for real needs a test
 domain and a DNS token from the owner.

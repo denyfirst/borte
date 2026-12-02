@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -132,5 +133,78 @@ func TestCheckHoldsAFileWithoutReadingIt(t *testing.T) {
 	}
 	if err := Check(d, "../borted.db", me); !errors.Is(err, ErrName) {
 		t.Fatalf("a name with a path: %v", err)
+	}
+}
+
+// TestGiveWritesOnlyIntoTheOwnersDirectory: Give holds the directory and
+// the name to the same rules as Write, and a hand-off that fails leaves
+// nothing in place, not even the temporary file.
+func TestGiveWritesOnlyIntoTheOwnersDirectory(t *testing.T) {
+	d, me := dir(t)
+	group := uint32(os.Getgid()) // #nosec G115 -- a Linux GID fits in uint32.
+	if err := Give(d, "pages.key", me, group, []byte("key")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Read(d, "pages.key", me, 64); err != nil || string(got) != "key" {
+		t.Fatalf("read back %q, %v", got, err)
+	}
+	if err := Give(d, "pages.key", me+1, group, []byte("x")); !errors.Is(err, ErrDir) {
+		t.Fatalf("someone else's directory: %v", err)
+	}
+	for _, name := range []string{"../pages.key", "pages.key.new", "", "a/b"} {
+		if err := Give(d, name, me, group, []byte("x")); !errors.Is(err, ErrName) {
+			t.Fatalf("%q: %v", name, err)
+		}
+	}
+	if os.Geteuid() == 0 {
+		return // root may hand a file to any group
+	}
+	// Handing the file to a group the caller may not give it to fails, and
+	// the file is not put in place.
+	if err := Give(d, "pages.crt", me, 0, []byte("chain")); err == nil {
+		t.Fatal("a file was handed to root's group")
+	}
+	for _, name := range []string{"pages.crt", "pages.crt.new"} {
+		if _, err := os.Lstat(filepath.Join(d, name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s is left after a failed hand-off: %v", name, err)
+		}
+	}
+}
+
+// TestKernelGiveHandsTheFileToItsOwner: root writes a file into another
+// user's directory, and that user owns it, alone, once it is there.
+func TestKernelGiveHandsTheFileToItsOwner(t *testing.T) {
+	if os.Getenv("BORTE_KERNEL_TESTS") != "1" || os.Geteuid() != 0 {
+		t.Skip("root-only tests run in CI's privileged step (BORTE_KERNEL_TESTS=1)")
+	}
+	const nobody = 65534
+	d := filepath.Join(t.TempDir(), "borted")
+	if err := os.Mkdir(d, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(d, nobody, nobody); err != nil {
+		t.Fatal(err)
+	}
+	if err := Give(d, "pages.key", nobody, nobody, []byte("key")); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(filepath.Join(d, "pages.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := info.Sys().(*syscall.Stat_t)
+	if st.Uid != nobody || st.Gid != nobody || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the file is %d:%d %v", st.Uid, st.Gid, info.Mode())
+	}
+	if got, err := Read(d, "pages.key", nobody, 64); err != nil || string(got) != "key" {
+		t.Fatalf("the owner reads %q, %v", got, err)
+	}
+	// Root's own directory is not the owner's: nothing is written there.
+	mine := t.TempDir()
+	if err := os.Chmod(mine, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Give(mine, "pages.key", nobody, nobody, []byte("key")); !errors.Is(err, ErrDir) {
+		t.Fatalf("a directory of root's: %v", err)
 	}
 }

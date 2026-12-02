@@ -35,6 +35,9 @@ func runInstall(c command, stdout io.Writer) error {
 	if err := install.RootOnly(c.netd); err != nil {
 		return fmt.Errorf("borte-netd at %s: %w. Install it with: install -m 0755 -o root -g root borte-netd /usr/local/bin/", c.netd, err)
 	}
+	if err := install.RootOnly(c.borted); err != nil {
+		return fmt.Errorf("borted at %s: %w. Install it with: install -m 0755 -o root -g root borted /usr/local/bin/", c.borted, err)
+	}
 	if exe, err := os.Executable(); err != nil {
 		return err
 	} else if err := install.RootOnly(exe); err != nil {
@@ -49,6 +52,10 @@ func runInstall(c command, stdout io.Writer) error {
 		return err
 	}
 	sysctl, err := program("sysctl")
+	if err != nil {
+		return err
+	}
+	kill, err := program("kill")
 	if err != nil {
 		return err
 	}
@@ -105,9 +112,9 @@ func runInstall(c command, stdout io.Writer) error {
 	}
 
 	files, err := install.Plan(install.Answers{
-		Endpoint: c.endpoint, Port: c.port, Ceiling: c.allow, Block: block,
+		Endpoint: c.endpoint, Name: c.pagesName, Port: c.port, Ceiling: c.allow, Block: block,
 		BortedUID: ids.Users["borted"], ProxyUID: ids.Users["borte-proxy"],
-		Binary: c.netd, Sysctl: sysctl, ForwardOnlyTunnel: onlyTunnel,
+		Binary: c.netd, Borted: c.borted, Kill: kill, Sysctl: sysctl, ForwardOnlyTunnel: onlyTunnel,
 	})
 	if err != nil {
 		return err
@@ -118,11 +125,11 @@ func runInstall(c command, stdout io.Writer) error {
 	if settings.Path != install.SettingsPath {
 		return errors.New("the plan does not end with its settings")
 	}
-	fmt.Fprintln(stdout, "Writing the ceiling and borte-netd's units…")
+	fmt.Fprintln(stdout, "Writing the ceiling and the services' units…")
 	if err := install.Write("/", files[:len(files)-1], ids); err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, "Starting borte-netd…")
+	fmt.Fprintln(stdout, "Starting borte-netd and borted…")
 	if err := run(systemctl, "daemon-reload"); err != nil {
 		return err
 	}
@@ -150,10 +157,10 @@ func runInstall(c command, stdout io.Writer) error {
 		return err
 	}
 
-	pages, _, _ := install.Gateway(block)
+	pagesAddr, admin, _ := install.Gateway(block)
 	fmt.Fprintf(stdout, "\nBorte is installed.\n\n")
 	fmt.Fprintf(stdout, "  Devices reach the gate at   %s, UDP port %d (open only this port to the internet)\n", c.endpoint, c.port)
-	fmt.Fprintf(stdout, "  Devices' addresses          %s (the gate is %s)\n", block, pages)
+	fmt.Fprintf(stdout, "  Devices' addresses          %s (the gate is %s)\n", block, pagesAddr)
 	fmt.Fprintf(stdout, "  Devices may ever reach      ")
 	for i, r := range c.allow {
 		if i > 0 {
@@ -165,7 +172,10 @@ func runInstall(c command, stdout io.Writer) error {
 	if onlyTunnel {
 		fmt.Fprintln(stdout, "  This host forwarded nothing before, and still forwards nothing but the tunnel's traffic.")
 	}
-	fmt.Fprintf(stdout, "\nNext, enrol a device in front of you: borte device add\n")
+	fmt.Fprintf(stdout, "  The pages' name             %s (the pages at %s, the admin page at %s)\n", c.pagesName, pagesAddr, admin)
+	fmt.Fprintf(stdout, "\nNext:\n")
+	fmt.Fprintf(stdout, "  Give the pages their certificate for %s:\n      borte certificate --chain FILE --key FILE\n", c.pagesName)
+	fmt.Fprintf(stdout, "  Enrol a device in front of you:\n      borte device add\n")
 	return nil
 }
 

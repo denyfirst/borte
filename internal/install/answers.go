@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/wgconf"
 )
 
@@ -69,11 +70,11 @@ func DecodeSettings(data []byte) (Settings, error) {
 		return Settings{}, ErrSettings
 	}
 	b := s.Block
-	if !plainEndpointHost(s.Endpoint) || s.Port < 1 || s.Port > 65535 ||
+	if !plainEndpointHost(s.Endpoint) || !pages.ValidName(s.Name) || s.Port < 1 || s.Port > 65535 ||
 		!b.IsValid() || b.Masked() != b || b.Addr().Is4In6() || b.Bits() > b.Addr().BitLen()-3 {
 		return Settings{}, ErrSettings
 	}
-	if pages, admin, places := Gateway(b); s.Pages != pages || s.Admin != admin || s.Places != places {
+	if pagesAddr, admin, places := Gateway(b); s.Pages != pagesAddr || s.Admin != admin || s.Places != places {
 		return Settings{}, ErrSettings
 	}
 	if len(s.AllowedIPs) == 0 || len(s.AllowedIPs) > wgconf.MaxAllowedIPs || s.AllowedIPs[0] != b {

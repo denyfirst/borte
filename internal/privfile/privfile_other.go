@@ -16,3 +16,6 @@ func Write(dir, name string, owner uint32, data []byte) error { return errLinuxO
 // Check holds name inside dir to the rules of Read and Write. Linux only, as
 // Read.
 func Check(dir, name string, owner uint32) error { return errLinuxOnly }
+
+// Give writes name inside dir for owner. Linux only, as Read.
+func Give(dir, name string, owner, group uint32, data []byte) error { return errLinuxOnly }

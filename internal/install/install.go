@@ -1,6 +1,6 @@
 // Package install turns root's answers at install into the exact files
 // Borte's services run from: the system users, the ceiling, the systemd
-// units with their sandboxes, and the kernel settings.
+// units with their sandboxes and sockets, and the kernel settings.
 //
 // Plan is pure: it returns each file's path, owner, mode and content, so the
 // whole installation can be read and tested before anything is written.
@@ -20,18 +20,22 @@ import (
 	"strings"
 
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/wgconf"
 )
 
 // Answers is what root decides at install.
 type Answers struct {
 	Endpoint  string         // the gateway's public name or address, for devices' configurations
+	Name      string         // the pages' name, such as gate.example.org
 	Port      int            // the one UDP port
 	Ceiling   []ceiling.Rule // what devices may ever reach
 	Block     netip.Prefix   // devices' addresses, chosen by ChooseBlock
 	BortedUID uint32         // from the system users Plan creates
 	ProxyUID  uint32         //
 	Binary    string         // where borte-netd is installed
+	Borted    string         // where borted is installed
+	Kill      string         // where kill is, for systemd to have borted read its certificate again
 	Sysctl    string         // where sysctl is, to turn forwarding on once the firewall is in place
 	// ForwardOnlyTunnel is set when the host forwarded nothing before Borte:
 	// borte-netd then drops forwarding that does not involve the tunnel, so
@@ -54,22 +58,37 @@ const (
 	CeilingPath  = ceiling.Path
 	SettingsPath = "/etc/borte/install.json"
 	NetdStateDir = "/var/lib/borte-netd"
+	BortedDir    = "/var/lib/borted"
 	ModulesPath  = "/etc/modules-load.d/borte.conf"
 	UnitDir      = "/etc/systemd/system"
 	MainSocket   = "/run/borte-netd/main.sock"
 	QuestionSock = "/run/borte-netd/question.sock"
 )
 
+// borted's listeners: systemd binds them and passes them by these names,
+// each on its own tunnel address at HTTPSPort.
+const (
+	AdminListener = "admin"
+	PagesListener = "pages"
+	HTTPSPort     = 443
+)
+
 // Units are the unit names, in the order systemctl enables them.
-var Units = []string{"borte-netd-main.socket", "borte-netd-question.socket", "borte-netd.service", "borte-forwarding.service"}
+var Units = []string{"borte-netd-main.socket", "borte-netd-question.socket", "borte-netd.service", "borte-forwarding.service",
+	"borted-admin.socket", "borted-pages.socket", "borted.service"}
+
+// BortedUnit is borted's service, which root's commands reload.
+const BortedUnit = "borted.service"
 
 // ErrAnswers is returned for answers Plan refuses.
 var ErrAnswers = errors.New("install: an answer cannot be used")
 
 // Settings is what the root CLI keeps for later commands: enough to write a
-// device's configuration. It holds no secret.
+// device's configuration and to check the pages' certificate. It holds no
+// secret.
 type Settings struct {
 	Endpoint   string         `json:"endpoint"`
+	Name       string         `json:"name"`
 	Port       int            `json:"port"`
 	Block      netip.Prefix   `json:"block"`
 	Pages      netip.Addr     `json:"pages"`
@@ -89,7 +108,8 @@ func Gateway(block netip.Prefix) (pages, admin, places netip.Addr) {
 func Plan(a Answers) ([]File, error) {
 	if a.Port < 1 || a.Port > 65535 || a.BortedUID == 0 || a.ProxyUID == 0 || a.BortedUID == a.ProxyUID ||
 		!a.Block.IsValid() || a.Block.Masked() != a.Block || a.Block.Bits() > a.Block.Addr().BitLen()-3 || ceiling.Refused(a.Block) ||
-		!plainPath(a.Binary) || !plainPath(a.Sysctl) || !plainEndpointHost(a.Endpoint) || len(a.Ceiling) == 0 {
+		!plainPath(a.Binary) || !plainPath(a.Sysctl) || !plainEndpointHost(a.Endpoint) || len(a.Ceiling) == 0 ||
+		!pages.ValidName(a.Name) || !plainPath(a.Borted) || !plainPath(a.Kill) || a.Borted == a.Binary {
 		return nil, ErrAnswers
 	}
 	limit, err := ceilingText(a.Ceiling)
@@ -103,13 +123,13 @@ func Plan(a Answers) ([]File, error) {
 	if c.Overlaps(a.Block) {
 		return nil, fmt.Errorf("%w: the tunnel block is inside the ceiling", ErrAnswers)
 	}
-	pages, admin, places := Gateway(a.Block)
+	pagesAddr, admin, places := Gateway(a.Block)
 	routes := allowedIPs(a.Block, a.Ceiling)
 	if len(routes) > wgconf.MaxAllowedIPs {
 		return nil, fmt.Errorf("%w: more networks than one device configuration routes (%d)", ErrAnswers, wgconf.MaxAllowedIPs)
 	}
 	settings, err := json.MarshalIndent(Settings{
-		Endpoint: a.Endpoint, Port: a.Port, Block: a.Block, Pages: pages, Admin: admin, Places: places,
+		Endpoint: a.Endpoint, Name: a.Name, Port: a.Port, Block: a.Block, Pages: pagesAddr, Admin: admin, Places: places,
 		AllowedIPs: routes,
 	}, "", "  ")
 	if err != nil {
@@ -121,8 +141,11 @@ func Plan(a Answers) ([]File, error) {
 		{ModulesPath, "root", "root", 0o644, "# Borte's tunnel.\nwireguard\n"},
 		{UnitDir + "/" + Units[0], "root", "root", 0o644, socketUnit("borted's socket", MainSocket, "main", "borted")},
 		{UnitDir + "/" + Units[1], "root", "root", 0o644, socketUnit("borte-proxy's socket", QuestionSock, "question", "borte-proxy")},
-		{UnitDir + "/" + Units[2], "root", "root", 0o644, serviceUnit(a, pages, admin, places)},
+		{UnitDir + "/" + Units[2], "root", "root", 0o644, serviceUnit(a, pagesAddr, admin, places)},
 		{UnitDir + "/" + Units[3], "root", "root", 0o644, forwardingUnit(a)},
+		{UnitDir + "/" + Units[4], "root", "root", 0o644, listenerUnit("the admin page", AdminListener, admin, a.Block)},
+		{UnitDir + "/" + Units[5], "root", "root", 0o644, listenerUnit("the pages", PagesListener, pagesAddr, a.Block)},
+		{UnitDir + "/" + Units[6], "root", "root", 0o644, bortedUnit(a, pagesAddr, admin)},
 		// Last: the settings file marks a finished installation.
 		{SettingsPath, "root", "root", 0o644, string(settings) + "\n"},
 	}, nil
@@ -230,12 +253,12 @@ WantedBy=sockets.target
 // serviceUnit runs borte-netd as its own user with CAP_NET_ADMIN and
 // nothing else, in a sandbox that leaves it its state directory, the
 // ceiling to read, and netlink.
-func serviceUnit(a Answers, pages, admin, places netip.Addr) string {
+func serviceUnit(a Answers, pagesAddr, admin, places netip.Addr) string {
 	args := []string{
 		a.Binary,
 		"-port", strconv.Itoa(a.Port),
 		"-block", a.Block.String(),
-		"-pages", pages.String(), "-admin", admin.String(), "-places", places.String(),
+		"-pages", pagesAddr.String(), "-admin", admin.String(), "-places", places.String(),
 		"-borted-uid", strconv.FormatUint(uint64(a.BortedUID), 10),
 		"-proxy-uid", strconv.FormatUint(uint64(a.ProxyUID), 10),
 		"-state-dir", NetdStateDir,
@@ -281,6 +304,93 @@ PrivateIPC=yes
 ProtectProc=invisible
 ProcSubset=pid
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+`
+}
+
+// listenerUnit binds one of borted's listeners on its tunnel address
+// before that address exists (FreeBind), and admits connections from
+// devices' addresses only. systemd holds the socket's address list apart
+// from the service's, so the list is set here, on the socket.
+func listenerUnit(what, name string, at netip.Addr, block netip.Prefix) string {
+	return `[Unit]
+Description=Borte pages: the listener of ` + what + `
+
+[Socket]
+ListenStream=` + netip.AddrPortFrom(at, HTTPSPort).String() + `
+FileDescriptorName=` + name + `
+FreeBind=yes
+IPAddressAllow=` + block.String() + `
+IPAddressDeny=any
+Service=` + BortedUnit + `
+
+[Install]
+WantedBy=sockets.target
+`
+}
+
+// bortedUnit runs borted as its own user with no capability, in a user
+// namespace of its own and with no network of its own: the two listeners
+// systemd passes are its only way in, and borte-netd's main socket is its
+// only way to the kernel. Reloading has it read its certificate again.
+func bortedUnit(a Answers, pagesAddr, admin netip.Addr) string {
+	args := []string{
+		a.Borted,
+		"-name", a.Name,
+		"-admin", admin.String(), "-pages", pagesAddr.String(),
+		"-state-dir", BortedDir,
+		"-netd", MainSocket,
+	}
+	return `[Unit]
+Description=Borte pages
+Requires=borted-admin.socket borted-pages.socket
+Wants=borte-netd-main.socket
+After=borted-admin.socket borted-pages.socket borte-netd-main.socket borte-netd.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=borted
+Group=borted
+ExecStart=` + strings.Join(args, " ") + `
+ExecReload=` + a.Kill + ` -HUP $MAINPID
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+StateDirectory=borted
+StateDirectoryMode=0700
+UMask=0077
+PrivateUsers=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+PrivateIPC=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX
 IPAddressDeny=any
 SystemCallArchitectures=native
 SystemCallFilter=@system-service

@@ -44,8 +44,25 @@ func Read(dir, name string, owner uint32, max int64) ([]byte, error) {
 	return data, nil
 }
 
-// Write replaces name inside dir with data in one rename.
+// Write replaces name inside dir with data in one rename. The caller is the
+// owner.
 func Write(dir, name string, owner uint32, data []byte) error {
+	return write(dir, name, owner, data, nil)
+}
+
+// Give writes, as root, a private file that belongs to owner: root decides
+// what goes in, and owner's process reads it there. The new file is handed
+// to owner and group before the rename puts it in place, so owner never
+// finds a file of root's, and the directory is held to owner's alone, as
+// for owner's own writes. Nothing in it is followed: a link owner left
+// under the temporary name is removed, not written through.
+func Give(dir, name string, owner, group uint32, data []byte) error {
+	return write(dir, name, owner, data, func(f *os.File) error {
+		return f.Chown(int(owner), int(group)) // #nosec G115 -- Linux IDs fit in int.
+	})
+}
+
+func write(dir, name string, owner uint32, data []byte, hand func(*os.File) error) error {
 	root, err := open(dir, name, owner)
 	if err != nil {
 		return err
@@ -61,8 +78,12 @@ func Write(dir, name string, owner uint32, data []byte) error {
 	}
 	_, werr := f.Write(data)
 	serr := f.Sync()
+	var herr error
+	if hand != nil && werr == nil && serr == nil {
+		herr = hand(f)
+	}
 	cerr := f.Close()
-	if err := errors.Join(werr, serr, cerr); err != nil {
+	if err := errors.Join(werr, serr, herr, cerr); err != nil {
 		_ = root.Remove(tmp)
 		return err
 	}

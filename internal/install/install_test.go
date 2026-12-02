@@ -16,6 +16,7 @@ import (
 func answers() Answers {
 	return Answers{
 		Endpoint: "gate.example.com",
+		Name:     "borte.example.org",
 		Port:     51820,
 		Ceiling: []ceiling.Rule{
 			{Network: netip.MustParsePrefix("10.20.0.0/16"), Proto: ceiling.TCP, Ports: []ceiling.PortRange{{First: 22, Last: 22}, {First: 443, Last: 443}}},
@@ -26,6 +27,8 @@ func answers() Answers {
 		BortedUID: 981,
 		ProxyUID:  982,
 		Binary:    "/usr/local/bin/borte-netd",
+		Borted:    "/usr/local/bin/borted",
+		Kill:      "/usr/bin/kill",
 		Sysctl:    "/usr/sbin/sysctl",
 	}
 }
@@ -56,6 +59,9 @@ func TestPlanWritesExactlyTheseFiles(t *testing.T) {
 		UnitDir + "/borte-netd-main.socket":     {"root", "root", 0o644},
 		UnitDir + "/borte-netd-question.socket": {"root", "root", 0o644},
 		UnitDir + "/borte-netd.service":         {"root", "root", 0o644},
+		UnitDir + "/borted-admin.socket":        {"root", "root", 0o644},
+		UnitDir + "/borted-pages.socket":        {"root", "root", 0o644},
+		UnitDir + "/borted.service":             {"root", "root", 0o644},
 	}
 	if len(files) != len(want) {
 		t.Fatalf("%d files, want %d", len(files), len(want))

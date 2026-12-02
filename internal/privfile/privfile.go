@@ -1,5 +1,6 @@
-// Package privfile keeps borte-netd's private files: the server key and the
-// state file that holds devices' preshared keys.
+// Package privfile keeps Borte's private files: borte-netd's server key and
+// the state file that holds devices' preshared keys, and borted's database
+// and the pages' certificate key, which root places with Give.
 //
 // A private file lives in a directory that belongs to its owner alone
 // (mode 0700 or less, no symlink) and is itself the owner's regular file
