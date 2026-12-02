@@ -64,6 +64,9 @@ its tests.
 | Devices never reach each other, in either direction, and no grant can open the way | the forward chain, `NewEngine` | `TestKernelLabKeepsDevicesApart` (CI lab) |
 | A device reaches exactly its grants: not another port, not another network in the ceiling, not a locked grant until it is unlocked, not the gate through a granted network; the network behind sees the gate's address and cannot open a connection to a device | the forward and input chains, masquerade | `TestKernelLabHoldsTheCeiling` (CI lab) |
 | Whatever a device routes into its tunnel, on the gate it reaches only DNS, the unlock page and the web places: not the admin page unless it is an admin device, and not the host's own services on any of the gate's addresses, loopback included; through the gate, without a grant, it reaches neither a metadata endpoint nor the internet | the input and forward chains | `TestKernelLabGivesAnUngrantedDeviceOnlyThePages` (CI lab) |
+| Only an enrolled device joins the admin-device set, and every way a device leaves takes it out: revocation, expiry and "Everyone out"; the kernel ends a membership when the device's enrolment ends, even without `borte-netd`, and a restart puts the set back | `Engine.decide`, `state.revoke`, `Engine.Restore`, `Firewall.Apply` | `TestAdminsAreEnrolledDevicesOnly`, `TestAnAdmissionTheKernelRefusesIsNotKept`, `TestLeavingTakesADeviceOutOfTheAdminSet`, `TestANewEndMovesTheAdminMembership`, `TestAdminDevicesSurviveARestart`, `TestKernelTakesTheTableAndItsChanges` (CI) |
+| The admin page is reachable only from admin devices, and leaving the set ends an open connection to it at once, both ways: every packet to the admin address is checked against the set, and the gate sends from it only to devices in the set | the input and output chains | `TestKernelLabLetsOnlyAdminDevicesReachTheAdminPage`, `TestKernelLabGivesAnUngrantedDeviceOnlyThePages` (CI lab) |
+| `Peers` answers in pages of at most eight devices in address order, each after the one before, and never a preshared key; asking changes nothing | `Engine.peers`, `netwire.EncodeReply`, `netwire.DecodeReply` | `TestPeersAnswersEveryDeviceInPages`, `TestPeersRepliesComeInBoundedOrderedPages`, `FuzzEngineHoldsTheCeiling`, `FuzzDecodeReply` |
 | Revocation takes effect within one second, an open session included, in both directions, and the gate no longer shakes hands with the key | `Engine.decide`, `kernel.Kernel` | `TestKernelLabRevokesWithinOneSecond` (CI lab), `TestKernelRevokesInFourStepsForReal` (CI) |
 
 ## Promised by the design
@@ -78,7 +81,6 @@ its tests.
 | No API answer carries a secret | 2 | Every response schema checked |
 | Every object is checked against its owner (no IDOR) | 2 | Each endpoint called with another person's object |
 | Only allow-listed fields are accepted (no mass assignment) | 2 | Requests with extra fields such as `admin` |
-| The admin page is reachable only from admin devices | 2 | Requests from an ordinary device dropped by nftables |
 | Changing the ceiling, server key or admin devices needs a factor proved within ten minutes | 2 | Stale and fresh factor cases |
 | The admin and unlock pages refuse a change that is not same-origin, though web places are same-site | 2 | Requests from a web place's origin carrying valid cookies |
 | A locked device reaches only DNS, the unlock page and the web places' locked page | 3, 4 | Probes to every place before and after unlock |

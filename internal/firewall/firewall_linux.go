@@ -84,7 +84,7 @@ func (f *Firewall) install() error {
 		setGrants:    {Name: setGrants, KeyType: grantType, Interval: true, Concatenation: true, HasTimeout: true},
 		setLocked:    {Name: setLocked, KeyType: grantType, Interval: true, Concatenation: true, HasTimeout: true},
 		setUnlocked:  {Name: setUnlocked, KeyType: addr, HasTimeout: true},
-		setAdmins:    {Name: setAdmins, KeyType: addr},
+		setAdmins:    {Name: setAdmins, KeyType: addr, HasTimeout: true},
 		setBackends4: {Name: setBackends4, KeyType: nftables.MustConcatSetType(nftables.TypeIPAddr, nftables.TypeInetService), Concatenation: true},
 		setBackends6: {Name: setBackends6, KeyType: nftables.MustConcatSetType(nftables.TypeIP6Addr, nftables.TypeInetService), Concatenation: true},
 	}
@@ -137,6 +137,10 @@ func (f *Firewall) install() error {
 	rule(in, iif(wg, true), v(drop))
 
 	out := chain("output", nftables.ChainHookOutput, nftables.ChainPriorityRef(-10), nftables.ChainTypeFilter)
+	// The admin page answers admin devices only, in this direction too: a
+	// device taken out of the set gets nothing more from an open connection.
+	rule(out, oif(wg, true), f.family(), f.addrIs(true, f.cfg.Admin), l4(tcp), sport(443), f.loadAddr(false, reg1), f.lookup(setAdmins, reg1), v(accept))
+	rule(out, oif(wg, true), f.family(), f.addrIs(true, f.cfg.Admin), v(drop))
 	rule(out, skuid(f.cfg.ProxyUID), localDest(), v(drop)) // the gateway's own addresses, every one of them
 	rule(out, skuid(f.cfg.ProxyUID), ctState(expr.CtStateBitESTABLISHED|expr.CtStateBitRELATED), v(accept))
 	rule(out, skuid(f.cfg.ProxyUID), nfproto(unix.NFPROTO_IPV4), l4(tcp), backendKey4(), f.lookup(setBackends4, reg32), v(accept))
@@ -186,6 +190,13 @@ func (f *Firewall) family() []expr.Any {
 
 func l4(p byte) []expr.Any {
 	return []expr.Any{meta(expr.MetaKeyL4PROTO, reg1), cmp(expr.CmpOpEq, reg1, []byte{p})}
+}
+
+func sport(p uint16) []expr.Any {
+	return []expr.Any{
+		&expr.Payload{DestRegister: reg1, Base: expr.PayloadBaseTransportHeader, Offset: 0, Len: 2},
+		cmp(expr.CmpOpEq, reg1, binary.BigEndian.AppendUint16(nil, p)),
+	}
 }
 
 func dport(p uint16) []expr.Any {
@@ -312,6 +323,8 @@ func (f *Firewall) applyOnce(changes []netd.Change) error {
 				key, end := grantKeys(c.Addr, c.Proto, c.Network, p)
 				batch = append(batch, element{set, nftables.SetElement{Key: key, KeyEnd: end, Timeout: f.timeout(c.Until)}, c.Op == netd.OpDisallow})
 			}
+		case netd.OpAdmit, netd.OpUnadmit:
+			batch = append(batch, element{setAdmins, nftables.SetElement{Key: c.Addr.AsSlice(), Timeout: f.timeout(c.Until)}, c.Op == netd.OpUnadmit})
 		case netd.OpUnlock, netd.OpLock:
 			batch = append(batch, element{setUnlocked, nftables.SetElement{Key: c.Addr.AsSlice(), Timeout: f.timeout(c.Until)}, c.Op == netd.OpLock})
 		case netd.OpAllowBackend, netd.OpDisallowBackend:

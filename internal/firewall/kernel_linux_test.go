@@ -84,7 +84,9 @@ func TestKernelTakesTheTableAndItsChanges(t *testing.T) {
 		{Op: netd.OpUnlock, Addr: dev, Until: time.Now().Add(10 * time.Hour).Unix()},
 		{Op: netd.OpAllowBackend, Backend: netip.MustParseAddrPort("10.20.5.10:8080")},
 		{Op: netd.OpAllowBackend, Backend: netip.MustParseAddrPort("[fd20:1::5]:443")},
-		{Op: netd.OpAddPeer, Addr: dev}, // WireGuard's: ignored here
+		{Op: netd.OpAdmit, Addr: dev, Until: time.Now().Add(3 * time.Hour).Unix()},
+		{Op: netd.OpAdmit, Addr: netip.MustParseAddr("10.77.0.11")}, // no end
+		{Op: netd.OpAddPeer, Addr: dev},                             // WireGuard's: ignored here
 	}
 	if err := f.Apply(changes); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -96,7 +98,7 @@ func TestKernelTakesTheTableAndItsChanges(t *testing.T) {
 	if n := len(elements(t, f, setLocked)); n != 2 {
 		t.Fatalf("locked grants: %d elements", n)
 	}
-	for set, want := range map[string]int{setUnlocked: 1, setBackends4: 1, setBackends6: 1, setAdmins: 0} {
+	for set, want := range map[string]int{setUnlocked: 1, setBackends4: 1, setBackends6: 1, setAdmins: 2} {
 		if n := len(elements(t, f, set)); n != want {
 			t.Fatalf("%s: %d elements, want %d", set, n, want)
 		}
@@ -104,6 +106,16 @@ func TestKernelTakesTheTableAndItsChanges(t *testing.T) {
 	for _, e := range elements(t, f, setGrants) {
 		if e.Expires <= 0 || e.Expires > time.Hour {
 			t.Fatalf("a grant's kernel timeout is %v, want at most an hour", e.Expires)
+		}
+	}
+
+	// An admin device leaves the set by itself when its enrolment ends; one
+	// with no end has no timeout.
+	for _, e := range elements(t, f, setAdmins) {
+		if ten := netip.MustParseAddr("10.77.0.10").AsSlice(); string(e.Key) == string(ten) && (e.Expires <= 2*time.Hour || e.Expires > 3*time.Hour) {
+			t.Fatalf("an admin device's kernel timeout is %v, want about three hours", e.Expires)
+		} else if string(e.Key) != string(ten) && e.Expires != 0 {
+			t.Fatalf("an admin device with no end has a kernel timeout of %v", e.Expires)
 		}
 	}
 
@@ -115,11 +127,11 @@ func TestKernelTakesTheTableAndItsChanges(t *testing.T) {
 	gone := ssh
 	gone.Op = netd.OpDisallow
 	for range 2 {
-		if err := f.Apply([]netd.Change{gone, {Op: netd.OpLock, Addr: dev}, {Op: netd.OpDisallowBackend, Backend: netip.MustParseAddrPort("10.20.5.10:8080")}}); err != nil {
+		if err := f.Apply([]netd.Change{gone, {Op: netd.OpLock, Addr: dev}, {Op: netd.OpUnadmit, Addr: dev}, {Op: netd.OpDisallowBackend, Backend: netip.MustParseAddrPort("10.20.5.10:8080")}}); err != nil {
 			t.Fatalf("removal: %v", err)
 		}
 	}
-	if len(elements(t, f, setGrants)) != 0 || len(elements(t, f, setUnlocked)) != 0 || len(elements(t, f, setBackends4)) != 0 {
+	if len(elements(t, f, setGrants)) != 0 || len(elements(t, f, setUnlocked)) != 0 || len(elements(t, f, setBackends4)) != 0 || len(elements(t, f, setAdmins)) != 1 {
 		t.Fatal("removed elements are still in the kernel")
 	}
 

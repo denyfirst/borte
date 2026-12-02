@@ -266,3 +266,27 @@ func (d *Device) RotateServerKey() ([32]byte, error) {
 	d.key = k
 	return k.PublicKey(), nil
 }
+
+// Stats reads what WireGuard knows of each peer's traffic: the latest
+// handshake, the bytes each way and the endpoint. It reads no key but the
+// public ones that name the peers.
+func (d *Device) Stats() (map[[32]byte]netd.PeerStats, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	dev, err := d.wg.Device(d.cfg.Interface)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[[32]byte]netd.PeerStats, len(dev.Peers))
+	for _, p := range dev.Peers {
+		s := netd.PeerStats{Received: uint64(max(p.ReceiveBytes, 0)), Sent: uint64(max(p.TransmitBytes, 0))} // #nosec G115 -- never negative.
+		if !p.LastHandshakeTime.IsZero() {
+			s.Handshake = p.LastHandshakeTime.Unix()
+		}
+		if p.Endpoint != nil {
+			s.Endpoint = p.Endpoint.AddrPort()
+		}
+		out[p.PublicKey] = s
+	}
+	return out, nil
+}

@@ -67,6 +67,7 @@ type SnapshotPeer struct {
 	Addr  netip.Addr `json:"addr"`
 	Until int64      `json:"until"`
 	PSK   *Key32     `json:"psk,omitempty"`
+	Admin bool       `json:"admin,omitempty"` // in the admin-device set
 }
 
 type SnapshotUntil struct {
@@ -101,7 +102,7 @@ func (s state) snapshot() Snapshot {
 		Unlocked: []SnapshotUntil{}, Places: []SnapshotPlace{}, Web: []SnapshotWeb{}}
 	for _, k := range sortedKeys(s.peers) {
 		p := s.peers[k]
-		sp := SnapshotPeer{Key: Key32(k), Addr: p.addr, Until: p.until}
+		sp := SnapshotPeer{Key: Key32(k), Addr: p.addr, Until: p.until, Admin: p.admin}
 		if p.hasPSK {
 			psk := Key32(p.psk)
 			sp.PSK = &psk
@@ -193,13 +194,16 @@ func (e *Engine) Restore(s Snapshot) error {
 			dropped++
 			continue
 		}
-		pr := peer{addr: p.Addr, until: p.Until}
+		pr := peer{addr: p.Addr, until: p.Until, admin: p.Admin}
 		if p.PSK != nil {
 			pr.psk, pr.hasPSK = *p.PSK, true
 		}
 		tx.peers[p.Key] = pr
 		tx.byAddr[p.Addr] = p.Key
 		changes = append(changes, Change{Op: OpAddPeer, Key: p.Key, Addr: p.Addr, PSK: pr.psk, HasPSK: pr.hasPSK})
+		if pr.admin {
+			changes = append(changes, Change{Op: OpAdmit, Addr: p.Addr, Until: p.Until})
+		}
 	}
 	for _, q := range s.Quarantine {
 		if _, used := tx.byAddr[q.Addr]; used {

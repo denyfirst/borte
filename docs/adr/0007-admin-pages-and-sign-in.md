@@ -52,9 +52,15 @@ protocol and network, so whoever sends grants must send whole port lists.
   on the main socket. It returns each peer's address, public key, latest
   handshake, byte counters and endpoint, and never a preshared key. The same
   verb feeds the sentences on the Devices page ("connected 2 minutes ago").
+  It answers in pages of at most eight devices in address order, each page
+  starting after the last address of the one before, so every reply stays
+  inside the protocol's bound on a message.
 - **The admin-device set** is changed by two new verbs on the main socket,
   `AddAdmin` and `RemoveAdmin`. `borte-netd` takes only enrolled devices'
-  addresses, and revoking a device takes it out of the set.
+  addresses, and revoking a device takes it out of the set. Leaving the set
+  ends an open connection to the admin page at once, both ways: nftables
+  checks every packet to the admin address against the set, and the gate
+  sends from that address only to devices in it.
 
 ### Admin sign-in
 
