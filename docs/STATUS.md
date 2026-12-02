@@ -1,8 +1,8 @@
 # Where Borte stands
 
-## 30 November 2026 — Phase 1 begins
+## Phase 1 — done 1 December 2026
 
-Done in Phase 1:
+Begun 30 November 2026. Done in Phase 1:
 
 - The ceiling file (`internal/ceiling`): its strict format, the addresses it
   can never hold, the coverage check `borte-netd` will run on every request,
@@ -112,18 +112,48 @@ Done in Phase 1:
     privileged or resource system calls, `/proc` limited to itself. The
     `systemd-analyze security` exposure went from 2.0 to 1.1.
 
-Next in Phase 1:
+- The network-namespace lab (`internal/lab`) proves the Phase 1 exit with
+  real packets. Each test builds its own namespaces: the gate with the real
+  engine, firewall and kernel WireGuard, two devices with kernel WireGuard,
+  the network behind the gate, and a stranger on the internet. CI runs it as
+  root with the other kernel tests; on the test VM it takes 18 seconds.
+  - A scan of all 65,535 TCP and UDP ports of the gate's public address and
+    of the tunnel's three addresses gets no answer from Borte, not even a
+    reset. The host's own open ports do show, so the scan is not blind. A key
+    the gate does not know gets no handshake.
+  - Devices cannot reach each other, in either direction.
+  - A device reaches exactly its grants. Even when it routes everything into
+    its tunnel, it reaches on the gate only DNS, the unlock page and the web
+    places: not the admin page, not the host's services, not loopback; and
+    through the gate neither a metadata endpoint nor the internet.
+  - Revocation took about 20 ms on the test VM. An open session stopped in
+    both directions, and the gate refused the key's next handshake.
+  - A tunnel address sent from another interface is dropped, and inside the
+    tunnel a device cannot use another device's address.
+  - On a host that forwarded nothing before, the stranger and the network
+    behind cannot reach each other through the gate.
+  - Each test runs where Borte's own rule is the only wall: forwarding and
+    loopback routing are on and the reverse-path filter is off.
+  - Sixteen deliberate breaks of the firewall, WireGuard and the engine were
+    each caught, and the lab passed again once each was restored.
+- CI's kernel step looked only in `internal/`, so the relay's root test in
+  `cmd/borte` had not run there. It runs now.
 
-1. The network-namespace lab in CI that proves the Phase 1 exit with real
-   packets: only UDP on the public side, no device-to-device traffic, the
-   ceiling holds, revocation within one second, a spoofed tunnel address
-   dropped, and no forwarding outside the tunnel. The kernel-side mutations
-   run there.
+Next: Phase 2, the admin pages inside the tunnel.
 
-Open for Phase 2: devices enrolled by root's CLI are known to `borte-netd`
-alone. When `borted` arrives, it must learn of them, or root's CLI must ask
-it, so the admin pages and the kernel agree. Granting access, which the CLI
-does not offer, is the admin pages' job.
+Open for Phase 2:
+
+- Devices enrolled by root's CLI are known to `borte-netd` alone. When
+  `borted` arrives, it must learn of them, or root's CLI must ask it, so the
+  admin pages and the kernel agree. Granting access, which the CLI does not
+  offer, is the admin pages' job.
+- A grant replaces the device's earlier grant for the same protocol and
+  network; it does not add to it. The admin pages must send the whole list
+  of ports each time. The lab found this.
+- Promised rows that name Phase 1 but need later parts: a compromised
+  `borted` on the real socket (Phase 2), expiry with `borted` stopped (Phase
+  3), `borte-proxy`'s output rule with real packets (Phase 4), user text kept
+  out of configuration (Phase 2), and log scans (every phase).
 
 Open for real-user testing: Docker's `FORWARD` policy is `DROP`, which would
 drop devices' traffic on a host that also runs Docker.
