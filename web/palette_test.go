@@ -118,7 +118,8 @@ var textOn = []struct {
 	{"--warn", []string{"--paper", "--paper-sunk", "--card", "--warn-wash"}},
 	{"--bad", []string{"--paper", "--paper-sunk", "--card", "--bad-wash"}},
 	{"--brand", []string{"--paper", "--card"}},
-	{"--paper", []string{"--ink-faint"}}, // a disabled button
+	{"--on-danger", []string{"--danger", "--danger-hover"}},
+	{"--paper", []string{"--ink-faint", "--ink"}}, // a disabled button; the rail's tips
 }
 
 // WCAG 2.2's 4.5:1 for normal text holds for every pair, in both schemes,
@@ -186,6 +187,32 @@ func TestBorteBlueStaysApartFromTheVerdicts(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Every colour comes from the palette, so the tests above see it. The one
+// exception is the QR code's white, which stays white in both schemes so
+// that a camera reads it.
+func TestEveryColourComesFromThePalette(t *testing.T) {
+	css := readCSS(t)
+	for _, re := range []*regexp.Regexp{lightBlock, systemDark, chosenDark} {
+		css = strings.Replace(css, block(t, css, re, re.String()), "", 1)
+	}
+	css = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(css, "")
+	hex := regexp.MustCompile(`#[0-9a-fA-F]{3,8}\b`)
+	for _, line := range strings.Split(css, "\n") {
+		found := hex.FindAllString(line, -1)
+		if len(found) == 0 {
+			continue
+		}
+		if strings.HasPrefix(line, ".qr {") && len(found) == 1 && found[0] == "#ffffff" {
+			continue
+		}
+		t.Errorf("a colour outside the palette: %s", strings.TrimSpace(line))
+	}
+	named := regexp.MustCompile(`(?i)[:\s](white|black|red|blue|green|gray|grey|orange|yellow|purple)\s*[;},)]`)
+	for _, m := range named.FindAllString(css, -1) {
+		t.Errorf("a named colour outside the palette: %q", strings.TrimSpace(m))
 	}
 }
 

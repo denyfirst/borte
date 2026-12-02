@@ -1,0 +1,53 @@
+// Opens every mockup at every width that matters and reports anything cut
+// off or wider than the screen. Text that is meant to end in "…" (an email
+// under a name, an address under a place) is left out.
+"use strict";
+
+const pages = ["sign-in", "reach", "people", "devices", "add-device", "places", "audit",
+  "gate", "confirm", "everyone-out", "add-admin", "add-person", "new-group", "assign"];
+const widths = [360, 390, 760, 761, 800, 900, 960, 980, 1100, 1360];
+const whole = ".cell-title, .list-head > span, .who-name, .pick-name, .fact dd, .nav a, h1, h2, h3, " +
+  ".btn, .admin-device, .chip, .until, .tag, .codes li, label, .state, .badge";
+
+const out = document.getElementById("out");
+const say = (text, bad) => {
+  const li = document.createElement("li");
+  li.textContent = text;
+  if (bad) li.className = "bad";
+  out.append(li);
+};
+
+async function look(page, width) {
+  const f = document.createElement("iframe");
+  f.style.width = `${width}px`;
+  f.style.height = "900px";
+  f.src = `${page}.html?still&theme=light`;
+  document.getElementById("stage").append(f);
+  await new Promise((done) => f.addEventListener("load", done, { once: true }));
+  const d = f.contentDocument, w = f.contentWindow;
+  await d.fonts.ready;
+  await new Promise((done) => setTimeout(done, 60));
+  const wider = d.documentElement.scrollWidth - d.documentElement.clientWidth;
+  const cut = [...d.querySelectorAll(whole)].filter((e) => {
+    const s = w.getComputedStyle(e);
+    return s.display !== "none" && s.fontSize !== "0px" && e.scrollWidth > e.clientWidth + 1;
+  }).map((e) => e.textContent.trim().slice(0, 32));
+  f.remove();
+  return { wider, cut };
+}
+
+(async () => {
+  let views = 0, faults = 0;
+  for (const width of widths) {
+    for (const page of pages) {
+      const { wider, cut } = await look(page, width);
+      views += 1;
+      if (wider > 0) { faults += 1; say(`${page} at ${width}: ${wider} px wider than the screen`, true); }
+      for (const text of cut) { faults += 1; say(`${page} at ${width}: cut off: ${text}`, true); }
+    }
+  }
+  document.getElementById("sum").textContent = faults === 0
+    ? `All ${views} views fit: nothing cut off, nothing wider than the screen.`
+    : `${faults} faults in ${views} views.`;
+  document.documentElement.dataset.done = faults === 0 ? "pass" : "fail";
+})();

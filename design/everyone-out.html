@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Everyone out · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <nav class="rail" aria-label="Borte">
+      <div class="rail-head">
+        <a class="wordmark" href="reach.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+        <p class="rail-gate">gate.example.org</p>
+      </div>
+      <ul class="nav">
+        <li><a href="reach.html" data-tip="Who can reach what"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg>Who can reach what</a></li>
+        <li><a href="people.html" data-tip="People"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>People<span class="count">12</span></a></li>
+        <li><a href="devices.html" data-tip="Devices"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg>Devices<span class="count">19</span></a></li>
+        <li><a href="places.html" data-tip="Places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Places<span class="count">7</span></a></li>
+        <li><a href="audit.html" data-tip="Audit log"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg>Audit log</a></li>
+        <li><a href="gate.html" data-tip="The gate" aria-current="page"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg>The gate</a></li>
+      </ul>
+      <div class="rail-foot">
+        <div class="me">
+          <span class="face small" data-tint="3">LA</span>
+          <div><p class="me-name">Leyla Aliyeva</p><p class="me-where">Admin, on Laptop · 13 min left</p></div>
+        </div>
+        <div class="rail-row">
+          <div class="segmented" role="group" aria-label="Theme">
+            <button type="button" data-set-theme="system">Auto</button><button type="button" data-set-theme="light">Light</button><button type="button" data-set-theme="dark">Dark</button>
+          </div>
+          <a class="icon-btn" href="sign-in.html" aria-label="Sign out" title="Sign out"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg></a>
+        </div>
+        <p class="credit">by <b>denyfirst<span class="wordmark-stop">.</span></b> · keeps nothing</p>
+      </div>
+    </nav>
+    <header class="topbar">
+      <a class="wordmark" href="reach.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+      <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-menu"/></svg></button>
+    </header>
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <div>
+            <h1>The gate</h1>
+            <p class="lede">Who runs Borte, how these pages prove they are yours, and the one switch for the worst day.</p>
+          </div>
+        </div>
+        <dl class="card facts">
+          <div class="fact"><dt>The internet sees</dt><dd class="mono">203.0.113.10 · UDP 51820</dd></div>
+          <div class="fact"><dt>Tunnel addresses</dt><dd class="mono">10.77.0.0/24</dd></div>
+          <div class="fact"><dt>These pages</dt><dd class="mono">gate.example.org</dd></div>
+          <div class="fact"><dt>Installed</dt><dd>30 Nov 2026, by root</dd></div>
+        </dl>
+        <section class="section">
+          <div class="section-head">
+            <div><h2>Admins</h2><p class="faint">An admin signs in only from an admin device, with a code from an authenticator app.</p></div>
+            <a class="btn secondary small" href="add-admin.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>Add admin</a>
+          </div>
+          <div class="card list admins">
+            <div class="list-head"><span>Admin</span><span>Admin devices</span><span>Recovery codes</span><span></span></div>
+          <div class="list-row">
+            <div class="cell-main"><span class="face" data-tint="3">LA</span><div class="cell-text"><span class="cell-title">Leyla Aliyeva</span><span class="cell-sub">Signed in now</span></div></div>
+            <div><span class="label">Admin devices</span><div class="admin-devices"><span class="admin-device is-here" title="You are signed in from this device"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg>Leyla's laptop<span class="here">· this one</span></span><span class="admin-device"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg>Leyla's phone<a class="remove" href="confirm.html" aria-label="Remove Leyla's phone from the admin devices" title="Remove from the admin devices"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></a></span></div></div>
+            <div><span class="label">Recovery codes</span><span class="muted">9 of 10 left</span></div>
+            <button class="icon-btn row-menu" type="button" aria-label="More for Leyla Aliyeva"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="face" data-tint="6">FM</span><div class="cell-text"><span class="cell-title">Farid Mammadov</span><span class="cell-sub">Last signed in yesterday, 17:42</span></div></div>
+            <div><span class="label">Admin devices</span><div class="admin-devices"><span class="admin-device"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg>Farid's laptop<a class="remove" href="confirm.html" aria-label="Remove Farid's laptop from the admin devices" title="Remove from the admin devices"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></a></span><span class="admin-device"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg>Farid's phone<a class="remove" href="confirm.html" aria-label="Remove Farid's phone from the admin devices" title="Remove from the admin devices"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></a></span></div></div>
+            <div><span class="label">Recovery codes</span><span class="state warn">2 of 10 left</span></div>
+            <button class="icon-btn row-menu" type="button" aria-label="More for Farid Mammadov"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+          </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>Lost every admin device or every code? Root runs <code>sudo borte admin add</code> on the server. There is no other way in.</span></p>
+          </div>
+        </section>
+        <section class="section">
+          <div class="section-head"><div><h2>Certificate</h2><p class="faint">How these pages prove they are yours.</p></div></div>
+          <div class="card cert">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span>
+            <div>
+              <h3>Valid until 14 January 2027</h3>
+              <p class="cert-say">From Let's Encrypt. Borte renews it on its own when Let's Encrypt suggests; the next try is around 15 December.</p>
+              <dl class="cert-facts">
+                <dt>Names</dt><dd class="mono">gate.example.org, *.gate.example.org</dd>
+                <dt>Proved by</dt><dd>A DNS record. Borte's token can change only <span class="mono"><span class="nobr">_acme-challenge</span>.<wbr>gate.<wbr>example.<wbr>org</span>.</dd>
+                <dt>Key</dt><dd>ECDSA P-256, made on this server and never sent anywhere</dd>
+                <dt>SHA-256</dt><dd class="mono">3f:9a:c2:71:0b:44:…:8d:5e:c2:1e</dd>
+              </dl>
+            </div>
+            <div class="actions">
+              <a class="btn secondary small" href="#">Renew now</a>
+              <a class="btn quiet small" href="#">Upload one instead</a>
+            </div>
+          </div>
+        </section>
+        <section class="section">
+          <div class="card worst-day">
+            <div>
+              <h3>Everyone out</h3>
+              <p>For the day the server's key may have leaked. Every device leaves at once, yours too, and the server gets a new key. Then every device needs a new QR code, starting with an admin's from root's terminal.</p>
+            </div>
+            <a class="btn danger-outline" href="everyone-out.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg>Everyone out…</a>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <div class="scrim">
+    <section class="dialog medium" role="dialog" aria-modal="true" aria-labelledby="out-title">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">Everyone out</p>
+          <h2 id="out-title">Send all 19 devices out?</h2>
+        </div>
+        <a class="icon-btn" href="gate.html" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></a>
+      </div>
+      <div class="dialog-body">
+        <ul class="consequences">
+          <li class="bad"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg><span><strong>All 19 devices leave at once,</strong> Leyla's laptop too, so this page closes as soon as you confirm.</span></li>
+          <li class="bad"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg><span><strong>The server gets a new key.</strong> Every configuration made so far stops working for good.</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span><strong>To come back,</strong> root runs <code>sudo borte admin add</code> on the server. Then you add everyone's devices again.</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg><span><strong>The audit log keeps it:</strong> who sent everyone out, from which device, and when.</span></li>
+        </ul>
+        <span class="code-label" id="out-label">To go on, the six-digit code from your authenticator app</span>
+          <div class="code small" role="group" aria-labelledby="out-label">
+            <input inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="Digit 1" value="4">
+            <input inputmode="numeric" maxlength="1" aria-label="Digit 2" value="0">
+            <input inputmode="numeric" maxlength="1" aria-label="Digit 3" value="7">
+            <input inputmode="numeric" maxlength="1" aria-label="Digit 4" value="2">
+            <input inputmode="numeric" maxlength="1" aria-label="Digit 5" value="9">
+            <input inputmode="numeric" maxlength="1" aria-label="Digit 6" value="1">
+          </div>
+        <div class="dialog-foot">
+          <a class="btn secondary" href="gate.html">Keep everyone in</a>
+          <a class="btn danger" href="gate.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg>Send everyone out</a>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
