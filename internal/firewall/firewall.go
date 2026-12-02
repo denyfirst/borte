@@ -16,13 +16,17 @@
 //	             from a device: DNS and the unlock page on the pages
 //	             address, 80 and 443 on the places address, 443 on the admin
 //	             address for devices in @admins; anything else: drop
-//	output:      borte-proxy's UID: any address of the gateway itself: drop;
+//	output:      from the admin address into the tunnel: only from 443, and only
+//	             to devices in @admins, so leaving the set ends an open
+//	             connection both ways; anything else from it: drop
+//	             borte-proxy's UID: any address of the gateway itself: drop;
 //	             a backend in @backends4 or @backends6: accept; else: drop
 //	postrouting: from the tunnel to elsewhere: masquerade
 //
-// Set elements carry the end of their grant or unlock window as a kernel
-// timeout, so access ends on time even if borte-netd is not running. The
-// kernel is programmed over netlink; no nft command or file is written.
+// Set elements carry the end of their grant, their unlock window or their
+// admin device's enrolment as a kernel timeout, so access ends on time even
+// if borte-netd is not running. The kernel is programmed over netlink; no
+// nft command or file is written.
 package firewall
 
 import (

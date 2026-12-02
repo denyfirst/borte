@@ -52,6 +52,9 @@ const (
 	RemoveWebPlace  Verb = 10 // remove it
 	GrantWebPlace   Verb = 11 // let a device reach a web place
 	RevokeWebPlace  Verb = 12 // take that back
+	AddAdmin        Verb = 13 // put an enrolled device in the admin-device set
+	RemoveAdmin     Verb = 14 // take it out
+	Peers           Verb = 15 // read the devices WireGuard holds, one page at a time
 	May             Verb = 32 // the proxy's question: may this device reach this place now?
 )
 
@@ -68,7 +71,7 @@ func (v Verb) Socket() Socket {
 	switch {
 	case v == May:
 		return QuestionSocket
-	case v >= AddPeer && v <= RevokeWebPlace:
+	case v >= AddPeer && v <= Peers:
 		return MainSocket
 	}
 	return 0
@@ -88,6 +91,7 @@ const (
 	fNeedsUnlock                    // 0 or 1
 	fPlace                          // a web place's number, not 0
 	fBackend                        // a web place's backend address and port
+	fAfter                          // where a page of Peers starts: 0 for the first, else a device's address
 )
 
 // The fields each verb takes, in wire order.
@@ -104,6 +108,9 @@ var schema = map[Verb][]field{
 	RemoveWebPlace:  {fPlace},
 	GrantWebPlace:   {fAddr, fPlace, fUntil},
 	RevokeWebPlace:  {fAddr, fPlace},
+	AddAdmin:        {fAddr},
+	RemoveAdmin:     {fAddr},
+	Peers:           {fAfter},
 	May:             {fAddr, fPlace},
 }
 
@@ -120,6 +127,7 @@ type Request struct {
 	NeedsUnlock bool                // Grant: reachable only while the device is unlocked
 	Place       uint32              // a web place
 	Backend     netip.AddrPort      // AddWebPlace: where the proxy connects
+	After       netip.Addr          // Peers: the page starts after this address; zero for the first page
 }
 
 // ErrMalformed is returned for any message or request this protocol refuses.
@@ -182,7 +190,8 @@ func onlyTaken(r Request, fields []field) bool {
 		(has(fWithPSK) || !r.WithPSK) &&
 		(has(fNeedsUnlock) || !r.NeedsUnlock) &&
 		(has(fPlace) || r.Place == 0) &&
-		(has(fBackend) || r.Backend == netip.AddrPort{})
+		(has(fBackend) || r.Backend == netip.AddrPort{}) &&
+		(has(fAfter) || r.After == netip.Addr{})
 }
 
 func put(b []byte, f field, r Request) ([]byte, bool) {
@@ -224,6 +233,11 @@ func put(b []byte, f field, r Request) ([]byte, bool) {
 	case fBackend:
 		b = putAddr(b, r.Backend.Addr())
 		return binary.BigEndian.AppendUint16(b, r.Backend.Port()), validBackend(r.Backend)
+	case fAfter:
+		if r.After == (netip.Addr{}) {
+			return append(b, 0), true
+		}
+		return putAddr(b, r.After), validDevice(r.After)
 	}
 	return b, false
 }
@@ -345,6 +359,14 @@ func (in *reader) get(f field, r *Request) bool {
 		}
 		r.Backend = netip.AddrPortFrom(a, binary.BigEndian.Uint16(v))
 		return validBackend(r.Backend)
+	case fAfter:
+		if len(in.b) > 0 && in.b[0] == 0 {
+			in.b = in.b[1:]
+			return true
+		}
+		a, ok := in.addr()
+		r.After = a
+		return ok && validDevice(a)
 	}
 	return false
 }

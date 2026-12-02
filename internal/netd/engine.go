@@ -55,12 +55,22 @@ type Tunnel struct {
 	Gateway []netip.Addr // the gateway's own addresses in Block: pages, admin, places
 }
 
-// Applier makes kernel changes: WireGuard peers and nftables sets. A
+// Applier makes kernel changes, WireGuard peers and nftables sets, and reads
+// what WireGuard knows of each peer's traffic. A
 // failure must leave the kernel as it was, or as close as the kernel
 // allows; the Engine then keeps its old state and answers Failed.
 type Applier interface {
 	Apply(changes []Change) error
 	RotateServerKey() ([32]byte, error)
+	Stats() (map[[32]byte]PeerStats, error)
+}
+
+// PeerStats is what WireGuard knows of a peer's traffic. It holds no key.
+type PeerStats struct {
+	Handshake int64          // the latest handshake, Unix seconds; 0 for never
+	Received  uint64         // bytes from the peer
+	Sent      uint64         // bytes to it
+	Endpoint  netip.AddrPort // where its packets last came from; zero if none yet
 }
 
 // Op is one kind of kernel change.
@@ -76,6 +86,8 @@ const (
 	OpAllowBackend                  // let borte-proxy's UID connect to a web place's backend
 	OpDisallowBackend               // stop it
 	OpDropConnections               // delete the device's conntrack entries
+	OpAdmit                         // add the device to the admin-device set, until its enrolment ends
+	OpUnadmit                       // remove it
 )
 
 // Change is one kernel change. Only the fields its Op needs are set.
@@ -110,6 +122,7 @@ type peer struct {
 	until  int64
 	psk    [32]byte // kept to restore the peer after a restart; never answered
 	hasPSK bool
+	admin  bool // in the admin-device set, which reaches the admin page
 }
 
 type grantKey struct {
@@ -222,8 +235,11 @@ func (e *Engine) Handle(_ context.Context, socket netwire.Socket, req netwire.Re
 	if socket == netwire.QuestionSocket {
 		return e.may(req, now)
 	}
-	if req.Verb == netwire.RotateServerKey {
+	switch req.Verb {
+	case netwire.RotateServerKey:
 		return e.rotate(now)
+	case netwire.Peers:
+		return e.peers(req)
 	}
 	tx := e.s.clone()
 	reply, changes := e.decide(&tx, req, now)
@@ -311,11 +327,37 @@ func (e *Engine) decide(tx *state, req netwire.Request, now int64) (netwire.Repl
 		tx.peers[req.Key] = p
 		// An unlock window never outlasts the enrolment: a shorter one
 		// shortens an open window too, in the kernel as well.
+		var changes []Change
 		if open, unlocked := tx.unlocked[p.addr]; unlocked && req.Until != 0 && open > req.Until {
 			tx.unlocked[p.addr] = req.Until
-			return ok, []Change{{Op: OpLock, Addr: p.addr}, {Op: OpUnlock, Addr: p.addr, Until: req.Until}}
+			changes = append(changes, Change{Op: OpLock, Addr: p.addr}, Change{Op: OpUnlock, Addr: p.addr, Until: req.Until})
 		}
-		return ok, nil
+		// An admin device leaves the admin-device set when its enrolment
+		// ends, in the kernel too, whether the end moved earlier or later.
+		if p.admin {
+			changes = append(changes, Change{Op: OpUnadmit, Addr: p.addr}, Change{Op: OpAdmit, Addr: p.addr, Until: req.Until})
+		}
+		return ok, changes
+
+	case netwire.AddAdmin, netwire.RemoveAdmin:
+		if !e.deviceAddr(req.Addr) {
+			return invalid, nil
+		}
+		key, known := tx.byAddr[req.Addr]
+		if !known {
+			return notFound, nil
+		}
+		p := tx.peers[key]
+		add := req.Verb == netwire.AddAdmin
+		if p.admin == add {
+			return ok, nil // already so: nothing to change
+		}
+		p.admin = add
+		tx.peers[key] = p
+		if add {
+			return ok, []Change{{Op: OpAdmit, Addr: p.addr, Until: p.until}}
+		}
+		return ok, []Change{{Op: OpUnadmit, Addr: p.addr}}
 
 	case netwire.Grant:
 		if _, known := tx.byAddr[req.Addr]; !known {
@@ -467,6 +509,36 @@ func (e *Engine) may(req netwire.Request, now int64) netwire.Reply {
 	return netwire.Reply{Status: netwire.OK, Until: until}
 }
 
+// peers answers one page of Peers: the devices after req.After in address
+// order, each with what WireGuard knows of its traffic. It changes nothing
+// and never answers a preshared key.
+func (e *Engine) peers(req netwire.Request) netwire.Reply {
+	addrs := slices.SortedFunc(maps.Keys(e.s.byAddr), netip.Addr.Compare)
+	if req.After.IsValid() {
+		addrs = slices.DeleteFunc(addrs, func(a netip.Addr) bool { return a.Compare(req.After) <= 0 })
+	}
+	more := len(addrs) > netwire.PeersPerReply
+	addrs = addrs[:min(len(addrs), netwire.PeersPerReply)]
+	stats, err := e.apply.Stats()
+	if err != nil {
+		e.log.Error("netd: WireGuard's peers could not be read")
+		return netwire.Reply{Status: netwire.Failed}
+	}
+	var page []netwire.PeerInfo
+	for _, a := range addrs {
+		key := e.s.byAddr[a]
+		p, s := e.s.peers[key], stats[key]
+		info := netwire.PeerInfo{Key: key, Addr: a, Until: p.until, Admin: p.admin,
+			Handshake: min(max(s.Handshake, 0), netwire.MaxUntil), Received: s.Received, Sent: s.Sent}
+		if ep := netip.AddrPortFrom(s.Endpoint.Addr().Unmap(), s.Endpoint.Port()); s.Endpoint.IsValid() && ep.Port() != 0 &&
+			ep.Addr().Zone() == "" && !ep.Addr().IsUnspecified() {
+			info.Endpoint = ep
+		}
+		page = append(page, info)
+	}
+	return netwire.Reply{Status: netwire.OK, Peers: page, More: more}
+}
+
 // rotate sends every device out and replaces the server's key.
 func (e *Engine) rotate(now int64) netwire.Reply {
 	tx := e.s.clone()
@@ -492,6 +564,9 @@ func (e *Engine) rotate(now int64) netwire.Reply {
 func (s *state) revoke(key [32]byte, now int64) []Change {
 	p := s.peers[key]
 	changes := []Change{{Op: OpRemovePeer, Key: key, Addr: p.addr}}
+	if p.admin {
+		changes = append(changes, Change{Op: OpUnadmit, Addr: p.addr})
+	}
 	for _, k := range sortedGrants(s.grants) {
 		if k.addr == p.addr {
 			changes = append(changes, disallow(k, s.grants[k]))

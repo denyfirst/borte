@@ -33,3 +33,6 @@ func (k *Kernel) Apply(changes []netd.Change) error {
 
 // RotateServerKey replaces the WireGuard server key.
 func (k *Kernel) RotateServerKey() ([32]byte, error) { return k.WireGuard.RotateServerKey() }
+
+// Stats reads WireGuard's counters for every peer.
+func (k *Kernel) Stats() (map[[32]byte]netd.PeerStats, error) { return k.WireGuard.Stats() }

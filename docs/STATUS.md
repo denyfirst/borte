@@ -24,7 +24,14 @@ pull request or more:
      ten widths from 360 to 1360 pixels. Between 761 and 960 pixels the menu
      keeps only its icons.
 2. **Three new `borte-netd` verbs:** `Peers`, `AddAdmin` and `RemoveAdmin`.
-   The lab gains a test that only admin devices reach the admin page.
+   *Done 2 December 2026.* An admin device is an enrolled device with a
+   flag: it leaves the set with its enrolment, and the kernel ends its
+   membership on time without `borte-netd`. `Peers` answers in pages of
+   eight with WireGuard's counters and no preshared key. The lab proves only
+   admin devices reach the admin page. It also found that the gate's own
+   replies still reached a device taken out of the set over an open
+   connection, so the output chain now sends from the admin address only to
+   devices in the set.
 3. **`borted`'s foundation:** the process and its systemd sockets, TLS 1.3
    with an uploaded or test certificate, the bbolt store, the hash-chained
    audit log, the secret filter on the logs, the client of `borte-netd`, and

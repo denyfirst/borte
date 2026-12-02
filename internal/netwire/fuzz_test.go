@@ -2,6 +2,7 @@ package netwire
 
 import (
 	"bytes"
+	"net/netip"
 	"testing"
 )
 
@@ -39,6 +40,14 @@ func FuzzDecodeReply(f *testing.F) {
 	f.Add([]byte{Version, byte(AddPeer), byte(OK)})
 	f.Add([]byte{Version, byte(May), byte(OK), 0, 0, 0, 0, 0x70, 0xdb, 0xd8, 0x80})
 	f.Add(append([]byte{Version, byte(AddPeer), byte(OK)}, bytes.Repeat([]byte{7}, 64)...))
+	page, err := EncodeReply(Request{Verb: Peers}, Reply{Status: OK, Peers: []PeerInfo{
+		{Key: [32]byte{1}, Addr: netip.MustParseAddr("10.77.0.9"), Admin: true, Endpoint: netip.MustParseAddrPort("203.0.113.7:51820")},
+		{Key: [32]byte{2}, Addr: netip.MustParseAddr("10.77.0.10"), Until: 1893456000},
+	}})
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(page)
 	f.Fuzz(func(t *testing.T, data []byte) {
 		for _, s := range samples {
 			r, err := DecodeReply(s.r, data)

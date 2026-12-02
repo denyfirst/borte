@@ -292,3 +292,87 @@ func TestKernelLabForwardsNothingOutsideTheTunnel(t *testing.T) {
 		probe{name: "the network behind to the stranger", from: w.behind, to: netip.AddrPortFrom(strangerAddr, 5353), udp: true, at: w.svc["stranger"]},
 	)
 }
+
+// TestKernelLabLetsOnlyAdminDevicesReachTheAdminPage: an enrolled device
+// that is not in the admin-device set never reaches the admin page. A device
+// put in the set does. Taking it out ends its open connection to the page
+// at once, in both directions: every packet to the admin address is checked
+// against the set, not only the first. Revoking an admin device ends its
+// membership with it. Peers tells who is an admin and never answers a
+// preshared key.
+func TestKernelLabLetsOnlyAdminDevicesReachTheAdminPage(t *testing.T) {
+	w := build(t, options{})
+	boss, plain := w.devices[0], w.devices[1]
+	w.enrol(t, boss)
+	w.enrol(t, plain)
+	page := netip.AddrPortFrom(admin, 443)
+	if r := w.ask(netwire.Request{Verb: netwire.AddAdmin, Addr: netip.MustParseAddr("10.77.0.200")}); r.Status != netwire.NotFound {
+		t.Fatalf("AddAdmin for an address no device holds: %v", r.Status)
+	}
+	if r := w.ask(netwire.Request{Verb: netwire.AddAdmin, Addr: boss.addr}); r.Status != netwire.OK {
+		t.Fatalf("AddAdmin: %v", r.Status)
+	}
+	w.expect(t,
+		probe{name: "the admin page from an admin device", from: boss.ns, to: page, at: w.svc["admin"], want: true, seenAs: boss.addr},
+		probe{name: "the admin page from another enrolled device", from: plain.ns, to: page, at: w.svc["admin"]},
+	)
+
+	r := w.ask(netwire.Request{Verb: netwire.Peers})
+	if r.Status != netwire.OK || len(r.Peers) != 2 || r.More {
+		t.Fatalf("Peers: %+v", r)
+	}
+	for _, p := range r.Peers {
+		if p.Admin != (p.Addr == boss.addr) {
+			t.Errorf("Peers says %v is an admin: %v", p.Addr, p.Admin)
+		}
+		if p.Handshake == 0 || p.Received == 0 || !p.Endpoint.IsValid() {
+			t.Errorf("Peers has no traffic for %v, which just used the tunnel: %+v", p.Addr, p)
+		}
+	}
+
+	// An open connection to the page, then the device leaves the set.
+	c := boss.dial(t, page)
+	rd := bufio.NewReader(c)
+	line := "signed in " + nonce() + "\n"
+	if err := c.SetDeadline(time.Now().Add(patience)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(c, line); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := rd.ReadString('\n'); err != nil || got != line {
+		t.Fatalf("the admin connection before removal: %q, %v", got, err)
+	}
+	if r := w.ask(netwire.Request{Verb: netwire.RemoveAdmin, Addr: boss.addr}); r.Status != netwire.OK {
+		t.Fatalf("RemoveAdmin: %v", r.Status)
+	}
+	after := "after " + nonce()
+	if err := c.SetDeadline(time.Now().Add(quiet)); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(c, after+"\n")
+	w.svc["admin"].push("from the page\n")
+	if got, err := rd.ReadString('\n'); err == nil || !timedOut(err) {
+		t.Errorf("the open admin connection still carried something: %q, %v", got, err)
+	}
+	if _, seen := w.svc["admin"].saw(after, 0); seen {
+		t.Error("the admin page got a line after the device left the set")
+	}
+	w.expect(t,
+		probe{name: "the admin page after removal", from: boss.ns, to: page, at: w.svc["admin"]},
+		probe{name: "the pages after removal", from: boss.ns, to: netip.AddrPortFrom(pages, 443), at: w.svc["pages"], want: true},
+	)
+
+	// Back in, then revoked: the membership goes with the device, and a
+	// device enrolled afresh at another address is no admin.
+	if r := w.ask(netwire.Request{Verb: netwire.AddAdmin, Addr: boss.addr}); r.Status != netwire.OK {
+		t.Fatalf("AddAdmin again: %v", r.Status)
+	}
+	w.expect(t, probe{name: "the admin page, admitted again", from: boss.ns, to: page, at: w.svc["admin"], want: true})
+	if r := w.ask(netwire.Request{Verb: netwire.RemovePeer, Key: boss.key.PublicKey()}); r.Status != netwire.OK {
+		t.Fatalf("revoking the admin device: %v", r.Status)
+	}
+	if r := w.ask(netwire.Request{Verb: netwire.Peers}); r.Status != netwire.OK || len(r.Peers) != 1 || r.Peers[0].Admin {
+		t.Fatalf("Peers after revoking the admin device: %+v", r)
+	}
+}

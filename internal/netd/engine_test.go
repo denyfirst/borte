@@ -29,6 +29,7 @@ type fakeApplier struct {
 	applied [][]Change
 	fail    bool
 	rotated int
+	stats   map[[32]byte]PeerStats
 }
 
 func (a *fakeApplier) Apply(changes []Change) error {
@@ -45,6 +46,13 @@ func (a *fakeApplier) RotateServerKey() ([32]byte, error) {
 	}
 	a.rotated++
 	return newKey, nil
+}
+
+func (a *fakeApplier) Stats() (map[[32]byte]PeerStats, error) {
+	if a.fail {
+		return nil, errors.New("kernel says no")
+	}
+	return a.stats, nil
 }
 
 func (a *fakeApplier) last() []Change {
@@ -250,10 +258,10 @@ func TestMayAnswersOnlyForUnlockedGrantedDevices(t *testing.T) {
 		t.Fatalf("granted and unlocked: %+v, want until the grant ends", r)
 	}
 	// An unknown place looks exactly like a refused one.
-	if r := do(e, netwire.Request{Verb: netwire.May, Addr: dev, Place: 8}); r != (netwire.Reply{Status: netwire.Refused}) {
+	if r := do(e, netwire.Request{Verb: netwire.May, Addr: dev, Place: 8}); !reflect.DeepEqual(r, netwire.Reply{Status: netwire.Refused}) {
 		t.Fatalf("an unknown place: %+v", r)
 	}
-	if r := do(e, netwire.Request{Verb: netwire.May, Addr: netip.MustParseAddr("10.77.0.99"), Place: 7}); r != (netwire.Reply{Status: netwire.Refused}) {
+	if r := do(e, netwire.Request{Verb: netwire.May, Addr: netip.MustParseAddr("10.77.0.99"), Place: 7}); !reflect.DeepEqual(r, netwire.Reply{Status: netwire.Refused}) {
 		t.Fatalf("an unknown device: %+v", r)
 	}
 	// Ends: the grant's end, a lock, revocation.

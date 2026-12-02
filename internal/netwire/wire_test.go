@@ -34,6 +34,10 @@ var samples = []struct {
 	{Request{Verb: GrantWebPlace, Addr: device, Place: 7, Until: 1893456000}, 2 + 5 + 4 + 8},
 	{Request{Verb: RevokeWebPlace, Addr: device, Place: 7}, 2 + 5 + 4},
 	{Request{Verb: May, Addr: device, Place: 7}, 2 + 5 + 4},
+	{Request{Verb: AddAdmin, Addr: device}, 2 + 5},
+	{Request{Verb: RemoveAdmin, Addr: netip.MustParseAddr("fd77::5")}, 2 + 17},
+	{Request{Verb: Peers}, 2 + 1},
+	{Request{Verb: Peers, After: device}, 2 + 5},
 }
 
 func mustEncode(t *testing.T, r Request) []byte {
@@ -86,7 +90,7 @@ func TestDecodeRequestRefusesMalformedInput(t *testing.T) {
 	refuse("empty", nil)
 	refuse("oversized", append([]byte{Version, byte(RotateServerKey)}, make([]byte, MaxMessage)...))
 	refuse("wrong version", []byte{2, byte(RotateServerKey)})
-	for _, v := range []byte{0, 13, 31, 33, 255} {
+	for _, v := range []byte{0, 16, 31, 33, 255} {
 		refuse("unknown verb", []byte{Version, v})
 	}
 
@@ -143,6 +147,16 @@ func TestDecodeRequestRefusesMalformedInput(t *testing.T) {
 	webPlace := mustEncode(t, samples[9].r)
 	webPlace[len(webPlace)-1], webPlace[len(webPlace)-2] = 0, 0
 	refuse("backend port 0", webPlace)
+
+	// Peers starts after nothing (0) or after a device address.
+	peers := func(after ...byte) []byte { return append([]byte{Version, byte(Peers)}, after...) }
+	refuse("Peers with no start", peers())
+	refuse("Peers after family 5", peers(5, 10, 77, 0, 5))
+	refuse("Peers after a loopback address", peers(4, 127, 0, 0, 1))
+	refuse("Peers after a mapped address", peers(append([]byte{6}, netip.MustParseAddr("::ffff:10.77.0.5").AsSlice()...)...))
+	refuse("Peers after nothing, then more", peers(0, 0))
+	refuse("AddAdmin with no address", []byte{Version, byte(AddAdmin), 0})
+	refuse("RemoveAdmin after a key", append([]byte{Version, byte(RemoveAdmin)}, key[:]...))
 }
 
 func TestEncodeRequestRefusesFieldsTheVerbDoesNotTake(t *testing.T) {
@@ -165,6 +179,15 @@ func TestEncodeRequestRefusesFieldsTheVerbDoesNotTake(t *testing.T) {
 		"Grant with a mapped network":   {Verb: Grant, Addr: device, Proto: ceiling.TCP, Network: netip.MustParsePrefix("::ffff:10.20.0.0/112"), Ports: []ceiling.PortRange{{First: 22, Last: 22}}},
 		"Grant with no network":         {Verb: Grant, Addr: device, Proto: ceiling.TCP, Ports: []ceiling.PortRange{{First: 22, Last: 22}}},
 		"AddPeer with a mapped address": {Verb: AddPeer, Key: key, Addr: netip.MustParseAddr("::ffff:10.77.0.5")},
+		"Peers with an address":         {Verb: Peers, Addr: device},
+		"Peers with a key":              {Verb: Peers, Key: key},
+		"Peers after a mapped address":  {Verb: Peers, After: netip.MustParseAddr("::ffff:10.77.0.5")},
+		"Peers after a link address":    {Verb: Peers, After: netip.MustParseAddr("fe80::1")},
+		"AddAdmin with a start":         {Verb: AddAdmin, Addr: device, After: device},
+		"AddAdmin with an end time":     {Verb: AddAdmin, Addr: device, Until: 1893456000},
+		"AddAdmin without an address":   {Verb: AddAdmin},
+		"RemoveAdmin with a key":        {Verb: RemoveAdmin, Addr: device, Key: key},
+		"Lock with a start":             {Verb: Lock, Addr: device, After: device},
 	} {
 		if b, err := Encode(r); !errors.Is(err, ErrMalformed) || b != nil {
 			t.Errorf("%s: encoded %x, %v", name, b, err)
@@ -214,7 +237,7 @@ func TestReplyCarriesOnlyWhatItsVerbNeeds(t *testing.T) {
 			t.Fatalf("EncodeReply(%d, %+v) = %d bytes, %v", g.req.Verb, g.r, len(b), err)
 		}
 		got, err := DecodeReply(g.req, b)
-		if err != nil || got != g.r {
+		if err != nil || !reflect.DeepEqual(got, g.r) {
 			t.Fatalf("DecodeReply(%d) = %+v, %v; want %+v", g.req.Verb, got, err, g.r)
 		}
 		for n := range len(b) {
@@ -257,5 +280,121 @@ func TestReplyCarriesOnlyWhatItsVerbNeeds(t *testing.T) {
 	}
 	if _, err := DecodeReply(may, []byte{2, byte(May), byte(Refused)}); !errors.Is(err, ErrMalformed) {
 		t.Fatal("a reply of another version was read")
+	}
+}
+
+// A page of Peers holds at most PeersPerReply devices. Each comes after the
+// one before it and after where the page starts. A later page is announced
+// only by a full one. There is never a preshared key, because PeerInfo has
+// no place for one.
+func TestPeersRepliesComeInBoundedOrderedPages(t *testing.T) {
+	first, after, remove, may := Request{Verb: Peers}, Request{Verb: Peers, After: device}, samples[2].r, samples[13].r
+	info := func(i int) PeerInfo {
+		k := key
+		k[0] = byte(i + 1)
+		return PeerInfo{Key: k, Addr: netip.AddrFrom4([4]byte{10, 77, 0, byte(10 + i)}), Until: 1893456000, Admin: i == 0,
+			Handshake: 1764633600, Received: 1 << 40, Sent: 7, Endpoint: netip.MustParseAddrPort("203.0.113.77:51820")}
+	}
+	page := func(n int) []PeerInfo {
+		var out []PeerInfo
+		for i := range n {
+			out = append(out, info(i))
+		}
+		return out
+	}
+	wide := func() []PeerInfo { // the largest a page can be: IPv6 inside and out
+		out := page(PeersPerReply)
+		for i := range out {
+			out[i].Addr = netip.AddrFrom16([16]byte{0xfd, 0x77, 15: byte(10 + i)})
+			out[i].Endpoint = netip.MustParseAddrPort("[2001:db8::1]:65535")
+		}
+		return out
+	}
+	quiet := page(1)
+	quiet[0].Endpoint, quiet[0].Handshake = netip.AddrPort{}, 0
+	for _, g := range []struct {
+		req  Request
+		r    Reply
+		size int
+	}{
+		{first, Reply{Status: OK}, 3 + 1 + 1},
+		{first, Reply{Status: OK, Peers: page(3)}, 3 + 1 + 3*77 + 1},
+		{after, Reply{Status: OK, Peers: page(PeersPerReply), More: true}, 3 + 1 + 8*77 + 1},
+		{first, Reply{Status: OK, Peers: wide(), More: true}, 3 + 1 + 8*101 + 1},
+		{first, Reply{Status: OK, Peers: quiet}, 3 + 1 + 71 + 1},
+		{first, Reply{Status: Failed}, 3},
+	} {
+		b, err := EncodeReply(g.req, g.r)
+		if err != nil || len(b) != g.size {
+			t.Fatalf("EncodeReply(%+v) = %d bytes, %v; want %d", g.r, len(b), err, g.size)
+		}
+		got, err := DecodeReply(g.req, b)
+		if err != nil || !reflect.DeepEqual(got, g.r) {
+			t.Fatalf("DecodeReply = %+v, %v; want %+v", got, err, g.r)
+		}
+		for n := range len(b) {
+			if _, err := DecodeReply(g.req, b[:n]); err == nil {
+				t.Fatalf("a page cut to %d bytes was read", n)
+			}
+		}
+		if _, err := DecodeReply(g.req, append(b, 0)); err == nil {
+			t.Fatal("a trailing byte was read")
+		}
+	}
+	with := func(i int, change func(*PeerInfo)) []PeerInfo {
+		out := page(3)
+		change(&out[i])
+		return out
+	}
+	for name, bad := range map[string]struct {
+		req Request
+		r   Reply
+	}{
+		"nine devices":                {first, Reply{Status: OK, Peers: page(PeersPerReply + 1)}},
+		"more after a part page":      {first, Reply{Status: OK, Peers: page(3), More: true}},
+		"more after an empty page":    {first, Reply{Status: OK, More: true}},
+		"out of order":                {first, Reply{Status: OK, Peers: with(2, func(p *PeerInfo) { p.Addr = netip.MustParseAddr("10.77.0.9") })}},
+		"the same address twice":      {first, Reply{Status: OK, Peers: with(1, func(p *PeerInfo) { p.Addr = netip.MustParseAddr("10.77.0.10") })}},
+		"not after the start":         {Request{Verb: Peers, After: netip.MustParseAddr("10.77.0.10")}, Reply{Status: OK, Peers: page(2)}},
+		"a zero key":                  {first, Reply{Status: OK, Peers: with(0, func(p *PeerInfo) { p.Key = [32]byte{} })}},
+		"a loopback device":           {first, Reply{Status: OK, Peers: with(0, func(p *PeerInfo) { p.Addr = netip.MustParseAddr("127.0.0.1") })}},
+		"a mapped endpoint":           {first, Reply{Status: OK, Peers: with(0, func(p *PeerInfo) { p.Endpoint = netip.MustParseAddrPort("[::ffff:203.0.113.77]:51820") })}},
+		"an endpoint on port 0":       {first, Reply{Status: OK, Peers: with(0, func(p *PeerInfo) { p.Endpoint = netip.MustParseAddrPort("203.0.113.77:0") })}},
+		"an unspecified endpoint":     {first, Reply{Status: OK, Peers: with(0, func(p *PeerInfo) { p.Endpoint = netip.MustParseAddrPort("0.0.0.0:51820") })}},
+		"an end past 2100":            {first, Reply{Status: OK, Peers: with(0, func(p *PeerInfo) { p.Until = MaxUntil + 1 })}},
+		"a handshake before 1970":     {first, Reply{Status: OK, Peers: with(0, func(p *PeerInfo) { p.Handshake = -1 })}},
+		"devices on a failure":        {first, Reply{Status: Failed, Peers: page(1)}},
+		"more on a failure":           {first, Reply{Status: Failed, More: true}},
+		"devices on RemovePeer":       {remove, Reply{Status: OK, Peers: page(1)}},
+		"an empty page on RemovePeer": {remove, Reply{Status: OK, Peers: []PeerInfo{}}},
+		"more on May":                 {may, Reply{Status: OK, More: true}},
+		"a server key on Peers":       {first, Reply{Status: OK, ServerKey: key}},
+		"an end time on Peers":        {first, Reply{Status: OK, Until: 5}},
+	} {
+		if b, err := EncodeReply(bad.req, bad.r); !errors.Is(err, ErrMalformed) || b != nil {
+			t.Errorf("%s: encoded %x, %v", name, b, err)
+		}
+	}
+	// Byte by byte: offsets in a one-device page are 3 the count, 4-35 the
+	// key, 36-40 the address, 41-48 the end, 49 Admin, 50-57 the handshake,
+	// 58-73 the counters, 74-80 the endpoint and 81 More.
+	one, err := EncodeReply(first, Reply{Status: OK, Peers: page(1)})
+	if err != nil || len(one) != 82 {
+		t.Fatalf("one device: %d bytes, %v", len(one), err)
+	}
+	for name, at := range map[string][2]int{
+		"Admin 2":                   {49, 2},
+		"More 2":                    {81, 2},
+		"count 9":                   {3, 9},
+		"count 0 with a device":     {3, 0},
+		"endpoint family 5":         {74, 5},
+		"no endpoint, bytes follow": {74, 0},
+		"handshake past 2100":       {50, 0xff},
+	} {
+		b := bytes.Clone(one)
+		b[at[0]] = byte(at[1])
+		if _, err := DecodeReply(first, b); !errors.Is(err, ErrMalformed) {
+			t.Errorf("%s: read", name)
+		}
 	}
 }

@@ -35,6 +35,9 @@ var (
 		netwire.Lock, netwire.RotateServerKey, netwire.AddWebPlace, netwire.RemoveWebPlace, netwire.GrantWebPlace,
 		netwire.RevokeWebPlace, netwire.May,
 	}
+	// Ops 0xe0 to 0xef, below the sweep's, ask these, so the saved seeds keep
+	// their meaning.
+	fuzzAdminVerbs = []netwire.Verb{netwire.AddAdmin, netwire.RemoveAdmin, netwire.Peers}
 )
 
 func pick[T any](pool []T, b byte) T { return pool[int(b)%len(pool)] }
@@ -46,6 +49,9 @@ func fuzzRequest(op, x, y, z byte, now time.Time) netwire.Request {
 		until = now.Add(time.Duration(int(y)-40) * 15 * time.Minute).Unix() // sometimes past, often future
 	}
 	r := netwire.Request{Verb: pick(fuzzVerbs, op)}
+	if op >= 0xe0 {
+		r.Verb = pick(fuzzAdminVerbs, op)
+	}
 	switch r.Verb {
 	case netwire.AddPeer:
 		r.Key, r.Addr, r.Until, r.WithPSK = keyN(x%4), pick(fuzzAddrs, z), until, y%2 == 1
@@ -67,6 +73,12 @@ func fuzzRequest(op, x, y, z byte, now time.Time) netwire.Request {
 		r.Place = uint32(x%3) + 1
 	case netwire.GrantWebPlace:
 		r.Addr, r.Place, r.Until = pick(fuzzAddrs, z), uint32(x%3)+1, until
+	case netwire.AddAdmin, netwire.RemoveAdmin:
+		r.Addr = pick(fuzzAddrs, x)
+	case netwire.Peers:
+		if y%2 == 1 {
+			r.After = pick(fuzzAddrs, x)
+		}
 	case netwire.RevokeWebPlace, netwire.May:
 		r.Addr, r.Place = pick(fuzzAddrs, z), uint32(x%3)+1
 	}
@@ -97,7 +109,16 @@ func FuzzEngineHoldsTheCeiling(f *testing.F) {
 				if _, err := netwire.Encode(req); err != nil {
 					continue // the socket server would have refused it before the engine
 				}
+				before := len(a.applied)
 				r := do(e, req)
+				if req.Verb == netwire.Peers {
+					if len(a.applied) != before {
+						t.Fatalf("Peers changed the kernel: %+v", req)
+					}
+					if _, err := netwire.EncodeReply(req, r); err != nil {
+						t.Fatalf("Peers answered a page the wire refuses: %+v", r)
+					}
+				}
 				if req.Verb == netwire.May && r.Status == netwire.OK && e.s.unlocked[req.Addr] <= clk.t.Unix() {
 					t.Fatalf("the proxy was told yes for a locked device: %+v", req)
 				}
@@ -151,6 +172,11 @@ func checkChange(t *testing.T, e *Engine, c Change) {
 	case OpAddPeer, OpUnlock:
 		if !e.deviceAddr(c.Addr) {
 			t.Fatalf("a change for an address no device may have: %+v", c)
+		}
+	case OpAdmit:
+		key, enrolled := e.s.byAddr[c.Addr]
+		if p := e.s.peers[key]; !enrolled || !p.admin || p.until != c.Until {
+			t.Fatalf("an admission for no admin device, or to another end: %+v", c)
 		}
 	case OpAllowBackend:
 		if !e.ceiling.Allows(ceiling.TCP, c.Backend) || e.tunnel.Block.Contains(c.Backend.Addr()) {
