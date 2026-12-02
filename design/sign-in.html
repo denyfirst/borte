@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="signin">
+    <div class="signin-box">
+      <form class="card signin-card" action="reach.html">
+        <a class="wordmark" href="#">borte<span class="wordmark-stop">.</span></a>
+        <h1>Sign in to the admin pages</h1>
+        <div class="signin-device">
+          <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg></span>
+          <div class="cell-text"><span class="cell-title">Leyla's laptop</span><span class="cell-sub">An admin device, at 10.77.0.10</span></div>
+        </div>
+        <span class="code-label" id="code-label">The six-digit code from your authenticator app</span>
+        <div class="code" role="group" aria-labelledby="code-label">
+          <input inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="Digit 1" value="4">
+          <input inputmode="numeric" maxlength="1" aria-label="Digit 2" value="0">
+          <input inputmode="numeric" maxlength="1" aria-label="Digit 3" value="7">
+          <input inputmode="numeric" maxlength="1" aria-label="Digit 4" autofocus>
+          <input inputmode="numeric" maxlength="1" aria-label="Digit 5">
+          <input inputmode="numeric" maxlength="1" aria-label="Digit 6">
+        </div>
+        <button class="btn wide signin-go" type="submit">Sign in</button>
+        <p class="signin-alt"><a href="#">Use a recovery code instead</a></p>
+      </form>
+      <p class="signin-note"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>This page exists only inside the tunnel. The internet sees one UDP port.</p>
+    </div>
+  </main>
+</body>
+</html>

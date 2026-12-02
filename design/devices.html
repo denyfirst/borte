@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Devices · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <nav class="rail" aria-label="Borte">
+      <div class="rail-head">
+        <a class="wordmark" href="reach.html">borte<span class="wordmark-stop">.</span></a>
+        <p class="rail-gate">gate.example.org</p>
+      </div>
+      <ul class="nav">
+        <li><a href="reach.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg>Who can reach what</a></li>
+        <li><a href="people.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>People<span class="count">12</span></a></li>
+        <li><a href="devices.html" aria-current="page"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg>Devices<span class="count">19</span></a></li>
+        <li><a href="places.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Places<span class="count">7</span></a></li>
+        <li><a href="audit.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg>Audit log</a></li>
+      </ul>
+      <div class="rail-foot">
+        <div class="me">
+          <span class="face small" data-tint="3">LA</span>
+          <div><p class="me-name">Leyla Aliyeva</p><p class="me-where">Admin, on Laptop · 13 min left</p></div>
+        </div>
+        <div class="rail-row">
+          <div class="segmented" role="group" aria-label="Theme">
+            <button type="button" data-set-theme="system">Auto</button><button type="button" data-set-theme="light">Light</button><button type="button" data-set-theme="dark">Dark</button>
+          </div>
+          <a class="icon-btn" href="sign-in.html" aria-label="Sign out" title="Sign out"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg></a>
+        </div>
+        <p class="credit">by <b>denyfirst<span class="wordmark-stop">.</span></b> · keeps nothing</p>
+      </div>
+    </nav>
+    <header class="topbar">
+      <a class="wordmark" href="reach.html">borte<span class="wordmark-stop">.</span></a>
+      <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-menu"/></svg></button>
+    </header>
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <div>
+            <h1>Devices</h1>
+            <p class="lede">Each device holds its own key. Borte keeps only the public half, so a lost device is one click away from reaching nothing.</p>
+          </div>
+          <div class="actions">
+            <a class="btn" href="add-device.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>Add device</a>
+          </div>
+        </div>
+        <nav class="tabs" aria-label="Show">
+          <a href="#" aria-current="true">All <span class="count">19</span></a>
+          <a href="#">Connected now <span class="count">6</span></a>
+          <a href="#">Not assigned <span class="count">2</span></a>
+          <a href="#">Admin devices <span class="count">2</span></a>
+        </nav>
+        <div class="card list devices">
+          <div class="list-head"><span>Device</span><span>Person</span><span>Until</span><span></span></div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg></span><div class="cell-text"><span class="cell-title">Aysel's phone</span><span class="device-say"><span class="state on">Connected</span> 2 minutes ago, from a mobile network. Reaches <strong>Accounting, File server, Wiki</strong>.</span></div></div>
+            <div class="cell-main"><span class="face small" data-tint="1">AK</span><span class="cell-sub">Aysel Karimova</span></div>
+            <div><span class="label">Until</span><span class="until">Fri 18:00</span></div>
+            <div><a class="btn secondary small" href="#lost">Lost device</a></div>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg></span><div class="cell-text"><span class="cell-title">Leyla's laptop</span><span class="device-say"><span class="state on">Connected</span> now, from 203.0.113.77. <strong>Admin device</strong>: it reaches this page.</span></div></div>
+            <div class="cell-main"><span class="face small" data-tint="3">LA</span><span class="cell-sub">Leyla Aliyeva</span></div>
+            <div><span class="label">Until</span><span class="until no-end">No end</span></div>
+            <div><a class="btn secondary small" href="#lost">Lost device</a></div>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg></span><div class="cell-text"><span class="cell-title">Murad's old phone</span><span class="device-say">Revoked a moment ago. Its address waits a day before anyone gets it.</span></div></div>
+            <div class="cell-main"><span class="face small" data-tint="2">MH</span><span class="cell-sub">Murad Huseynov</span></div>
+            <div><span class="label">Until</span><span class="badge">Revoked</span></div>
+            <div></div>
+            <div class="revoking">
+              <ol class="steps" aria-label="What revoking did">
+                <li class="done"><span class="tick"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span>Removed from the tunnel</li>
+                <li class="done"><span class="tick"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span>Open connections deleted</li>
+                <li class="done"><span class="tick"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span>Left every place</li>
+                <li class="done"><span class="tick"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span>Address held for a day</li>
+              </ol>
+            </div>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg></span><div class="cell-text"><span class="cell-title">Sam's laptop</span><span class="device-say"><span class="state warn">Ends Friday 18:00</span>, then it reaches nothing, whether or not Borte is running. Reaches <strong>Git</strong>.</span></div></div>
+            <div class="cell-main"><span class="face small" data-tint="5">SB</span><span class="cell-sub">Sam Becker</span></div>
+            <div><span class="label">Until</span><span class="until">Fri 18:00</span></div>
+            <div><a class="btn secondary small" href="#lost">Lost device</a></div>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg></span><div class="cell-text"><span class="cell-title">Unnamed device · 10.77.0.4</span><span class="device-say"><span class="state off">Not seen</span> for 3 days. Enrolled in the terminal; reaches nothing until it has a person.</span></div></div>
+            <div class="cell-main"><span class="face small unknown">?</span><a class="cell-sub" href="#assign">Assign a person</a></div>
+            <div><span class="label">Until</span><span class="until no-end">No end</span></div>
+            <div><a class="btn secondary small" href="#remove">Remove</a></div>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg></span><div class="cell-text"><span class="cell-title">Unnamed device · 10.77.0.5</span><span class="device-say"><span class="state off">Never connected.</span> Enrolled in the terminal by its public key.</span></div></div>
+            <div class="cell-main"><span class="face small unknown">?</span><a class="cell-sub" href="#assign">Assign a person</a></div>
+            <div><span class="label">Until</span><span class="until no-end">No end</span></div>
+            <div><a class="btn secondary small" href="#remove">Remove</a></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

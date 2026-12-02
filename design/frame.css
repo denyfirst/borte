@@ -1,0 +1,5 @@
+/* Two phone-width frames side by side, for the mockups' screenshots. */
+body { display: flex; gap: 24px; margin: 0; padding: 16px; background: #d9dde3; font: 600 13px/1 system-ui, sans-serif; color: #444b59; }
+figure { margin: 0; }
+figcaption { margin: 0 0 8px 2px; }
+iframe { display: block; width: 390px; border: 0; border-radius: 12px; background: #ffffff; }

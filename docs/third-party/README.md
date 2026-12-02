@@ -36,3 +36,9 @@ Linux. The newest tagged `google/nftables` is v0.3.0 (February 2025), and
 Borte pins tagged releases where a module has them. `wgctrl` has never been
 tagged, so it is pinned to its newest commit as a Go pseudo-version, which
 the weekly check understands ([STAYING-CURRENT.md](../STAYING-CURRENT.md)).
+
+## Served with the pages
+
+| File | Version | Licence | Used by | Why | Reaches the network |
+|---|---|---|---|---|---|
+| Schibsted Grotesk, [web/schibsted-grotesk.woff2](../../web/schibsted-grotesk.woff2) | variable, weights 400–900; SHA-256 `4c8b93f431d462c696e12b9d6a033feb3394d36e66e781357c496b95d8a75e05` | SIL Open Font License 1.1 ([licence](schibsted-grotesk-LICENSE.txt)) | the admin pages and their [mockups](../../design/README.md) | The family's typeface. The file is byte for byte the one Keybash serves, so every denyfirst product reads the same | No: Borte serves it itself, and the style sheet loads nothing else (`TestTheStyleSheetLoadsOnlyTheFont`). `TestTheFontIsTheFamilysFile` holds the hash |

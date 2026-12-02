@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Who can reach what · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <nav class="rail" aria-label="Borte">
+      <div class="rail-head">
+        <a class="wordmark" href="reach.html">borte<span class="wordmark-stop">.</span></a>
+        <p class="rail-gate">gate.example.org</p>
+      </div>
+      <ul class="nav">
+        <li><a href="reach.html" aria-current="page"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg>Who can reach what</a></li>
+        <li><a href="people.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>People<span class="count">12</span></a></li>
+        <li><a href="devices.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg>Devices<span class="count">19</span></a></li>
+        <li><a href="places.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Places<span class="count">7</span></a></li>
+        <li><a href="audit.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg>Audit log</a></li>
+      </ul>
+      <div class="rail-foot">
+        <div class="me">
+          <span class="face small" data-tint="3">LA</span>
+          <div><p class="me-name">Leyla Aliyeva</p><p class="me-where">Admin, on Laptop · 13 min left</p></div>
+        </div>
+        <div class="rail-row">
+          <div class="segmented" role="group" aria-label="Theme">
+            <button type="button" data-set-theme="system">Auto</button><button type="button" data-set-theme="light">Light</button><button type="button" data-set-theme="dark">Dark</button>
+          </div>
+          <a class="icon-btn" href="sign-in.html" aria-label="Sign out" title="Sign out"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg></a>
+        </div>
+        <p class="credit">by <b>denyfirst<span class="wordmark-stop">.</span></b> · keeps nothing</p>
+      </div>
+    </nav>
+    <header class="topbar">
+      <a class="wordmark" href="reach.html">borte<span class="wordmark-stop">.</span></a>
+      <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-menu"/></svg></button>
+    </header>
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <div>
+            <h1>Who can reach what</h1>
+            <p class="lede">12 people, 19 devices, 7 places. 6 devices are connected now, and every one of them came in through the same door.</p>
+          </div>
+          <div class="actions">
+            <a class="btn secondary" href="places.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>Add place</a>
+            <a class="btn" href="people.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>Add person</a>
+          </div>
+        </div>
+        <section class="card reach" aria-label="Who can reach what">
+          <svg class="reach-lines" aria-hidden="true"></svg>
+          <div class="reach-col people-col">
+            <p class="eyebrow">People</p>
+          <button class="who" type="button" aria-pressed="true" data-reaches="accounting files wiki" data-until="until Fri 18:00" data-say="Aysel Karimova reaches Accounting, File server and Wiki from 2 devices, until Friday 18:00.">
+            <span class="face" data-tint="1">AK</span>
+            <span class="who-text"><span class="who-name">Aysel Karimova</span><span class="who-sub">Finance · 2 devices</span></span>
+            <span class="state on">On</span>
+          </button>
+          <button class="who" type="button" aria-pressed="false" data-reaches="git wiki servers keybash" data-until="no end" data-say="Murad Huseynov reaches Git, Wiki, Servers and Keybash from 3 devices, with no end date.">
+            <span class="face" data-tint="2">MH</span>
+            <span class="who-text"><span class="who-name">Murad Huseynov</span><span class="who-sub">Engineering · 3 devices</span></span>
+            <span class="state on">On</span>
+          </button>
+          <button class="who" type="button" aria-pressed="false" data-reaches="accounting files wiki printer" data-until="no end" data-say="Nigar Rzayeva reaches Accounting, File server, Wiki and the office printer from 1 device.">
+            <span class="face" data-tint="4">NR</span>
+            <span class="who-text"><span class="who-name">Nigar Rzayeva</span><span class="who-sub">Finance, Everyone · 1 device</span></span>
+            <span class="state off">Off</span>
+          </button>
+          <button class="who" type="button" aria-pressed="false" data-reaches="git servers keybash wiki" data-until="no end" data-say="Tural Mammadov reaches Git, Servers, Keybash and Wiki from 2 devices, with no end date.">
+            <span class="face" data-tint="6">TM</span>
+            <span class="who-text"><span class="who-name">Tural Mammadov</span><span class="who-sub">Engineering · 2 devices</span></span>
+            <span class="state on">On</span>
+          </button>
+          <button class="who" type="button" aria-pressed="false" data-reaches="git" data-until="until Fri 18:00" data-say="Sam Becker, a contractor, reaches only Git from 1 device, until Friday 18:00.">
+            <span class="face" data-tint="5">SB</span>
+            <span class="who-text"><span class="who-name">Sam Becker</span><span class="who-sub">Contractor · 1 device</span></span>
+            <span class="state warn">Ends Fri</span>
+          </button>
+          <button class="who" type="button" aria-pressed="false" data-reaches="wiki printer" data-until="no end" data-say="Elvin Guliyev reaches Wiki and the office printer from 1 device.">
+            <span class="face" data-tint="3">EG</span>
+            <span class="who-text"><span class="who-name">Elvin Guliyev</span><span class="who-sub">Everyone · 1 device</span></span>
+            <span class="state off">Off</span>
+          </button>
+            <a class="faint more" href="people.html">6 more people</a>
+          </div>
+          <div class="door" aria-hidden="true">
+            <p class="door-label"><b>UDP 51820</b> <span>the one port the internet sees</span></p>
+            <div class="door-frame"><span class="door-lock"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-keyhole"/></svg></span></div>
+          </div>
+          <div class="reach-col places-col">
+            <p class="eyebrow">Places</p>
+          <div class="place" data-place="accounting">
+            <span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg></span>
+            <span class="place-text"><span class="place-name">Accounting</span><span class="place-where">accounting.gate.example.org</span></span>
+            <span class="until"></span><span class="not">Not reached</span>
+          </div>
+          <div class="place" data-place="files">
+            <span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg></span>
+            <span class="place-text"><span class="place-name">File server</span><span class="place-where">10.20.1.20 · SMB 445</span></span>
+            <span class="until"></span><span class="not">Not reached</span>
+          </div>
+          <div class="place" data-place="wiki">
+            <span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-book"/></svg></span>
+            <span class="place-text"><span class="place-name">Wiki</span><span class="place-where">wiki.gate.example.org</span></span>
+            <span class="until"></span><span class="not">Not reached</span>
+          </div>
+          <div class="place" data-place="git">
+            <span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-git"/></svg></span>
+            <span class="place-text"><span class="place-name">Git</span><span class="place-where">git.gate.example.org</span></span>
+            <span class="until"></span><span class="not">Not reached</span>
+          </div>
+          <div class="place" data-place="servers">
+            <span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg></span>
+            <span class="place-text"><span class="place-name">Servers</span><span class="place-where">10.20.2.0/24 · SSH 22</span></span>
+            <span class="until"></span><span class="not">Not reached</span>
+          </div>
+          <div class="place" data-place="keybash">
+            <span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg></span>
+            <span class="place-text"><span class="place-name">Keybash</span><span class="place-where">keybash.gate.example.org</span></span>
+            <span class="until"></span><span class="not">Not reached</span>
+          </div>
+          <div class="place" data-place="printer">
+            <span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-printer"/></svg></span>
+            <span class="place-text"><span class="place-name">Office printer</span><span class="place-where">10.20.1.40 · IPP 631</span></span>
+            <span class="until"></span><span class="not">Not reached</span>
+          </div>
+          </div>
+          <p class="reach-say" data-say><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg><span></span></p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
