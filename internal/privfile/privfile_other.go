@@ -12,3 +12,7 @@ func Read(dir, name string, owner uint32, max int64) ([]byte, error) { return ni
 
 // Write replaces name inside dir. Linux only, as Read.
 func Write(dir, name string, owner uint32, data []byte) error { return errLinuxOnly }
+
+// Check holds name inside dir to the rules of Read and Write. Linux only, as
+// Read.
+func Check(dir, name string, owner uint32) error { return errLinuxOnly }

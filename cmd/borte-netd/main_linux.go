@@ -21,6 +21,7 @@ import (
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/firewall"
 	"github.com/denyfirst/borte/internal/kernel"
+	"github.com/denyfirst/borte/internal/logsafe"
 	"github.com/denyfirst/borte/internal/netd"
 	"github.com/denyfirst/borte/internal/wireguard"
 )
@@ -31,7 +32,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "borte-netd:", err)
 		os.Exit(2)
 	}
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	log := slog.New(logsafe.NewHandler(slog.NewTextHandler(os.Stderr, nil)))
 	if err := run(cfg, log); err != nil {
 		log.Error("borte-netd stopped", "error", err.Error())
 		os.Exit(1)
