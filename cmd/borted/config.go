@@ -35,7 +35,7 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&c.Name, "name", "", "the pages' name, such as gate.example.org")
 	fs.StringVar(&admin, "admin", "", "the gateway's tunnel address for the admin page")
 	fs.StringVar(&pagesAddr, "pages", "", "the gateway's tunnel address for the pages")
-	fs.StringVar(&c.StateDir, "state-dir", "/var/lib/borted", "borted's own directory")
+	fs.StringVar(&c.StateDir, "state-dir", install.BortedDir, "borted's own directory")
 	fs.StringVar(&c.Netd, "netd", install.MainSocket, "borte-netd's main socket")
 	if err := fs.Parse(args); err != nil {
 		return config{}, errUsage

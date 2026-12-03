@@ -52,12 +52,26 @@ pull request or more:
      through a client that takes only whole replies, from a socket root
      made (`internal/netclient`). The test VM found that Go's own listeners
      use Multipath TCP since Go 1.24; the socket check takes it as TCP.
-   - *Next:* the installer's new files: `borted`'s sandboxed service and its
-     two socket units, the pages' name at install, and putting a
-     certificate in place.
+   - *Done 2 December 2026:* the installer's new files. `borte install`
+     takes the pages' name (`--name`) and writes `borted`'s service and its
+     two listeners. `borted` runs with no capability, in a user namespace
+     and a network namespace of its own, and each listener admits devices'
+     addresses only. `borte certificate` puts a certificate in place once
+     it passes `borted`'s own rules, then has `borted` read it again. On the
+     test VM:
+     - the install took 1.2 seconds;
+     - `systemd-analyze security` rates `borted` 0.2, "SAFE";
+     - a device reached the pages over HTTP/2 through the tunnel, while
+       TLS 1.2, an address for a name, another `Host` and the admin page
+       were refused;
+     - with the device's block left out of a listener's address list, the
+       device was shut out, so the list holds without the firewall;
+     - after a reboot, the listeners were bound 1.8 seconds before `wg0`
+       existed, and `borted` served the certificate again.
 4. **DNS inside the tunnel:** the resolver answers the pages' name and
    forwards the rest without logging queries. Device configurations gain a
-   `DNS` line.
+   `DNS` line. `borted` has no network of its own, so this step also
+   decides where forwarding runs.
 5. **Admin sign-in:** `borte admin add` in root's terminal, TOTP and
    recovery codes, sessions, the fresh factor, and the root-only socket the
    CLI uses.

@@ -9,13 +9,13 @@ import (
 )
 
 func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
-	good := []string{"install", "--endpoint", "gate.example.com", "--allow", "10.20.0.0/16 tcp 22,443", "--allow", "10.20.0.0/16 udp 53"}
+	good := []string{"install", "--endpoint", "gate.example.com", "--name", "borte.example.org", "--allow", "10.20.0.0/16 tcp 22,443", "--allow", "10.20.0.0/16 udp 53"}
 	c, err := parse(good)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.name != cmdInstall || c.endpoint != "gate.example.com" || c.port != 51820 || len(c.allow) != 2 ||
-		c.block.IsValid() || c.netd != "/usr/local/bin/borte-netd" {
+		c.block.IsValid() || c.netd != "/usr/local/bin/borte-netd" || c.pagesName != "borte.example.org" || c.borted != "/usr/local/bin/borted" {
 		t.Fatalf("parsed %+v", c)
 	}
 	with := func(extra ...string) []string { return append(append([]string(nil), good...), extra...) }
@@ -24,12 +24,20 @@ func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
 		t.Fatalf("--block and --port: %+v, %v", c, err)
 	}
 	for name, args := range map[string][]string{
-		"no endpoint":                  {"install", "--allow", "10.20.0.0/16 tcp 22"},
-		"no ceiling":                   {"install", "--endpoint", "gate.example.com"},
-		"an endpoint with a port":      {"install", "--endpoint", "gate.example.com:51820", "--allow", "10.20.0.0/16 tcp 22"},
-		"an endpoint with a line":      {"install", "--endpoint", "gate.example.com\nPostUp = id", "--allow", "10.20.0.0/16 tcp 22"},
-		"a rule with a second line":    {"install", "--endpoint", "gate.example.com", "--allow", "10.20.0.0/16 tcp 22\nallow 0.0.0.0/0 tcp 1-65535"},
-		"a rule on a metadata address": {"install", "--endpoint", "gate.example.com", "--allow", "169.254.169.254/32 tcp 80"},
+		"no endpoint":                  {"install", "--name", "borte.example.org", "--allow", "10.20.0.0/16 tcp 22"},
+		"no ceiling":                   {"install", "--endpoint", "gate.example.com", "--name", "borte.example.org"},
+		"no pages' name":               {"install", "--endpoint", "gate.example.com", "--allow", "10.20.0.0/16 tcp 22"},
+		"an endpoint with a port":      {"install", "--endpoint", "gate.example.com:51820", "--name", "borte.example.org", "--allow", "10.20.0.0/16 tcp 22"},
+		"an endpoint with a line":      {"install", "--endpoint", "gate.example.com\nPostUp = id", "--name", "borte.example.org", "--allow", "10.20.0.0/16 tcp 22"},
+		"a rule with a second line":    {"install", "--endpoint", "gate.example.com", "--name", "borte.example.org", "--allow", "10.20.0.0/16 tcp 22\nallow 0.0.0.0/0 tcp 1-65535"},
+		"a rule on a metadata address": {"install", "--endpoint", "gate.example.com", "--name", "borte.example.org", "--allow", "169.254.169.254/32 tcp 80"},
+		"a pages' name in capitals":    with("--name", "Borte.example.org"),
+		"a pages' name of one label":   with("--name", "borte"),
+		"an address for a name":        with("--name", "10.77.0.1"),
+		"a wildcard pages' name":       with("--name", "*.example.org"),
+		"a relative borted":            with("--borted", "borted"),
+		"a borted with an argument":    with("--borted", "/usr/local/bin/borted -state-dir /tmp"),
+		"borted as borte-netd":         with("--borted", "/usr/local/bin/borte-netd"),
 		"a block inside the ceiling":   with("--block", "10.20.5.0/24"),
 		"a block on link-local":        with("--block", "169.254.1.0/24"),
 		"a block with host bits":       with("--block", "10.99.0.1/24"),
@@ -90,18 +98,53 @@ func TestDeviceCommandsTakeOnlyAnAddressOrAKey(t *testing.T) {
 // TestInstallSaysWhichAnswerIsWrong: a refusal names the flag to fix, not
 // an inner layer's wording.
 func TestInstallSaysWhichAnswerIsWrong(t *testing.T) {
-	base := []string{"install", "--endpoint", "gate.example.com", "--allow", "10.20.0.0/16 tcp 22"}
+	base := []string{"install", "--endpoint", "gate.example.com", "--name", "borte.example.org", "--allow", "10.20.0.0/16 tcp 22"}
+	with := func(extra ...string) []string { return append(append([]string(nil), base...), extra...) }
 	for flag, args := range map[string][]string{
-		"--endpoint": {"install", "--endpoint", "gate.example.com:51820", "--allow", "10.20.0.0/16 tcp 22"},
-		"--port":     append(append([]string(nil), base...), "--port", "0"),
-		"--netd":     append(append([]string(nil), base...), "--netd", "borte-netd"),
-		"--block":    append(append([]string(nil), base...), "--block", "10.99.0.1/24"),
-		"-allow":     {"install", "--endpoint", "gate.example.com", "--allow", "169.254.169.254/32 tcp 80"},
+		"--endpoint": {"install", "--endpoint", "gate.example.com:51820", "--name", "borte.example.org", "--allow", "10.20.0.0/16 tcp 22"},
+		"--port":     with("--port", "0"),
+		"--netd":     with("--netd", "borte-netd"),
+		"--block":    with("--block", "10.99.0.1/24"),
+		"-allow":     {"install", "--endpoint", "gate.example.com", "--name", "borte.example.org", "--allow", "169.254.169.254/32 tcp 80"},
+		"--name":     with("--name", "Borte.example.org"),
+		"--borted":   with("--borted", "borted"),
 	} {
 		_, err := parse(args)
 		if err == nil || !strings.Contains(err.Error(), flag) || strings.Contains(err.Error(), "line 2") ||
 			strings.Contains(err.Error(), "an answer cannot be used") {
 			t.Errorf("%s: %v", flag, err)
+		}
+	}
+	// One file for both programs is said as such.
+	if _, err := parse(with("--borted", "/usr/local/bin/borte-netd")); err == nil || !strings.Contains(err.Error(), "--borted and --netd are two programs") {
+		t.Errorf("borted as borte-netd: %v", err)
+	}
+	// No --name at all says what the name is for.
+	_, err := parse([]string{"install", "--endpoint", "gate.example.com", "--allow", "10.20.0.0/16 tcp 22"})
+	if err == nil || !strings.Contains(err.Error(), "--name is needed: the pages' name inside the tunnel") {
+		t.Errorf("no --name: %v", err)
+	}
+}
+
+func TestCertificateTakesTwoFiles(t *testing.T) {
+	c, err := parse([]string{"certificate", "--chain", "/root/gate.pem", "--key", "/root/gate.key"})
+	if err != nil || c.name != cmdCertificate || c.chain != "/root/gate.pem" || c.key != "/root/gate.key" {
+		t.Fatalf("parsed %+v, %v", c, err)
+	}
+	if c, err := parse([]string{"certificate", "--key", "gate.key", "--chain", "gate.pem"}); err != nil || c.chain != "gate.pem" {
+		t.Fatalf("relative paths in another order: %+v, %v", c, err)
+	}
+	for name, args := range map[string][]string{
+		"nothing":          {"certificate"},
+		"no key":           {"certificate", "--chain", "gate.pem"},
+		"no chain":         {"certificate", "--key", "gate.key"},
+		"an empty key":     {"certificate", "--chain", "gate.pem", "--key", ""},
+		"one file for two": {"certificate", "--chain", "gate.pem", "--key", "gate.pem"},
+		"a stray argument": {"certificate", "--chain", "gate.pem", "--key", "gate.key", "now"},
+		"an unknown flag":  {"certificate", "--chain", "gate.pem", "--key", "gate.key", "--name", "other.example.org"},
+	} {
+		if _, err := parse(args); !errors.Is(err, errUsage) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

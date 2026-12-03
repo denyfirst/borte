@@ -1,9 +1,9 @@
 //go:build linux
 
-// Command borte is root's command line on a Borte gate: it installs Borte
-// and enrols, lists and revokes devices. It talks to borte-netd as borted
-// through a child that holds borted's UID alone, because borte-netd refuses
-// root.
+// Command borte is root's command line on a Borte gate: it installs Borte,
+// puts the pages' certificate in place, and enrols, lists and revokes
+// devices. It talks to borte-netd as borted through a child that holds
+// borted's UID alone, because borte-netd refuses root.
 package main
 
 import (
@@ -32,6 +32,8 @@ func main() {
 	switch c.name {
 	case cmdInstall:
 		err = runInstall(c, os.Stdout)
+	case cmdCertificate:
+		err = runCertificate(c, os.Stdout)
 	case cmdAdd:
 		err = runAdd(c, os.Stdout)
 	case cmdList:

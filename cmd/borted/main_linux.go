@@ -26,6 +26,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/activation"
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/logsafe"
 	"github.com/denyfirst/borte/internal/netclient"
 	"github.com/denyfirst/borte/internal/netwire"
@@ -52,7 +53,7 @@ var (
 	// root.
 	netdUID uint32
 	// httpsPort is the port both listeners must be bound to.
-	httpsPort uint16 = 443
+	httpsPort uint16 = install.HTTPSPort
 )
 
 func run(cfg config, log *slog.Logger) error {
@@ -77,8 +78,8 @@ func run(cfg config, log *slog.Logger) error {
 	loadCertificate(cfg, owner, certs, log)
 
 	sockets, err := activation.InetSockets(
-		activation.Want{Name: "admin", Kind: activation.TCP, At: netip.AddrPortFrom(cfg.Admin, httpsPort)},
-		activation.Want{Name: "pages", Kind: activation.TCP, At: netip.AddrPortFrom(cfg.Pages, httpsPort)},
+		activation.Want{Name: install.AdminListener, Kind: activation.TCP, At: netip.AddrPortFrom(cfg.Admin, httpsPort)},
+		activation.Want{Name: install.PagesListener, Kind: activation.TCP, At: netip.AddrPortFrom(cfg.Pages, httpsPort)},
 	)
 	if err != nil {
 		return fmt.Errorf("the sockets: %w", err)
@@ -96,7 +97,7 @@ func run(cfg config, log *slog.Logger) error {
 	handler := pages.Guard(cfg.Name, pages.Routes())
 	var servers []*http.Server
 	stopped := make(chan error, 2)
-	for _, listener := range []string{"admin", "pages"} {
+	for _, listener := range []string{install.AdminListener, install.PagesListener} {
 		srv := pages.NewServer(handler, certs, log.With("listener", listener))
 		servers = append(servers, srv)
 		ln := sockets.TCP[listener]
