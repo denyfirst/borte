@@ -18,6 +18,8 @@ import (
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/grants"
+	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
@@ -46,8 +48,14 @@ type AdminConfig struct {
 	// Ceiling is systemd's copy of the ceiling. The Places page shows it
 	// and refuses a place outside it; borte-netd checks every grant again.
 	Ceiling *ceiling.Ceiling
-	Now     func() time.Time
-	Log     *slog.Logger
+	// Grants keeps borte-netd's grants as the store says. Each change to
+	// people, groups, places or devices syncs them once it is kept.
+	Grants *grants.Syncer
+	// Peers is borte-netd's devices as last read whole, for what the
+	// pages say about them; it returns nil until the first read.
+	Peers func() []netwire.PeerInfo
+	Now   func() time.Time
+	Log   *slog.Logger
 	// Origin is what a request's Origin must be. It is https:// and the
 	// name unless set, which only tests and the design server do.
 	Origin string
@@ -62,8 +70,8 @@ type adminPages struct {
 // listener serves them; the pages' listener never reads a session. They
 // do not start without the ceiling.
 func AdminRoutes(c AdminConfig) *http.ServeMux {
-	if c.Ceiling == nil {
-		panic("the admin pages need the ceiling")
+	if c.Ceiling == nil || c.Grants == nil || c.Peers == nil {
+		panic("the admin pages need the ceiling, the grants' syncer and borte-netd's devices")
 	}
 	a := &adminPages{c}
 	a.Origin = cmp.Or(a.Origin, "https://"+a.Name)
@@ -83,6 +91,7 @@ func AdminRoutes(c AdminConfig) *http.ServeMux {
 	mux.HandleFunc("POST /api/groups", a.change(a.addGroup))
 	mux.HandleFunc("POST /api/groups/change", a.change(a.changeGroup))
 	mux.HandleFunc("POST /api/groups/remove", a.change(a.removeGroup))
+	mux.HandleFunc("POST /api/devices/assign", a.change(a.assignDevice))
 	mux.HandleFunc("GET /places", a.placesPage)
 	mux.HandleFunc("POST /api/places", a.change(a.addPlace))
 	mux.HandleFunc("POST /api/places/remove", a.change(a.removePlace))
@@ -99,6 +108,7 @@ type reply struct {
 	Next       string `json:"next,omitempty"`
 	Until      int64  `json:"until,omitempty"`
 	FreshUntil int64  `json:"fresh_until,omitempty"`
+	Fresh      bool   `json:"fresh,omitempty"` // the change needs a fresh code first
 	Field      string `json:"field,omitempty"` // the form's field Say is about
 }
 
@@ -353,7 +363,7 @@ func (a *adminPages) prove(from netip.Addr, use admins.Use, p admins.Proof, acti
 		r := audit.Record{Time: now.Unix(), Actor: ad.Name, Device: from, Action: action, Outcome: audit.Done, Say: ok(ad, at)}
 		if !at.OK {
 			r.Outcome = audit.Refused
-			r.Say = fmt.Sprintf("A wrong code for %s.", ad.Name)
+			r.Say = stop("A wrong code for " + ad.Name)
 			if at.Closed {
 				r.Say = fmt.Sprintf("A wrong code for %s, the %s in a row, so their sign-in is closed until %s.", ad.Name, ordinal(at.Wrong), clock(at.Wait))
 			}
@@ -415,7 +425,7 @@ func (a *adminPages) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := a.Now()
-	token, _, err := a.Sessions.Start(ad.ID, from, ad.DeviceKey, now)
+	token, _, err := a.Sessions.Start(ad.ID, from, ad.DeviceKey, now, !at.ByRecovery)
 	if err != nil {
 		a.Log.Error("starting a session", "why", err.Error())
 		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})

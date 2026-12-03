@@ -174,7 +174,7 @@ func (a *adminPages) removePlace(w http.ResponseWriter, r *http.Request, in sign
 			for _, g := range opened {
 				groups = append(groups, g.Name)
 			}
-			say += " It left " + list(byName(groups), audit.MaxSay-len(say)-10) + "."
+			say += stop(" It left " + list(byName(groups), audit.MaxSay-len(say)-10))
 		}
 		_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: "place-remove",
 			Outcome: audit.Done, Say: say})
@@ -182,6 +182,9 @@ func (a *adminPages) removePlace(w http.ResponseWriter, r *http.Request, in sign
 	})
 	switch {
 	case err == nil:
+		// The groups that opened it no longer do: their people's devices
+		// lose its grants now.
+		a.sync()
 		answer(w, http.StatusOK, reply{Next: "/places"})
 	case errors.Is(err, places.ErrNotFound):
 		answer(w, http.StatusNotFound, reply{Say: sayGone})

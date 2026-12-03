@@ -706,6 +706,8 @@ legend { margin-bottom: var(--s2); padding: 0; font-size: 0.84rem; font-weight: 
 .fresh .icon { width: 15px; height: 15px; }
 .dialog-foot .fresh { margin-right: auto; }
 .dialog-foot [data-remove-this] { margin-right: auto; }
+/* Beside Remove, the hint takes a line of its own above the buttons. */
+.dialog-foot .fresh:has(~ [data-remove-this]:not([hidden])) { flex-basis: 100%; margin: 0 0 var(--s1); }
 .select { position: relative; display: block; }
 .select::after {
   content: ""; position: absolute; top: 50%; right: 15px;
@@ -724,6 +726,9 @@ legend { margin-bottom: var(--s2); padding: 0; font-size: 0.84rem; font-weight: 
 .assign-row > .cell-main { align-self: center; }
 .assign-row .kind { background: var(--card); }
 .assign-row .remove-instead { grid-column: 1 / -1; justify-self: start; font-size: 0.84rem; }
+.assign-row > .check { grid-column: 1 / -1; }
+.assign + .note, .assign ~ .check { margin-top: var(--s4); }
+.dialog [data-fresh-form] .check { margin-top: var(--s3); }
 /* A new admin's codes, shown once. */
 .codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px var(--s3); margin: 0; padding: var(--s3) var(--s4); list-style: none; background: var(--paper-sunk); border-radius: var(--radius); }
 .codes li { font-family: var(--mono); font-size: 0.84rem; white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; color: var(--ink); }

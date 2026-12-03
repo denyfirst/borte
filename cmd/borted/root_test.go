@@ -319,7 +319,7 @@ func TestRootRemovesAnAdmin(t *testing.T) {
 	ids := map[string]admins.Admin{}
 	for _, a := range r.admins(t) {
 		ids[a.Name] = a
-		if _, _, err := r.sessions.Start(a.ID, a.Device, a.DeviceKey, time.Now()); err != nil {
+		if _, _, err := r.sessions.Start(a.ID, a.Device, a.DeviceKey, time.Now(), true); err != nil {
 			t.Fatal(err)
 		}
 	}

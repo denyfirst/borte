@@ -28,10 +28,12 @@ import (
 	"github.com/denyfirst/borte/internal/activation"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/logsafe"
 	"github.com/denyfirst/borte/internal/lookup"
 	"github.com/denyfirst/borte/internal/netclient"
+	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/resolver"
 	"github.com/denyfirst/borte/internal/seal"
@@ -120,6 +122,10 @@ func run(cfg config, log *slog.Logger) error {
 	defer netd.Close()
 	sessions := &session.Store{}
 	adminSet := &adminDevices{sessions: sessions}
+	// borted is the only writer of grants: after each whole read of
+	// borte-netd's devices it adopts them and sends what each one lacks.
+	syncer := &grants.Syncer{Store: db, Ceiling: ceil, Netd: netd, Now: time.Now, Log: log.With("part", "grants")}
+	adminSet.seen = func(ctx context.Context, peers []netwire.PeerInfo) { keepGrants(ctx, syncer, peers, log) }
 	dns, err := resolver.New(resolver.Config{
 		Names: cfg.names(), IsAdmin: adminSet.has, Lookup: lookup.NewClient(cfg.Lookup, lookupUID), Log: log.With("part", "resolver"),
 	})
@@ -136,7 +142,7 @@ func run(cfg config, log *slog.Logger) error {
 	// The admin listener serves the admin pages and their sessions; the
 	// pages' listener never reads a session.
 	adminPages := pages.AdminRoutes(pages.AdminConfig{Name: cfg.Name, Store: db, Keys: keys, Sessions: sessions,
-		InSet: adminSet.holds, Ceiling: ceil, Now: time.Now, Log: log.With("part", "admin pages")})
+		InSet: adminSet.holds, Ceiling: ceil, Grants: syncer, Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages")})
 	handlers := []struct {
 		listener string
 		h        http.Handler

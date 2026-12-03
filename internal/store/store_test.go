@@ -53,11 +53,13 @@ func TestOpenRefusesAFileOfAnotherShape(t *testing.T) {
 			_, err := tx.CreateBucket([]byte("from-a-later-version"))
 			return err
 		},
-		"no audit bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(Audit) },
-		"no admins bucket": func(tx *bolt.Tx) error { return tx.DeleteBucket(Admins) },
-		"no places bucket": func(tx *bolt.Tx) error { return tx.DeleteBucket(Places) },
-		"no people bucket": func(tx *bolt.Tx) error { return tx.DeleteBucket(People) },
-		"no groups bucket": func(tx *bolt.Tx) error { return tx.DeleteBucket(Groups) },
+		"no audit bucket":   func(tx *bolt.Tx) error { return tx.DeleteBucket(Audit) },
+		"no admins bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(Admins) },
+		"no places bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(Places) },
+		"no people bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(People) },
+		"no groups bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(Groups) },
+		"no devices bucket": func(tx *bolt.Tx) error { return tx.DeleteBucket(Devices) },
+		"no grants bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(Grants) },
 	} {
 		dir := storetest.Dir(t)
 		s, err := Open(dir)

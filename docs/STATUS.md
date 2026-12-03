@@ -333,9 +333,71 @@ pull request or more:
        bound, a group keeping its own name, a list written as `null`, and a
        group card counting the faces it hides. The `null` case also made a
        stored `null` list count as damage.
-   - *Next:* the devices root enrolled and the grants they make: a device
-     is assigned to a person, its grants follow the person's groups, and
-     each widening of a device's reach asks for a fresh code.
+   - *Done 3 December 2026:* the devices root enrolled and their grants.
+     - `borted` reads `borte-netd`'s devices every 30 seconds and, after a
+       whole read only, adopts each new one, not yet assigned, and drops each
+       one root revoked with what Borte sent it (`internal/people`,
+       `internal/grants`). Each one found or gone is an audit record by
+       "Borte". At most 4,096 devices are kept; the lowest addresses first.
+     - The People page says how many devices no one holds yet, and one
+       dialog gives each a person and a name (pre-filled as "Rauf's device").
+       A device someone holds is not given again, so a page loaded before it
+       was given cannot move it. A person's row counts their devices and
+       those connected now.
+     - `borted` is the only writer of grants: each device gets one grant per
+       protocol and network with the whole port list, until its person's
+       end. After each kept change and each whole read it takes back what a
+       device no longer reaches, then sends what changed, and records what
+       `borte-netd` holds. The page says how many devices still wait.
+     - A change that widens what some device reaches asks for a fresh code
+       in the confirm dialog, which names the people who gain, then sends
+       the change again. A sign-in by recovery code no longer counts as
+       fresh. Narrowing never asks.
+     - In a browser, at 375, 800 and 1360 pixels, in light and dark: the
+       banner, the Assign dialog, the pre-filled names, the fresh-code hint
+       shown only when it applies, the confirm dialog after a recovery
+       sign-in with its sixth digit sending at once, a wrong code, Escape and
+       focus all worked; on a phone the dialogs are bottom sheets.
+     - On the test VM, reinstalled from this code, with a namespace playing
+       the network behind the gate:
+       - a device root enrolled by its public key reached nothing, and the
+         People page offered it within one read;
+       - assigning refused a device or person that is not there, a group as
+         the person, an empty, 65-letter or bidi name, a path, another key,
+         no CSRF token, another origin and no session;
+       - given to Rauf, the kernel held one grant with his end two days out,
+         and the device reached the jump host and nothing else;
+       - giving it again, to Aysel, was refused (409) and recorded;
+       - signed in by a recovery code, opening the intranet to Rauf's group
+         asked for a fresh code (403) and changed nothing; after a wrong code
+         and a right one, the same change reached the kernel and the device
+         reached the intranet;
+       - after a restart of `borte-netd` the kernel held the same grants;
+       - with Rauf's end 75 seconds out, the kernel dropped both grants on
+         time and the device reached nothing;
+       - revoked by root, the device's grants went with it, and the page and
+         audit log said so; all stayed across a restart of `borted`;
+       - no device key, recovery code, sign-in code, cookie or CSRF token
+         reached the journal.
+     - Of 98 deliberate breaks of the new code, tests caught all 98. The
+       first run missed five and could not build eight:
+       - tests were added or sharpened for three: devices adopted out of
+         address order past the cap, the devices no one holds counted as
+         someone's, and a person named once per device in the fresh-code
+         sentence;
+       - one was a check that `Scopes` already makes, so it was removed; a
+         later run then missed a device that reaches nothing counted as a
+         scope, and a test was added for it;
+       - one re-read a person the same transaction had just read, so it
+         could not fail, and the break was dropped;
+       - the eight were rewritten so they build.
+     - Found on the way and fixed: a device someone held could be given to
+       someone else by a second request (the first VM run), and an audit
+       sentence ending with a name such as "Nərmin Ə." got a second full
+       stop.
+   - *Next:* devices (step 6c): the QR code shown once, enrolling by public
+     key, a lost device, a device's own end, and removing a device no one
+     should hold.
 7. **The audit page,** with the chain checked.
 8. **`borte-certd`:** Let's Encrypt by DNS-01 with the narrowest token, the
    CNAME route, and renewal by ACME Renewal Information. This needs a test

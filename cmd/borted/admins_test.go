@@ -11,8 +11,16 @@ import (
 	"testing"
 	"time"
 
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/people"
+	"github.com/denyfirst/borte/internal/places"
 	"github.com/denyfirst/borte/internal/session"
+	"github.com/denyfirst/borte/internal/store"
+	"github.com/denyfirst/borte/internal/store/storetest"
 )
 
 // askFunc is borte-netd as a function.
@@ -238,7 +246,7 @@ func TestAWholeReadEndsTheSessionsOfDevicesThatLeftTheSet(t *testing.T) {
 	devices[0].Key, devices[1].Key = [32]byte{1}, [32]byte{2}
 	start := func(addr string, key byte) {
 		t.Helper()
-		if _, _, err := sessions.Start("admin-"+addr, netip.MustParseAddr(addr), [32]byte{key}, time.Now()); err != nil {
+		if _, _, err := sessions.Start("admin-"+addr, netip.MustParseAddr(addr), [32]byte{key}, time.Now(), true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -264,5 +272,147 @@ func TestAWholeReadEndsTheSessionsOfDevicesThatLeftTheSet(t *testing.T) {
 	}
 	if sessions.Count() != 1 || !sessions.Open("admin-10.77.0.10", time.Now()) {
 		t.Fatalf("%d sessions after 10.77.0.11 left", sessions.Count())
+	}
+}
+
+// keyed gives each device a key of its own, as borte-netd holds them.
+func keyed(devices []netwire.PeerInfo) []netwire.PeerInfo {
+	for i := range devices {
+		devices[i].Key[0], devices[i].Key[1], devices[i].Key[31] = byte(i>>8), byte(i), 9
+	}
+	return devices
+}
+
+// Only a whole read hands borte-netd's devices on, and every one of them.
+func TestOnlyAWholeReadHandsTheDevicesOn(t *testing.T) {
+	devices := keyed(devicesAt("10.77.0.10", 20, "10.77.0.11"))
+	var mu sync.Mutex
+	// Every other read fails on its second page; whole counts those that
+	// reached their last.
+	reads, whole := 0, 0
+	netd := func(ctx context.Context, req netwire.Request) (netwire.Reply, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !req.After.IsValid() {
+			reads++
+		} else if reads%2 == 1 {
+			return netwire.Reply{}, errors.New("borte-netd went away")
+		}
+		reply, err := paged(devices, nil)(ctx, req)
+		if err == nil && !reply.More {
+			whole++
+		}
+		return reply, err
+	}
+	var handed [][]netwire.PeerInfo
+	a := adminDevices{seen: func(_ context.Context, peers []netwire.PeerInfo) {
+		mu.Lock()
+		handed = append(handed, peers)
+		mu.Unlock()
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		a.keep(ctx, askFunc(netd), time.Millisecond, slog.New(slog.DiscardHandler))
+		close(done)
+	}()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		mu.Lock()
+		n := len(handed)
+		mu.Unlock()
+		if n >= 3 {
+			break
+		}
+	}
+	cancel()
+	<-done
+	mu.Lock()
+	defer mu.Unlock()
+	// The last whole read may end with the context, before it is handed on.
+	if len(handed) < 3 || len(handed) > whole || len(handed) < whole-1 || reads < 2*len(handed) {
+		t.Fatalf("%d reads, %d whole, %d handed on", reads, whole, len(handed))
+	}
+	for _, peers := range handed {
+		if len(peers) != len(devices) || peers[0].Addr != devices[0].Addr || peers[19].Key != devices[19].Key {
+			t.Fatalf("a read handed on %d devices", len(peers))
+		}
+	}
+}
+
+func TestKeepGrantsAdoptsTheDevicesAndSendsWhatTheyLack(t *testing.T) {
+	db, err := store.Open(storetest.Dir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ceil, err := ceiling.Parse([]byte("borte-ceiling v1\nallow 10.20.0.0/16 tcp 22\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var asked []netwire.Request
+	var answer error
+	netd := askFunc(func(_ context.Context, req netwire.Request) (netwire.Reply, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if answer != nil {
+			return netwire.Reply{}, answer
+		}
+		asked = append(asked, req)
+		return netwire.Reply{Status: netwire.OK}, nil
+	})
+	now := time.Unix(1_800_000_000, 0)
+	var logs syncBuffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	s := &grants.Syncer{Store: db, Ceiling: ceil, Netd: netd, Now: func() time.Time { return now }, Log: log}
+	devices := keyed(devicesAt("10.77.0.40", 2))
+	keepGrants(context.Background(), s, devices, log)
+	var kept []people.Device
+	_ = db.View(func(tx *bolt.Tx) error { kept, err = people.Devices(tx); return err })
+	if err != nil || len(kept) != 2 || len(asked) != 0 {
+		t.Fatalf("%d kept, %d asked: %v", len(kept), len(asked), err)
+	}
+	// Rauf gets the first device and a group that opens a place: the next
+	// read sends its grant.
+	if err := db.Update(func(tx *bolt.Tx) error {
+		w, err := places.ParseWhere("10.20.1.0/24:22")
+		if err != nil {
+			return err
+		}
+		pl, err := places.Add(tx, ceil, "Git", w, now)
+		if err != nil {
+			return err
+		}
+		g, err := people.AddGroup(tx, people.Opening{Name: "Engineering", Places: []string{pl.ID}}, now)
+		if err != nil {
+			return err
+		}
+		p, err := people.Add(tx, people.Details{Name: "Rauf", Groups: []string{g.ID}}, now)
+		if err != nil {
+			return err
+		}
+		_, _, err = people.Assign(tx, kept[0].ID, p.ID, "Laptop")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	answer = errors.New("borte-netd went away")
+	keepGrants(context.Background(), s, devices, log)
+	if !strings.Contains(logs.String(), "borte-netd did not take the grants Borte sent; it tries again") {
+		t.Fatal(logs.String())
+	}
+	answer = nil
+	keepGrants(context.Background(), s, devices, log)
+	if len(asked) != 1 || asked[0].Verb != netwire.Grant || asked[0].Addr != devices[0].Addr {
+		t.Fatalf("%+v", asked)
+	}
+	// A read borte-netd could not have given changes nothing.
+	keepGrants(context.Background(), s, append(devices, devices[0]), log)
+	if !strings.Contains(logs.String(), "keeping borte-netd's devices") {
+		t.Fatal(logs.String())
+	}
+	_ = db.View(func(tx *bolt.Tx) error { kept, err = people.Devices(tx); return err })
+	if len(kept) != 2 || kept[0].Name != "Laptop" {
+		t.Fatalf("%+v", kept)
 	}
 }

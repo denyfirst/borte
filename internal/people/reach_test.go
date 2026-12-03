@@ -1,0 +1,385 @@
+package people
+
+import (
+	"errors"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/places"
+	"github.com/denyfirst/borte/internal/store"
+)
+
+func reach(t *testing.T, s *store.Store, c string, at time.Time) (map[string][]Grant, error) {
+	t.Helper()
+	ceil, err := ceiling.Parse([]byte(c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string][]Grant
+	err = s.View(func(tx *bolt.Tx) error {
+		var err error
+		out, err = Reach(tx, ceil, at)
+		return err
+	})
+	return out, err
+}
+
+// said writes grants as borte-netd would hold them, one per line.
+func said(gs []Grant) string {
+	out := make([]string, 0, len(gs))
+	for _, g := range gs {
+		out = append(out, g.Where.Typed()+" until "+strconv.FormatInt(g.Until, 10))
+	}
+	return strings.Join(out, "\n")
+}
+
+func grant(t *testing.T, typed string, until int64) Grant {
+	t.Helper()
+	w, err := places.ParseWhere(typed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Grant{Where: w, Until: until}
+}
+
+// reachLab is Rauf, in two groups, and three devices: his laptop, his
+// IPv6 phone, and one no one holds yet.
+type reachLab struct {
+	s                      *store.Store
+	rauf                   Person
+	laptop, phone, unknown Device
+	finance, everyone      Group
+	places                 map[string]string
+}
+
+const wide = "borte-ceiling v1\nallow 10.20.0.0/16 tcp 1-65535\nallow 10.20.0.0/16 udp 53\nallow fd00:20::/48 tcp 22,443\n"
+
+func newReachLab(t *testing.T) reachLab {
+	t.Helper()
+	s := open(t)
+	c, err := ceiling.Parse([]byte(wide))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := reachLab{s: s, places: map[string]string{}}
+	for name, typed := range map[string]string{
+		"Git":      "10.20.1.0/24:22",
+		"Web":      "10.20.1.0/24:443,80",
+		"Files":    "10.20.2.5:445",
+		"DNS":      "10.20.0.53:53/udp",
+		"Wiki":     "10.20.3.0/24:8080",
+		"Git6":     "[fd00:20::/64]:22",
+		"Printers": "10.20.4.0/24:631",
+	} {
+		w, err := places.ParseWhere(typed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = s.Update(func(tx *bolt.Tx) error {
+			p, err := places.Add(tx, c, name, w, now)
+			l.places[name] = p.ID
+			return err
+		})
+	}
+	l.finance = must[Group](t)(addGroup(s, Opening{Name: "Finance", Places: []string{l.places["Files"], l.places["Web"], l.places["DNS"]}}))
+	l.everyone = must[Group](t)(addGroup(s, Opening{Name: "Everyone", Places: []string{l.places["Git"], l.places["Wiki"], l.places["Git6"], l.places["Web"]}}))
+	l.rauf = must[Person](t)(addPerson(s, Details{Name: "Rauf", Groups: []string{l.finance.ID, l.everyone.ID}, Until: now.Unix() + 3600}))
+	phone := seen(2)
+	phone.Addr = netip.MustParseAddr("fd00:77::2")
+	adopt(t, s, seen(1), phone, seen(3))
+	kept := devices(t, s)
+	l.laptop = must[Device](t)(assign(s, kept[0].ID, l.rauf.ID, "Laptop"))
+	l.unknown = kept[1]
+	l.phone = must[Device](t)(assign(s, kept[2].ID, l.rauf.ID, "Phone"))
+	return l
+}
+
+func TestReachJoinsAPersonsPlacesByNetwork(t *testing.T) {
+	l := newReachLab(t)
+	got, err := reach(t, l.s, wide, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := strconv.FormatInt(now.Unix()+3600, 10)
+	// TCP before UDP; by network within each; ports joined and in order.
+	want := strings.Join([]string{
+		"10.20.1.0/24:22,80,443 until " + end,
+		"10.20.2.5:445 until " + end,
+		"10.20.3.0/24:8080 until " + end,
+		"10.20.0.53:53/udp until " + end,
+	}, "\n")
+	if said(got[l.laptop.ID]) != want {
+		t.Fatalf("the laptop reaches\n%s\nnot\n%s", said(got[l.laptop.ID]), want)
+	}
+	// The IPv6 phone reaches the IPv6 places alone.
+	if said(got[l.phone.ID]) != "[fd00:20::/64]:22 until "+end {
+		t.Fatalf("the phone reaches %q", said(got[l.phone.ID]))
+	}
+	// Every device is there, the one no one holds with nothing.
+	if g, ok := got[l.unknown.ID]; !ok || g == nil || len(g) != 0 || len(got) != 3 {
+		t.Fatalf("%d devices, the unknown one %v %v", len(got), g, ok)
+	}
+}
+
+func TestReachLeavesOutWhatBorteNetdWouldRefuse(t *testing.T) {
+	l := newReachLab(t)
+	// Root narrowed the ceiling: what is outside it now is not asked for.
+	got, err := reach(t, l.s, "borte-ceiling v1\nallow 10.20.1.0/24 tcp 22,80,443\nallow 10.20.2.0/24 tcp 22\n", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := strconv.FormatInt(now.Unix()+3600, 10)
+	if said(got[l.laptop.ID]) != "10.20.1.0/24:22,80,443 until "+end || len(got[l.phone.ID]) != 0 {
+		t.Fatalf("laptop %q, phone %q", said(got[l.laptop.ID]), said(got[l.phone.ID]))
+	}
+}
+
+func TestReachEndsWithThePersonsAccess(t *testing.T) {
+	l := newReachLab(t)
+	for _, at := range []time.Time{now.Add(time.Hour), now.Add(2 * time.Hour)} {
+		got, err := reach(t, l.s, wide, at)
+		if err != nil || len(got[l.laptop.ID]) != 0 || len(got[l.phone.ID]) != 0 {
+			t.Fatalf("at %v: %v %v", at, got, err)
+		}
+		var scopes map[string]Scope
+		_ = l.s.View(func(tx *bolt.Tx) error { scopes, err = Scopes(tx, at); return err })
+		if err != nil || len(scopes) != 0 {
+			t.Fatalf("at %v: %v %v", at, scopes, err)
+		}
+	}
+	// A second before, they still do.
+	if got, err := reach(t, l.s, wide, now.Add(time.Hour-time.Second)); err != nil || len(got[l.laptop.ID]) != 4 {
+		t.Fatalf("%v %v", got, err)
+	}
+}
+
+// odd lists n odd ports from first, as a place is typed: "1,3,5".
+func odd(first, n int) string {
+	out := make([]string, 0, n)
+	for i := range n {
+		out = append(out, strconv.Itoa(first+2*i))
+	}
+	return strings.Join(out, ",")
+}
+
+func TestReachRefusesMoreThan64RangesOnOneNetwork(t *testing.T) {
+	s := open(t)
+	c, _ := ceiling.Parse([]byte(wide))
+	var ids []string
+	for _, typed := range []string{"10.20.9.0/24:" + odd(1, 40), "10.20.9.0/24:" + odd(81, 24), "10.20.9.0/24:" + odd(129, 1)} {
+		w, err := places.ParseWhere(typed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Update(func(tx *bolt.Tx) error {
+			p, err := places.Add(tx, c, "Ports "+strconv.Itoa(len(ids)), w, now)
+			ids = append(ids, p.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g := must[Group](t)(addGroup(s, Opening{Name: "Many", Places: ids[:2]}))
+	p := must[Person](t)(addPerson(s, Details{Name: "Rauf", Groups: []string{g.ID}}))
+	adopt(t, s, seen(1))
+	must[Device](t)(assign(s, devices(t, s)[0].ID, p.ID, "Laptop"))
+	// 64 ranges is what borte-netd takes in one grant.
+	if got, err := reach(t, s, wide, now); err != nil || len(got[devices(t, s)[0].ID][0].Where.Ports) != places.MaxPorts {
+		t.Fatalf("%v %v", got, err)
+	}
+	if err := s.Update(func(tx *bolt.Tx) error {
+		_, _, _, err := ChangeGroup(tx, g.ID, Opening{Name: "Many", Places: ids, People: []string{p.ID}})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reach(t, s, wide, now); !errors.Is(err, ErrPorts) {
+		t.Fatal(err)
+	}
+	// Places that touch join into one range, and are not counted twice.
+	_ = s.Update(func(tx *bolt.Tx) error {
+		w, _ := places.ParseWhere("10.20.9.0/24:2-128")
+		r, err := places.Add(tx, c, "Range", w, now)
+		if err == nil {
+			_, _, _, err = ChangeGroup(tx, g.ID, Opening{Name: "Many", Places: append(slices.Clone(ids), r.ID), People: []string{p.ID}})
+		}
+		return err
+	})
+	if got, err := reach(t, s, wide, now); err != nil || said(got[devices(t, s)[0].ID]) != "10.20.9.0/24:1-129 until 0" {
+		t.Fatalf("%v %v", got, err)
+	}
+}
+
+func TestScopesCountEveryPlaceAndWidenedSaysWhoGains(t *testing.T) {
+	l := newReachLab(t)
+	scopes := func(at time.Time) map[string]Scope {
+		var out map[string]Scope
+		if err := l.s.View(func(tx *bolt.Tx) error {
+			var err error
+			out, err = Scopes(tx, at)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	got := scopes(now)
+	// The phone's scope counts the IPv4 places too, which it cannot reach:
+	// a scope is by place, so it never misses a widening.
+	if len(got) != 2 || len(got[l.laptop.ID].Places) != 6 || !slices.Equal(got[l.laptop.ID].Places, got[l.phone.ID].Places) ||
+		got[l.laptop.ID].Until != now.Unix()+3600 || !slices.IsSorted(got[l.laptop.ID].Places) {
+		t.Fatalf("%+v", got)
+	}
+	a, b, c := "a", "b", "c"
+	for _, w := range []struct {
+		name          string
+		before, after map[string]Scope
+		want          string
+	}{
+		{"the same", map[string]Scope{"d": {[]string{a, b}, 10}}, map[string]Scope{"d": {[]string{a, b}, 10}}, ""},
+		{"a new place", map[string]Scope{"d": {[]string{a}, 0}}, map[string]Scope{"d": {[]string{a, b}, 0}}, "d"},
+		{"another place", map[string]Scope{"d": {[]string{a, b}, 0}}, map[string]Scope{"d": {[]string{a, c}, 0}}, "d"},
+		{"fewer places", map[string]Scope{"d": {[]string{a, b}, 0}}, map[string]Scope{"d": {[]string{b}, 0}}, ""},
+		{"reaching nothing now", map[string]Scope{"d": {[]string{a}, 0}}, map[string]Scope{}, ""},
+		{"reaching something now", map[string]Scope{}, map[string]Scope{"d": {[]string{a}, 10}}, "d"},
+		{"a later end", map[string]Scope{"d": {[]string{a}, 10}}, map[string]Scope{"d": {[]string{a}, 11}}, "d"},
+		{"an earlier end", map[string]Scope{"d": {[]string{a}, 10}}, map[string]Scope{"d": {[]string{a}, 9}}, ""},
+		{"no end now", map[string]Scope{"d": {[]string{a}, 10}}, map[string]Scope{"d": {[]string{a}, 0}}, "d"},
+		{"an end now", map[string]Scope{"d": {[]string{a}, 0}}, map[string]Scope{"d": {[]string{a}, 10}}, ""},
+		{"an end now, and a place", map[string]Scope{"d": {[]string{a}, 0}}, map[string]Scope{"d": {[]string{a, b}, 10}}, "d"},
+		{"two devices, in order", map[string]Scope{}, map[string]Scope{"z": {[]string{a}, 0}, "e": {[]string{a}, 0}, "m": {[]string{a}, 0}}, "e m z"},
+	} {
+		if got := strings.Join(Widened(w.before, w.after), " "); got != w.want {
+			t.Fatalf("%s: %q", w.name, got)
+		}
+	}
+	// Taking Rauf out of Everyone narrows; putting him back widens both.
+	before := scopes(now)
+	_ = l.s.Update(func(tx *bolt.Tx) error {
+		_, _, err := Change(tx, l.rauf.ID, Details{Name: "Rauf", Groups: []string{l.finance.ID}, Until: l.rauf.Until}, now)
+		return err
+	})
+	narrowed := scopes(now)
+	if w := Widened(before, narrowed); len(w) != 0 {
+		t.Fatal(w)
+	}
+	if w := Widened(narrowed, before); len(w) != 2 {
+		t.Fatal(w)
+	}
+}
+
+func TestSentKeepsWhatBorteNetdTook(t *testing.T) {
+	l := newReachLab(t)
+	web := grant(t, "10.20.1.0/24:22,80,443", 9)
+	dns := grant(t, "10.20.0.53:53/udp", 9)
+	files := grant(t, "10.20.2.5:445", 0)
+	if err := l.s.Update(func(tx *bolt.Tx) error {
+		if err := SetSent(tx, l.laptop.ID, []Grant{dns, files, web}); err != nil {
+			return err
+		}
+		return SetSent(tx, l.phone.ID, []Grant{})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string][]Grant
+	_ = l.s.View(func(tx *bolt.Tx) error { var err error; sent, err = Sent(tx); return err })
+	if said(sent[l.laptop.ID]) != said([]Grant{web, files, dns}) || sent[l.phone.ID] == nil || len(sent[l.phone.ID]) != 0 || len(sent) != 2 {
+		t.Fatalf("%v", sent)
+	}
+	// What borte-netd cannot hold is never written.
+	for name, gs := range map[string][]Grant{
+		"one network twice": {web, grant(t, "10.20.1.0/24:22", 0)},
+		"a negative end":    {grant(t, "10.20.2.5:445", -1)},
+	} {
+		if err := l.s.Update(func(tx *bolt.Tx) error { return SetSent(tx, l.unknown.ID, gs) }); !errors.Is(err, ErrInput) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	// A device Borte no longer keeps is left alone.
+	if err := l.s.Update(func(tx *bolt.Tx) error { return SetSent(tx, strings.Repeat("c", 32), []Grant{web}) }); err != nil {
+		t.Fatal(err)
+	}
+	_ = l.s.View(func(tx *bolt.Tx) error {
+		if tx.Bucket(store.Grants).Get([]byte(strings.Repeat("c", 32))) != nil || tx.Bucket(store.Grants).Get([]byte(l.unknown.ID)) != nil {
+			t.Fatal("a record was written for nothing")
+		}
+		return nil
+	})
+}
+
+func TestADamagedSentRecordFailsSent(t *testing.T) {
+	good := `{"grants":[{"where":"10.20.1.0/24:22,443","until":9},{"where":"10.20.2.5:445","until":0},{"where":"10.20.0.53:53/udp","until":9}]}`
+	for _, bad := range []string{
+		`{}`,
+		`{"grants":null}`,
+		`not JSON`,
+		good + `{}`,
+		strings.Replace(good, `]}`, `],"more":1}`, 1),
+		strings.Replace(good, `"until":0`, `"until":-1`, 1),
+		strings.Replace(good, `10.20.2.5:445`, `somewhere`, 1),
+		strings.Replace(good, `10.20.2.5:445`, ` 10.20.2.5:445`, 1),
+		strings.Replace(good, `10.20.2.5:445`, `10.20.2.5/32:445`, 1),
+		strings.Replace(good, `22,443`, `443,22`, 1),
+		strings.Replace(good, `10.20.0.53:53/udp`, `10.20.0.53:53/UDP`, 1),
+		// Out of order, and one network twice.
+		`{"grants":[{"where":"10.20.2.5:445","until":0},{"where":"10.20.1.0/24:22","until":0}]}`,
+		`{"grants":[{"where":"10.20.0.53:53/udp","until":0},{"where":"10.20.1.0/24:22","until":0}]}`,
+		`{"grants":[{"where":"10.20.2.5:445","until":0},{"where":"10.20.2.5:446","until":0}]}`,
+		`{"grants":[{"where":"10.20.2.5:445"}],"grants":null}`,
+		good + strings.Repeat(" ", maxSent),
+	} {
+		l := newReachLab(t)
+		_ = l.s.Update(func(tx *bolt.Tx) error { return tx.Bucket(store.Grants).Put([]byte(l.laptop.ID), []byte(bad)) })
+		if err := l.s.View(func(tx *bolt.Tx) error { _, err := Sent(tx); return err }); !errors.Is(err, ErrSentRecord) {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+	l := newReachLab(t)
+	for key, why := range map[string]string{l.laptop.ID: "", strings.Repeat("c", 32): "a record for no device", "short": "a key Borte never writes"} {
+		_ = l.s.Update(func(tx *bolt.Tx) error {
+			_ = tx.Bucket(store.Grants).Delete([]byte(l.laptop.ID))
+			return tx.Bucket(store.Grants).Put([]byte(key), []byte(good))
+		})
+		err := l.s.View(func(tx *bolt.Tx) error { _, err := Sent(tx); return err })
+		if why == "" && err != nil || why != "" && !errors.Is(err, ErrSentRecord) {
+			t.Fatalf("%s: %v", why, err)
+		}
+		_ = l.s.Update(func(tx *bolt.Tx) error { return tx.Bucket(store.Grants).Delete([]byte(key)) })
+	}
+}
+
+func TestDiffTakesBackFirstAndSendsWhatChanged(t *testing.T) {
+	web := grant(t, "10.20.1.0/24:22,443", 0)
+	webLater := grant(t, "10.20.1.0/24:22,443", 9)
+	webMore := grant(t, "10.20.1.0/24:22,80,443", 0)
+	webUDP := grant(t, "10.20.1.0/24:53/udp", 0)
+	files := grant(t, "10.20.2.5:445", 0)
+	for _, c := range []struct {
+		name          string
+		sent, want    []Grant
+		revoke, grant []Grant
+	}{
+		{"nothing", nil, nil, nil, nil},
+		{"the same", []Grant{web, files}, []Grant{web, files}, nil, nil},
+		{"a new one", []Grant{web}, []Grant{web, files}, nil, []Grant{files}},
+		{"one gone", []Grant{web, files}, []Grant{files}, []Grant{web}, nil},
+		{"all gone", []Grant{web, files}, []Grant{}, []Grant{web, files}, nil},
+		// A changed grant replaces the old one whole: nothing to take back.
+		{"another end", []Grant{web}, []Grant{webLater}, nil, []Grant{webLater}},
+		{"more ports", []Grant{web}, []Grant{webMore}, nil, []Grant{webMore}},
+		// UDP on the same network is another grant.
+		{"another protocol", []Grant{web}, []Grant{webUDP}, []Grant{web}, []Grant{webUDP}},
+	} {
+		revoke, grant := Diff(c.sent, c.want)
+		if said(revoke) != said(c.revoke) || said(grant) != said(c.grant) {
+			t.Fatalf("%s: revoke %q, grant %q", c.name, said(revoke), said(grant))
+		}
+	}
+}

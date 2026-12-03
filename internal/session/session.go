@@ -101,15 +101,19 @@ func hash(token string) ([32]byte, bool) {
 	return sha256.Sum256(raw), true
 }
 
-// Start opens a session for an admin on their device, with the code they
-// just typed counting as fresh, and returns its token. Past PerAdmin, the
-// admin's oldest session ends.
-func (st *Store) Start(admin string, device netip.Addr, key [32]byte, now time.Time) (string, Session, error) {
+// Start opens a session for an admin on their device and returns its
+// token. byCode says the admin signed in with a code from their sign-in
+// key, which counts as fresh; a recovery code signs in but renews nothing.
+// Past PerAdmin, the admin's oldest session ends.
+func (st *Store) Start(admin string, device netip.Addr, key [32]byte, now time.Time, byCode bool) (string, Session, error) {
 	if admin == "" || !device.IsValid() || key == ([32]byte{}) || now.IsZero() {
 		return "", Session{}, ErrInput
 	}
 	var raw [32]byte
-	s := &Session{Admin: admin, Device: device, Key: key, Started: now, Seen: now, Fresh: now}
+	s := &Session{Admin: admin, Device: device, Key: key, Started: now, Seen: now}
+	if byCode {
+		s.Fresh = now
+	}
 	if _, err := rand.Read(raw[:]); err != nil {
 		return "", Session{}, err
 	}

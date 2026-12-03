@@ -286,15 +286,53 @@ protocol and network, so whoever sends grants must send whole port lists.
   bytes.
 - **A fresh factor is asked for device by device.** A change asks for one
   only when some device's reach widens:
+  - giving a device to a person who reaches a place;
   - putting a person who holds a device into a group;
   - a new place for a group with such a person in it;
-  - moving such a person's end later.
+  - moving such a person's end later, or taking it away.
 
-  Until devices are assigned to people, no change widens any device's
-  reach, so the People page asks for no code yet. Narrowing never asks:
-  removing a person, a group or a place, or taking someone out of a group,
-  is never held back by a code. The confirm dialog takes a code from the
-  sign-in key only, since a recovery code renews nothing.
+  The check counts places, not ports, so it never misses a widening: a
+  place outside the ceiling counts too. Narrowing never asks: removing a
+  person, a group or a place, or taking someone out of a group, is never
+  held back by a code. The confirm dialog takes a code from the sign-in
+  key only, since a recovery code renews nothing, and names the people
+  whose reach widens. A change held back for a code is not kept and not
+  recorded: the admin has not made it yet.
+
+### Devices and their grants
+
+- **Root enrols, admins assign.** `borte device add` enrols a device in
+  root's terminal as before. `borted` reads `borte-netd`'s devices every
+  30 seconds and, after each whole read, adopts each new one, not yet
+  assigned, and drops each one root revoked, with what Borte sent it. A
+  device is known by its key and address together. Each one found or gone
+  is one audit record by "Borte". Borte keeps at most 4,096 devices; past
+  that the rest wait, and the journal says so.
+- **A device no one holds reaches nothing.** The People page lists such
+  devices, says whose admin device one is and when each was last seen, and
+  gives each a person and a name in one dialog. A person's devices have
+  names of their own, whatever their case. A device someone holds is not
+  given again: a page loaded before it was given is refused (409) and the
+  refusal recorded, so a stale page cannot move a device to someone else.
+  Removing a person leaves their devices with no one, reaching nothing,
+  until an admin gives them to someone.
+- **`borted` is the only writer of grants.** A device's grants are the
+  places its person's groups open, joined by protocol and network into one
+  grant each with its whole port list, until the person's access ends. A
+  place outside `borted`'s copy of the ceiling, or of the other address
+  family, is left out, as `borte-netd` would refuse it. A change after which
+  one device would need more than 64 port ranges on one network is refused
+  (409), not kept and not recorded.
+- **What `borte-netd` took is kept.** After each change it keeps, and after
+  each whole read, `borted` takes back what a device no longer reaches,
+  then sends what changed, device by device, and records what `borte-netd`
+  holds after each. A step that fails is tried again at the next read, and
+  nothing is sent twice. A grant `borte-netd` no longer holds counts as
+  taken back. The People page says how many devices still wait for
+  `borte-netd`, and that until then they may still reach what they reached
+  before.
+- **The kernel ends access on time.** Each grant carries the person's end,
+  so `borte-netd` ends it at that minute even while `borted` is down.
 
 ### Grants until Phase 3
 
