@@ -73,6 +73,13 @@ const (
 	HTTPSPort     = 443
 )
 
+// borte-lookup's one listener: systemd makes it at LookupSocket and passes
+// it by this name.
+const (
+	LookupListener = "lookup"
+	LookupSocket   = "/run/borte-lookup/lookup.sock"
+)
+
 // Units are the unit names, in the order systemctl enables them.
 var Units = []string{"borte-netd-main.socket", "borte-netd-question.socket", "borte-netd.service", "borte-forwarding.service",
 	"borted-admin.socket", "borted-pages.socket", "borted.service"}

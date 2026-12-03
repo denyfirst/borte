@@ -68,10 +68,29 @@ pull request or more:
        device was shut out, so the list holds without the firewall;
      - after a reboot, the listeners were bound 1.8 seconds before `wg0`
        existed, and `borted` served the certificate again.
-4. **DNS inside the tunnel:** the resolver answers the pages' name and
-   forwards the rest without logging queries. Device configurations gain a
-   `DNS` line. `borted` has no network of its own, so this step also
-   decides where forwarding runs.
+4. **DNS inside the tunnel** ([ADR 0008](adr/0008-dns-inside-the-tunnel.md)):
+   the resolver answers the pages' name and passes the rest on without
+   logging queries. Device configurations gain a `DNS` line.
+   - *Done 2 December 2026:* the resolver and `borte-lookup`.
+     - `borted`'s resolver (`internal/resolver`, `internal/dnswire`) leads
+       admin devices to the admin address and others to the pages, every
+       name under the pages' name to the places, and gives no address for
+       the names the host's own resolver makes up. The test VM's resolver
+       gave out `_gateway` and the host's name on both `127.0.0.53` and
+       `127.0.0.54`, which is why. What it passes on is rebuilt from the
+       question alone, and an answer that leads into the gate gets
+       `SERVFAIL`.
+     - `borte-lookup` (`cmd/borte-lookup`, `internal/lookup`) is the one
+       process with a way out for DNS. It takes queries only from
+       `borted`'s user, only as `borted` rebuilds them, and asks the host's
+       resolvers with a fresh random ID.
+     - Of 74 deliberate breaks of the new code, tests caught 73. The
+       74th dropped the check that a query's extra record is OPT; it
+       changes nothing, because the parser itself refuses to read any
+       other record as OPT.
+   - *Next:* `borted` takes the DNS sockets and the admin-device set from
+     `borte-netd`, the installer writes `borte-lookup`'s units, and devices'
+     configurations gain the `DNS` line, checked on the test VM.
 5. **Admin sign-in:** `borte admin add` in root's terminal, TOTP and
    recovery codes, sessions, the fresh factor, and the root-only socket the
    CLI uses.
