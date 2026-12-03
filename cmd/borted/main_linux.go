@@ -1,10 +1,11 @@
 //go:build linux
 
-// Command borted serves Borte's pages inside the tunnel: the admin page and,
-// in later steps, the unlock page and the resolver. It runs as its own user
-// with no capability. systemd binds its listeners on the gateway's tunnel
-// addresses and hands them over, and its only way to the kernel is
-// borte-netd's main socket.
+// Command borted serves Borte inside the tunnel: the admin page, the pages
+// and, on the pages address, the devices' resolver. It runs as its own user
+// with no capability and no network of its own. systemd binds its listeners
+// on the gateway's tunnel addresses and hands them over; borte-netd's main
+// socket is its only way to the kernel, and borte-lookup's socket its only
+// way to the host's resolvers.
 package main
 
 import (
@@ -28,9 +29,10 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/logsafe"
+	"github.com/denyfirst/borte/internal/lookup"
 	"github.com/denyfirst/borte/internal/netclient"
-	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/pages"
+	"github.com/denyfirst/borte/internal/resolver"
 	"github.com/denyfirst/borte/internal/store"
 )
 
@@ -49,11 +51,16 @@ func main() {
 
 // Only this package's tests change these; nothing at run time can.
 var (
-	// netdUID is the user that made borte-netd's main socket: systemd, as
-	// root.
-	netdUID uint32
-	// httpsPort is the port both listeners must be bound to.
+	// netdUID and lookupUID are the users that made borte-netd's main
+	// socket and borte-lookup's socket: systemd, as root.
+	netdUID, lookupUID uint32
+	// httpsPort is the port both pages' listeners must be bound to, and
+	// dnsPort the resolver's.
 	httpsPort uint16 = install.HTTPSPort
+	dnsPort   uint16 = install.DNSPort
+	// peersEvery is how often the admin-device set is read again, so an
+	// admin device's answer follows the set within a minute.
+	peersEvery = 30 * time.Second
 )
 
 func run(cfg config, log *slog.Logger) error {
@@ -80,6 +87,8 @@ func run(cfg config, log *slog.Logger) error {
 	sockets, err := activation.InetSockets(
 		activation.Want{Name: install.AdminListener, Kind: activation.TCP, At: netip.AddrPortFrom(cfg.Admin, httpsPort)},
 		activation.Want{Name: install.PagesListener, Kind: activation.TCP, At: netip.AddrPortFrom(cfg.Pages, httpsPort)},
+		activation.Want{Name: install.DNSDatagram, Kind: activation.UDP, At: netip.AddrPortFrom(cfg.Pages, dnsPort)},
+		activation.Want{Name: install.DNSStream, Kind: activation.TCP, At: netip.AddrPortFrom(cfg.Pages, dnsPort)},
 	)
 	if err != nil {
 		return fmt.Errorf("the sockets: %w", err)
@@ -87,6 +96,13 @@ func run(cfg config, log *slog.Logger) error {
 	defer sockets.Close()
 	netd := netclient.New(cfg.Netd, netdUID)
 	defer netd.Close()
+	var adminSet admins
+	dns, err := resolver.New(resolver.Config{
+		Names: cfg.names(), IsAdmin: adminSet.has, Lookup: lookup.NewClient(cfg.Lookup, lookupUID), Log: log.With("part", "resolver"),
+	})
+	if err != nil {
+		return fmt.Errorf("the resolver: %w", err)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
@@ -96,19 +112,22 @@ func run(cfg config, log *slog.Logger) error {
 
 	handler := pages.Guard(cfg.Name, pages.Routes())
 	var servers []*http.Server
-	stopped := make(chan error, 2)
+	stopped := make(chan error, 4)
 	for _, listener := range []string{install.AdminListener, install.PagesListener} {
 		srv := pages.NewServer(handler, certs, log.With("listener", listener))
 		servers = append(servers, srv)
 		ln := sockets.TCP[listener]
 		go func() { stopped <- srv.ServeTLS(ln, "", "") }()
 	}
+	// The resolver stops with ctx; before that, its stopping is a failure.
+	go func() { stopped <- dns.ServeUDP(ctx, sockets.UDP[install.DNSDatagram]) }()
+	go func() { stopped <- dns.ServeTCP(ctx, sockets.TCP[install.DNSStream]) }()
 	if err := activation.Notify("READY=1"); err != nil {
 		shutdown(servers)
 		return fmt.Errorf("telling systemd it is ready: %w", err)
 	}
-	log.Info("borted is ready", "name", cfg.Name, "admin", cfg.Admin.String(), "pages", cfg.Pages.String())
-	go greetNetd(ctx, netd, log)
+	log.Info("borted is ready", "name", cfg.Name, "admin", cfg.Admin.String(), "pages", cfg.Pages.String(), "places", cfg.Places.String())
+	go adminSet.keep(ctx, netd, peersEvery, log)
 
 	for {
 		select {
@@ -116,6 +135,10 @@ func run(cfg config, log *slog.Logger) error {
 			loadCertificate(cfg, owner, certs, log)
 		case err := <-stopped:
 			shutdown(servers)
+			if ctx.Err() != nil {
+				log.Info("borted is stopping")
+				return nil
+			}
 			return fmt.Errorf("a listener stopped: %w", err)
 		case <-ctx.Done():
 			log.Info("borted is stopping")
@@ -151,18 +174,6 @@ func loadCertificate(cfg config, owner uint32, certs *pages.Certificates, log *s
 		certs.Set(cert)
 		log.Info("serving the certificate", "name", cfg.Name, "until", cert.Leaf.NotAfter.UTC().Format(time.RFC3339))
 	}
-}
-
-// greetNetd asks borte-netd once, at start, whether it answers.
-func greetNetd(ctx context.Context, netd *netclient.Client, log *slog.Logger) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	reply, err := netd.Ask(ctx, netwire.Request{Verb: netwire.Peers})
-	if err != nil || reply.Status != netwire.OK {
-		log.Warn("borte-netd does not answer yet; the next request tries again", "status", int(reply.Status))
-		return
-	}
-	log.Info("borte-netd answers", "devices_on_first_page", len(reply.Peers), "more", reply.More)
 }
 
 func shutdown(servers []*http.Server) {

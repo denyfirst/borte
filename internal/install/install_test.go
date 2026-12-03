@@ -30,6 +30,8 @@ func answers() Answers {
 		Borted:    "/usr/local/bin/borted",
 		Kill:      "/usr/bin/kill",
 		Sysctl:    "/usr/sbin/sysctl",
+		Lookup:    "/usr/local/bin/borte-lookup",
+		Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")},
 	}
 }
 
@@ -61,6 +63,10 @@ func TestPlanWritesExactlyTheseFiles(t *testing.T) {
 		UnitDir + "/borte-netd.service":         {"root", "root", 0o644},
 		UnitDir + "/borted-admin.socket":        {"root", "root", 0o644},
 		UnitDir + "/borted-pages.socket":        {"root", "root", 0o644},
+		UnitDir + "/borted-dns-udp.socket":      {"root", "root", 0o644},
+		UnitDir + "/borted-dns-tcp.socket":      {"root", "root", 0o644},
+		UnitDir + "/borte-lookup.socket":        {"root", "root", 0o644},
+		UnitDir + "/borte-lookup.service":       {"root", "root", 0o644},
 		UnitDir + "/borted.service":             {"root", "root", 0o644},
 	}
 	if len(files) != len(want) {
@@ -93,7 +99,8 @@ func TestPlanWritesExactlyTheseFiles(t *testing.T) {
 	}
 
 	// Each socket belongs to one group.
-	for path, group := range map[string]string{UnitDir + "/borte-netd-main.socket": "borted", UnitDir + "/borte-netd-question.socket": "borte-proxy"} {
+	for path, group := range map[string]string{UnitDir + "/borte-netd-main.socket": "borted", UnitDir + "/borte-netd-question.socket": "borte-proxy",
+		UnitDir + "/borte-lookup.socket": "borted"} {
 		u := file(t, files, path).Content
 		if !strings.Contains(u, "SocketGroup="+group+"\n") || !strings.Contains(u, "SocketMode=0660\n") || !strings.Contains(u, "SocketUser=root\n") {
 			t.Errorf("%s:\n%s", path, u)

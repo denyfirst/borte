@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/lookup"
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/wgconf"
 )
@@ -37,6 +38,10 @@ type Answers struct {
 	Borted    string         // where borted is installed
 	Kill      string         // where kill is, for systemd to have borted read its certificate again
 	Sysctl    string         // where sysctl is, to turn forwarding on once the firewall is in place
+	Lookup    string         // where borte-lookup is installed
+	// Upstreams are the host's resolvers, from /etc/resolv.conf, which
+	// borte-lookup asks in order.
+	Upstreams []netip.AddrPort
 	// ForwardOnlyTunnel is set when the host forwarded nothing before Borte:
 	// borte-netd then drops forwarding that does not involve the tunnel, so
 	// Borte turning forwarding on does not make the host a router.
@@ -73,6 +78,15 @@ const (
 	HTTPSPort     = 443
 )
 
+// borted's resolver: systemd binds its two sockets on the pages address at
+// DNSPort and passes them by these names. They take two socket units,
+// because a unit gives every socket it holds the same name.
+const (
+	DNSDatagram = "dns-udp"
+	DNSStream   = "dns-tcp"
+	DNSPort     = 53
+)
+
 // borte-lookup's one listener: systemd makes it at LookupSocket and passes
 // it by this name.
 const (
@@ -82,7 +96,11 @@ const (
 
 // Units are the unit names, in the order systemctl enables them.
 var Units = []string{"borte-netd-main.socket", "borte-netd-question.socket", "borte-netd.service", "borte-forwarding.service",
-	"borted-admin.socket", "borted-pages.socket", "borted.service"}
+	"borted-admin.socket", "borted-pages.socket", "borted-dns-udp.socket", "borted-dns-tcp.socket",
+	"borte-lookup.socket", LookupUnit, BortedUnit}
+
+// LookupUnit is borte-lookup's service.
+const LookupUnit = "borte-lookup.service"
 
 // BortedUnit is borted's service, which root's commands reload.
 const BortedUnit = "borted.service"
@@ -116,7 +134,8 @@ func Plan(a Answers) ([]File, error) {
 	if a.Port < 1 || a.Port > 65535 || a.BortedUID == 0 || a.ProxyUID == 0 || a.BortedUID == a.ProxyUID ||
 		!a.Block.IsValid() || a.Block.Masked() != a.Block || a.Block.Bits() > a.Block.Addr().BitLen()-3 || ceiling.Refused(a.Block) ||
 		!plainPath(a.Binary) || !plainPath(a.Sysctl) || !plainEndpointHost(a.Endpoint) || len(a.Ceiling) == 0 ||
-		!pages.ValidName(a.Name) || !plainPath(a.Borted) || !plainPath(a.Kill) || a.Borted == a.Binary {
+		!pages.ValidName(a.Name) || !plainPath(a.Borted) || !plainPath(a.Kill) || a.Borted == a.Binary ||
+		!plainPath(a.Lookup) || a.Lookup == a.Binary || a.Lookup == a.Borted || !validUpstreams(a.Upstreams, a.Block) {
 		return nil, ErrAnswers
 	}
 	limit, err := ceilingText(a.Ceiling)
@@ -150,9 +169,17 @@ func Plan(a Answers) ([]File, error) {
 		{UnitDir + "/" + Units[1], "root", "root", 0o644, socketUnit("borte-proxy's socket", QuestionSock, "question", "borte-proxy")},
 		{UnitDir + "/" + Units[2], "root", "root", 0o644, serviceUnit(a, pagesAddr, admin, places)},
 		{UnitDir + "/" + Units[3], "root", "root", 0o644, forwardingUnit(a)},
-		{UnitDir + "/" + Units[4], "root", "root", 0o644, listenerUnit("the admin page", AdminListener, admin, a.Block)},
-		{UnitDir + "/" + Units[5], "root", "root", 0o644, listenerUnit("the pages", PagesListener, pagesAddr, a.Block)},
-		{UnitDir + "/" + Units[6], "root", "root", 0o644, bortedUnit(a, pagesAddr, admin)},
+		{UnitDir + "/" + Units[4], "root", "root", 0o644,
+			listenerUnit("the admin page", "ListenStream", AdminListener, netip.AddrPortFrom(admin, HTTPSPort), a.Block)},
+		{UnitDir + "/" + Units[5], "root", "root", 0o644,
+			listenerUnit("the pages", "ListenStream", PagesListener, netip.AddrPortFrom(pagesAddr, HTTPSPort), a.Block)},
+		{UnitDir + "/" + Units[6], "root", "root", 0o644,
+			listenerUnit("the resolver over UDP", "ListenDatagram", DNSDatagram, netip.AddrPortFrom(pagesAddr, DNSPort), a.Block)},
+		{UnitDir + "/" + Units[7], "root", "root", 0o644,
+			listenerUnit("the resolver over TCP", "ListenStream", DNSStream, netip.AddrPortFrom(pagesAddr, DNSPort), a.Block)},
+		{UnitDir + "/" + Units[8], "root", "root", 0o644, lookupSocketUnit()},
+		{UnitDir + "/" + Units[9], "root", "root", 0o644, lookupUnit(a)},
+		{UnitDir + "/" + Units[10], "root", "root", 0o644, bortedUnit(a, pagesAddr, admin, places)},
 		// Last: the settings file marks a finished installation.
 		{SettingsPath, "root", "root", 0o644, string(settings) + "\n"},
 	}, nil
@@ -325,15 +352,16 @@ WantedBy=multi-user.target
 }
 
 // listenerUnit binds one of borted's listeners on its tunnel address
-// before that address exists (FreeBind), and admits connections from
-// devices' addresses only. systemd holds the socket's address list apart
-// from the service's, so the list is set here, on the socket.
-func listenerUnit(what, name string, at netip.Addr, block netip.Prefix) string {
+// before that address exists (FreeBind), and admits devices' addresses
+// only, for a datagram socket both ways. systemd holds the socket's
+// address list apart from the service's, so the list is set here, on the
+// socket. listen is ListenStream or ListenDatagram.
+func listenerUnit(what, listen, name string, at netip.AddrPort, block netip.Prefix) string {
 	return `[Unit]
 Description=Borte pages: the listener of ` + what + `
 
 [Socket]
-ListenStream=` + netip.AddrPortFrom(at, HTTPSPort).String() + `
+` + listen + `=` + at.String() + `
 FileDescriptorName=` + name + `
 FreeBind=yes
 IPAddressAllow=` + block.String() + `
@@ -345,23 +373,131 @@ WantedBy=sockets.target
 `
 }
 
+// lookupSocketUnit makes borte-lookup's socket: root's, and only borted's
+// group may connect to it. borte-lookup admits borted's UID alone.
+func lookupSocketUnit() string {
+	return `[Unit]
+Description=Borte lookup: borted's socket
+
+[Socket]
+ListenSequentialPacket=` + LookupSocket + `
+FileDescriptorName=` + LookupListener + `
+SocketUser=root
+SocketGroup=borted
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+Service=` + LookupUnit + `
+
+[Install]
+WantedBy=sockets.target
+`
+}
+
+// lookupUnit runs borte-lookup as a user systemd makes for it alone, with
+// no capability, no file and no secret, able to reach the host's resolvers
+// and nothing else. It has no user namespace of its own, so the UID it
+// reads from a connection is borted's real one.
+func lookupUnit(a Answers) string {
+	args := []string{a.Lookup, "-borted-uid", strconv.FormatUint(uint64(a.BortedUID), 10)}
+	var allow []string
+	families := []string{"AF_UNIX"}
+	for _, u := range a.Upstreams {
+		args = append(args, "-upstream", u.String())
+		if s := u.Addr().String(); !slices.Contains(allow, s) {
+			allow = append(allow, s)
+		}
+		family := "AF_INET"
+		if u.Addr().Is6() {
+			family = "AF_INET6"
+		}
+		if !slices.Contains(families, family) {
+			families = append(families, family)
+		}
+	}
+	return `[Unit]
+Description=Borte lookup: passes devices' DNS queries to the host's resolvers
+Requires=borte-lookup.socket
+After=borte-lookup.socket
+
+[Service]
+Type=notify
+NotifyAccess=main
+DynamicUser=yes
+ExecStart=` + strings.Join(args, " ") + `
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+PrivateIPC=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=` + strings.Join(families, " ") + `
+IPAddressAllow=` + strings.Join(allow, " ") + `
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+`
+}
+
+// validUpstreams holds the resolvers to what borte-lookup takes: one to
+// three plain addresses, each named once, and none in the devices' block,
+// where a device could stand in for a resolver.
+func validUpstreams(ups []netip.AddrPort, block netip.Prefix) bool {
+	if len(ups) == 0 || len(ups) > lookup.MaxUpstreams {
+		return false
+	}
+	for i, u := range ups {
+		if !lookup.ValidUpstream(u) || block.Contains(u.Addr()) || slices.Contains(ups[:i], u) {
+			return false
+		}
+	}
+	return true
+}
+
 // bortedUnit runs borted as its own user with no capability, in a user
-// namespace of its own and with no network of its own: the two listeners
-// systemd passes are its only way in, and borte-netd's main socket is its
-// only way to the kernel. Reloading has it read its certificate again.
-func bortedUnit(a Answers, pagesAddr, admin netip.Addr) string {
+// namespace of its own and with no network of its own: the four sockets
+// systemd passes are its only way in, borte-netd's main socket its only
+// way to the kernel, and borte-lookup's socket its only way to the host's
+// resolvers. Reloading has it read its certificate again.
+func bortedUnit(a Answers, pagesAddr, admin, places netip.Addr) string {
 	args := []string{
 		a.Borted,
 		"-name", a.Name,
-		"-admin", admin.String(), "-pages", pagesAddr.String(),
+		"-admin", admin.String(), "-pages", pagesAddr.String(), "-places", places.String(),
+		"-block", a.Block.String(),
 		"-state-dir", BortedDir,
 		"-netd", MainSocket,
+		"-lookup", LookupSocket,
 	}
 	return `[Unit]
 Description=Borte pages
-Requires=borted-admin.socket borted-pages.socket
-Wants=borte-netd-main.socket
-After=borted-admin.socket borted-pages.socket borte-netd-main.socket borte-netd.service
+Requires=borted-admin.socket borted-pages.socket borted-dns-udp.socket borted-dns-tcp.socket
+Wants=borte-netd-main.socket borte-lookup.socket
+After=borted-admin.socket borted-pages.socket borted-dns-udp.socket borted-dns-tcp.socket borte-netd-main.socket borte-netd.service borte-lookup.socket
 
 [Service]
 Type=notify

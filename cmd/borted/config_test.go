@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-var goodArgs = []string{"-name", "gate.example.org", "-admin", "10.77.0.2", "-pages", "10.77.0.1"}
+var goodArgs = []string{"-name", "gate.example.org", "-admin", "10.77.0.2", "-pages", "10.77.0.1", "-places", "10.77.0.3", "-block", "10.77.0.0/24"}
 
 func TestBortedConfigTakesOnlyWhatRootMeant(t *testing.T) {
 	c, err := parseConfig(goodArgs, io.Discard)
@@ -16,10 +16,11 @@ func TestBortedConfigTakesOnlyWhatRootMeant(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Name != "gate.example.org" || c.Admin != netip.MustParseAddr("10.77.0.2") || c.Pages != netip.MustParseAddr("10.77.0.1") ||
-		c.StateDir != "/var/lib/borted" || c.Netd != "/run/borte-netd/main.sock" {
+		c.Places != netip.MustParseAddr("10.77.0.3") || c.Block != netip.MustParsePrefix("10.77.0.0/24") ||
+		c.StateDir != "/var/lib/borted" || c.Netd != "/run/borte-netd/main.sock" || c.Lookup != "/run/borte-lookup/lookup.sock" {
 		t.Fatalf("parsed %+v", c)
 	}
-	if c, err := parseConfig([]string{"-name", "gate.example.org", "-admin", "fd77::2", "-pages", "fd77::1"}, io.Discard); err != nil ||
+	if c, err := parseConfig([]string{"-name", "gate.example.org", "-admin", "fd77::2", "-pages", "fd77::1", "-places", "fd77::3", "-block", "fd77::/64"}, io.Discard); err != nil ||
 		c.Admin != netip.MustParseAddr("fd77::2") {
 		t.Fatalf("IPv6: %+v, %v", c, err)
 	}
@@ -57,6 +58,18 @@ func TestBortedConfigTakesOnlyWhatRootMeant(t *testing.T) {
 		"a name with a final dot":   replace("-name", "gate.example.org."),
 		"a name of one label":       replace("-name", "gate"),
 		"an admin address of words": replace("-admin", "gate"),
+		"no places address":         without("-places"),
+		"places on the pages":       replace("-places", "10.77.0.1"),
+		"places on the admin page":  replace("-places", "10.77.0.2"),
+		"no block":                  without("-block"),
+		"a block of one address":    replace("-block", "10.77.0.1"),
+		"a block with host bits":    replace("-block", "10.77.0.1/24"),
+		"a block without them":      replace("-block", "10.78.0.0/24"),
+		"a block too small for all": replace("-block", "10.77.0.0/31"),
+		"a block of the other kind": replace("-block", "fd77::/64"),
+		"a relative lookup socket":  replace("-lookup", "lookup.sock"),
+		"an unclean lookup socket":  replace("-lookup", "/run/borte-lookup/../lookup.sock"),
+		"one socket for both":       replace("-lookup", "/run/borte-netd/main.sock"),
 	} {
 		if _, err := parseConfig(args, io.Discard); !errors.Is(err, errUsage) {
 			t.Errorf("%s: %v", name, err)

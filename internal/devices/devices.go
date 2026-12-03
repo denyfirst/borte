@@ -107,12 +107,11 @@ func Endpoint(s install.Settings) string {
 }
 
 // Config is the configuration a device scans: its own key pair's private
-// half, its address, the gateway's key, a preshared key and the networks it
-// routes into the tunnel. There is no DNS line yet: until borted serves the
-// pages address, a resolver there would leave the device without names.
+// half, its address, borted's resolver on the pages address, the gateway's
+// key, a preshared key and the networks it routes into the tunnel.
 func Config(s install.Settings, a netip.Addr, private, server, psk [32]byte) (string, error) {
 	return wgconf.Device{
-		PrivateKey: private, Address: a, ServerKey: server, PSK: psk, HasPSK: true,
+		PrivateKey: private, Address: a, DNS: s.Pages, ServerKey: server, PSK: psk, HasPSK: true,
 		Endpoint: Endpoint(s), AllowedIPs: s.AllowedIPs,
 	}.Text()
 }
@@ -127,6 +126,7 @@ func Remote(s install.Settings, a netip.Addr, server [32]byte) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "  Address       %s\n", netip.PrefixFrom(a, a.BitLen()))
+	fmt.Fprintf(&b, "  DNS servers   %s\n", s.Pages)
 	fmt.Fprintf(&b, "  Peer key      %s\n", base64.StdEncoding.EncodeToString(server[:]))
 	fmt.Fprintf(&b, "  Endpoint      %s\n", Endpoint(s))
 	fmt.Fprintf(&b, "  Allowed IPs   %s\n", strings.Join(nets, ", "))

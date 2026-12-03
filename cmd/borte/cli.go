@@ -18,7 +18,7 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
 
   borte install --endpoint HOST --name NAME --allow "NETWORK tcp|udp PORTS"
                 [--allow ...] [--port 51820] [--block NETWORK]
-                [--netd PATH] [--borted PATH]
+                [--netd PATH] [--borted PATH] [--lookup PATH]
       Sets up the gate. HOST is the name or address devices reach it at
       from the internet. NAME is the pages' name inside the tunnel, such as
       gate.example.org. Each --allow is a network and ports devices may
@@ -60,6 +60,7 @@ type command struct {
 	block     netip.Prefix // zero: chosen at random
 	netd      string
 	borted    string
+	lookup    string
 
 	// certificate
 	chain, key string
@@ -118,6 +119,7 @@ func parseInstall(args []string) (command, error) {
 	fs.StringVar(&block, "block", "", "devices' addresses, a /24 or larger (default: a random free /24)")
 	fs.StringVar(&c.netd, "netd", "/usr/local/bin/borte-netd", "where borte-netd is installed")
 	fs.StringVar(&c.borted, "borted", "/usr/local/bin/borted", "where borted is installed")
+	fs.StringVar(&c.lookup, "lookup", "/usr/local/bin/borte-lookup", "where borte-lookup is installed")
 	if err := fs.Parse(args); err != nil {
 		return command{}, flagError(err)
 	}
@@ -151,6 +153,12 @@ func parseInstall(args []string) (command, error) {
 	if c.borted == c.netd {
 		return command{}, fmt.Errorf("%w: --borted and --netd are two programs: they cannot be one file", errUsage)
 	}
+	if !install.PlainPath(c.lookup) {
+		return command{}, fmt.Errorf("%w: --lookup must be an absolute path of letters, digits and -._/", errUsage)
+	}
+	if c.lookup == c.netd || c.lookup == c.borted {
+		return command{}, fmt.Errorf("%w: --lookup, --borted and --netd are three programs: no two can be one file", errUsage)
+	}
 	if block != "" {
 		p, err := netip.ParsePrefix(block)
 		if err != nil || p.Masked() != p {
@@ -159,8 +167,9 @@ func parseInstall(args []string) (command, error) {
 		c.block = p
 	}
 	// Plan checks the rest (port, endpoint, block, the ceiling) with the
-	// UIDs it needs; a dry run here refuses early what it would refuse. A
-	// block chosen later stands in as one chosen clear of the ceiling.
+	// UIDs and resolvers it needs; a dry run here refuses early what it
+	// would refuse. A block chosen later stands in as one chosen clear of
+	// the ceiling, and the resolvers are read from the host at install.
 	dry := c.block
 	if !dry.IsValid() {
 		nets := make([]netip.Prefix, len(c.allow))
@@ -173,7 +182,8 @@ func parseInstall(args []string) (command, error) {
 		}
 	}
 	if _, err := install.Plan(install.Answers{Endpoint: c.endpoint, Name: c.pagesName, Port: c.port, Ceiling: c.allow,
-		Block: dry, BortedUID: 1, ProxyUID: 2, Binary: c.netd, Borted: c.borted, Kill: "/usr/bin/kill", Sysctl: "/usr/sbin/sysctl"}); err != nil {
+		Block: dry, BortedUID: 1, ProxyUID: 2, Binary: c.netd, Borted: c.borted, Kill: "/usr/bin/kill", Sysctl: "/usr/sbin/sysctl",
+		Lookup: c.lookup, Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")}}); err != nil {
 		return command{}, fmt.Errorf("%w: %v", errUsage, strings.TrimPrefix(err.Error(), "install: "))
 	}
 	return c, nil

@@ -15,7 +15,8 @@ func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.name != cmdInstall || c.endpoint != "gate.example.com" || c.port != 51820 || len(c.allow) != 2 ||
-		c.block.IsValid() || c.netd != "/usr/local/bin/borte-netd" || c.pagesName != "borte.example.org" || c.borted != "/usr/local/bin/borted" {
+		c.block.IsValid() || c.netd != "/usr/local/bin/borte-netd" || c.pagesName != "borte.example.org" || c.borted != "/usr/local/bin/borted" ||
+		c.lookup != "/usr/local/bin/borte-lookup" {
 		t.Fatalf("parsed %+v", c)
 	}
 	with := func(extra ...string) []string { return append(append([]string(nil), good...), extra...) }
@@ -38,6 +39,10 @@ func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
 		"a relative borted":            with("--borted", "borted"),
 		"a borted with an argument":    with("--borted", "/usr/local/bin/borted -state-dir /tmp"),
 		"borted as borte-netd":         with("--borted", "/usr/local/bin/borte-netd"),
+		"a relative borte-lookup":      with("--lookup", "borte-lookup"),
+		"a borte-lookup with a flag":   with("--lookup", "/usr/local/bin/borte-lookup -upstream 10.20.0.1:53"),
+		"borte-lookup as borted":       with("--lookup", "/usr/local/bin/borted"),
+		"borte-lookup as borte-netd":   with("--lookup", "/usr/local/bin/borte-netd"),
 		"a block inside the ceiling":   with("--block", "10.20.5.0/24"),
 		"a block on link-local":        with("--block", "169.254.1.0/24"),
 		"a block with host bits":       with("--block", "10.99.0.1/24"),
@@ -108,6 +113,7 @@ func TestInstallSaysWhichAnswerIsWrong(t *testing.T) {
 		"-allow":     {"install", "--endpoint", "gate.example.com", "--name", "borte.example.org", "--allow", "169.254.169.254/32 tcp 80"},
 		"--name":     with("--name", "Borte.example.org"),
 		"--borted":   with("--borted", "borted"),
+		"--lookup":   with("--lookup", "borte-lookup"),
 	} {
 		_, err := parse(args)
 		if err == nil || !strings.Contains(err.Error(), flag) || strings.Contains(err.Error(), "line 2") ||

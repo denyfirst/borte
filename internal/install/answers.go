@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"slices"
 	"strings"
 
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/lookup"
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/wgconf"
 )
@@ -87,6 +89,46 @@ func DecodeSettings(data []byte) (Settings, error) {
 		}
 	}
 	return s, nil
+}
+
+// ResolvConf is where the host names its resolvers, and MaxResolvConf
+// bounds how much of it is read.
+const (
+	ResolvConf    = "/etc/resolv.conf"
+	MaxResolvConf = 64 << 10
+)
+
+// ErrResolvers is returned when the host names no resolver borte-lookup
+// can pass devices' queries to.
+var ErrResolvers = errors.New("install: " + ResolvConf + " names no resolver Borte can pass devices' queries to")
+
+// Resolvers reads the host's resolvers from resolv.conf as the C library
+// does: the first three nameserver lines, each at port 53. One borte-lookup
+// cannot use, such as an address with a zone, is left out.
+func Resolvers(conf []byte) ([]netip.AddrPort, error) {
+	if len(conf) > MaxResolvConf {
+		return nil, ErrResolvers
+	}
+	var out []netip.AddrPort
+	named := 0
+	for line := range strings.Lines(string(conf)) {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "nameserver" {
+			continue
+		}
+		if named++; named > lookup.MaxUpstreams {
+			break
+		}
+		a, err := netip.ParseAddr(fields[1])
+		u := netip.AddrPortFrom(a, 53)
+		if err == nil && lookup.ValidUpstream(u) && !slices.Contains(out, u) {
+			out = append(out, u)
+		}
+	}
+	if len(out) == 0 {
+		return nil, ErrResolvers
+	}
+	return out, nil
 }
 
 // PlainPath reports whether p can be written into a unit's command line as

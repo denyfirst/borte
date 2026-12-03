@@ -38,9 +38,9 @@ type Names struct {
 // ErrConfig is returned for names or a configuration that cannot be served.
 var ErrConfig = errors.New("resolver: invalid configuration")
 
-// check refuses names that would answer wrongly: addresses outside the
+// Check refuses names that would answer wrongly: addresses outside the
 // block or of another family, or two roles on one address.
-func (n Names) check() error {
+func (n Names) Check() error {
 	b := n.Block
 	if !pages.ValidName(n.Name) || !b.IsValid() || b.Masked() != b {
 		return ErrConfig
@@ -73,7 +73,7 @@ type table struct {
 }
 
 func newTable(n Names) (table, error) {
-	if err := n.check(); err != nil {
+	if err := n.Check(); err != nil {
 		return table{}, err
 	}
 	name := n.Name + "."

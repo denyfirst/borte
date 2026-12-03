@@ -41,6 +41,7 @@ func TestTheInstallersUnitsAreOnesBortedTakes(t *testing.T) {
 				Ports: []ceiling.PortRange{{First: 22, Last: 22}}}},
 			Block: netip.MustParsePrefix(block), BortedUID: 981, ProxyUID: 982,
 			Binary: "/usr/local/bin/borte-netd", Borted: "/usr/local/bin/borted", Kill: "/usr/bin/kill", Sysctl: "/usr/sbin/sysctl",
+			Lookup: "/usr/local/bin/borte-lookup", Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")},
 		}
 		files, err := install.Plan(a)
 		if err != nil {
@@ -58,20 +59,22 @@ func TestTheInstallersUnitsAreOnesBortedTakes(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: borted refuses the installer's command line: %v", block, err)
 		}
-		pagesAddr, admin, _ := install.Gateway(a.Block)
-		if cfg.Name != a.Name || cfg.Admin != admin || cfg.Pages != pagesAddr ||
-			cfg.StateDir != install.BortedDir || cfg.Netd != install.MainSocket {
+		pagesAddr, admin, places := install.Gateway(a.Block)
+		if cfg.Name != a.Name || cfg.Admin != admin || cfg.Pages != pagesAddr || cfg.Places != places || cfg.Block != a.Block ||
+			cfg.StateDir != install.BortedDir || cfg.Netd != install.MainSocket || cfg.Lookup != install.LookupSocket {
 			t.Fatalf("%s: borted would run with %+v", block, cfg)
 		}
 		for _, l := range []struct {
-			unit, name string
-			at         netip.Addr
+			unit, listen, name string
+			at                 netip.AddrPort
 		}{
-			{"borted-admin.socket", install.AdminListener, cfg.Admin},
-			{"borted-pages.socket", install.PagesListener, cfg.Pages},
+			{"borted-admin.socket", "ListenStream", install.AdminListener, netip.AddrPortFrom(cfg.Admin, httpsPort)},
+			{"borted-pages.socket", "ListenStream", install.PagesListener, netip.AddrPortFrom(cfg.Pages, httpsPort)},
+			{"borted-dns-udp.socket", "ListenDatagram", install.DNSDatagram, netip.AddrPortFrom(cfg.Pages, dnsPort)},
+			{"borted-dns-tcp.socket", "ListenStream", install.DNSStream, netip.AddrPortFrom(cfg.Pages, dnsPort)},
 		} {
-			want := netip.AddrPortFrom(l.at, httpsPort).String()
-			if got := unitValues(t, files, l.unit, "ListenStream"); !slices.Equal(got, []string{want}) {
+			want := l.at.String()
+			if got := unitValues(t, files, l.unit, l.listen); !slices.Equal(got, []string{want}) {
 				t.Errorf("%s: %s listens on %v; borted asks for %s", block, l.unit, got, want)
 			}
 			if got := unitValues(t, files, l.unit, "FileDescriptorName"); !slices.Equal(got, []string{l.name}) {

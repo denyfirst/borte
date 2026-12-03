@@ -38,6 +38,9 @@ func runInstall(c command, stdout io.Writer) error {
 	if err := install.RootOnly(c.borted); err != nil {
 		return fmt.Errorf("borted at %s: %w. Install it with: install -m 0755 -o root -g root borted /usr/local/bin/", c.borted, err)
 	}
+	if err := install.RootOnly(c.lookup); err != nil {
+		return fmt.Errorf("borte-lookup at %s: %w. Install it with: install -m 0755 -o root -g root borte-lookup /usr/local/bin/", c.lookup, err)
+	}
 	if exe, err := os.Executable(); err != nil {
 		return err
 	} else if err := install.RootOnly(exe); err != nil {
@@ -60,8 +63,16 @@ func runInstall(c command, stdout io.Writer) error {
 		return err
 	}
 
-	// The tunnel block: clear of every network this host is on and of the
-	// ceiling, so no device address hides a real one.
+	// The resolvers borte-lookup passes devices' queries to: the host's
+	// own. On a host with systemd-resolved, its stub, which follows the
+	// host's network changes.
+	upstreams, err := hostResolvers()
+	if err != nil {
+		return err
+	}
+
+	// The tunnel block: clear of every network this host is on, of the
+	// ceiling and of its resolvers, so no device address hides a real one.
 	hostNets, err := hostNetworks()
 	if err != nil {
 		return err
@@ -71,12 +82,17 @@ func runInstall(c command, stdout io.Writer) error {
 	for _, r := range c.allow {
 		avoid = append(avoid, r.Network)
 	}
+	for _, u := range upstreams {
+		avoid = append(avoid, netip.PrefixFrom(u.Addr(), u.Addr().BitLen()))
+	}
 	if !block.IsValid() {
 		if block, err = install.RandomBlock(avoid); err != nil {
 			return err
 		}
 	} else if slices.ContainsFunc(hostNets, block.Overlaps) {
 		return fmt.Errorf("--block %s overlaps a network this host is on", block)
+	} else if i := slices.IndexFunc(upstreams, func(u netip.AddrPort) bool { return block.Contains(u.Addr()) }); i >= 0 {
+		return fmt.Errorf("--block %s holds this host's resolver %s", block, upstreams[i].Addr())
 	}
 
 	// Whether the host forwarded packets before Borte: if not, borte-netd
@@ -115,6 +131,7 @@ func runInstall(c command, stdout io.Writer) error {
 		Endpoint: c.endpoint, Name: c.pagesName, Port: c.port, Ceiling: c.allow, Block: block,
 		BortedUID: ids.Users["borted"], ProxyUID: ids.Users["borte-proxy"],
 		Binary: c.netd, Borted: c.borted, Kill: kill, Sysctl: sysctl, ForwardOnlyTunnel: onlyTunnel,
+		Lookup: c.lookup, Upstreams: upstreams,
 	})
 	if err != nil {
 		return err
@@ -173,6 +190,11 @@ func runInstall(c command, stdout io.Writer) error {
 		fmt.Fprintln(stdout, "  This host forwarded nothing before, and still forwards nothing but the tunnel's traffic.")
 	}
 	fmt.Fprintf(stdout, "  The pages' name             %s (the pages at %s, the admin page at %s)\n", c.pagesName, pagesAddr, admin)
+	names := make([]string, len(upstreams))
+	for i, u := range upstreams {
+		names[i] = u.Addr().String()
+	}
+	fmt.Fprintf(stdout, "  Devices ask for names at    %s, which passes other names to %s\n", pagesAddr, strings.Join(names, ", "))
 	fmt.Fprintf(stdout, "\nNext:\n")
 	fmt.Fprintf(stdout, "  Give the pages their certificate for %s:\n      borte certificate --chain FILE --key FILE\n", c.pagesName)
 	fmt.Fprintf(stdout, "  Enrol a device in front of you:\n      borte device add\n")
@@ -221,6 +243,25 @@ func run(name string, args ...string) error {
 		return fmt.Errorf("%s %s: %w\n%s", name, strings.Join(args, " "), err, text)
 	}
 	return nil
+}
+
+// hostResolvers reads the resolvers this host names in /etc/resolv.conf,
+// which on most hosts is a link into /run that systemd-resolved keeps.
+func hostResolvers() ([]netip.AddrPort, error) {
+	f, err := os.Open(install.ResolvConf)
+	if err != nil {
+		return nil, fmt.Errorf("reading this host's resolvers: %w", err)
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, install.MaxResolvConf+1))
+	if err != nil {
+		return nil, fmt.Errorf("reading this host's resolvers: %w", err)
+	}
+	ups, err := install.Resolvers(data)
+	if err != nil {
+		return nil, errors.New(strings.TrimPrefix(err.Error(), "install: ") + ". Name one there with a nameserver line")
+	}
+	return ups, nil
 }
 
 // hostNetworks returns every network an interface of this host is on.
