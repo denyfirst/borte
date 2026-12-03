@@ -8,6 +8,9 @@ import (
 // Path is where root writes the ceiling at install.
 const Path = "/etc/borte/ceiling"
 
+// Credential is the name systemd gives borted's copy of the ceiling.
+const Credential = "ceiling"
+
 var (
 	errNotRootsFile = errors.New("the ceiling must be a regular file owned by root")
 	errFileMode     = errors.New("the ceiling's mode must allow at most owner read-write and group read (0640)")

@@ -16,8 +16,6 @@ package admins
 
 import (
 	"bytes"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -25,13 +23,11 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/denyfirst/borte/internal/factor"
-	"github.com/denyfirst/borte/internal/logsafe"
+	"github.com/denyfirst/borte/internal/names"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/store"
 )
@@ -39,7 +35,7 @@ import (
 // Limits.
 const (
 	MaxAdmins = 64
-	MaxName   = 64
+	MaxName   = names.Max
 )
 
 // sealUse names what an admin's sealed value is.
@@ -98,17 +94,7 @@ type record struct {
 // UTF-8 on one line, no control or format character, no space at either
 // end, and nothing the log filter would take for a secret, because the
 // audit log names admins by it.
-func ValidName(name string) bool {
-	if name == "" || len(name) > MaxName || !utf8.ValidString(name) || strings.TrimSpace(name) != name || logsafe.Secret(name) {
-		return false
-	}
-	for _, r := range name {
-		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
-			return false
-		}
-	}
-	return true
-}
+func ValidName(name string) bool { return names.Valid(name) }
 
 func validDevice(a netip.Addr) bool {
 	return a.IsValid() && a.Zone() == "" && !a.Is4In6() && !a.IsUnspecified()
@@ -132,11 +118,10 @@ func Add(tx *bolt.Tx, keys *seal.Keys, n New, now time.Time) (Admin, factor.Code
 	if err := Vacant(tx, n.Name, n.Device, n.DeviceKey); err != nil {
 		return Admin{}, nil, err
 	}
-	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
+	id, err := store.NewID()
+	if err != nil {
 		return Admin{}, nil, err
 	}
-	id := hex.EncodeToString(raw[:])
 	codes, err := factor.NewRecovery()
 	if err != nil {
 		return Admin{}, nil, err
@@ -177,7 +162,7 @@ func Vacant(tx *bolt.Tx, name string, device netip.Addr, key [32]byte) error {
 	}
 	for _, a := range all {
 		switch {
-		case strings.EqualFold(a.Name, name):
+		case names.Same(a.Name, name):
 			return ErrTaken
 		case a.Device == device || a.DeviceKey == key:
 			return ErrDevice
@@ -219,7 +204,7 @@ func ByName(tx *bolt.Tx, name string) (Admin, error) {
 		return Admin{}, err
 	}
 	for _, a := range all {
-		if strings.EqualFold(a.Name, name) {
+		if names.Same(a.Name, name) {
 			return a, nil
 		}
 	}
@@ -242,22 +227,9 @@ func (r record) admin(id string) Admin {
 	return a
 }
 
-// validID is 32 small hexadecimal digits, as Add writes an ID.
-func validID(id []byte) bool {
-	if len(id) != 32 {
-		return false
-	}
-	for _, c := range id {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return false
-		}
-	}
-	return true
-}
-
 // decode reads a record exactly as Add writes one.
 func decode(id, v []byte) (record, error) {
-	if !validID(id) || len(v) > 4096 {
+	if !store.ValidID(id) || len(v) > 4096 {
 		return record{}, ErrRecord
 	}
 	d := json.NewDecoder(bytes.NewReader(v))

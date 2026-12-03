@@ -86,7 +86,7 @@ func ParseCertificate(chainPEM, keyPEM []byte, name string, now time.Time) (*tls
 	}
 	switch {
 	case len(leaf.DNSNames) != 1 || leaf.DNSNames[0] != name:
-		return nil, refuse("it must name %s and nothing else; it names %s", name, names(leaf))
+		return nil, refuse("it must name %s and nothing else; it names %s", name, certNames(leaf))
 	case len(leaf.IPAddresses) != 0 || len(leaf.EmailAddresses) != 0 || len(leaf.URIs) != 0:
 		return nil, refuse("it must name %s and nothing else; it also names addresses", name)
 	case leaf.IsCA:
@@ -133,7 +133,7 @@ func countBlocks(b []byte) int {
 	}
 }
 
-func names(c *x509.Certificate) string {
+func certNames(c *x509.Certificate) string {
 	all := slices.Clone(c.DNSNames)
 	for _, ip := range c.IPAddresses {
 		all = append(all, ip.String())

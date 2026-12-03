@@ -3,12 +3,15 @@
 package ceiling
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"syscall"
 )
+
+var errCredential = errors.New("systemd's copy of the ceiling must be a regular file no other user can read")
 
 // Load reads the ceiling from Path, which root must own.
 func Load() (*Ceiling, error) {
@@ -69,4 +72,48 @@ func lstatDir(dir string, owner uint32) error {
 		return errDirectory
 	}
 	return checkDir(info.Mode(), st.Uid, owner)
+}
+
+// FromCredential reads the copy of the ceiling systemd hands borted at each
+// start, from the file named Credential in dir, the service's credentials
+// directory ($CREDENTIALS_DIRECTORY). borted cannot read Path itself; the
+// copy lets the pages show the ceiling and refuse a place outside it where
+// it is typed, while borte-netd still checks every request against its own.
+// The file must be a regular file no other user may read.
+func FromCredential(dir string) (*Ceiling, error) {
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return nil, fmt.Errorf("%w: the credentials directory must be an absolute, clean path", ErrInvalid)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	// os.Root follows a link that stays inside the directory, O_NOFOLLOW
+	// or not, so the name itself must be a regular file, and the file
+	// opened must be that one.
+	named, err := root.Lstat(Credential)
+	if err != nil {
+		return nil, err
+	}
+	if !named.Mode().IsRegular() {
+		return nil, errCredential
+	}
+	f, err := root.OpenFile(Credential, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || !os.SameFile(named, info) || info.Mode().Perm()&0o007 != 0 {
+		return nil, errCredential
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxSize+1))
+	if err != nil {
+		return nil, err
+	}
+	return Parse(data)
 }

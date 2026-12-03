@@ -498,17 +498,18 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .ceiling { display: flex; align-items: flex-start; gap: var(--s4); padding: var(--s4) var(--s5); }
 .ceiling .icon { margin-top: 2px; color: var(--ink-soft); }
 .ceiling-rules { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--s2); }
-.rule { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; font-family: var(--mono); font-size: 0.76rem; color: var(--ink); background: var(--paper-sunk); border: 1px solid var(--rule); border-radius: 6px; }
+.rule { display: inline-flex; align-items: center; min-height: 26px; padding: 3px 10px; font-family: var(--mono); font-size: 0.76rem; color: var(--ink); background: var(--paper-sunk); border: 1px solid var(--rule); border-radius: 6px; }
 .places-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s5); align-items: start; }
-.place-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+.place-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s4); }
 .place-card { display: grid; gap: var(--s3); padding: var(--s4) var(--s5) var(--s5); }
 .place-card-head { display: flex; align-items: center; gap: var(--s3); }
 .place-card .place-icon { color: var(--tool); background: var(--tool-wash); }
 .how { display: grid; gap: 2px; padding: var(--s3); background: var(--paper-sunk); border-radius: var(--radius); }
 .how-mode { font-size: 0.74rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-faint); }
-.how-where { overflow: hidden; font-family: var(--mono); font-size: 0.82rem; color: var(--ink); white-space: nowrap; text-overflow: ellipsis; }
+.how-where { font-family: var(--mono); font-size: 0.82rem; color: var(--ink); overflow-wrap: break-word; }
 .how-where a { color: var(--link); }
 .place-card-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.place-cards > .note { grid-column: 1 / -1; }
 .form { display: grid; gap: var(--s4); padding: var(--s5); }
 .field { display: grid; gap: 6px; }
 .field label { font-size: 0.84rem; font-weight: 620; color: var(--ink-soft); }

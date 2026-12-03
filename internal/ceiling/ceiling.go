@@ -282,6 +282,10 @@ func (c *Ceiling) Covers(proto Proto, network netip.Prefix, ports []PortRange) b
 	return true
 }
 
+// MergePorts returns ranges sorted, with those that overlap or touch joined,
+// as Covers reads them. It leaves its argument as it was.
+func MergePorts(ranges []PortRange) []PortRange { return merge(slices.Clone(ranges)) }
+
 // merge sorts port ranges and joins those that overlap or touch.
 func merge(ranges []PortRange) []PortRange {
 	slices.SortFunc(ranges, func(a, b PortRange) int { return int(a.First) - int(b.First) })

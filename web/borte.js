@@ -1,5 +1,6 @@
 // The pages' one script: the theme and the menu, times in the reader's own
-// zone, the session's clock, sign-out, and the sign-in form's code boxes.
+// zone, the session's clock, sign-out, adding and removing places, and the
+// sign-in form's code boxes.
 // It writes text with textContent alone and builds no HTML, so the Content
 // Security Policy's Trusted Types need no policy.
 "use strict";
@@ -87,6 +88,108 @@
       b.disabled = true;
       const r = await ask("/api/sign-out");
       location.assign(r.next || "/sign-in");
+    });
+  }
+
+  // A refused change says why under the field it is about, and marks it.
+  const sayUnder = (form, field, text) => {
+    for (const s of form.querySelectorAll("[data-say-for]")) {
+      if (s.dataset.sayFor !== field) continue;
+      s.querySelector("span").textContent = text;
+      s.hidden = false;
+    }
+    const input = field ? form.elements.namedItem(field) : null;
+    if (input) {
+      input.classList.add("is-bad");
+      input.focus();
+    }
+  };
+  const unsay = (form, field) => {
+    for (const s of form.querySelectorAll("[data-say-for]")) {
+      if (field === undefined || s.dataset.sayFor === field || s.dataset.sayFor === "") s.hidden = true;
+    }
+    for (const i of form.querySelectorAll(".input")) {
+      if (field === undefined || i.name === field) i.classList.remove("is-bad");
+    }
+  };
+  // After a change, the page it names; a session that ended, the sign-in.
+  const moveOn = (r) => {
+    if (r.next && (r.status === 200 || r.status === 401)) {
+      location.assign(r.next);
+      return true;
+    }
+    return false;
+  };
+
+  // Places: add one with the form.
+  const addPlace = document.querySelector("form[data-add-place]");
+  if (addPlace) {
+    const go = addPlace.querySelector("button[type=submit]");
+    addPlace.addEventListener("input", (e) => unsay(addPlace, e.target.name));
+    addPlace.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (go.disabled) return;
+      unsay(addPlace);
+      const name = addPlace.elements.namedItem("name").value.trim();
+      const where = addPlace.elements.namedItem("where").value.trim();
+      if (!name) return sayUnder(addPlace, "name", "Give the place a name people know.");
+      if (!where) return sayUnder(addPlace, "where", "Type where the place is, as 10.20.1.20:445.");
+      go.disabled = true;
+      const r = await ask("/api/places", { name, where });
+      if (moveOn(r)) return;
+      go.disabled = false;
+      sayUnder(addPlace, r.field || "", r.say || "Borte could not add that place.");
+    });
+  }
+
+  // Places: remove one, once the dialog has asked.
+  const removing = document.querySelector('[data-dialog="remove-place"]');
+  if (removing) {
+    const named = removing.querySelector("[data-name]");
+    const said = removing.querySelector("[data-say]");
+    const yes = removing.querySelector("[data-confirm]");
+    const no = removing.querySelector("[data-cancel]");
+    let id = "";
+    let back = null;
+    const close = () => {
+      removing.hidden = true;
+      id = "";
+      back?.focus();
+    };
+    for (const b of document.querySelectorAll("[data-remove]")) {
+      b.addEventListener("click", () => {
+        id = b.dataset.remove;
+        back = b;
+        named.textContent = b.dataset.name;
+        said.hidden = true;
+        yes.disabled = false;
+        removing.hidden = false;
+        no.focus();
+      });
+    }
+    no.addEventListener("click", close);
+    removing.addEventListener("click", (e) => {
+      if (e.target === removing) close();
+    });
+    removing.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") close();
+      if (e.key === "Tab") {
+        // Focus stays on the dialog's two buttons while it is open.
+        e.preventDefault();
+        (document.activeElement === no ? yes : no).focus();
+      }
+    });
+    yes.addEventListener("click", async () => {
+      yes.disabled = true;
+      const r = await ask("/api/places/remove", { id });
+      if (moveOn(r)) return;
+      if (r.status === 404) {
+        location.assign("/places");
+        return;
+      }
+      yes.disabled = false;
+      said.querySelector("span").textContent = r.say || "Borte could not remove that place.";
+      said.hidden = false;
     });
   }
 

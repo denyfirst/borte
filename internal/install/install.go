@@ -517,7 +517,8 @@ func validUpstreams(ups []netip.AddrPort, block netip.Prefix) bool {
 // namespace of its own and with no network of its own: the four sockets
 // systemd passes are its only way in, borte-netd's main socket its only
 // way to the kernel, and borte-lookup's socket its only way to the host's
-// resolvers. Reloading has it read its certificate again.
+// resolvers. Reloading has it read its certificate again. At each start
+// systemd hands it a copy of the ceiling, which it reads but cannot change.
 func bortedUnit(a Answers, pagesAddr, admin, places netip.Addr) string {
 	args := []string{
 		a.Borted,
@@ -543,6 +544,7 @@ Group=borted
 ExecStart=` + strings.Join(args, " ") + `
 ExecReload=` + a.Kill + ` -HUP $MAINPID
 LoadCredentialEncrypted=` + seal.Credential + ":" + SealCredential + `
+LoadCredential=` + ceiling.Credential + ":" + ceiling.Path + `
 CapabilityBoundingSet=
 AmbientCapabilities=
 NoNewPrivileges=yes

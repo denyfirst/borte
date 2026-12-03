@@ -1,0 +1,306 @@
+package pages
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/places"
+)
+
+// change sends one API call inside Leyla's session, as her page would.
+func (l *lab) change(token, csrf, path, body string) *httptest.ResponseRecorder {
+	l.t.Helper()
+	return l.do(call{method: "POST", path: path, from: leylaAt, cookie: token, body: body, header: map[string]string{CSRFHeader: csrf}})
+}
+
+func (l *lab) places() []places.Place {
+	l.t.Helper()
+	var all []places.Place
+	if err := l.db.View(func(tx *bolt.Tx) error {
+		var err error
+		all, err = places.List(tx)
+		return err
+	}); err != nil {
+		l.t.Fatal(err)
+	}
+	return all
+}
+
+func lastAudit(t *testing.T, l *lab) audit.Record {
+	t.Helper()
+	all := l.audit()
+	if len(all) == 0 {
+		t.Fatal("the audit log is empty")
+	}
+	return all[0]
+}
+
+func TestThePlacesPageShowsTheCeilingAndThePlaces(t *testing.T) {
+	l := newLab(t)
+	if w := l.do(call{method: "GET", path: "/places", from: leylaAt}); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/sign-in" {
+		t.Fatalf("without a session: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
+	page := l.do(call{method: "GET", path: "/places", from: leylaAt, cookie: token}).Body.String()
+	for _, want := range []string{
+		`<span class="rule">10.20.0.0/16 · TCP 22, 80, 443, 445 and 631</span>`,
+		`<span class="rule">10.20.0.0/16 · UDP 53</span>`,
+		"No places yet.",
+		`aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg>Places<span class="count">0</span>`,
+		`<meta name="borte-csrf" content="` + csrf + `">`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the page lacks %q:\n%s", want, page)
+		}
+	}
+	// Each rule is shown once, and nothing else is in the ceiling's card.
+	if n, m := strings.Count(page, "10.20.0.0/16 · "), strings.Count(page, `class="rule"`); n != 2 || m != 2 {
+		t.Fatalf("%d rules, %d pills:\n%s", n, m, page)
+	}
+	for _, p := range []string{`{"name":"File server","where":"10.20.1.20:445"}`, `{"name":"Servers","where":"10.20.2.0/24:22"}`} {
+		if w := l.change(token, csrf, "/api/places", p); w.Code != http.StatusOK || said(t, w).Next != "/places" {
+			t.Fatalf("%s: %d %s", p, w.Code, w.Body)
+		}
+	}
+	all := l.places()
+	page = l.do(call{method: "GET", path: "/places", from: leylaAt, cookie: token}).Body.String()
+	for _, want := range []string{
+		`<h3>File server</h3><span class="cell-sub">Windows file sharing</span>`,
+		`<span class="how-where">10.20.1.20 · TCP 445</span>`,
+		`<h3>Servers</h3><span class="cell-sub">SSH on a whole network</span>`,
+		`<use href="/assets/icons.svg#i-terminal"/>`,
+		`data-remove="` + all[0].ID + `" data-name="File server" aria-label="Remove File server"`,
+		`data-remove="` + all[1].ID + `" data-name="Servers"`,
+		`Places<span class="count">2</span>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the page lacks %q:\n%s", want, page)
+		}
+	}
+	if strings.Contains(page, "No places yet.") || strings.Contains(page, "Outside the ceiling") {
+		t.Fatal("the page says what is not so")
+	}
+	// The gate's page counts them too.
+	if gate := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: token}).Body.String(); !strings.Contains(gate, `Places<span class="count">2</span>`) {
+		t.Fatal("the gate's menu does not count the places")
+	}
+}
+
+func TestAnAdminAddsAPlaceInsideTheCeiling(t *testing.T) {
+	l := newLab(t)
+	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
+	w := l.change(token, csrf, "/api/places", `{"where":" 10.20.0.53:53/udp ","name":"  Office DNS "}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	all := l.places()
+	if len(all) != 1 || all[0].Name != "Office DNS" || all[0].Where.Typed() != "10.20.0.53:53/udp" {
+		t.Fatalf("%+v", all)
+	}
+	rec := lastAudit(t, l)
+	if rec.Action != "place-add" || rec.Outcome != audit.Done || rec.Actor != "Leyla Aliyeva" || rec.Device != leylaAt ||
+		rec.Say != "Leyla Aliyeva added the place Office DNS, at 10.20.0.53 · UDP 53." {
+		t.Fatalf("%+v", rec)
+	}
+}
+
+func TestAddingAPlaceRefusesWhatCannotBeOne(t *testing.T) {
+	l := newLab(t)
+	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
+	if w := l.change(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445"}`); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	records := len(l.audit())
+	for _, tc := range []struct {
+		body, field, say string
+		status           int
+		audited          string // the audit record's sentence, if one is kept
+	}{
+		{`{"name":"Remote desktops","where":"10.20.3.0/24:3389"}`, "where",
+			"Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 3389. Ask root to widen it on the server.",
+			http.StatusForbidden, "Leyla Aliyeva could not add the place Remote desktops, at 10.20.3.0/24 · TCP 3389: it is outside the ceiling."},
+		{`{"name":"Elsewhere","where":"10.99.0.1:22"}`, "where",
+			"Outside the ceiling: root allowed nothing at 10.99.0.1. Ask root to widen it on the server.", http.StatusForbidden, "it is outside the ceiling."},
+		{`{"name":"FILE SERVER","where":"10.20.1.21:445"}`, "name", sayTaken, http.StatusConflict, "another place has that name."},
+		{`{"name":"Files","where":"10.20.1.20:445"}`, "where", "File server is there already.", http.StatusConflict, "File server is there already."},
+		{`{"name":"Files","where":"10.20.1.20"}`, "where", "Add the port after a colon, as 10.20.1.20:445.", http.StatusBadRequest, ""},
+		{`{"name":"Files","where":"10.20.1.5/24:445"}`, "where", "10.20.1.5/24 is not where a network starts: did you mean 10.20.1.0/24?", http.StatusBadRequest, ""},
+		{`{"name":"Files"}`, "where", "Type where the place is, as 10.20.1.20:445.", http.StatusBadRequest, ""},
+		{`{"name":"","where":"10.20.1.21:445"}`, "name", sayPlaceName, http.StatusBadRequest, ""},
+		{`{"name":"Code 123456","where":"10.20.1.21:445"}`, "name", sayPlaceName, http.StatusBadRequest, ""},
+		{`{"name":"Files\u202e","where":"10.20.1.21:445"}`, "name", sayPlaceName, http.StatusBadRequest, ""},
+		{`{"name":"` + strings.Repeat("x", 65) + `","where":"10.20.1.21:445"}`, "name", sayPlaceName, http.StatusBadRequest, ""},
+		{`{"name":"Files\n","where":"10.20.1.21:445"}`, "", sayRead, http.StatusBadRequest, ""},
+		{`{"name":"Files","where":"10.20.1.21:445","groups":"Everyone"}`, "", sayRead, http.StatusBadRequest, ""},
+		{`{"Name":"Files","where":"10.20.1.21:445"}`, "", sayRead, http.StatusBadRequest, ""},
+		{`{"name":"Files","name":"Other","where":"10.20.1.21:445"}`, "", sayRead, http.StatusBadRequest, ""},
+		{`{"name":["Files"],"where":"10.20.1.21:445"}`, "", sayRead, http.StatusBadRequest, ""},
+		{`{"name":"Files","where":"10.20.1.21:445"} {}`, "", sayRead, http.StatusBadRequest, ""},
+		{`["Files","10.20.1.21:445"]`, "", sayRead, http.StatusBadRequest, ""},
+		{`{"name":"Files","where":"` + strings.Repeat("1", 300) + `"}`, "", sayRead, http.StatusBadRequest, ""},
+	} {
+		w := l.change(token, csrf, "/api/places", tc.body)
+		r := said(t, w)
+		if w.Code != tc.status || r.Field != tc.field || r.Say != tc.say || r.Next != "" {
+			t.Fatalf("%s: %d %+v", tc.body, w.Code, r)
+		}
+		if tc.audited != "" {
+			records++
+			rec := lastAudit(t, l)
+			if rec.Action != "place-add" || rec.Outcome != audit.Refused || !strings.HasSuffix(rec.Say, tc.audited) {
+				t.Fatalf("%s: %+v", tc.body, rec)
+			}
+		}
+		if n := len(l.audit()); n != records {
+			t.Fatalf("%s: %d audit records, want %d", tc.body, n, records)
+		}
+	}
+	if all := l.places(); len(all) != 1 {
+		t.Fatalf("a refused place was kept: %+v", all)
+	}
+}
+
+func TestPlaceChangesNeedASessionAndItsCSRFToken(t *testing.T) {
+	l := newLab(t)
+	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
+	if w := l.change(token, csrf, "/api/places", `{"name":"Printer","where":"10.20.1.40:631"}`); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	printer := l.places()[0]
+	// Each body is one the change would take: only what is missing refuses it.
+	bodies := map[string]string{
+		"/api/places":        `{"name":"File server","where":"10.20.1.20:445"}`,
+		"/api/places/remove": `{"id":"` + printer.ID + `"}`,
+	}
+	for path, body := range bodies {
+		for _, label := range []string{"no session", "no CSRF token", "another's token", "another origin", "same-site", "a form", "another device"} {
+			c := call{method: "POST", path: path, body: body, from: leylaAt, cookie: token, header: map[string]string{CSRFHeader: csrf}}
+			switch label {
+			case "no session":
+				c.cookie = ""
+			case "no CSRF token":
+				c.header = nil
+			case "another's token":
+				c.header[CSRFHeader] = strings.Repeat("A", 43)
+			case "another origin":
+				c.header["Origin"] = "https://evil.example"
+			case "same-site":
+				c.header["Sec-Fetch-Site"] = "same-site"
+			case "a form":
+				c.header["Content-Type"] = "application/x-www-form-urlencoded"
+			case "another device":
+				c.from = kamalAt
+			}
+			if w := l.do(c); w.Code < 400 || w.Code >= 500 {
+				t.Fatalf("%s %s: %d", label, path, w.Code)
+			}
+			// A session that came from another device has ended.
+			if label == "another device" {
+				l.now = l.now.Add(factor.Step * time.Second)
+				token, csrf = l.signIn("Leyla Aliyeva", leylaAt)
+			}
+		}
+		if w := l.do(call{method: "GET", path: path, from: leylaAt, cookie: token}); w.Code != http.StatusMethodNotAllowed && w.Code != http.StatusNotFound {
+			t.Fatalf("GET %s: %d", path, w.Code)
+		}
+	}
+	if all := l.places(); len(all) != 1 || all[0].ID != printer.ID {
+		t.Fatalf("%+v", all)
+	}
+}
+
+func TestRemovingAPlaceTakesOnlyThatOne(t *testing.T) {
+	l := newLab(t)
+	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
+	for _, p := range []string{`{"name":"File server","where":"10.20.1.20:445"}`, `{"name":"Printer","where":"10.20.1.40:631"}`} {
+		if w := l.change(token, csrf, "/api/places", p); w.Code != http.StatusOK {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	all := l.places()
+	files, printer := all[0], all[1]
+	for _, body := range []string{`{"id":"` + files.ID + `","name":"Printer"}`, `{"ID":"` + files.ID + `"}`, `{"id":1}`, `{}x`} {
+		if w := l.change(token, csrf, "/api/places/remove", body); w.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", body, w.Code)
+		}
+	}
+	w := l.change(token, csrf, "/api/places/remove", `{"id":"`+files.ID+`"}`)
+	if w.Code != http.StatusOK || said(t, w).Next != "/places" {
+		t.Fatal(w.Code, w.Body)
+	}
+	if left := l.places(); len(left) != 1 || left[0].ID != printer.ID {
+		t.Fatalf("%+v", left)
+	}
+	rec := lastAudit(t, l)
+	if rec.Action != "place-remove" || rec.Outcome != audit.Done || rec.Say != "Leyla Aliyeva removed the place File server, at 10.20.1.20 · TCP 445." {
+		t.Fatalf("%+v", rec)
+	}
+	records := len(l.audit())
+	for _, id := range []string{files.ID, "", strings.ToUpper(printer.ID), printer.ID + "0", printer.ID[:31], "../" + printer.ID} {
+		w := l.change(token, csrf, "/api/places/remove", `{"id":"`+id+`"}`)
+		if w.Code != http.StatusNotFound || said(t, w).Say != sayGone {
+			t.Fatalf("%q: %d %s", id, w.Code, w.Body)
+		}
+	}
+	if len(l.places()) != 1 || len(l.audit()) != records {
+		t.Fatal("a refused removal changed something")
+	}
+}
+
+func TestThePlacesPageEscapesWhatPlacesAreCalled(t *testing.T) {
+	l := newLab(t)
+	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
+	if w := l.change(token, csrf, "/api/places", `{"name":"<img src=x>\"'&","where":"10.20.1.20:445"}`); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	page := l.do(call{method: "GET", path: "/places", from: leylaAt, cookie: token}).Body.String()
+	if strings.Contains(page, "<img src=x>") || strings.Count(page, "&lt;img src=x&gt;&#34;&#39;&amp;") != 3 {
+		t.Fatalf("the name was not escaped in each of its three places:\n%s", page)
+	}
+}
+
+// A place stays when root narrows the ceiling, and its card says the
+// ceiling no longer covers it.
+func TestAPlaceOutsideANarrowerCeilingIsMarked(t *testing.T) {
+	l := newLab(t)
+	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
+	if w := l.change(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445"}`); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	var err error
+	if l.ceiling, err = ceiling.Parse([]byte("borte-ceiling v1\nallow 10.20.0.0/16 tcp 22\n")); err != nil {
+		t.Fatal(err)
+	}
+	l.serve()
+	page := l.do(call{method: "GET", path: "/places", from: leylaAt, cookie: token}).Body.String()
+	if !strings.Contains(page, "<span>Outside the ceiling: root allowed TCP 22 on 10.20.0.0/16, not 445. Ask root to widen it on the server.</span>") {
+		t.Fatalf("the card does not say so:\n%s", page)
+	}
+	// With no rule at all, the page says nothing can be added.
+	if l.ceiling, err = ceiling.Parse([]byte("borte-ceiling v1\n")); err != nil {
+		t.Fatal(err)
+	}
+	l.serve()
+	page = l.do(call{method: "GET", path: "/places", from: leylaAt, cookie: token}).Body.String()
+	if !strings.Contains(page, "Root allowed nothing, so no place can be added yet.") || !regexp.MustCompile(`root allowed nothing at 10\.20\.1\.20\.`).MatchString(page) {
+		t.Fatalf("the page does not say so:\n%s", page)
+	}
+}
+
+func TestTheAdminPagesNeedTheCeiling(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("the admin pages started without the ceiling")
+		}
+	}()
+	AdminRoutes(AdminConfig{Name: name})
+}

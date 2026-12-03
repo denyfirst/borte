@@ -27,6 +27,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/activation"
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/logsafe"
 	"github.com/denyfirst/borte/internal/lookup"
@@ -87,6 +88,12 @@ func run(cfg config, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("the sealing key systemd passed: %w", err)
 	}
+	// systemd's copy of the ceiling, for the Places page. borte-netd checks
+	// every grant against its own.
+	ceil, err := ceiling.FromCredential(creds)
+	if err != nil {
+		return fmt.Errorf("the ceiling systemd passed (its unit must load it with LoadCredential=%s:%s): %w", ceiling.Credential, ceiling.Path, err)
+	}
 
 	db, err := store.Open(cfg.StateDir)
 	if err != nil {
@@ -129,7 +136,7 @@ func run(cfg config, log *slog.Logger) error {
 	// The admin listener serves the admin pages and their sessions; the
 	// pages' listener never reads a session.
 	adminPages := pages.AdminRoutes(pages.AdminConfig{Name: cfg.Name, Store: db, Keys: keys, Sessions: sessions,
-		InSet: adminSet.holds, Now: time.Now, Log: log.With("part", "admin pages")})
+		InSet: adminSet.holds, Ceiling: ceil, Now: time.Now, Log: log.With("part", "admin pages")})
 	handlers := []struct {
 		listener string
 		h        http.Handler

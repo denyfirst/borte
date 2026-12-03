@@ -2,7 +2,8 @@
 
 Date: 2026-12-02; amended 2026-12-03 (the sealing key, recovery codes, root's
 socket and `borte admin`; then the sign-in page, the limits on wrong codes,
-sessions and the fresh factor). Status: proposed for Phase 2.
+sessions and the fresh factor; then places, with the ceiling's copy for
+`borted`). Status: proposed for Phase 2.
 
 ## Context
 
@@ -216,6 +217,39 @@ protocol and network, so whoever sends grants must send whole port lists.
 - **The pages are framework-free** HTML, CSS and JavaScript embedded in the
   binary. Schibsted Grotesk is served by Borte itself, and nothing loads
   from elsewhere.
+
+### Places
+
+- **A place** is a name people know and where it is: one protocol, one
+  network (an address is a network of one) and its ports. `borted` keeps it
+  under a random ID. Names follow the admins' rule and are unique whatever
+  their case; two places cannot be in the same place; Borte keeps at most
+  256.
+- **"Where it is"** is typed as an address or network, a colon and the
+  ports, with `/udp` for UDP: `10.20.1.20:445`, `10.20.2.0/24:22`,
+  `[2001:db8::10]:8000-8100`, `10.20.0.53:53/udp`. The network must be
+  written as it starts, so a typing slip is caught rather than widened.
+  Ports come in any order and are kept sorted. The addresses the ceiling
+  can never hold are refused as they are typed.
+- **The ceiling on the page.** ADR 0002 has the page explain the ceiling
+  when an admin asks for a place outside it, so `borted` must know it.
+  systemd hands `borted` a copy at each start (`LoadCredential=`). The file
+  itself stays root's, readable by `borte-netd`'s group alone. The copy
+  changes nothing: `borte-netd` checks every grant against its own reading
+  of the file. Nor does it tell a compromised `borted` anything it could not
+  learn by asking for grants and reading the refusals. `borted` does not
+  start without it, so the page never draws a ceiling it does not have.
+  After changing the ceiling, root restarts `borte-netd` and `borted`.
+- **A place outside the ceiling** is refused where it is typed, with what
+  root allowed there and what is missing, and the refusal is in the audit
+  log. A place the ceiling no longer covers after root narrows it stays, and
+  its card says so; `borte-netd` already refuses its grants.
+- **Until groups exist**, adding or removing a place changes no one's reach.
+  Once a group names a place, adding the place to a group widens reach and
+  asks for a fresh factor.
+- **The way people reach a place** is "Direct" until web places arrive in
+  Phase 4, so the page does not ask: a person is asked only when a real
+  choice exists.
 
 ### Grants until Phase 3
 
