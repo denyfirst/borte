@@ -175,7 +175,7 @@ func TestMessagesNeverPrint(t *testing.T) {
 	}
 }
 
-func FuzzDecodeRequest(f *testing.F) {
+func FuzzDecodeRootRequest(f *testing.F) {
 	for _, r := range requests() {
 		b, _ := EncodeRequest(r)
 		f.Add(b)

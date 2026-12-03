@@ -24,6 +24,12 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "build for linux/$arch failed" }
         } finally { Remove-Item Env:GOOS, Env:GOARCH }
     }
+    # CI fuzzes each target by name, so a name may live in one package only.
+    $fuzz = @(Get-ChildItem -Path cmd, internal, web -Recurse -Filter '*_test.go' |
+        Select-String -Pattern '^func (Fuzz[A-Za-z0-9_]+)\(' |
+        ForEach-Object { [pscustomobject]@{ Name = $_.Matches[0].Groups[1].Value; Dir = Split-Path -Parent $_.Path } } |
+        Sort-Object Name, Dir -Unique | Group-Object Name | Where-Object Count -gt 1)
+    if ($fuzz.Count -ne 0) { throw "fuzz targets named in more than one package: $($fuzz.Name -join ', ')" }
     $cited = @(Select-String -Path docs/*.md, docs/adr/*.md -Pattern '`((Test|Fuzz)[A-Za-z0-9_]+)`' -AllMatches |
         ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
     foreach ($name in $cited) {
