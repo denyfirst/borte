@@ -14,6 +14,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/web"
 )
 
@@ -107,12 +108,28 @@ type adminRow struct {
 	RecoveryLeft   int
 }
 
-type gateView struct {
+// shell is what every signed-in page's frame shows: the menu, with how many
+// places there are, and the admin signed in, with their session's clock.
+type shell struct {
 	frame
-	Name   string
+	Name   string // the pages' name
+	Page   string // the menu's current page
 	Me     adminRow
 	Ends   int64 // the session ends then, Unix seconds
 	Left   int   // and that many minutes from now
+	Places int
+}
+
+// shellFor draws the frame of a page for a signed-in admin.
+func (a *adminPages) shellFor(r *http.Request, tx *bolt.Tx, in signedIn, page, title string) shell {
+	ends := in.Ends()
+	return shell{frame: frame{Title: title, Theme: theme(r), CSRF: in.CSRF()}, Name: a.Name, Page: page,
+		Me:   adminRow{Name: in.admin.Name, Initials: initials(in.admin.Name), Tint: tint(in.admin.ID), Device: in.admin.Device.String()},
+		Ends: ends.Unix(), Left: int((ends.Sub(a.Now()) + time.Minute - 1) / time.Minute), Places: tx.Bucket(store.Places).Stats().KeyN}
+}
+
+type gateView struct {
+	shell
 	Admins []adminRow
 }
 
@@ -124,9 +141,11 @@ func (a *adminPages) gate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var all []admins.Admin
+	var v gateView
 	if err := a.Store.View(func(tx *bolt.Tx) error {
 		var err error
 		all, err = admins.List(tx)
+		v.shell = a.shellFor(r, tx, in, "gate", "The gate")
 		return err
 	}); err != nil {
 		a.Log.Error("reading the admins", "why", err.Error())
@@ -134,9 +153,6 @@ func (a *adminPages) gate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := a.Now()
-	ends := in.Ends()
-	v := gateView{frame: frame{Title: "The gate", Theme: theme(r), CSRF: in.CSRF()}, Name: a.Name,
-		Ends: ends.Unix(), Left: int((ends.Sub(now) + time.Minute - 1) / time.Minute)}
 	for _, ad := range all {
 		row := adminRow{Name: ad.Name, Initials: initials(ad.Name), Tint: tint(ad.ID), Device: ad.Device.String(),
 			Here: ad.ID == in.admin.ID, InSet: a.InSet(ad.Device, ad.DeviceKey), Now: a.Sessions.Open(ad.ID, now),
@@ -146,9 +162,6 @@ func (a *adminPages) gate(w http.ResponseWriter, r *http.Request) {
 		}
 		if ad.Wait > now.Unix() {
 			row.Closed = time.Unix(ad.Wait, 0)
-		}
-		if row.Here {
-			v.Me = row
 		}
 		v.Admins = append(v.Admins, row)
 	}

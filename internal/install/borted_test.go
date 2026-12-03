@@ -45,6 +45,7 @@ func TestBortedRunsWithNoPrivilegeInASandbox(t *testing.T) {
 		"SystemCallArchitectures=native", "SystemCallFilter=@system-service", "SystemCallFilter=~@privileged @resources",
 		"Requires=borted-admin.socket borted-pages.socket borted-dns-udp.socket borted-dns-tcp.socket borted-root.socket",
 		"LoadCredentialEncrypted=seal:/etc/credstore.encrypted/borted.seal",
+		"LoadCredential=ceiling:/etc/borte/ceiling",
 		"Wants=borte-netd-main.socket borte-lookup.socket",
 		"WantedBy=multi-user.target",
 	} {

@@ -9,3 +9,9 @@ import "errors"
 func Load() (*Ceiling, error) {
 	return nil, errors.New("the ceiling is read on Linux only")
 }
+
+// FromCredential reads systemd's copy of the ceiling. Borte runs on Linux
+// only.
+func FromCredential(string) (*Ceiling, error) {
+	return nil, errors.New("the ceiling is read on Linux only")
+}

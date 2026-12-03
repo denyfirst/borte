@@ -17,6 +17,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
@@ -42,8 +43,11 @@ type AdminConfig struct {
 	// InSet reports whether the device at addr with that public key is in
 	// the admin-device set as borte-netd last gave it whole.
 	InSet func(addr netip.Addr, key [32]byte) bool
-	Now   func() time.Time
-	Log   *slog.Logger
+	// Ceiling is systemd's copy of the ceiling. The Places page shows it
+	// and refuses a place outside it; borte-netd checks every grant again.
+	Ceiling *ceiling.Ceiling
+	Now     func() time.Time
+	Log     *slog.Logger
 	// Origin is what a request's Origin must be. It is https:// and the
 	// name unless set, which only tests and the design server do.
 	Origin string
@@ -55,8 +59,12 @@ type adminPages struct {
 
 // AdminRoutes returns the admin page's routes: the pages' static files, the
 // sign-in page, the gate's page and the API behind them. Only the admin
-// listener serves them; the pages' listener never reads a session.
+// listener serves them; the pages' listener never reads a session. They
+// do not start without the ceiling.
 func AdminRoutes(c AdminConfig) *http.ServeMux {
+	if c.Ceiling == nil {
+		panic("the admin pages need the ceiling")
+	}
 	a := &adminPages{c}
 	a.Origin = cmp.Or(a.Origin, "https://"+a.Name)
 	mux := http.NewServeMux()
@@ -68,19 +76,23 @@ func AdminRoutes(c AdminConfig) *http.ServeMux {
 	mux.HandleFunc("POST /api/sign-in", a.signIn)
 	mux.HandleFunc("POST /api/sign-out", a.change(a.signOut))
 	mux.HandleFunc("POST /api/fresh", a.change(a.fresh))
+	mux.HandleFunc("GET /places", a.placesPage)
+	mux.HandleFunc("POST /api/places", a.change(a.addPlace))
+	mux.HandleFunc("POST /api/places/remove", a.change(a.removePlace))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		plain(w, http.StatusNotFound, "There is no page here.")
 	})
 	return mux
 }
 
-// reply is every answer of the API: a sentence to show, where to go next,
-// and when sign-in opens again.
+// reply is every answer of the API: a sentence to show and the field it is
+// about, where to go next, and when sign-in opens again.
 type reply struct {
 	Say        string `json:"say,omitempty"`
 	Next       string `json:"next,omitempty"`
 	Until      int64  `json:"until,omitempty"`
 	FreshUntil int64  `json:"fresh_until,omitempty"`
+	Field      string `json:"field,omitempty"` // the form's field Say is about
 }
 
 func answer(w http.ResponseWriter, status int, r reply) {

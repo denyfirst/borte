@@ -3,32 +3,7 @@
 <head>{{template "head" .}}</head>
 <body>
   <div class="shell">
-    <nav class="rail" aria-label="Borte">
-      <div class="rail-head">
-        <a class="wordmark" href="/">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
-        <p class="rail-gate">{{.Name}}</p>
-      </div>
-      <ul class="nav">
-        <li><a href="/" data-tip="The gate" aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg>The gate</a></li>
-      </ul>
-      <div class="rail-foot">
-        <div class="me">
-          <span class="face small" data-tint="{{.Me.Tint}}">{{.Me.Initials}}</span>
-          <div><p class="me-name">{{.Me.Name}}</p><p class="me-where">Admin, at {{.Me.Device}} · <span data-ends="{{.Ends}}">{{.Left}} min left</span></p></div>
-        </div>
-        <div class="rail-row">
-          <div class="segmented" role="group" aria-label="Theme">
-            <button type="button" data-set-theme="system">Auto</button><button type="button" data-set-theme="light">Light</button><button type="button" data-set-theme="dark">Dark</button>
-          </div>
-          <button class="icon-btn" type="button" data-sign-out aria-label="Sign out" title="Sign out"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-signout"/></svg></button>
-        </div>
-        <p class="credit">by <b>denyfirst<span class="wordmark-stop">.</span></b> · keeps nothing</p>
-      </div>
-    </nav>
-    <header class="topbar">
-      <a class="wordmark" href="/">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
-      <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-menu"/></svg></button>
-    </header>
+{{template "rail" .}}
     <main class="page">
       <div class="page-inner">
         <div class="page-head">

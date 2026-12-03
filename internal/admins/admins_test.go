@@ -87,7 +87,7 @@ func TestAnAdminIsAddedOnlyWithTheCodeTheirAppShows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !validID([]byte(a.ID)) || a.Name != n.Name || a.Device != n.Device || a.DeviceKey != n.DeviceKey || a.Added != now.Unix() || a.RecoveryLeft != factor.RecoveryCodes {
+	if !store.ValidID([]byte(a.ID)) || a.Name != n.Name || a.Device != n.Device || a.DeviceKey != n.DeviceKey || a.Added != now.Unix() || a.RecoveryLeft != factor.RecoveryCodes {
 		t.Fatalf("the admin: %+v", a)
 	}
 	if len(codes) != factor.RecoveryCodes {

@@ -29,6 +29,7 @@ import (
 
 	"golang.org/x/net/dns/dnsmessage"
 
+	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/logsafe"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/pages"
@@ -239,14 +240,20 @@ func unixSocket(t *testing.T, network string) (*os.File, string) {
 	return f, path
 }
 
+// testCeiling is the ceiling borted's tests run under.
+const testCeiling = "borte-ceiling v1\nallow 10.20.0.0/16 tcp 22,443,445\nallow 10.20.0.0/16 udp 53\n"
+
 // sealDir is the directory systemd passes borted's credentials in: the
-// sealing key, root's and readable by borted alone.
+// sealing key and a copy of the ceiling, each readable by borted alone.
 func sealDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	key := make([]byte, seal.KeySize)
 	_, _ = rand.Read(key)
 	if err := os.WriteFile(filepath.Join(dir, seal.Credential), key, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ceiling.Credential), []byte(testCeiling), 0o400); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -684,6 +691,54 @@ func TestBortedNeedsItsSealingKey(t *testing.T) {
 		select {
 		case err := <-b.done:
 			if err == nil || !strings.Contains(b.log(), "sealing key") {
+				t.Errorf("%s: %v\n%s", label, err, b.log())
+			}
+		case <-time.After(15 * time.Second):
+			t.Errorf("%s: borted kept running", label)
+			_ = b.cmd.Process.Kill()
+		}
+	}
+}
+
+// borted does not start without systemd's copy of the ceiling, or with one
+// another user can read, one that is not a regular file, or one that does
+// not parse.
+func TestBortedNeedsItsCeiling(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("borted refuses root first")
+	}
+	creds := func(write func(dir string) error) string {
+		dir := sealDir(t)
+		if err := os.Remove(filepath.Join(dir, ceiling.Credential)); err != nil {
+			t.Fatal(err)
+		}
+		if err := write(dir); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	at := func(dir string) string { return filepath.Join(dir, ceiling.Credential) }
+	for label, dir := range map[string]string{
+		"no ceiling": creds(func(string) error { return nil }),
+		"a ceiling others can read": creds(func(dir string) error {
+			return os.WriteFile(at(dir), []byte(testCeiling), 0o404)
+		}),
+		"a ceiling that does not parse": creds(func(dir string) error {
+			return os.WriteFile(at(dir), []byte("borte-ceiling v1\nallow 127.0.0.0/8 tcp 22\n"), 0o400)
+		}),
+		"a link to a ceiling beside it": creds(func(dir string) error {
+			if err := os.WriteFile(filepath.Join(dir, "other"), []byte(testCeiling), 0o400); err != nil {
+				return err
+			}
+			return os.Symlink("other", at(dir))
+		}),
+		"a directory named ceiling": creds(func(dir string) error { return os.Mkdir(at(dir), 0o700) }),
+	} {
+		s := allSockets(t)
+		b := startBorted(t, storetest.Dir(t), s.files(), socketNames, s.rootPath, s.port, s.dnsPort, "CREDENTIALS_DIRECTORY="+dir)
+		select {
+		case err := <-b.done:
+			if err == nil || !strings.Contains(b.log(), "the ceiling systemd passed") {
 				t.Errorf("%s: %v\n%s", label, err, b.log())
 			}
 		case <-time.After(15 * time.Second):

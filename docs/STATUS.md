@@ -220,7 +220,64 @@ pull request or more:
      asking for one in the confirm dialog.
 6. **The pages:** People and groups, Places, Devices (QR once, by public
    key, lost device, until), "Who can reach what", "Everyone out", and the
-   adoption of devices root enrolled.
+   adoption of devices root enrolled. In four parts: places; people,
+   groups, the devices root enrolled and the grants they make; devices; then
+   "Who can reach what" and "Everyone out".
+   - *Done 3 December 2026:* places.
+     - `internal/places` keeps each place: a name people know, and where it
+       is, typed as `10.20.1.20:445`, `10.20.2.0/24:22` or
+       `10.20.0.53:53/udp`. A network must be written as it starts; the
+       addresses the ceiling can never hold are refused as they are typed.
+     - systemd hands `borted` a copy of the ceiling at each start, and
+       `borted` does not start without one. The Places page shows it, and
+       refuses a place outside it under the field, with what root allowed
+       there and what is missing. `borte-netd` still checks every grant
+       against its own reading of the file.
+     - Names follow one rule for admins and places (`internal/names`);
+       objects are named by 128 random bits (`store.NewID`).
+     - The menu now has Places and the gate, with the place count. A place
+       is removed after a dialog asks.
+     - In a browser, at 375, 800, 980, 1150 and 1360 pixels, in light and
+       dark: adding, a refusal outside the ceiling, the dialog and removing
+       all worked, nothing was cut off, and the policy logged no violation.
+       At 1150 pixels the approved two columns cut an address short, so
+       place cards now take one or two columns by the room they have, and a
+       long address or ceiling rule wraps.
+     - On the test VM, reinstalled from this code, through the tunnel from
+       the lab admin's device:
+       - without a session, the Places page sent to sign-in;
+       - signed in, it showed the lab ceiling's two rules and no place;
+       - three places inside the ceiling were added, and they stayed across
+         a restart of `borted`;
+       - a place outside the ceiling was refused (403) with what root
+         allowed there;
+       - these were refused under their field: a name taken in another
+         case and a place already there (409), and a network not written
+         as it starts, loopback and a name that looks like a key (400);
+       - a body with another key or a key twice, no CSRF token, another
+         origin and no session were each refused;
+       - a name with markup was shown as text;
+       - a removed place answered 404 the second time;
+       - the audit log gained a record for each place added, refused or
+         removed, and none for input that named no place;
+       - `borted` refused to start without its copy of the ceiling, and
+         named the unit line that hands it over;
+       - no sign-in key, cookie or CSRF token reached the journal;
+       - `systemd-analyze security` still rates `borted` 0.2, "SAFE";
+       - the tests of `borted`, the ceiling, places, the pages, the store,
+         the admins and the install passed as `nobody`, and a minute of
+         fuzzing the place parser found nothing in 8.2 million inputs.
+     - Of 64 deliberate breaks of the new code, tests caught 62. The two
+       left back each other on purpose: the copy's name is checked before
+       it is opened, and the opened file after; removing both is caught.
+       An earlier run missed five:
+       - tests were added for four: a record under a key Borte never
+         writes, a lookup by such a key, a removal without the change
+         checks, and a ceiling rule drawn twice;
+       - the fifth was a check for the unspecified address that the
+         ceiling's own list already makes, so it was removed.
+   - *Next:* people and groups, the devices root enrolled, and the grants
+     they make, each widening of reach asking for a fresh code.
 7. **The audit page,** with the chain checked.
 8. **`borte-certd`:** Let's Encrypt by DNS-01 with the narrowest token, the
    CNAME route, and renewal by ACME Renewal Information. This needs a test

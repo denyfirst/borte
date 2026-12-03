@@ -1,0 +1,76 @@
+{{define "places"}}<!doctype html>
+<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}>
+<head>{{template "head" .}}</head>
+<body>
+  <div class="shell">
+{{template "rail" .}}
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <div>
+            <h1>Places</h1>
+            <p class="lede">The services behind the door, each with a name people know. A place can only be where the ceiling allows.</p>
+          </div>
+        </div>
+        <section class="card ceiling" aria-label="The ceiling">
+          <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>
+          <div>
+            <h2>The ceiling, set by root at install</h2>
+            <p class="muted">No place, group or admin can go past it. Only root can change it, on the server itself.</p>
+            <div class="ceiling-rules">
+{{- range .Ceiling}}<span class="rule">{{.}}</span>{{else}}<span class="muted">Root allowed nothing, so no place can be added yet.</span>{{end -}}
+            </div>
+          </div>
+        </section>
+        <div class="places-layout section">
+          <div class="place-cards">
+{{- range .List}}
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span><div class="cell-text"><h3>{{.Name}}</h3><span class="cell-sub">{{.Kind}}</span></div></div>
+              <div class="how"><span class="how-mode">Direct</span><span class="how-where">{{.Where}}</span></div>
+{{- with .Outside}}
+              <p class="check bad"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span>{{.}}</span></p>
+{{- end}}
+              <div class="place-card-foot"><span class="faint">No group opens it yet</span><button class="icon-btn" type="button" data-remove="{{.ID}}" data-name="{{.Name}}" aria-label="Remove {{.Name}}" title="Remove"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-close"/></svg></button></div>
+            </article>
+{{- else}}
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>No places yet. Add the first one: a name people know, and where it is.</span></p>
+{{- end}}
+          </div>
+          <form class="card form" id="add" aria-labelledby="add-title" data-add-place novalidate>
+            <h2 id="add-title">Add a place</h2>
+            <div class="field">
+              <label for="p-name">Name people will see</label>
+              <input class="input" id="p-name" name="name" maxlength="64" autocomplete="off" placeholder="File server" aria-describedby="p-name-say">
+              <p class="check bad" id="p-name-say" data-say-for="name" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+            </div>
+            <div class="field">
+              <label for="p-where">Where it is</label>
+              <input class="input mono" id="p-where" name="where" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="10.20.1.20:445" aria-describedby="p-where-hint p-where-say">
+              <p class="faint" id="p-where-hint">An address or a network, a colon, and its ports. Add <span class="mono">/udp</span> for UDP.</p>
+              <p class="check bad" id="p-where-say" data-say-for="where" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+            </div>
+            <p class="check bad" data-say-for="" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+            <button class="btn wide" type="submit"{{if .Full}} disabled{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg>Add place</button>
+          </form>
+        </div>
+      </div>
+    </main>
+  </div>
+  <div class="scrim" data-dialog="remove-place" hidden>
+    <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-text">
+      <div class="dialog-body">
+        <span class="dialog-mark bad"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg></span>
+        <h2 id="remove-title">Remove <span data-name></span>?</h2>
+        <p class="dialog-text" id="remove-text">People stop reaching it through Borte. Nothing changes on the machine itself, and you can add it again.</p>
+        <p class="check bad" data-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        <div class="dialog-foot">
+          <button class="btn secondary" type="button" data-cancel>Keep it</button>
+          <button class="btn danger" type="button" data-confirm>Remove place</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
+{{end}}

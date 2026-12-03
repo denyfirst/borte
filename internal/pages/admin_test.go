@@ -19,6 +19,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/session"
@@ -33,6 +34,9 @@ var (
 	t0      = time.Unix(1_800_000_015, 0)
 )
 
+// labCeiling is the ceiling the lab's pages run under.
+const labCeiling = "borte-ceiling v1\nallow 10.20.0.0/16 tcp 22,80,443,445,631\nallow 10.20.0.0/16 udp 53\n"
+
 // lab is the admin pages over a real store, with a clock and an
 // admin-device set the test moves.
 type lab struct {
@@ -46,6 +50,7 @@ type lab struct {
 	seeds    map[string]factor.Seed
 	ids      map[string]string
 	codes    map[string]factor.Codes
+	ceiling  *ceiling.Ceiling
 }
 
 func newLab(t *testing.T) *lab {
@@ -61,13 +66,22 @@ func newLab(t *testing.T) *lab {
 	}
 	l := &lab{t: t, db: db, keys: keys, sessions: &session.Store{}, now: t0, inSet: map[netip.Addr][32]byte{},
 		seeds: map[string]factor.Seed{}, ids: map[string]string{}, codes: map[string]factor.Codes{}}
-	l.h = Guard(name, AdminRoutes(AdminConfig{Name: name, Store: db, Keys: keys, Sessions: l.sessions,
-		InSet: func(a netip.Addr, k [32]byte) bool { got, ok := l.inSet[a]; return ok && got == k },
-		Now:   func() time.Time { return l.now }, Log: slog.New(slog.DiscardHandler)}))
+	l.ceiling, err = ceiling.Parse([]byte(labCeiling))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.serve()
 	l.add("Leyla Aliyeva", leylaAt, 1)
 	l.add("Kamal", kamalAt, 2)
 	l.now = t0.Add(factor.Step * time.Second)
 	return l
+}
+
+// serve builds the admin pages over the lab's store, under its ceiling.
+func (l *lab) serve() {
+	l.h = Guard(name, AdminRoutes(AdminConfig{Name: name, Store: l.db, Keys: l.keys, Sessions: l.sessions,
+		InSet:   func(a netip.Addr, k [32]byte) bool { got, ok := l.inSet[a]; return ok && got == k },
+		Ceiling: l.ceiling, Now: func() time.Time { return l.now }, Log: slog.New(slog.DiscardHandler)}))
 }
 
 func (l *lab) add(who string, at netip.Addr, n byte) {
