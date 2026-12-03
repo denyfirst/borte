@@ -1,0 +1,430 @@
+package grants
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/people"
+	"github.com/denyfirst/borte/internal/places"
+	"github.com/denyfirst/borte/internal/store"
+	"github.com/denyfirst/borte/internal/store/storetest"
+)
+
+var now = time.Unix(1_800_000_000, 0)
+
+const labCeiling = "borte-ceiling v1\nallow 10.20.0.0/16 tcp 22,80,443,445\nallow 10.20.0.0/16 udp 53\n"
+
+// netd stands in for borte-netd's client: it records each request and
+// answers as answer says, OK by default.
+type netd struct {
+	mu     sync.Mutex
+	asked  []netwire.Request
+	answer func(netwire.Request) (netwire.Status, error)
+}
+
+func (n *netd) Ask(_ context.Context, req netwire.Request) (netwire.Reply, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.answer != nil {
+		status, err := n.answer(req)
+		if err != nil {
+			return netwire.Reply{}, err
+		}
+		n.asked = append(n.asked, req)
+		return netwire.Reply{Status: status}, nil
+	}
+	n.asked = append(n.asked, req)
+	return netwire.Reply{Status: netwire.OK}, nil
+}
+
+// took says the requests asked since the last call, one per line, and
+// forgets them.
+func (n *netd) took() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	out := make([]string, 0, len(n.asked))
+	for _, r := range n.asked {
+		w := places.Where{Proto: r.Proto, Network: r.Network, Ports: r.Ports}
+		switch r.Verb {
+		case netwire.Grant:
+			out = append(out, fmt.Sprintf("grant %s %s until %d", r.Addr, w.Typed(), r.Until))
+		case netwire.RevokeGrant:
+			out = append(out, fmt.Sprintf("revoke %s %s", r.Addr, strings.TrimSuffix(w.Typed(), ":")))
+		default:
+			out = append(out, fmt.Sprintf("verb %d", r.Verb))
+		}
+	}
+	n.asked = nil
+	return strings.Join(out, "\n")
+}
+
+type lab struct {
+	t      *testing.T
+	s      *store.Store
+	netd   *netd
+	sync   *Syncer
+	log    *bytes.Buffer
+	places map[string]string
+	rauf   people.Person
+	group  people.Group
+}
+
+func newLab(t *testing.T) *lab {
+	t.Helper()
+	s, err := store.Open(storetest.Dir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	c, err := ceiling.Parse([]byte(labCeiling))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	l := &lab{t: t, s: s, netd: &netd{}, log: &log, places: map[string]string{}}
+	l.sync = &Syncer{Store: s, Ceiling: c, Netd: l.netd, Now: func() time.Time { return now }, Log: slog.New(slog.NewTextHandler(&log, nil))}
+	l.update(func(tx *bolt.Tx) error {
+		for name, typed := range map[string]string{"Git": "10.20.1.0/24:22", "Web": "10.20.1.0/24:443", "Files": "10.20.2.5:445", "DNS": "10.20.0.53:53/udp"} {
+			w, err := places.ParseWhere(typed)
+			if err != nil {
+				return err
+			}
+			p, err := places.Add(tx, c, name, w, now)
+			if err != nil {
+				return err
+			}
+			l.places[name] = p.ID
+		}
+		if l.group, err = people.AddGroup(tx, people.Opening{Name: "Engineering", Places: []string{l.places["Git"], l.places["Files"]}}, now); err != nil {
+			return err
+		}
+		l.rauf, err = people.Add(tx, people.Details{Name: "Rauf", Groups: []string{l.group.ID}}, now)
+		return err
+	})
+	return l
+}
+
+func (l *lab) update(f func(tx *bolt.Tx) error) {
+	l.t.Helper()
+	if err := l.s.Update(f); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+// peer is a device borte-netd holds: key byte k at 10.77.0.k.
+func peer(k byte) netwire.PeerInfo {
+	var key [32]byte
+	key[0], key[31] = k, 1
+	return netwire.PeerInfo{Key: key, Addr: netip.AddrFrom4([4]byte{10, 77, 0, k})}
+}
+
+func (l *lab) devices() []people.Device {
+	l.t.Helper()
+	var out []people.Device
+	if err := l.s.View(func(tx *bolt.Tx) error { var err error; out, err = people.Devices(tx); return err }); err != nil {
+		l.t.Fatal(err)
+	}
+	return out
+}
+
+func (l *lab) records() []audit.Record {
+	l.t.Helper()
+	var out []audit.Record
+	if err := l.s.View(func(tx *bolt.Tx) error { var err error; out, err = audit.Newest(tx, 0, 100); return err }); err != nil {
+		l.t.Fatal(err)
+	}
+	return out
+}
+
+// give adopts the peers, if any, and assigns the first device to Rauf.
+func (l *lab) give(peers ...netwire.PeerInfo) people.Device {
+	l.t.Helper()
+	if len(peers) > 0 {
+		if err := l.sync.Adopt(peers); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+	var d people.Device
+	l.update(func(tx *bolt.Tx) error {
+		var err error
+		_, d, err = people.Assign(tx, l.devices()[0].ID, l.rauf.ID, "Laptop")
+		return err
+	})
+	return d
+}
+
+func (l *lab) syncs(want int) {
+	l.t.Helper()
+	waiting, err := l.sync.Sync(context.Background())
+	if err != nil || waiting != want {
+		l.t.Fatalf("waiting %d, want %d: %v", waiting, want, err)
+	}
+}
+
+func TestAdoptRecordsEachDeviceFoundOrGone(t *testing.T) {
+	l := newLab(t)
+	if err := l.sync.Adopt([]netwire.PeerInfo{peer(2), peer(1)}); err != nil {
+		t.Fatal(err)
+	}
+	rs := l.records()
+	if len(rs) != 2 {
+		t.Fatalf("%d records", len(rs))
+	}
+	for i, addr := range []string{"10.77.0.2", "10.77.0.1"} {
+		r := rs[i]
+		if r.Actor != "Borte" || r.Action != "device-found" || r.Outcome != audit.Done || r.Time != now.Unix() || r.Device.IsValid() ||
+			r.Say != "Borte found the device "+addr+" in borte-netd. It reaches nothing until an admin gives it a person." {
+			t.Fatalf("%+v", r)
+		}
+	}
+	// The same devices again write nothing at all.
+	if err := l.sync.Adopt([]netwire.PeerInfo{peer(1), peer(2)}); err != nil || len(l.records()) != 2 {
+		t.Fatalf("%d records: %v", len(l.records()), err)
+	}
+	l.update(func(tx *bolt.Tx) error {
+		_, _, err := people.Assign(tx, l.devices()[0].ID, l.rauf.ID, "Laptop")
+		return err
+	})
+	// Root revoked both: each one gone is said, by name where it has one.
+	if err := l.sync.Adopt(nil); err != nil {
+		t.Fatal(err)
+	}
+	rs = l.records()
+	if len(rs) != 4 || rs[0].Action != "device-gone" || rs[1].Action != "device-gone" || len(l.devices()) != 0 {
+		t.Fatalf("%+v", rs)
+	}
+	says := rs[1].Say + "\n" + rs[0].Say
+	if says != "The device Laptop (10.77.0.1, Rauf's) is no longer in borte-netd: root revoked it, or its enrolment ended.\n"+
+		"The device 10.77.0.2, not yet assigned, is no longer in borte-netd: root revoked it, or its enrolment ended." {
+		t.Fatal(says)
+	}
+	if c := l.s.View(func(tx *bolt.Tx) error {
+		if c := audit.Verify(tx); !c.Whole {
+			return errors.New(c.Why)
+		}
+		return nil
+	}); c != nil {
+		t.Fatal(c)
+	}
+}
+
+func TestAdoptRefusesAReadBorteNetdCannotHaveGiven(t *testing.T) {
+	l := newLab(t)
+	twice := peer(2)
+	twice.Key = peer(1).Key
+	if err := l.sync.Adopt([]netwire.PeerInfo{peer(1), twice}); !errors.Is(err, people.ErrInput) {
+		t.Fatal(err)
+	}
+	if len(l.devices()) != 0 || len(l.records()) != 0 {
+		t.Fatal("a refused read wrote something")
+	}
+}
+
+func TestAdoptPastMaxDevicesKeepsWhatFitsAndSaysSo(t *testing.T) {
+	l := newLab(t)
+	peers := make([]netwire.PeerInfo, 0, people.MaxDevices+1)
+	for i := range people.MaxDevices + 1 {
+		var key [32]byte
+		key[0], key[1], key[31] = byte(i>>8), byte(i), 1
+		peers = append(peers, netwire.PeerInfo{Key: key, Addr: netip.AddrFrom4([4]byte{10, 77, byte(i >> 8), byte(i)})})
+	}
+	if err := l.sync.Adopt(peers); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.devices()) != people.MaxDevices || !strings.Contains(l.log.String(), "borte-netd holds more devices than Borte keeps") {
+		t.Fatalf("%d kept; log %q", len(l.devices()), l.log.String())
+	}
+}
+
+func TestSyncSendsEachDeviceItsGrantsAndTakesBackTheRest(t *testing.T) {
+	l := newLab(t)
+	// Not yet assigned: nothing to send.
+	if err := l.sync.Adopt([]netwire.PeerInfo{peer(1), peer(2)}); err != nil {
+		t.Fatal(err)
+	}
+	l.syncs(0)
+	if got := l.netd.took(); got != "" {
+		t.Fatal(got)
+	}
+	d := l.give()
+	l.syncs(0)
+	if got := l.netd.took(); got != "grant 10.77.0.1 10.20.1.0/24:22 until 0\ngrant 10.77.0.1 10.20.2.5:445 until 0" {
+		t.Fatal(got)
+	}
+	// What borte-netd took is kept, so the next sync sends nothing.
+	l.syncs(0)
+	if got := l.netd.took(); got != "" {
+		t.Fatal(got)
+	}
+	// The group opens Web instead of Files, and Rauf's access gets an end:
+	// Files is taken back first, then the network both Git and Web are on
+	// is sent whole, with the end.
+	end := now.Unix() + 3600
+	l.update(func(tx *bolt.Tx) error {
+		if _, _, _, err := people.ChangeGroup(tx, l.group.ID, people.Opening{Name: "Engineering", Places: []string{l.places["Git"], l.places["Web"]}, People: []string{l.rauf.ID}}); err != nil {
+			return err
+		}
+		_, _, err := people.Change(tx, l.rauf.ID, people.Details{Name: "Rauf", Groups: []string{l.group.ID}, Until: end}, now)
+		return err
+	})
+	var waiting int
+	if err := l.s.View(func(tx *bolt.Tx) error { var err error; waiting, err = Waiting(tx, l.sync.Ceiling, now); return err }); err != nil || waiting != 1 {
+		t.Fatalf("%d waiting: %v", waiting, err)
+	}
+	l.syncs(0)
+	if got := l.netd.took(); got != fmt.Sprintf("revoke 10.77.0.1 10.20.2.5\ngrant 10.77.0.1 10.20.1.0/24:22,443 until %d", end) {
+		t.Fatal(got)
+	}
+	// Removing Rauf takes back all his device reached.
+	l.update(func(tx *bolt.Tx) error { _, err := people.Remove(tx, l.rauf.ID); return err })
+	l.syncs(0)
+	if got := l.netd.took(); got != "revoke 10.77.0.1 10.20.1.0/24" {
+		t.Fatal(got)
+	}
+	var sent map[string][]people.Grant
+	_ = l.s.View(func(tx *bolt.Tx) error { var err error; sent, err = people.Sent(tx); return err })
+	if g, ok := sent[d.ID]; !ok || len(g) != 0 {
+		t.Fatalf("%v", sent)
+	}
+}
+
+func TestSyncTriesAgainWhatBorteNetdRefused(t *testing.T) {
+	l := newLab(t)
+	l.give(peer(1))
+	// borte-netd refuses Files, as it would once root narrowed the ceiling
+	// without restarting borted.
+	l.netd.answer = func(r netwire.Request) (netwire.Status, error) {
+		if r.Network.Addr() == netip.MustParseAddr("10.20.2.5") {
+			return netwire.Refused, nil
+		}
+		return netwire.OK, nil
+	}
+	l.syncs(1)
+	if got := l.netd.took(); got != "grant 10.77.0.1 10.20.1.0/24:22 until 0\ngrant 10.77.0.1 10.20.2.5:445 until 0" {
+		t.Fatal(got)
+	}
+	if !strings.Contains(l.log.String(), "borte-netd did not take a grant") {
+		t.Fatal(l.log.String())
+	}
+	// Only what it refused is sent again.
+	l.netd.answer = nil
+	l.syncs(0)
+	if got := l.netd.took(); got != "grant 10.77.0.1 10.20.2.5:445 until 0" {
+		t.Fatal(got)
+	}
+}
+
+func TestSyncCountsAGrantBorteNetdNoLongerHoldsAsTakenBack(t *testing.T) {
+	l := newLab(t)
+	l.give(peer(1))
+	l.syncs(0)
+	l.netd.took()
+	l.update(func(tx *bolt.Tx) error {
+		_, _, _, err := people.ChangeGroup(tx, l.group.ID, people.Opening{Name: "Engineering", Places: []string{l.places["Git"]}, People: []string{l.rauf.ID}})
+		return err
+	})
+	// borte-netd swept it already: NotFound is as good as taken back.
+	l.netd.answer = func(r netwire.Request) (netwire.Status, error) { return netwire.NotFound, nil }
+	l.syncs(0)
+	if got := l.netd.took(); got != "revoke 10.77.0.1 10.20.2.5" {
+		t.Fatal(got)
+	}
+	l.syncs(0)
+	if got := l.netd.took(); got != "" {
+		t.Fatal(got)
+	}
+	// A refused take-back waits, and is asked again.
+	l.update(func(tx *bolt.Tx) error {
+		_, _, err := people.Change(tx, l.rauf.ID, people.Details{Name: "Rauf"}, now)
+		return err
+	})
+	l.netd.answer = func(r netwire.Request) (netwire.Status, error) { return netwire.Refused, nil }
+	l.syncs(1)
+	l.netd.answer = nil
+	l.syncs(0)
+	if got := l.netd.took(); got != "revoke 10.77.0.1 10.20.1.0/24\nrevoke 10.77.0.1 10.20.1.0/24" {
+		t.Fatal(got)
+	}
+	if !strings.Contains(l.log.String(), "borte-netd did not take a grant back") {
+		t.Fatal(l.log.String())
+	}
+}
+
+func TestSyncStopsWhereBorteNetdStopsAnswering(t *testing.T) {
+	l := newLab(t)
+	l.give(peer(1), peer(2))
+	l.update(func(tx *bolt.Tx) error {
+		_, _, err := people.Assign(tx, l.devices()[1].ID, l.rauf.ID, "Phone")
+		return err
+	})
+	// borte-netd answers the first grant, then goes away.
+	asked := 0
+	gone := errors.New("borte-netd did not answer")
+	l.netd.answer = func(netwire.Request) (netwire.Status, error) {
+		asked++
+		if asked > 1 {
+			return 0, gone
+		}
+		return netwire.OK, nil
+	}
+	waiting, err := l.sync.Sync(context.Background())
+	if !errors.Is(err, gone) || waiting != 2 {
+		t.Fatalf("%d waiting: %v", waiting, err)
+	}
+	// What it took before it stopped is kept; the rest is sent once it is
+	// back, and nothing twice.
+	if got := l.netd.took(); got != "grant 10.77.0.1 10.20.1.0/24:22 until 0" {
+		t.Fatal(got)
+	}
+	l.netd.answer = nil
+	l.syncs(0)
+	if got := l.netd.took(); got != "grant 10.77.0.1 10.20.2.5:445 until 0\ngrant 10.77.0.2 10.20.1.0/24:22 until 0\ngrant 10.77.0.2 10.20.2.5:445 until 0" {
+		t.Fatal(got)
+	}
+}
+
+func TestSyncsAtOnceSendEachGrantOnce(t *testing.T) {
+	l := newLab(t)
+	l.give(peer(1))
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := l.sync.Sync(context.Background()); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := l.netd.took(); got != "grant 10.77.0.1 10.20.1.0/24:22 until 0\ngrant 10.77.0.1 10.20.2.5:445 until 0" {
+		t.Fatal(got)
+	}
+}
+
+func TestSyncSendsNothingWhenTheStoreIsDamaged(t *testing.T) {
+	l := newLab(t)
+	l.give(peer(1))
+	l.update(func(tx *bolt.Tx) error {
+		return tx.Bucket(store.Grants).Put([]byte(strings.Repeat("c", 32)), []byte(`{"grants":[]}`))
+	})
+	if _, err := l.sync.Sync(context.Background()); !errors.Is(err, people.ErrSentRecord) {
+		t.Fatal(err)
+	}
+	if got := l.netd.took(); got != "" {
+		t.Fatal(got)
+	}
+}

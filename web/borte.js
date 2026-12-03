@@ -146,14 +146,15 @@
 
   // A dialog opens from a button and closes with its Cancel, Escape or a
   // click beside it. While it is open, Tab stays inside it; once closed,
-  // focus goes back to the button that opened it.
-  const dialogOf = (scrim) => {
+  // focus goes back to the button that opened it, and closed() is told.
+  const dialogOf = (scrim, closed) => {
     let back = null;
     const focusable = () => [...scrim.querySelectorAll("button, input, select, textarea, a[href]")]
       .filter((el) => !el.disabled && !el.closest("[hidden]"));
     const close = () => {
       scrim.hidden = true;
       back?.focus();
+      closed?.();
     };
     const open = (from, first) => {
       back = from;
@@ -252,6 +253,154 @@
   };
   const ticked = (form, name) => [...form.querySelectorAll(`input[name="${name}"]:checked`)];
 
+  // Six boxes that take a typed, pasted or filled-in code, a digit in each,
+  // and call whole() once the sixth digit is in.
+  const codeBoxes = (boxes, whole) => {
+    const digits = () => boxes.map((b) => b.value).join("");
+    boxes.forEach((box, i) => {
+      box.addEventListener("focus", () => box.select());
+      box.addEventListener("input", () => {
+        const typed = box.value.replace(/[^0-9]/g, "");
+        box.value = "";
+        let at = i;
+        for (const d of typed) {
+          if (at >= boxes.length) break;
+          boxes[at].value = d;
+          at += 1;
+        }
+        boxes[Math.min(at, boxes.length - 1)].focus();
+        if (/^[0-9]{6}$/.test(digits())) whole();
+      });
+      box.addEventListener("keydown", (e) => {
+        if (e.key === "Backspace" && box.value === "" && i > 0) {
+          e.preventDefault();
+          boxes[i - 1].value = "";
+          boxes[i - 1].focus();
+        } else if (e.key === "ArrowLeft" && i > 0) {
+          e.preventDefault();
+          boxes[i - 1].focus();
+        } else if (e.key === "ArrowRight" && i < boxes.length - 1) {
+          e.preventDefault();
+          boxes[i + 1].focus();
+        }
+      });
+    });
+    const empty = () => {
+      for (const b of boxes) b.value = "";
+    };
+    const enable = (on) => {
+      for (const b of boxes) b.disabled = !on;
+    };
+    return { digits, empty, enable };
+  };
+
+  // A change that widens what a device reaches needs a code typed within
+  // the last ten minutes. Borte answers 403 with "fresh" until there is
+  // one; the confirm dialog takes it, and the change is sent once more.
+  const page = document.querySelector("[data-fresh-until]");
+  const isFresh = () => Boolean(page) && Date.now() / 1000 < Number(page.dataset.freshUntil || 0);
+  let confirmFresh = async () => false;
+  const freshScrim = document.querySelector('[data-dialog="fresh"]');
+  if (freshScrim) {
+    let done = null;
+    const finish = (ok) => {
+      const d = done;
+      done = null;
+      d?.(ok);
+    };
+    const dialog = dialogOf(freshScrim, () => finish(false));
+    const f = freshScrim.querySelector("form");
+    const text = freshScrim.querySelector("[data-text]");
+    const said = freshScrim.querySelector("[data-say]");
+    const go = f.querySelector("button[type=submit]");
+    const boxes = [...f.querySelectorAll(".code input")];
+    const code = codeBoxes(boxes, () => f.requestSubmit());
+    let busy = false;
+    const tell = (say) => {
+      said.querySelector("span").textContent = say;
+      said.hidden = !say;
+    };
+    confirmFresh = (say, from) => new Promise((resolve) => {
+      done = resolve;
+      text.textContent = say;
+      tell("");
+      code.empty();
+      dialog.open(from, boxes.find((b) => !b.disabled));
+    });
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (busy || go.disabled) return;
+      const typed = code.digits();
+      if (!/^[0-9]{6}$/.test(typed)) {
+        tell("Type the six digits your app shows now.");
+        boxes[Math.min(typed.length, 5)].focus();
+        return;
+      }
+      busy = true;
+      go.disabled = true;
+      tell("");
+      const r = await ask("/api/fresh", { code: typed });
+      busy = false;
+      go.disabled = false;
+      if (r.status === 200) {
+        if (page && r.fresh_until) page.dataset.freshUntil = String(r.fresh_until);
+        finish(true);
+        dialog.close();
+        return;
+      }
+      if (moveOn(r)) return;
+      code.empty();
+      tell(r.say || "Borte did not take that code.");
+      if (r.until) {
+        // Closed until a time: the boxes wait, then open on their own.
+        code.enable(false);
+        go.disabled = true;
+        setTimeout(() => {
+          code.enable(true);
+          go.disabled = false;
+          tell("");
+          if (!freshScrim.hidden) boxes[0].focus();
+        }, Math.max(r.until * 1000 - Date.now(), 0) + 1000);
+        return;
+      }
+      boxes[0].focus();
+    });
+  }
+  // One change to the API, sent once more after a fresh code when Borte
+  // asks for one. Cancelling the code answers { cancelled: true }.
+  const change = async (path, body, from) => {
+    const r = await ask(path, body);
+    if (r.status !== 403 || !r.fresh) return r;
+    if (!(await confirmFresh(r.say, from))) return { status: 0, cancelled: true };
+    return ask(path, body);
+  };
+
+  // What each person reaches, by place, as the page drew it, so a dialog
+  // can say beforehand that a change will ask for a code. Borte decides,
+  // device by device, as ADR 0007 says: this is only the hint.
+  const words = (s) => (s || "").split(" ").filter(Boolean);
+  const groupPlaces = new Map([...document.querySelectorAll("[data-group]")].map((g) => [g.dataset.group, words(g.dataset.places)]));
+  const persons = new Map([...document.querySelectorAll("[data-person]")].map((p) => [p.dataset.person, {
+    name: p.dataset.name, groups: words(p.dataset.groups), devices: Number(p.dataset.devices || 0), until: Number(p.dataset.until || 0),
+  }]));
+  const live = (until) => !until || until > Date.now() / 1000;
+  const reachOf = (groups, places = groupPlaces) => new Set(groups.flatMap((g) => places.get(g) || []));
+  // A person who holds a device widens when they reach a place they did
+  // not, or the same places for longer.
+  const widens = (devices, before, after) => {
+    if (!devices || !live(after.until) || !after.places.size) return false;
+    const had = live(before.until) ? before.places : new Set();
+    if (!had.size) return true;
+    if (!after.until && before.until || after.until && before.until && after.until > before.until) return true;
+    return [...after.places].some((p) => !had.has(p));
+  };
+  const firstName = (name) => name.split(/\s+/)[0];
+  const freshHint = (hint, who) => {
+    hint.hidden = isFresh() || !who.length;
+    if (hint.hidden) return;
+    hint.querySelector("span").textContent = `Asks for a fresh code: it widens what ${who.length === 1 ? firstName(who[0]) : `${who.length} people`} reach${who.length === 1 ? "es" : ""}.`;
+  };
+
   // People: removing a person or a group, once the dialog has asked.
   let askRemove = () => {};
   const removeScrim = document.querySelector('[data-dialog="remove"]');
@@ -268,7 +417,10 @@
       path = kind === "group" ? "/api/groups/remove" : "/api/people/remove";
       id = which;
       named.textContent = name;
-      text.textContent = kind === "group" ? text.dataset.groupText : text.dataset.personText;
+      // A person's devices stay, with no one to hold them.
+      const held = kind === "group" ? 0 : Number(from?.dataset.devices || 0);
+      text.textContent = kind === "group" ? text.dataset.groupText : !held ? text.dataset.personText
+        : `They leave every group they are in. ${held === 1 ? "Their device waits" : `Their ${held} devices wait`} on this page, reaching nothing, until you give ${held === 1 ? "it" : "them"} to someone.`;
       said.hidden = true;
       yes.disabled = false;
       dialog.open(from, no);
@@ -298,6 +450,7 @@
     const go = f.querySelector("button[type=submit]");
     const removeThis = f.querySelector("[data-remove-this]");
     const reach = f.querySelector("[data-reach]");
+    const hint = f.querySelector("[data-fresh]");
     const name = f.elements.namedItem("name");
     const email = f.elements.namedItem("email");
     const date = f.elements.namedItem("until");
@@ -309,8 +462,21 @@
       return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     };
     const ending = () => f.querySelector('input[name="ends"]:checked').value;
+    // The end as it would be sent: Unix seconds, the one kept, or 0 for none.
+    const endChosen = () => {
+      if (ending() !== "date") return 0;
+      const kept = date.dataset.kept;
+      if (kept && local(Number(kept)) === date.value) return Number(kept);
+      const t = new Date(date.value);
+      return date.value && !Number.isNaN(t.getTime()) ? Math.floor(t.getTime() / 1000) : NaN;
+    };
     const tell = () => {
       date.hidden = ending() !== "date";
+      const was = persons.get(id);
+      const end = endChosen();
+      freshHint(hint, was && !Number.isNaN(end) && widens(was.devices, { places: reachOf(was.groups), until: was.until },
+        { places: reachOf(ticked(f, "groups").map((g) => g.value)), until: end }) ? [was.name] : []);
+      const from = () => (!was?.devices ? " from each device you give them" : was.devices === 1 ? " from their device" : ` from each of their ${was.devices} devices`);
       const who = name.value.trim() || "This person";
       const groups = ticked(f, "groups");
       const opens = [];
@@ -321,7 +487,7 @@
       const until = ending() === "date" && date.value && !Number.isNaN(t.getTime()) ? [", until ", strong(fully(t))] : [];
       if (!groups.length) reach.replaceChildren(strong(who), " reaches nothing until you choose a group.");
       else if (!opens.length) reach.replaceChildren(strong(who), "'s groups open nothing yet.");
-      else reach.replaceChildren(strong(who), " will reach ", strong(sayList(opens)), " from each device you add", ...until, ".");
+      else reach.replaceChildren(strong(who), " will reach ", strong(sayList(opens)), from(), ...until, ".");
     };
     const fill = (from) => {
       unsay(f);
@@ -381,14 +547,18 @@
       const body = { name: name.value.trim(), email: email.value.trim(), groups: ticked(f, "groups").map((g) => g.value), until: "" };
       if (!body.name) return sayUnder(f, "name", "Give the person a name.");
       if (ending() === "date") {
-        const t = new Date(date.value);
-        if (!date.value || Number.isNaN(t.getTime())) return sayUnder(f, "until", "Choose when their access ends.");
-        const kept = date.dataset.kept;
-        body.until = kept && local(Number(kept)) === date.value ? kept : String(Math.floor(t.getTime() / 1000));
+        const until = endChosen();
+        if (Number.isNaN(until)) return sayUnder(f, "until", "Choose when their access ends.");
+        body.until = String(until);
       }
       if (id) body.id = id;
       go.disabled = true;
-      const r = await ask(id ? "/api/people/change" : "/api/people", body);
+      const r = await change(id ? "/api/people/change" : "/api/people", body, go);
+      if (r.cancelled) {
+        go.disabled = false;
+        go.focus();
+        return;
+      }
       if (moveOn(r)) return;
       if (r.status === 404) {
         location.assign("/people");
@@ -410,10 +580,26 @@
     const go = f.querySelector("button[type=submit]");
     const removeThis = f.querySelector("[data-remove-this]");
     const reach = f.querySelector("[data-reach]");
+    const hint = f.querySelector("[data-fresh]");
     const name = f.elements.namedItem("name");
     let id = "";
     let opener = null;
+    // Whose reach this group widens: each person in it after the change,
+    // with the places it opens then, against what they reached before.
+    const widened = () => {
+      const key = id || "\n";
+      const after = new Map(groupPlaces).set(key, ticked(f, "places").map((p) => p.value));
+      const inIt = new Set(ticked(f, "people").map((p) => p.value));
+      const who = [];
+      for (const [pid, p] of persons) {
+        if (!inIt.has(pid)) continue;
+        const groups = [...p.groups.filter((g) => g !== key), key];
+        if (widens(p.devices, { places: reachOf(p.groups), until: p.until }, { places: reachOf(groups, after), until: p.until })) who.push(p.name);
+      }
+      return who;
+    };
     const tell = () => {
+      freshHint(hint, widened());
       const what = name.value.trim() || "This group";
       const opens = ticked(f, "places").map((p) => p.dataset.name);
       const who = ticked(f, "people").map((p) => p.dataset.name.split(/\s+/)[0]);
@@ -466,7 +652,12 @@
       if (!body.name) return sayUnder(f, "name", "Give the group a name.");
       if (id) body.id = id;
       go.disabled = true;
-      const r = await ask(id ? "/api/groups/change" : "/api/groups", body);
+      const r = await change(id ? "/api/groups/change" : "/api/groups", body, go);
+      if (r.cancelled) {
+        go.disabled = false;
+        go.focus();
+        return;
+      }
       if (moveOn(r)) return;
       if (r.status === 404) {
         location.assign("/people");
@@ -474,6 +665,121 @@
       }
       go.disabled = false;
       sayUnder(f, r.field || "", r.say || "Borte could not keep that group.");
+    });
+  }
+
+  // People: give the devices root enrolled in the terminal a person each.
+  // A device left without one stays unassigned, and waits here.
+  const assignScrim = document.querySelector('[data-dialog="assign"]');
+  if (assignScrim) {
+    const dialog = dialogOf(assignScrim);
+    const f = assignScrim.querySelector("form");
+    const go = f.querySelector("button[type=submit]");
+    const submit = f.querySelector("[data-submit]");
+    const hint = f.querySelector("[data-fresh]");
+    const said = f.querySelector("[data-say]");
+    const rows = () => [...f.querySelectorAll("[data-device]")];
+    const parts = (row) => ({ person: row.querySelector("select"), name: row.querySelector('input[name="name"]'), say: row.querySelector("[data-row-say]") });
+    const chosen = () => rows().filter((row) => parts(row).person.value);
+    const sayIn = (line, text) => {
+      line.querySelector("span").textContent = text;
+      line.hidden = !text;
+    };
+    const tell = () => {
+      const n = chosen().length;
+      submit.textContent = n === 0 ? "Assign" : `Assign ${n} device${n === 1 ? "" : "s"}`;
+      hint.hidden = isFresh() || !chosen().some((row) => {
+        const p = persons.get(parts(row).person.value);
+        return p && live(p.until) && reachOf(p.groups).size > 0;
+      });
+    };
+    // A name to start from, "Tural's device", unless one was typed: the
+    // next number after the devices they hold, and never one the dialog
+    // already gives.
+    const suggest = (row) => {
+      const { person, name } = parts(row);
+      if (name.value.trim() && name.value !== name.dataset.suggested) return;
+      const p = persons.get(person.value);
+      name.value = "";
+      if (!p) return;
+      const taken = new Set(rows().filter((r) => r !== row).map((r) => parts(r).name.value.trim().toLowerCase()));
+      const base = `${firstName(p.name)}'s device`;
+      let n = p.devices + 1;
+      const called = () => (n === 1 ? base : `${base} ${n}`);
+      while (taken.has(called().toLowerCase())) n += 1;
+      name.value = name.dataset.suggested = called();
+    };
+    for (const b of document.querySelectorAll("[data-open-assign]")) {
+      b.addEventListener("click", () => {
+        tell();
+        dialog.open(b, rows()[0] && parts(rows()[0]).person);
+      });
+    }
+    f.addEventListener("change", (e) => {
+      const row = e.target.closest("[data-device]");
+      if (row && e.target.name === "person") {
+        e.target.classList.remove("is-bad");
+        sayIn(parts(row).say, "");
+        suggest(row);
+      }
+      sayIn(said, "");
+      tell();
+    });
+    f.addEventListener("input", (e) => {
+      const row = e.target.closest("[data-device]");
+      if (row && e.target.name === "name") {
+        e.target.classList.remove("is-bad");
+        sayIn(parts(row).say, "");
+      }
+    });
+    // Each device is sent on its own, in order. One Borte refuses stops
+    // the rest and says why on its row; the ones before it are done, and
+    // leave the dialog.
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (go.disabled) return;
+      sayIn(said, "");
+      const picked = chosen();
+      if (!picked.length) {
+        sayIn(said, "Choose a person for a device first. One you leave without a person waits here.");
+        parts(rows()[0]).person.focus();
+        return;
+      }
+      for (const row of picked) {
+        const { name, say } = parts(row);
+        if (!name.value.trim()) {
+          sayIn(say, "Give the device a name its person knows it by.");
+          name.classList.add("is-bad");
+          name.focus();
+          return;
+        }
+      }
+      go.disabled = true;
+      let gave = 0;
+      for (const row of picked) {
+        const { person, name, say } = parts(row);
+        const r = await change("/api/devices/assign", { id: row.dataset.device, person: person.value, name: name.value.trim() }, go);
+        // A device root revoked meanwhile is gone: nothing is left to give.
+        if (r.status === 200 || r.status === 404) {
+          gave += 1;
+          row.remove();
+          continue;
+        }
+        if (moveOn(r)) return;
+        go.disabled = false;
+        if (r.cancelled) {
+          if (gave) location.assign("/people");
+          else go.focus();
+          return;
+        }
+        sayIn(say, r.say || "Borte could not give that device to them.");
+        const field = r.field === "person" ? person : r.field === "name" ? name : null;
+        field?.classList.add("is-bad");
+        field?.focus();
+        tell();
+        return;
+      }
+      location.assign("/people");
     });
   }
 
@@ -496,12 +802,11 @@
     if (kind) say.dataset.kind = kind;
     else delete say.dataset.kind;
   };
-  const digits = () => boxes.map((b) => b.value).join("");
-  const empty = () => {
-    for (const b of boxes) b.value = "";
-  };
+  const code = codeBoxes(boxes, () => send());
+  const digits = code.digits;
+  const empty = code.empty;
   const enable = (on) => {
-    for (const b of boxes) b.disabled = !on;
+    code.enable(on);
     recovery.disabled = !on;
     go.disabled = !on;
   };
@@ -558,35 +863,6 @@
     }
   }
   form.addEventListener("submit", send);
-
-  boxes.forEach((box, i) => {
-    box.addEventListener("focus", () => box.select());
-    box.addEventListener("input", () => {
-      const typed = box.value.replace(/[^0-9]/g, "");
-      box.value = "";
-      let at = i;
-      for (const d of typed) {
-        if (at >= boxes.length) break;
-        boxes[at].value = d;
-        at += 1;
-      }
-      boxes[Math.min(at, boxes.length - 1)].focus();
-      if (/^[0-9]{6}$/.test(digits())) send();
-    });
-    box.addEventListener("keydown", (e) => {
-      if (e.key === "Backspace" && box.value === "" && i > 0) {
-        e.preventDefault();
-        boxes[i - 1].value = "";
-        boxes[i - 1].focus();
-      } else if (e.key === "ArrowLeft" && i > 0) {
-        e.preventDefault();
-        boxes[i - 1].focus();
-      } else if (e.key === "ArrowRight" && i < boxes.length - 1) {
-        e.preventDefault();
-        boxes[i + 1].focus();
-      }
-    });
-  });
 
   swap.addEventListener("click", (e) => {
     e.preventDefault();

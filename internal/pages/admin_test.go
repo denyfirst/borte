@@ -2,8 +2,10 @@ package pages
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,6 +14,7 @@ import (
 	"net/netip"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +24,8 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/grants"
+	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
@@ -51,6 +56,37 @@ type lab struct {
 	ids      map[string]string
 	codes    map[string]factor.Codes
 	ceiling  *ceiling.Ceiling
+	netd     *fakeNetd
+	peers    []netwire.PeerInfo // borte-netd's devices, as last read
+	syncer   *grants.Syncer
+}
+
+// fakeNetd answers every request with one status and records each, as
+// borte-netd's client would carry them.
+type fakeNetd struct {
+	mu     sync.Mutex
+	asked  []netwire.Request
+	status netwire.Status
+	down   bool
+}
+
+func (n *fakeNetd) Ask(_ context.Context, req netwire.Request) (netwire.Reply, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.down {
+		return netwire.Reply{}, errors.New("borte-netd did not answer")
+	}
+	n.asked = append(n.asked, req)
+	return netwire.Reply{Status: n.status}, nil
+}
+
+// took returns the requests asked since the last call, and forgets them.
+func (n *fakeNetd) took() []netwire.Request {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	out := n.asked
+	n.asked = nil
+	return out
 }
 
 func newLab(t *testing.T) *lab {
@@ -65,7 +101,7 @@ func newLab(t *testing.T) *lab {
 		t.Fatal(err)
 	}
 	l := &lab{t: t, db: db, keys: keys, sessions: &session.Store{}, now: t0, inSet: map[netip.Addr][32]byte{},
-		seeds: map[string]factor.Seed{}, ids: map[string]string{}, codes: map[string]factor.Codes{}}
+		seeds: map[string]factor.Seed{}, ids: map[string]string{}, codes: map[string]factor.Codes{}, netd: &fakeNetd{}}
 	l.ceiling, err = ceiling.Parse([]byte(labCeiling))
 	if err != nil {
 		t.Fatal(err)
@@ -79,9 +115,12 @@ func newLab(t *testing.T) *lab {
 
 // serve builds the admin pages over the lab's store, under its ceiling.
 func (l *lab) serve() {
+	now := func() time.Time { return l.now }
+	l.syncer = &grants.Syncer{Store: l.db, Ceiling: l.ceiling, Netd: l.netd, Now: now, Log: slog.New(slog.DiscardHandler)}
 	l.h = Guard(name, AdminRoutes(AdminConfig{Name: name, Store: l.db, Keys: l.keys, Sessions: l.sessions,
 		InSet:   func(a netip.Addr, k [32]byte) bool { got, ok := l.inSet[a]; return ok && got == k },
-		Ceiling: l.ceiling, Now: func() time.Time { return l.now }, Log: slog.New(slog.DiscardHandler)}))
+		Ceiling: l.ceiling, Grants: l.syncer, Peers: func() []netwire.PeerInfo { return l.peers },
+		Now: now, Log: slog.New(slog.DiscardHandler)}))
 }
 
 func (l *lab) add(who string, at netip.Addr, n byte) {

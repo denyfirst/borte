@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -10,14 +11,20 @@ import (
 
 	bolt "go.etcd.io/bbolt"
 
+	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
+	"github.com/denyfirst/borte/internal/session"
 )
 
 // maxListJSON bounds a request that names people, groups or places by their
 // IDs: a group of all 1,024 people and 256 places is about 45 KiB.
 const maxListJSON = 64 << 10
+
+// syncWithin bounds the sync that follows a change.
+const syncWithin = 10 * time.Second
 
 // Sentences of the people's and groups' API.
 const (
@@ -31,6 +38,12 @@ const (
 	sayGroupsFull  = "Borte keeps at most 128 groups. Remove one first."
 	sayGroupGone   = "That group is gone already."
 	sayChoiceGone  = "Something you chose is gone. Reload the page and choose again."
+	sayPorts       = "Together, the places one device would reach open more than 64 ports or ranges on one network. Make one place cover a range instead."
+	sayDeviceGone  = "That device is gone already: root revoked it, or its enrolment ended."
+	sayDeviceName  = "A device's name is 1 to 64 characters on one line, such as Rauf's laptop."
+	sayDeviceTaken = "They have a device with that name already. Choose another."
+	sayDeviceHeld  = "Someone was given that device already. Reload the page to see who."
+	sayWhoseGone   = "That person is gone. Reload the page and choose again."
 )
 
 type groupTag struct {
@@ -50,6 +63,9 @@ type personRow struct {
 	GroupIDs string   // their groups' IDs, separated by spaces, for the dialog
 	Until    time.Time
 	Ended    bool
+	Devices  string // how many they hold and how many are on, as the row says it
+	Lit      bool   // at least one of them is on
+	Held     int
 }
 
 type groupCard struct {
@@ -81,6 +97,9 @@ type peopleView struct {
 	Picks      []personPick
 	PeopleFull bool
 	GroupsFull bool
+	Unassigned []deviceRow // devices no one holds yet
+	Waiting    int         // devices whose grants borte-netd has not taken yet
+	FreshUntil int64       // when the session's last code stops counting; 0 for never
 }
 
 // facesShown is how many faces a group's card shows before "+N".
@@ -133,6 +152,26 @@ func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		devices, err := people.Devices(tx)
+		if err != nil {
+			return err
+		}
+		known, err := admins.List(tx)
+		if err != nil {
+			return err
+		}
+		if v.Waiting, err = grants.Waiting(tx, a.Ceiling, now); err != nil {
+			return err
+		}
+		seen := a.seenNow()
+		for _, d := range devices {
+			if !d.Assigned() {
+				v.Unassigned = append(v.Unassigned, unassignedRow(d, known, seen, now))
+			}
+		}
+		if !in.Fresh.IsZero() {
+			v.FreshUntil = in.FreshUntil().Unix()
+		}
 		v.shell = a.shellFor(r, tx, in, "people", "People")
 		for _, p := range all {
 			v.Places = append(v.Places, placePick{ID: p.ID, Name: p.Name, Icon: places.KindOf(p.Where).Icon, Where: p.Where.String()})
@@ -172,6 +211,14 @@ func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request) {
 					row.Groups = append(row.Groups, g.Name)
 				}
 			}
+			var held []people.Device
+			for _, d := range devices {
+				if d.Person == p.ID {
+					held = append(held, d)
+				}
+			}
+			row.Devices, row.Lit = heldSays(held, seen, now)
+			row.Held = len(held)
 			if p.Until != 0 {
 				row.Until = time.Unix(p.Until, 0)
 				row.Ended = p.Until <= now.Unix()
@@ -214,6 +261,9 @@ func personBody(r *http.Request, withID bool) (id string, d people.Details, fiel
 
 // refusedPerson answers a person the store did not take.
 func (a *adminPages) refusedPerson(w http.ResponseWriter, err error) {
+	if refusedReach(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, people.ErrName):
 		answer(w, http.StatusBadRequest, reply{Say: sayName, Field: "name"})
@@ -240,7 +290,7 @@ func (a *adminPages) refusedPerson(w http.ResponseWriter, err error) {
 // storeRefused reports whether err is a refusal the store made, which the
 // audit log records, rather than input that names no change.
 func storeRefused(err error) bool {
-	for _, e := range []error{people.ErrTaken, people.ErrFull, people.ErrNoGroup, people.ErrGroupTaken, people.ErrGroupsFull, people.ErrNoPlace, people.ErrNoPerson} {
+	for _, e := range []error{people.ErrTaken, people.ErrFull, people.ErrNoGroup, people.ErrGroupTaken, people.ErrGroupsFull, people.ErrNoPlace, people.ErrNoPerson, people.ErrDeviceTaken, people.ErrDeviceHeld} {
 		if errors.Is(err, e) {
 			return true
 		}
@@ -259,9 +309,22 @@ func because(err error) string {
 		return "a group has that name already."
 	case errors.Is(err, people.ErrGroupsFull):
 		return "Borte keeps at most 128 groups."
+	case errors.Is(err, people.ErrDeviceTaken):
+		return "they have a device with that name already."
+	case errors.Is(err, people.ErrDeviceHeld):
+		return "someone holds it already."
 	default:
 		return "something chosen was gone."
 	}
+}
+
+// stop ends a sentence with one full stop: one that ends with a name that
+// has its own, such as "Nərmin Ə.", is not given a second.
+func stop(s string) string {
+	if strings.HasSuffix(s, ".") {
+		return s
+	}
+	return s + "."
 }
 
 // byName puts names in the order the pages list them, case aside.
@@ -296,17 +359,27 @@ func personSays(groups []string, until int64, budget int) string {
 	return in + ", " + ends
 }
 
-// keep runs one change to people or groups in one transaction with its audit
-// record. A refusal the store makes is recorded too, and the transaction
-// then commits; input that names no change writes nothing.
+// keep runs one change to people, groups or devices in one transaction with
+// its audit record, then sends borte-netd the grants it makes. A refusal
+// the store makes is recorded too, and the transaction then commits; input
+// that names no change writes nothing. So does a change that widens what
+// some device reaches without a fresh code (ADR 0007), and one after which
+// a device would need a grant borte-netd cannot take.
 func (a *adminPages) keep(in signedIn, action string, change func(tx *bolt.Tx, now time.Time) (string, error)) error {
 	now := a.Now()
 	var refused error
 	err := a.Store.Update(func(tx *bolt.Tx) error {
+		before, err := people.Scopes(tx, now)
+		if err != nil {
+			return err
+		}
 		say, err := change(tx, now)
 		rec := audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: action, Outcome: audit.Done, Say: say}
 		switch {
 		case err == nil:
+			if err := a.reachable(tx, in, before, now); err != nil {
+				return err
+			}
 		case storeRefused(err):
 			refused, rec.Outcome = err, audit.Refused
 		default:
@@ -316,9 +389,99 @@ func (a *adminPages) keep(in signedIn, action string, change func(tx *bolt.Tx, n
 		return err
 	})
 	if err == nil {
+		a.sync()
 		err = refused
 	}
 	return err
+}
+
+// notFresh is a change that widens what some device reaches, asked for
+// without a fresh code. Nothing of it is kept; the page asks for a code and
+// sends it again.
+type notFresh struct{ say string }
+
+func (*notFresh) Error() string { return "the change needs a fresh code" }
+
+// reachable checks a change about to be kept: it may widen what a device
+// reaches only with a fresh code, and must leave each device grants that
+// borte-netd takes.
+func (a *adminPages) reachable(tx *bolt.Tx, in signedIn, before map[string]people.Scope, now time.Time) error {
+	after, err := people.Scopes(tx, now)
+	if err != nil {
+		return err
+	}
+	if widened := people.Widened(before, after); len(widened) > 0 && !in.IsFresh(now) {
+		// Each person whose device gains is named once.
+		var whose []string
+		for _, id := range widened {
+			d, err := people.DeviceByID(tx, id)
+			if err != nil {
+				return err
+			}
+			p, err := people.ByID(tx, d.Person)
+			if err != nil {
+				return err
+			}
+			if !slices.Contains(whose, p.Name) {
+				whose = append(whose, p.Name)
+			}
+		}
+		return &notFresh{say: freshSay(in.Session, byName(whose), now)}
+	}
+	_, err = people.Reach(tx, a.Ceiling, now)
+	return err
+}
+
+// freshSay asks for a fresh code, saying whose reach the change widens and
+// when the last code was typed.
+func freshSay(s session.Session, whose []string, now time.Time) string {
+	what := "what " + strconv.Itoa(len(whose)) + " people reach"
+	switch {
+	case len(whose) == 1:
+		what = "what " + whose[0] + " reaches"
+	case len(whose) <= 3:
+		what = "what " + list(whose, 200) + " reach"
+	}
+	last := "You signed in with a recovery code, which does not count."
+	if !s.Fresh.IsZero() {
+		switch ago := int(now.Sub(s.Fresh) / time.Minute); {
+		case ago >= 60:
+			last = "Your last one was over an hour ago, and Borte asks again after ten minutes."
+		default:
+			last = "Your last one was " + strconv.Itoa(ago) + " minutes ago, and Borte asks again after ten."
+		}
+	}
+	return "This change widens " + what + ", so it needs a code from your authenticator app. " + last
+}
+
+// refusedReach answers a change keep would not keep for what it does to
+// devices' reach, and reports whether it did.
+func refusedReach(w http.ResponseWriter, err error) bool {
+	var f *notFresh
+	switch {
+	case errors.As(err, &f):
+		answer(w, http.StatusForbidden, reply{Say: f.say, Fresh: true})
+	case errors.Is(err, people.ErrPorts):
+		answer(w, http.StatusConflict, reply{Say: sayPorts})
+	default:
+		return false
+	}
+	return true
+}
+
+// sync sends borte-netd the grants a kept change makes. A failure is logged
+// and tried again at the next read of borte-netd's devices, every 30
+// seconds; until then the People page says how many devices wait.
+func (a *adminPages) sync() {
+	ctx, cancel := context.WithTimeout(context.Background(), syncWithin)
+	defer cancel()
+	waiting, err := a.Grants.Sync(ctx)
+	switch {
+	case err != nil:
+		a.Log.Warn("borte-netd did not take the grants a change makes; Borte tries again", "why", err.Error())
+	case waiting > 0:
+		a.Log.Warn("borte-netd did not take some grants; Borte tries again", "devices", waiting)
+	}
 }
 
 // addPerson keeps a new person.
@@ -392,8 +555,20 @@ func (a *adminPages) removePerson(w http.ResponseWriter, r *http.Request, in sig
 		return
 	}
 	err := a.keep(in, "person-remove", func(tx *bolt.Tx, _ time.Time) (string, error) {
+		held, err := people.Held(tx, body["id"])
+		if err != nil {
+			return "", err
+		}
 		gone, err := people.Remove(tx, body["id"])
-		return in.admin.Name + " removed " + gone.Name + ".", err
+		say := stop(in.admin.Name + " removed " + gone.Name)
+		switch len(held) {
+		case 0:
+		case 1:
+			say += " Their device reaches nothing until someone else holds it."
+		default:
+			say += " Their " + strconv.Itoa(len(held)) + " devices reach nothing until someone else holds them."
+		}
+		return say, err
 	})
 	if err != nil {
 		a.refusedPerson(w, err)
@@ -417,6 +592,9 @@ func groupBody(r *http.Request, withID bool) (id string, o people.Opening, ok bo
 
 // refusedGroup answers a group the store did not take.
 func (a *adminPages) refusedGroup(w http.ResponseWriter, err error) {
+	if refusedReach(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, people.ErrName):
 		answer(w, http.StatusBadRequest, reply{Say: sayName, Field: "name"})
@@ -523,7 +701,7 @@ func (a *adminPages) removeGroup(w http.ResponseWriter, r *http.Request, in sign
 	}
 	err := a.keep(in, "group-remove", func(tx *bolt.Tx, _ time.Time) (string, error) {
 		gone, wereIn, err := people.RemoveGroup(tx, body["id"])
-		say := in.admin.Name + " removed the group " + gone.Name + "."
+		say := stop(in.admin.Name + " removed the group " + gone.Name)
 		switch len(wereIn) {
 		case 0:
 		case 1:

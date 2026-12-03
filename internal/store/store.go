@@ -30,17 +30,20 @@ const SchemaVersion = 1
 
 // Buckets this version keeps. Meta holds the schema version and the audit
 // log's head; Audit holds the log itself; Admins holds the admins,
-// Places the places, People the people and Groups the groups.
+// Places the places, People the people, Groups the groups, Devices the
+// devices borte-netd holds and Grants what borte-netd last took for each.
 var (
-	Meta   = []byte("meta")
-	Audit  = []byte("audit")
-	Admins = []byte("admins")
-	Places = []byte("places")
-	People = []byte("people")
-	Groups = []byte("groups")
+	Meta    = []byte("meta")
+	Audit   = []byte("audit")
+	Admins  = []byte("admins")
+	Places  = []byte("places")
+	People  = []byte("people")
+	Groups  = []byte("groups")
+	Devices = []byte("devices")
+	Grants  = []byte("grants")
 )
 
-var known = [][]byte{Meta, Audit, Admins, Places, People, Groups}
+var known = [][]byte{Meta, Audit, Admins, Places, People, Groups, Devices, Grants}
 
 var keySchema = []byte("schema")
 

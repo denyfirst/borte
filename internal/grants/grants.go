@@ -1,0 +1,202 @@
+// Package grants keeps borte-netd's grants as borted's store says they
+// should be. borted is their only writer (ADR 0007): after each change an
+// admin makes, and each time borte-netd's devices are read again whole, it
+// adopts the devices borte-netd holds and sends each device the grants its
+// person's groups make, each with its whole port list and the person's
+// end, taking back what no longer applies. It keeps what borte-netd took,
+// so a step that fails is tried again and nothing is sent twice.
+package grants
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"sync"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/people"
+	"github.com/denyfirst/borte/internal/store"
+)
+
+// Asker is borte-netd's client.
+type Asker interface {
+	Ask(ctx context.Context, req netwire.Request) (netwire.Reply, error)
+}
+
+// Syncer adopts borte-netd's devices and sends it their grants. One sync
+// runs at a time.
+type Syncer struct {
+	Store   *store.Store
+	Ceiling *ceiling.Ceiling // systemd's copy, as the Places page reads it
+	Netd    Asker
+	Now     func() time.Time
+	Log     *slog.Logger
+
+	mu sync.Mutex
+}
+
+// Adopt keeps the devices borte-netd holds, given whole, and records each
+// one found or gone in the audit log, in the same transaction.
+func (s *Syncer) Adopt(peers []netwire.PeerInfo) error {
+	seen := make([]people.Seen, 0, len(peers))
+	holds := make(map[people.Seen]bool, len(peers))
+	for _, p := range peers {
+		seen = append(seen, people.Seen{Key: p.Key, Addr: p.Addr})
+		holds[seen[len(seen)-1]] = true
+	}
+	// Most reads find nothing new, and write nothing.
+	same := false
+	if err := s.Store.View(func(tx *bolt.Tx) error {
+		kept, err := people.Devices(tx)
+		same = err == nil && len(kept) == len(seen) && !slices.ContainsFunc(kept, func(d people.Device) bool {
+			return !holds[people.Seen{Key: d.Key, Addr: d.Addr}]
+		})
+		return err
+	}); err != nil || same {
+		return err
+	}
+	now := s.Now()
+	var full bool
+	err := s.Store.Update(func(tx *bolt.Tx) error {
+		found, gone, err := people.Adopt(tx, seen, now)
+		if errors.Is(err, people.ErrDevicesFull) {
+			full, err = true, nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, d := range found {
+			if _, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "Borte", Action: "device-found", Outcome: audit.Done,
+				Say: "Borte found the device " + d.Addr.String() + " in borte-netd. It reaches nothing until an admin gives it a person."}); err != nil {
+				return err
+			}
+		}
+		for _, d := range gone {
+			if _, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "Borte", Action: "device-gone", Outcome: audit.Done,
+				Say: "The device " + called(tx, d) + " is no longer in borte-netd: root revoked it, or its enrolment ended."}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err == nil && full {
+		s.Log.Warn("borte-netd holds more devices than Borte keeps; the rest wait", "kept", people.MaxDevices)
+	}
+	return err
+}
+
+// called names a device for a sentence: its name and whose it is, with its
+// address, or its address alone while no one holds it.
+func called(tx *bolt.Tx, d people.Device) string {
+	if p, err := people.ByID(tx, d.Person); err == nil && d.Assigned() {
+		return fmt.Sprintf("%s (%s, %s's)", d.Name, d.Addr, p.Name)
+	}
+	return d.Addr.String() + ", not yet assigned,"
+}
+
+// Sync sends borte-netd what each device's grants lack and takes back what
+// they no longer hold, then returns how many devices still wait for
+// borte-netd. It records what borte-netd took after each device, whatever
+// happens next. It stops at the first request borte-netd does not answer.
+func (s *Syncer) Sync(ctx context.Context) (waiting int, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var devices []people.Device
+	var want, sent map[string][]people.Grant
+	if err := s.Store.View(func(tx *bolt.Tx) error {
+		var err error
+		if devices, err = people.Devices(tx); err != nil {
+			return err
+		}
+		if want, err = people.Reach(tx, s.Ceiling, s.Now()); err != nil {
+			return err
+		}
+		sent, err = people.Sent(tx)
+		return err
+	}); err != nil {
+		return 0, err
+	}
+	for i, d := range devices {
+		revoke, grant := people.Diff(sent[d.ID], want[d.ID])
+		if len(revoke)+len(grant) == 0 {
+			continue
+		}
+		held, done, err := s.apply(ctx, d, sent[d.ID], revoke, grant)
+		if werr := s.Store.Update(func(tx *bolt.Tx) error { return people.SetSent(tx, d.ID, held) }); werr != nil {
+			return 0, werr
+		}
+		if err != nil {
+			return len(devices) - i, err
+		}
+		if !done {
+			waiting++
+		}
+	}
+	return waiting, nil
+}
+
+// apply asks borte-netd for one device's changes, taking back first, and
+// returns what it holds after: sent with each step it took. done is false
+// when it refused a step, which is tried again at the next sync.
+func (s *Syncer) apply(ctx context.Context, d people.Device, sent, revoke, grant []people.Grant) (held []people.Grant, done bool, err error) {
+	held, done = slices.Clone(sent), true
+	for _, g := range revoke {
+		reply, err := s.Netd.Ask(ctx, netwire.Request{Verb: netwire.RevokeGrant, Addr: d.Addr, Proto: g.Where.Proto, Network: g.Where.Network})
+		if err != nil {
+			return held, false, err
+		}
+		// A grant borte-netd no longer holds, ended or swept, is taken back.
+		if reply.Status == netwire.OK || reply.Status == netwire.NotFound {
+			held = slices.DeleteFunc(held, g.Shares)
+			continue
+		}
+		s.Log.Warn("borte-netd did not take a grant back", "device", d.Addr.String(), "network", g.Where.Network.String(), "status", int(reply.Status))
+		done = false
+	}
+	for _, g := range grant {
+		reply, err := s.Netd.Ask(ctx, netwire.Request{Verb: netwire.Grant, Addr: d.Addr, Proto: g.Where.Proto, Network: g.Where.Network,
+			Ports: g.Where.Ports, Until: g.Until})
+		if err != nil {
+			return held, false, err
+		}
+		if reply.Status == netwire.OK {
+			held = append(slices.DeleteFunc(held, g.Shares), g)
+			continue
+		}
+		// NotFound: the device left borte-netd, and the next read drops it.
+		// Refused: root narrowed the ceiling without restarting borted.
+		s.Log.Warn("borte-netd did not take a grant", "device", d.Addr.String(), "network", g.Where.Network.String(), "status", int(reply.Status))
+		done = false
+	}
+	return held, done, nil
+}
+
+// Waiting counts the devices whose grants borte-netd has not taken yet.
+func Waiting(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (int, error) {
+	devices, err := people.Devices(tx)
+	if err != nil {
+		return 0, err
+	}
+	want, err := people.Reach(tx, c, now)
+	if err != nil {
+		return 0, err
+	}
+	sent, err := people.Sent(tx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, d := range devices {
+		if revoke, grant := people.Diff(sent[d.ID], want[d.ID]); len(revoke)+len(grant) > 0 {
+			n++
+		}
+	}
+	return n, nil
+}

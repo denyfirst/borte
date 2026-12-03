@@ -17,7 +17,7 @@ var (
 
 func start(t *testing.T, st *Store, admin string, at time.Time) (string, Session) {
 	t.Helper()
-	token, s, err := st.Start(admin, here, key, at)
+	token, s, err := st.Start(admin, here, key, at, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +119,23 @@ func TestAFreshCodeCountsForTenMinutes(t *testing.T) {
 	}
 }
 
+// A recovery code signs in but renews nothing (ADR 0007): the session is
+// not fresh until a code from the sign-in key is typed.
+func TestASignInByRecoveryCodeIsNotFresh(t *testing.T) {
+	var st Store
+	token, s, err := st.Start("a1", here, key, t0, false)
+	if err != nil || s.IsFresh(t0) || !s.Fresh.IsZero() {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if got, err := st.Find(token, here, t0.Add(time.Minute)); err != nil || got.IsFresh(t0.Add(time.Minute)) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	st.Refresh(token, t0.Add(2*time.Minute))
+	if got, err := st.Find(token, here, t0.Add(3*time.Minute)); err != nil || !got.IsFresh(t0.Add(3*time.Minute)) {
+		t.Fatalf("after a code: %+v %v", got, err)
+	}
+}
+
 func TestTheCSRFTokenIsTheSessionsOwn(t *testing.T) {
 	var st Store
 	_, a := start(t, &st, "a1", t0)
@@ -193,7 +210,7 @@ func TestStartRefusesAHalfSession(t *testing.T) {
 		{"a1", here, [32]byte{}, t0},
 		{"a1", here, key, time.Time{}},
 	} {
-		if _, _, err := st.Start(c.admin, c.addr, c.key, c.at); err != ErrInput {
+		if _, _, err := st.Start(c.admin, c.addr, c.key, c.at, true); err != ErrInput {
 			t.Errorf("Start(%+v) = %v", c, err)
 		}
 	}
@@ -207,7 +224,7 @@ func TestSessionsAreSafeAcrossGoroutines(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 16 {
 		wg.Go(func() {
-			token, _, err := st.Start("a"+string(rune('a'+i%4)), here, key, t0)
+			token, _, err := st.Start("a"+string(rune('a'+i%4)), here, key, t0, true)
 			if err != nil {
 				t.Error(err)
 				return

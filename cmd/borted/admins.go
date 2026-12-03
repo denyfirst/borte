@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/session"
 )
@@ -19,6 +20,8 @@ const (
 	adminsWithin = 20 * time.Second
 	// maxPeerPages bounds one read to 65,536 devices.
 	maxPeerPages = 8192
+	// grantsWithin bounds one sync of the grants after a read.
+	grantsWithin = 20 * time.Second
 )
 
 // errPeers is a read of the devices that did not reach the last page.
@@ -36,9 +39,15 @@ type asker interface {
 // decides who reaches the admin address.
 type adminDevices struct {
 	set atomic.Pointer[[]adminDevice] // in address order: read takes only pages that move on
+	// all is every device borte-netd held at the last whole read, for the
+	// admin pages' sentences about them.
+	all atomic.Pointer[[]netwire.PeerInfo]
 	// sessions, if set, are the admin pages' sessions: each whole read
 	// ends those whose device is no longer in the set.
 	sessions *session.Store
+	// seen, if set, runs after each whole read: borted adopts the devices
+	// and sends them their grants.
+	seen func(ctx context.Context, peers []netwire.PeerInfo)
 }
 
 // has reports whether addr is in the set.
@@ -57,6 +66,7 @@ func (a *adminDevices) read(ctx context.Context, netd asker) (devices, admin int
 	ctx, cancel := context.WithTimeout(ctx, adminsWithin)
 	defer cancel()
 	var set []adminDevice
+	var all []netwire.PeerInfo
 	var after netip.Addr
 	for range maxPeerPages {
 		reply, err := netd.Ask(ctx, netwire.Request{Verb: netwire.Peers, After: after})
@@ -72,6 +82,7 @@ func (a *adminDevices) read(ctx context.Context, netd asker) (devices, admin int
 				return 0, 0, errPeers
 			}
 			after = p.Addr
+			all = append(all, p)
 			if p.Admin {
 				set = append(set, adminDevice{addr: p.Addr, key: p.Key})
 			}
@@ -79,6 +90,7 @@ func (a *adminDevices) read(ctx context.Context, netd asker) (devices, admin int
 		devices += len(reply.Peers)
 		if !reply.More {
 			a.set.Store(&set)
+			a.all.Store(&all)
 			if a.sessions != nil {
 				a.sessions.Keep(func(s session.Session) bool { return a.holds(s.Device, s.Key) })
 			}
@@ -106,6 +118,9 @@ func (a *adminDevices) keep(ctx context.Context, netd asker, every time.Duration
 			log.Warn("borte-netd does not answer; the resolver keeps the last admin-device set it gave", "why", err.Error())
 		}
 		answering, said = err == nil, true
+		if err == nil && a.seen != nil {
+			a.seen(ctx, a.peers())
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -131,4 +146,31 @@ func (a *adminDevices) holds(addr netip.Addr, key [32]byte) bool {
 	}
 	i, ok := slices.BinarySearchFunc(*set, addr, byAddr)
 	return ok && (*set)[i].key == key
+}
+
+// peers returns every device borte-netd held at the last whole read, in
+// address order; nil before the first.
+func (a *adminDevices) peers() []netwire.PeerInfo {
+	all := a.all.Load()
+	if all == nil {
+		return nil
+	}
+	return *all
+}
+
+// keepGrants adopts the devices borte-netd holds and sends each one the
+// grants it lacks. A failure is logged, and the next read tries again.
+func keepGrants(ctx context.Context, s *grants.Syncer, peers []netwire.PeerInfo, log *slog.Logger) {
+	if err := s.Adopt(peers); err != nil {
+		log.Error("keeping borte-netd's devices", "why", err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, grantsWithin)
+	defer cancel()
+	switch waiting, err := s.Sync(ctx); {
+	case err != nil:
+		log.Warn("borte-netd did not take the grants Borte sent; it tries again", "why", err.Error())
+	case waiting > 0:
+		log.Warn("borte-netd did not take some grants; Borte tries again", "devices", waiting)
+	}
 }

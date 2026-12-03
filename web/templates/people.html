@@ -4,7 +4,7 @@
 <body>
   <div class="shell">
 {{template "rail" .}}
-    <main class="page">
+    <main class="page" data-fresh-until="{{.FreshUntil}}">
       <div class="page-inner">
         <div class="page-head">
           <div>
@@ -16,6 +16,19 @@
             <button class="btn" type="button" data-open-person{{if .PeopleFull}} disabled{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg>Add person</button>
           </div>
         </div>
+{{- if .Waiting}}
+        <div class="banner warn" role="status">
+          <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>
+          <p><strong>borte-netd has not taken the latest change for {{.Waiting}} {{if eq .Waiting 1}}device{{else}}devices{{end}} yet.</strong> Borte tries again every 30 seconds; until then, {{if eq .Waiting 1}}it{{else}}they{{end}} may still reach what {{if eq .Waiting 1}}it{{else}}they{{end}} reached before.</p>
+        </div>
+{{- end}}
+{{- with .Unassigned}}
+        <div class="banner warn">
+          <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg>
+          <p><strong>{{if eq (len .) 1}}1 device is{{else}}{{len .}} devices are{{end}} not assigned to anyone yet.</strong> Root enrolled {{if eq (len .) 1}}it in the terminal. Give it a person; until then, it reaches nothing.{{else}}them in the terminal. Give each one a person; until then, they reach nothing.{{end}}</p>
+          <button class="btn secondary small" type="button" data-open-assign>Assign {{if eq (len .) 1}}it{{else}}them{{end}}</button>
+        </div>
+{{- end}}
         <section class="section" aria-label="Everyone">
 {{- if .People}}
           <div class="card list people">
@@ -24,9 +37,9 @@
             <div class="list-row">
               <div class="cell-main"><span class="face" data-tint="{{.Tint}}">{{.Initials}}</span><div class="cell-text"><span class="cell-title">{{.Name}}</span>{{with .Email}}<span class="cell-sub">{{.}}</span>{{end}}</div></div>
               <div class="chips">{{range .Groups}}<span class="chip">{{.}}</span>{{else}}<span class="faint">No group yet</span>{{end}}</div>
-              <div><span class="label">Devices</span><span class="state off">No device yet</span></div>
+              <div><span class="label">Devices</span><span class="state {{if .Lit}}on{{else}}off{{end}}">{{.Devices}}</span></div>
               <div><span class="label">Until</span>{{if .Until.IsZero}}<span class="until no-end">No end</span>{{else if .Ended}}<span class="until ended"><time datetime="{{iso .Until}}" data-local="ended" title="Ended {{when .Until}}">Ended</time></span>{{else}}<span class="until"><time datetime="{{iso .Until}}" data-local="short">{{when .Until}}</time></span>{{end}}</div>
-              <button class="icon-btn row-menu" type="button" data-person="{{.ID}}" data-name="{{.Name}}" data-email="{{.Email}}" data-groups="{{.GroupIDs}}" data-until="{{if not .Until.IsZero}}{{.Until.Unix}}{{end}}" aria-label="Change {{.Name}}" title="Change"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-more"/></svg></button>
+              <button class="icon-btn row-menu" type="button" data-person="{{.ID}}" data-name="{{.Name}}" data-email="{{.Email}}" data-groups="{{.GroupIDs}}" data-devices="{{.Held}}" data-until="{{if not .Until.IsZero}}{{.Until.Unix}}{{end}}" aria-label="Change {{.Name}}" title="Change"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-more"/></svg></button>
             </div>
 {{- end}}
           </div>
@@ -99,6 +112,7 @@
         <p class="say" aria-live="polite"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-reach"/></svg><span data-reach></span></p>
         <p class="check bad" data-say-for="" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
         <div class="dialog-foot">
+          <p class="fresh" data-fresh hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg><span></span></p>
           <button class="btn danger-outline" type="button" data-remove-this hidden>Remove</button>
           <button class="btn secondary" type="button" data-cancel>Cancel</button>
           <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg><span data-submit>Add person</span></button>
@@ -140,6 +154,7 @@
         <p class="say" aria-live="polite"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-reach"/></svg><span data-reach></span></p>
         <p class="check bad" data-say-for="" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
         <div class="dialog-foot">
+          <p class="fresh" data-fresh hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg><span></span></p>
           <button class="btn danger-outline" type="button" data-remove-this hidden>Remove</button>
           <button class="btn secondary" type="button" data-cancel>Cancel</button>
           <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg><span data-submit>Create group</span></button>
@@ -159,6 +174,64 @@
           <button class="btn danger" type="button" data-confirm>Remove</button>
         </div>
       </div>
+    </section>
+  </div>
+{{- with .Unassigned}}
+  <div class="scrim" data-dialog="assign" hidden>
+    <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="assign-title">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">Devices from the terminal</p>
+          <h2 id="assign-title">Give {{if eq (len .) 1}}a device{{else}}{{len .}} devices{{end}} a person</h2>
+        </div>
+        <button class="icon-btn" type="button" data-cancel aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-close"/></svg></button>
+      </div>
+      <form class="dialog-body" data-assign-form novalidate>
+        <p class="dialog-text">Root enrolled {{if eq (len .) 1}}this one{{else}}these{{end}} in the terminal. Until each has a person, it reaches nothing. A device you leave without one waits here.</p>
+        <div class="assign">
+{{- range .}}
+          <div class="assign-row" data-device="{{.ID}}">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg></span><div class="cell-text"><span class="cell-title">{{.Addr}}</span><span class="cell-sub">{{.Sub}}</span></div></div>
+            <div class="field"><label for="assign-{{.ID}}-person">Person</label><span class="select"><select class="input" id="assign-{{.ID}}-person" name="person" required{{if not $.Picks}} disabled{{end}}><option value="" disabled selected>Choose a person</option>{{range $.Picks}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></span></div>
+            <div class="field"><label for="assign-{{.ID}}-name">Device name</label><input class="input" id="assign-{{.ID}}-name" name="name" maxlength="64" placeholder="Whose device is it?" autocomplete="off"></div>
+            <p class="check bad" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+{{- end}}
+        </div>
+{{- if not $.Picks}}
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>No one to give {{if eq (len .) 1}}it{{else}}them{{end}} to yet. Add a person first, then come back here.</span></p>
+{{- end}}
+        <p class="check bad" data-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        <div class="dialog-foot">
+          <p class="fresh" data-fresh hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg><span>Asks for a fresh code: each device gains its person's reach.</span></p>
+          <button class="btn secondary" type="button" data-cancel>Cancel</button>
+          <button class="btn" type="submit"{{if not $.Picks}} disabled{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg><span data-submit>Assign</span></button>
+        </div>
+      </form>
+    </section>
+  </div>
+{{- end}}
+  <div class="scrim" data-dialog="fresh" hidden>
+    <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="fresh-title" aria-describedby="fresh-text">
+      <form class="dialog-body" data-fresh-form novalidate>
+        <span class="dialog-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg></span>
+        <h2 id="fresh-title">Confirm with a fresh code</h2>
+        <p class="dialog-text" id="fresh-text" data-text></p>
+        <span class="code-label" id="fresh-label">The six-digit code from your authenticator app</span>
+        <div class="code small" role="group" aria-labelledby="fresh-label">
+          <input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 2">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 3">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 4">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 5">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 6">
+        </div>
+        <p class="check bad" data-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        <div class="dialog-foot">
+          <button class="btn secondary" type="button" data-cancel>Cancel</button>
+          <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>Confirm</button>
+        </div>
+      </form>
     </section>
   </div>
 </body>

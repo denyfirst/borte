@@ -4,8 +4,11 @@
 // every ID one names is checked when it is written: a group a person is in,
 // a place a group opens and a person a group takes in must all be there.
 //
-// A person reaches nothing until they have a device, so nothing here
-// changes what any device reaches yet.
+// A person reaches places from the devices they hold. borted adopts every
+// device borte-netd holds, not yet assigned, and an admin gives each one a
+// person. Reach turns all of it into each device's grants for borte-netd,
+// and Scopes says what each device reaches, so a change that widens it can
+// be told from one that does not.
 package people
 
 import (
@@ -234,10 +237,14 @@ func Change(tx *bolt.Tx, id string, d Details, now time.Time) (before, after Per
 	return before, after, putPerson(tx, after)
 }
 
-// Remove deletes a person and returns them as they were.
+// Remove deletes a person and returns them as they were. Their devices
+// stay enrolled and reach nothing until someone else holds them.
 func Remove(tx *bolt.Tx, id string) (Person, error) {
 	p, err := ByID(tx, id)
 	if err != nil {
+		return Person{}, err
+	}
+	if err := unassign(tx, id); err != nil {
 		return Person{}, err
 	}
 	return p, tx.Bucket(store.People).Delete([]byte(id))
@@ -500,8 +507,8 @@ func putGroup(tx *bolt.Tx, g Group) error {
 }
 
 // strict reads one JSON value exactly: no unknown field and nothing after.
-func strict(id, v []byte, into any) error {
-	if !store.ValidID(id) || len(v) > maxRecord {
+func strict(id, v []byte, limit int, into any) error {
+	if !store.ValidID(id) || len(v) > limit {
 		return ErrRecord
 	}
 	d := json.NewDecoder(bytes.NewReader(v))
@@ -516,7 +523,7 @@ func strict(id, v []byte, into any) error {
 // is always written, empty as [], so null or no list at all is damage.
 func decodePerson(id, v []byte) (Person, error) {
 	var r personRecord
-	if err := strict(id, v, &r); err != nil {
+	if err := strict(id, v, maxRecord, &r); err != nil {
 		return Person{}, err
 	}
 	if !names.Valid(r.Name) || r.Email != "" && !ValidEmail(r.Email) || r.Until < 0 || r.Added <= 0 || r.Groups == nil || !sortedIDs(r.Groups, MaxGroups) {
@@ -527,7 +534,7 @@ func decodePerson(id, v []byte) (Person, error) {
 
 func decodeGroup(id, v []byte) (Group, error) {
 	var r groupRecord
-	if err := strict(id, v, &r); err != nil {
+	if err := strict(id, v, maxRecord, &r); err != nil {
 		return Group{}, err
 	}
 	if !names.Valid(r.Name) || r.Added <= 0 || r.Places == nil || !sortedIDs(r.Places, places.MaxPlaces) {
