@@ -132,9 +132,10 @@ Telegram as in Rootwell. All off by default.
 | Kernel WireGuard (`wg0`) | The encrypted tunnel; silent to packets without a key | Kernel |
 | `borte-netd` | `wg0`, routes, nftables, conntrack; enforces the ceiling and expiry | Only `CAP_NET_ADMIN`, not root |
 | `borted` | Admin and unlock pages, API, DNS resolver, audit log | None; own user, systemd sandbox |
+| `borte-lookup` | Passes devices' DNS questions that are not Borte's to the host's resolvers ([ADR 0008](adr/0008-dns-inside-the-tunnel.md)) | None; own user, no file or secret; reaches only the resolvers' addresses |
 | `borte-proxy` | Web places: names, HTTPS, access checked per request, the locked page | None; own user; may connect only to registered backends |
 | `borte-certd` | Obtains and renews the pages' certificate and the web places' wildcard; the only holder of the DNS token | None; own user |
-| systemd sockets | Bind 443 and 53 on tunnel addresses only and hand them to `borted`; 443 and 80 on the places address to `borte-proxy`; create `borte-netd`'s two Unix sockets as root and hand them over by name | None of them binds a port or creates a socket file itself |
+| systemd sockets | Bind 443 and 53 on tunnel addresses only and hand them to `borted`; 443 and 80 on the places address to `borte-proxy`; create `borte-netd`'s two Unix sockets and `borte-lookup`'s one as root and hand them over by name | None of them binds a port or creates a socket file itself |
 | Ceiling file | The outer limit of what devices may ever reach | Root-owned; the web process can neither read nor write it |
 | bbolt database | Public keys, people, places, rules, audit | `borted` only; no private key inside |
 
@@ -160,10 +161,12 @@ own. `borte-proxy` answers there, asks `borte-netd` for each request whether
 the device may reach the place now, and connects to backends through an
 nftables output rule that allows its UID only the registered backends.
 
-Borte runs a resolver on its tunnel address: it answers internal names,
-answers every name under the pages' name with the places address, and
-forwards the rest. On iOS every DNS query goes to it while the tunnel is up,
-so **DNS queries are not logged by default**.
+Borte runs a resolver on its tunnel address ([ADR 0008](adr/0008-dns-inside-the-tunnel.md)).
+It answers the pages' name, and every name under it with the places address.
+It passes the rest on through `borte-lookup`, the one process with a way out
+for DNS, and refuses answers from elsewhere that lead into the gate. On iOS
+every DNS query goes to it while the tunnel is up, so **DNS queries are not
+logged**.
 
 ## 5. Security model
 
