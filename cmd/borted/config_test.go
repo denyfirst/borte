@@ -17,7 +17,8 @@ func TestBortedConfigTakesOnlyWhatRootMeant(t *testing.T) {
 	}
 	if c.Name != "gate.example.org" || c.Admin != netip.MustParseAddr("10.77.0.2") || c.Pages != netip.MustParseAddr("10.77.0.1") ||
 		c.Places != netip.MustParseAddr("10.77.0.3") || c.Block != netip.MustParsePrefix("10.77.0.0/24") ||
-		c.StateDir != "/var/lib/borted" || c.Netd != "/run/borte-netd/main.sock" || c.Lookup != "/run/borte-lookup/lookup.sock" {
+		c.StateDir != "/var/lib/borted" || c.Netd != "/run/borte-netd/main.sock" || c.Lookup != "/run/borte-lookup/lookup.sock" ||
+		c.Root != "/run/borted/root.sock" {
 		t.Fatalf("parsed %+v", c)
 	}
 	if c, err := parseConfig([]string{"-name", "gate.example.org", "-admin", "fd77::2", "-pages", "fd77::1", "-places", "fd77::3", "-block", "fd77::/64"}, io.Discard); err != nil ||
@@ -70,6 +71,10 @@ func TestBortedConfigTakesOnlyWhatRootMeant(t *testing.T) {
 		"a relative lookup socket":  replace("-lookup", "lookup.sock"),
 		"an unclean lookup socket":  replace("-lookup", "/run/borte-lookup/../lookup.sock"),
 		"one socket for both":       replace("-lookup", "/run/borte-netd/main.sock"),
+		"a relative root socket":    replace("-root", "root.sock"),
+		"an unclean root socket":    replace("-root", "/run/borted//root.sock"),
+		"root on netd's socket":     replace("-root", "/run/borte-netd/main.sock"),
+		"root on lookup's socket":   replace("-root", "/run/borte-lookup/lookup.sock"),
 	} {
 		if _, err := parseConfig(args, io.Discard); !errors.Is(err, errUsage) {
 			t.Errorf("%s: %v", name, err)

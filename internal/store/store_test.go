@@ -53,7 +53,8 @@ func TestOpenRefusesAFileOfAnotherShape(t *testing.T) {
 			_, err := tx.CreateBucket([]byte("people"))
 			return err
 		},
-		"no audit bucket": func(tx *bolt.Tx) error { return tx.DeleteBucket(Audit) },
+		"no audit bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(Audit) },
+		"no admins bucket": func(tx *bolt.Tx) error { return tx.DeleteBucket(Admins) },
 	} {
 		dir := storetest.Dir(t)
 		s, err := Open(dir)

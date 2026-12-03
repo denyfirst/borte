@@ -28,30 +28,31 @@ type asker interface {
 	Ask(ctx context.Context, req netwire.Request) (netwire.Reply, error)
 }
 
-// admins is the admin-device set as borte-netd last gave it whole. The
-// resolver reads it to answer the pages' name with the admin address. It
-// decides nothing else: the firewall decides who reaches the admin
-// address.
-type admins struct {
-	set atomic.Pointer[[]netip.Addr] // in order: read takes only pages that move on
+// adminDevices is the admin-device set as borte-netd last gave it whole,
+// each device by its address and public key. The resolver reads it to
+// answer the pages' name with the admin address, and root's socket to say
+// which admins' devices are in it. It decides nothing else: the firewall
+// decides who reaches the admin address.
+type adminDevices struct {
+	set atomic.Pointer[[]adminDevice] // in address order: read takes only pages that move on
 }
 
 // has reports whether addr is in the set.
-func (a *admins) has(addr netip.Addr) bool {
+func (a *adminDevices) has(addr netip.Addr) bool {
 	set := a.set.Load()
 	if set == nil {
 		return false
 	}
-	_, ok := slices.BinarySearchFunc(*set, addr, netip.Addr.Compare)
+	_, ok := slices.BinarySearchFunc(*set, addr, byAddr)
 	return ok
 }
 
 // read walks every page of devices and replaces the set only once it has
 // the last page, so a read that fails halfway keeps the last whole set.
-func (a *admins) read(ctx context.Context, netd asker) (devices, admin int, err error) {
+func (a *adminDevices) read(ctx context.Context, netd asker) (devices, admin int, err error) {
 	ctx, cancel := context.WithTimeout(ctx, adminsWithin)
 	defer cancel()
-	var set []netip.Addr
+	var set []adminDevice
 	var after netip.Addr
 	for range maxPeerPages {
 		reply, err := netd.Ask(ctx, netwire.Request{Verb: netwire.Peers, After: after})
@@ -68,7 +69,7 @@ func (a *admins) read(ctx context.Context, netd asker) (devices, admin int, err 
 			}
 			after = p.Addr
 			if p.Admin {
-				set = append(set, p.Addr)
+				set = append(set, adminDevice{addr: p.Addr, key: p.Key})
 			}
 		}
 		devices += len(reply.Peers)
@@ -85,7 +86,7 @@ func (a *admins) read(ctx context.Context, netd asker) (devices, admin int, err 
 
 // keep reads the set at start and every interval until ctx ends. It says
 // when borte-netd answers and when it stops, not at every read.
-func (a *admins) keep(ctx context.Context, netd asker, every time.Duration, log *slog.Logger) {
+func (a *adminDevices) keep(ctx context.Context, netd asker, every time.Duration, log *slog.Logger) {
 	answering, said := false, false
 	for {
 		devices, admin, err := a.read(ctx, netd)
@@ -104,4 +105,23 @@ func (a *admins) keep(ctx context.Context, netd asker, every time.Duration, log 
 		case <-time.After(every):
 		}
 	}
+}
+
+// adminDevice is one device in the set.
+type adminDevice struct {
+	addr netip.Addr
+	key  [32]byte
+}
+
+func byAddr(d adminDevice, addr netip.Addr) int { return d.addr.Compare(addr) }
+
+// holds reports whether the device at addr with that public key is in the
+// set: an address another device took over does not count.
+func (a *adminDevices) holds(addr netip.Addr, key [32]byte) bool {
+	set := a.set.Load()
+	if set == nil {
+		return false
+	}
+	i, ok := slices.BinarySearchFunc(*set, addr, byAddr)
+	return ok && (*set)[i].key == key
 }

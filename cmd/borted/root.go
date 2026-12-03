@@ -1,0 +1,244 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/admins"
+	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/rootwire"
+	"github.com/denyfirst/borte/internal/seal"
+	"github.com/denyfirst/borte/internal/store"
+)
+
+// root answers root's requests on its socket ([ADR 0007]): adding, listing
+// and removing admins. Root's terminal is the only way to add the first
+// admin, and the way back in when every admin is lost.
+//
+// An admin is added only with a code from their app that proves it scanned
+// the sign-in key. Everything that can be checked is checked before
+// borte-netd changes anything; a step that fails after borte-netd enrolled
+// the device removes it again. Each change is written with its audit
+// record in one transaction.
+//
+// [ADR 0007]: https://github.com/denyfirst/borte/blob/main/docs/adr/0007-admin-pages-and-sign-in.md
+type root struct {
+	cfg  config
+	db   *store.Store
+	keys *seal.Keys
+	netd asker
+	set  *adminDevices
+	log  *slog.Logger
+	now  func() time.Time
+}
+
+func refuse(why string) rootwire.Reply { return rootwire.Reply{Why: why} }
+
+// handle answers one request.
+func (r *root) handle(ctx context.Context, req rootwire.Request) rootwire.Reply {
+	switch req.Verb {
+	case rootwire.AdminAdd:
+		return r.add(ctx, req)
+	case rootwire.AdminList:
+		return r.list(ctx)
+	case rootwire.AdminRemove:
+		return r.remove(ctx, req)
+	}
+	return refuse("borted does not know that request")
+}
+
+// deviceAddr reports whether a is a device's address: inside the devices'
+// block and none of the gateway's own.
+func (r *root) deviceAddr(a netip.Addr) bool {
+	return r.cfg.Block.Contains(a) && a != r.cfg.Block.Addr() && a != r.cfg.Pages && a != r.cfg.Admin && a != r.cfg.Places
+}
+
+// netdRefused says in plain words why borte-netd did not do it.
+func netdRefused(s netwire.Status) string {
+	switch s {
+	case netwire.Refused:
+		return "borte-netd refused it"
+	case netwire.NotFound:
+		return "borte-netd has no such device"
+	case netwire.Invalid:
+		return "borte-netd did not take it: the address or the device's key is in use"
+	}
+	return "the kernel refused the change; see: journalctl -u borte-netd"
+}
+
+// record writes one audit record on its own, for a request refused before
+// anything changed.
+func (r *root) record(now time.Time, action string, outcome audit.Outcome, say string) {
+	if err := r.db.Update(func(tx *bolt.Tx) error {
+		_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: action, Outcome: outcome, Say: say})
+		return err
+	}); err != nil {
+		r.log.Error("an audit record was not written", "action", action, "why", err.Error())
+	}
+}
+
+func (r *root) add(ctx context.Context, req rootwire.Request) rootwire.Reply {
+	now := r.now()
+	refused := func(why string) rootwire.Reply {
+		say := "Root's request to add an admin was refused: " + why + "."
+		if admins.ValidName(req.Name) {
+			say = "Root's request to add " + req.Name + " as an admin was refused: " + why + "."
+		}
+		r.record(now, "admin-add", audit.Refused, say)
+		return refuse(why)
+	}
+	if !admins.ValidName(req.Name) {
+		return refused(admins.ErrName.Error())
+	}
+	if !r.deviceAddr(req.Device) {
+		return refused("the device's address is not one of the devices' block, " + r.cfg.Block.String())
+	}
+	seed, err := factor.ParseSeed(req.Seed)
+	if err != nil {
+		return refused("the sign-in key is not one borte made")
+	}
+	defer clear(seed[:])
+	if _, ok := factor.Check(seed, req.Code, now, -1); !ok {
+		return refused(admins.ErrCode.Error())
+	}
+	if len(req.Key) != len(netwire.Request{}.Key) {
+		return refused("the device's key is not a WireGuard public key")
+	}
+	key := [32]byte(req.Key)
+	if err := r.db.View(func(tx *bolt.Tx) error { return admins.Vacant(tx, req.Name, req.Device, key) }); err != nil {
+		return refused(err.Error())
+	}
+
+	enrolled, err := r.netd.Ask(ctx, netwire.Request{Verb: netwire.AddPeer, Key: key, Addr: req.Device, WithPSK: req.PSK})
+	if err != nil {
+		return refused("borte-netd did not answer")
+	}
+	defer clear(enrolled.PSK[:])
+	if enrolled.Status != netwire.OK {
+		return refused(netdRefused(enrolled.Status))
+	}
+	// From here on the device is enrolled: a failure removes it again.
+	undo := func(why string) rootwire.Reply {
+		if u, err := r.netd.Ask(ctx, netwire.Request{Verb: netwire.RemovePeer, Key: key}); err != nil || u.Status != netwire.OK {
+			r.log.Error("a device enrolled for an admin who was not added stays enrolled", "device", req.Device.String())
+			return refused(why + "; removing the device failed too, so remove it: borte device revoke " + req.Device.String())
+		}
+		return refused(why + "; the device was removed again")
+	}
+	if a, err := r.netd.Ask(ctx, netwire.Request{Verb: netwire.AddAdmin, Addr: req.Device}); err != nil || a.Status != netwire.OK {
+		return undo("borte-netd did not put the device in the admin-device set")
+	}
+	var codes factor.Codes
+	err = r.db.Update(func(tx *bolt.Tx) error {
+		a, c, err := admins.Add(tx, r.keys, admins.New{Name: req.Name, Device: req.Device, DeviceKey: key, Seed: seed, Code: req.Code}, now)
+		if err != nil {
+			return err
+		}
+		codes = c
+		_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: "admin-add", Outcome: audit.Done,
+			Say: "Root added " + a.Name + " as an admin, signing in from the admin device " + a.Device.String() + "."})
+		return err
+	})
+	if err != nil {
+		why := "the admin could not be kept"
+		if errors.Is(err, admins.ErrTaken) || errors.Is(err, admins.ErrDevice) || errors.Is(err, admins.ErrFull) {
+			why = err.Error()
+		}
+		return undo(why)
+	}
+	_, _, _ = r.set.read(ctx, r.netd)
+	out := rootwire.Reply{OK: true, ServerKey: bytes.Clone(enrolled.ServerKey[:]), Recovery: codes}
+	if req.PSK {
+		out.PSK = bytes.Clone(enrolled.PSK[:])
+	}
+	return out
+}
+
+func (r *root) list(ctx context.Context) rootwire.Reply {
+	// A fresh read, so a device just added or removed shows as it is.
+	_, _, _ = r.set.read(ctx, r.netd)
+	var all []admins.Admin
+	if err := r.db.View(func(tx *bolt.Tx) error {
+		var err error
+		all, err = admins.List(tx)
+		return err
+	}); err != nil {
+		return refuse("the admins could not be read: " + err.Error())
+	}
+	out := rootwire.Reply{OK: true}
+	for _, a := range all {
+		out.Admins = append(out.Admins, rootwire.Admin{
+			Name: a.Name, Device: a.Device, Added: a.Added, RecoveryLeft: a.RecoveryLeft, InSet: r.set.holds(a.Device, a.DeviceKey),
+		})
+	}
+	return out
+}
+
+func (r *root) remove(ctx context.Context, req rootwire.Request) rootwire.Reply {
+	now := r.now()
+	refused := func(why string) rootwire.Reply {
+		say := "Root's request to remove an admin was refused: " + why + "."
+		if admins.ValidName(req.Name) {
+			say = "Root's request to remove the admin " + req.Name + " was refused: " + why + "."
+		}
+		r.record(now, "admin-remove", audit.Refused, say)
+		return refuse(why)
+	}
+	var a admins.Admin
+	if err := r.db.View(func(tx *bolt.Tx) error {
+		var err error
+		a, err = admins.ByName(tx, req.Name)
+		return err
+	}); err != nil {
+		return refused(err.Error())
+	}
+	say := "Root removed the admin " + a.Name + "; the device " + a.Device.String() + " left the admin devices."
+	if req.Revoke {
+		// By the device's key: whatever address it holds, no other device
+		// is touched.
+		reply, err := r.netd.Ask(ctx, netwire.Request{Verb: netwire.RemovePeer, Key: a.DeviceKey})
+		if err != nil {
+			return refused("borte-netd did not answer; nothing changed")
+		}
+		if reply.Status != netwire.OK && reply.Status != netwire.NotFound {
+			return refused(netdRefused(reply.Status) + "; nothing changed")
+		}
+		say = "Root removed the admin " + a.Name + " and revoked their device " + a.Device.String() + "."
+	} else {
+		// Out of the set only if the device at that address is still the
+		// admin's: an address another device took over is left alone.
+		if _, _, err := r.set.read(ctx, r.netd); err != nil {
+			return refused("borte-netd did not answer; nothing changed")
+		}
+		if r.set.holds(a.Device, a.DeviceKey) {
+			reply, err := r.netd.Ask(ctx, netwire.Request{Verb: netwire.RemoveAdmin, Addr: a.Device})
+			if err != nil {
+				return refused("borte-netd did not answer; nothing changed")
+			}
+			if reply.Status != netwire.OK && reply.Status != netwire.NotFound {
+				return refused(netdRefused(reply.Status) + "; nothing changed")
+			}
+		}
+	}
+	if err := r.db.Update(func(tx *bolt.Tx) error {
+		if err := admins.Remove(tx, a.ID); err != nil {
+			return err
+		}
+		_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: "admin-remove", Outcome: audit.Done, Say: say})
+		return err
+	}); err != nil {
+		r.log.Error("an admin's device left the set but the admin was not removed", "why", err.Error())
+		return refuse(fmt.Sprintf("the admin's device is out of the admin-device set, but the admin could not be removed: %v", err))
+	}
+	_, _, _ = r.set.read(ctx, r.netd)
+	return rootwire.Reply{OK: true, Device: a.Device}
+}

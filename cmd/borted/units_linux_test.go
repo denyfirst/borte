@@ -11,6 +11,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/install"
+	"github.com/denyfirst/borte/internal/seal"
 )
 
 // unitValues returns the values of a unit's key= lines.
@@ -31,7 +32,8 @@ func unitValues(t *testing.T, files []install.File, unit, key string) []string {
 
 // TestTheInstallersUnitsAreOnesBortedTakes: the command line the installer
 // writes is one borted accepts as it is, and each socket it declares is the
-// one borted asks systemd for, by name and by address, so an installed
+// one borted asks systemd for, by name and by address or path, and the
+// sealing key is the credential borted reads, so an installed
 // borted never refuses its own sockets.
 func TestTheInstallersUnitsAreOnesBortedTakes(t *testing.T) {
 	for _, block := range []string{"10.77.0.0/24", "fd77:1::/64"} {
@@ -61,7 +63,7 @@ func TestTheInstallersUnitsAreOnesBortedTakes(t *testing.T) {
 		}
 		pagesAddr, admin, places := install.Gateway(a.Block)
 		if cfg.Name != a.Name || cfg.Admin != admin || cfg.Pages != pagesAddr || cfg.Places != places || cfg.Block != a.Block ||
-			cfg.StateDir != install.BortedDir || cfg.Netd != install.MainSocket || cfg.Lookup != install.LookupSocket {
+			cfg.StateDir != install.BortedDir || cfg.Netd != install.MainSocket || cfg.Lookup != install.LookupSocket || cfg.Root != install.RootSocket {
 			t.Fatalf("%s: borted would run with %+v", block, cfg)
 		}
 		for _, l := range []struct {
@@ -83,6 +85,20 @@ func TestTheInstallersUnitsAreOnesBortedTakes(t *testing.T) {
 			if got := unitValues(t, files, l.unit, "Service"); !slices.Equal(got, []string{install.BortedUnit}) {
 				t.Errorf("%s: %s is passed to %v", block, l.unit, got)
 			}
+		}
+		// Root's socket is a path, and the sealing key is the credential
+		// borted reads.
+		for key, want := range map[string]string{
+			"ListenSequentialPacket": cfg.Root,
+			"FileDescriptorName":     install.RootListener,
+			"Service":                install.BortedUnit,
+		} {
+			if got := unitValues(t, files, "borted-root.socket", key); !slices.Equal(got, []string{want}) {
+				t.Errorf("%s: borted-root.socket has %s=%v; borted asks for %s", block, key, got, want)
+			}
+		}
+		if got := unitValues(t, files, install.BortedUnit, "LoadCredentialEncrypted"); !slices.Equal(got, []string{seal.Credential + ":" + install.SealCredential}) {
+			t.Errorf("%s: borted's unit loads %v; borted reads the credential %q", block, got, seal.Credential)
 		}
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/lookup"
 	"github.com/denyfirst/borte/internal/pages"
+	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/wgconf"
 )
 
@@ -94,10 +95,22 @@ const (
 	LookupSocket   = "/run/borte-lookup/lookup.sock"
 )
 
+// borted's root socket: systemd makes it at RootSocket, root's alone, and
+// passes it by this name. Root's command line asks borted over it.
+const (
+	RootListener = "root"
+	RootSocket   = "/run/borted/root.sock"
+)
+
+// SealCredential is where systemd keeps borted's sealing key, encrypted
+// and bound to the host's TPM2 when it has one. systemd decrypts it for
+// borted alone, under the name seal.Credential.
+const SealCredential = "/etc/credstore.encrypted/borted.seal"
+
 // Units are the unit names, in the order systemctl enables them.
 var Units = []string{"borte-netd-main.socket", "borte-netd-question.socket", "borte-netd.service", "borte-forwarding.service",
 	"borted-admin.socket", "borted-pages.socket", "borted-dns-udp.socket", "borted-dns-tcp.socket",
-	"borte-lookup.socket", LookupUnit, BortedUnit}
+	"borted-root.socket", "borte-lookup.socket", LookupUnit, BortedUnit}
 
 // LookupUnit is borte-lookup's service.
 const LookupUnit = "borte-lookup.service"
@@ -177,9 +190,10 @@ func Plan(a Answers) ([]File, error) {
 			listenerUnit("the resolver over UDP", "ListenDatagram", DNSDatagram, netip.AddrPortFrom(pagesAddr, DNSPort), a.Block)},
 		{UnitDir + "/" + Units[7], "root", "root", 0o644,
 			listenerUnit("the resolver over TCP", "ListenStream", DNSStream, netip.AddrPortFrom(pagesAddr, DNSPort), a.Block)},
-		{UnitDir + "/" + Units[8], "root", "root", 0o644, lookupSocketUnit()},
-		{UnitDir + "/" + Units[9], "root", "root", 0o644, lookupUnit(a)},
-		{UnitDir + "/" + Units[10], "root", "root", 0o644, bortedUnit(a, pagesAddr, admin, places)},
+		{UnitDir + "/" + Units[8], "root", "root", 0o644, rootSocketUnit()},
+		{UnitDir + "/" + Units[9], "root", "root", 0o644, lookupSocketUnit()},
+		{UnitDir + "/" + Units[10], "root", "root", 0o644, lookupUnit(a)},
+		{UnitDir + "/" + Units[11], "root", "root", 0o644, bortedUnit(a, pagesAddr, admin, places)},
 		// Last: the settings file marks a finished installation.
 		{SettingsPath, "root", "root", 0o644, string(settings) + "\n"},
 	}, nil
@@ -373,6 +387,27 @@ WantedBy=sockets.target
 `
 }
 
+// rootSocketUnit makes borted's root socket: root's alone, in a directory
+// only root may enter. borted admits UID 0 alone on it as well.
+func rootSocketUnit() string {
+	return `[Unit]
+Description=Borte pages: root's socket
+
+[Socket]
+ListenSequentialPacket=` + RootSocket + `
+FileDescriptorName=` + RootListener + `
+SocketUser=root
+SocketGroup=root
+SocketMode=0600
+DirectoryMode=0700
+RemoveOnStop=yes
+Service=` + BortedUnit + `
+
+[Install]
+WantedBy=sockets.target
+`
+}
+
 // lookupSocketUnit makes borte-lookup's socket: root's, and only borted's
 // group may connect to it. borte-lookup admits borted's UID alone.
 func lookupSocketUnit() string {
@@ -492,12 +527,13 @@ func bortedUnit(a Answers, pagesAddr, admin, places netip.Addr) string {
 		"-state-dir", BortedDir,
 		"-netd", MainSocket,
 		"-lookup", LookupSocket,
+		"-root", RootSocket,
 	}
 	return `[Unit]
 Description=Borte pages
-Requires=borted-admin.socket borted-pages.socket borted-dns-udp.socket borted-dns-tcp.socket
+Requires=borted-admin.socket borted-pages.socket borted-dns-udp.socket borted-dns-tcp.socket borted-root.socket
 Wants=borte-netd-main.socket borte-lookup.socket
-After=borted-admin.socket borted-pages.socket borted-dns-udp.socket borted-dns-tcp.socket borte-netd-main.socket borte-netd.service borte-lookup.socket
+After=borted-admin.socket borted-pages.socket borted-dns-udp.socket borted-dns-tcp.socket borted-root.socket borte-netd-main.socket borte-netd.service borte-lookup.socket
 
 [Service]
 Type=notify
@@ -506,6 +542,7 @@ User=borted
 Group=borted
 ExecStart=` + strings.Join(args, " ") + `
 ExecReload=` + a.Kill + ` -HUP $MAINPID
+LoadCredentialEncrypted=` + seal.Credential + ":" + SealCredential + `
 CapabilityBoundingSet=
 AmbientCapabilities=
 NoNewPrivileges=yes

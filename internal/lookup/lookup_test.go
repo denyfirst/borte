@@ -201,20 +201,36 @@ type resolver struct {
 func newResolver(t *testing.T, reply func([]byte) [][]byte) *resolver {
 	t.Helper()
 	r := &resolver{reply: reply}
-	// One port for both, as a resolver has. The TCP port comes first:
-	// Windows reserves wide TCP ranges (Hyper-V does), so a free UDP port's
-	// twin over TCP is often refused. A TCP port's twin may still be taken.
-	for range 50 {
-		tcp, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-		if err != nil {
-			t.Fatal(err)
+	// One port for both, as a resolver has. Windows reserves wide ranges of
+	// both (Hyper-V does), and hands out ports in order, so a port's twin
+	// over the other protocol can be refused many times running. The tries
+	// take turns at which protocol picks the port.
+	loopback := net.IPv4(127, 0, 0, 1)
+	for i := range 100 {
+		var udp *net.UDPConn
+		var tcp *net.TCPListener
+		var err error
+		if i%2 == 0 {
+			if tcp, err = net.ListenTCP("tcp4", &net.TCPAddr{IP: loopback}); err != nil {
+				t.Fatal(err)
+			}
+			udp, err = net.ListenUDP("udp4", &net.UDPAddr{IP: loopback, Port: tcp.Addr().(*net.TCPAddr).Port})
+		} else {
+			if udp, err = net.ListenUDP("udp4", &net.UDPAddr{IP: loopback}); err != nil {
+				t.Fatal(err)
+			}
+			tcp, err = net.ListenTCP("tcp4", &net.TCPAddr{IP: loopback, Port: udp.LocalAddr().(*net.UDPAddr).Port})
 		}
-		port := tcp.Addr().(*net.TCPAddr).Port
-		if udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}); err == nil {
+		if err == nil {
 			r.udp, r.tcp = udp, tcp
 			break
 		}
-		_ = tcp.Close()
+		if tcp != nil {
+			_ = tcp.Close()
+		}
+		if udp != nil {
+			_ = udp.Close()
+		}
 	}
 	if r.udp == nil {
 		t.Fatal("no loopback port was free over both UDP and TCP")

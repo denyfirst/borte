@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/devices"
 	"github.com/denyfirst/borte/internal/install"
@@ -37,6 +38,20 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
       Shows the enrolled devices.
   borte device revoke ADDRESS
       Removes a device: its tunnel, its access and its open connections.
+
+  borte admin add [--name NAME]
+      Adds an admin, with a new admin device in front of you. Their
+      authenticator app scans their sign-in key here, and proves it with a
+      code; then the device's QR code and their recovery codes are shown
+      once, here.
+  borte admin add [--name NAME] --public-key KEY
+      Adds an admin whose admin device sent its public key; no device
+      secret moves. The sign-in key and recovery codes are still shown here.
+  borte admin list
+      Shows the admins.
+  borte admin remove NAME [--revoke]
+      Removes an admin. Their device leaves the admin-device set and stays
+      enrolled; with --revoke it is revoked too.
 `
 
 // The commands.
@@ -46,6 +61,9 @@ const (
 	cmdAdd         = "device add"
 	cmdList        = "device list"
 	cmdRevoke      = "device revoke"
+	cmdAdminAdd    = "admin add"
+	cmdAdminList   = "admin list"
+	cmdAdminRemove = "admin remove"
 )
 
 // command is one parsed command line.
@@ -71,6 +89,10 @@ type command struct {
 
 	// device revoke
 	addr netip.Addr
+
+	// admin add and admin remove
+	adminName string
+	revoke    bool
 }
 
 var errUsage = errors.New("usage")
@@ -96,6 +118,12 @@ func parse(args []string) (command, error) {
 		return command{name: cmdRevoke, addr: a}, nil
 	case len(args) == 2 && args[0] == "device" && args[1] == "list":
 		return command{name: cmdList}, nil
+	case args[0] == "admin" && len(args) > 1 && args[1] == "add":
+		return parseAdminAdd(args[2:])
+	case len(args) == 2 && args[0] == "admin" && args[1] == "list":
+		return command{name: cmdAdminList}, nil
+	case args[0] == "admin" && len(args) > 1 && args[1] == "remove":
+		return parseAdminRemove(args[2:])
 	}
 	return command{}, errUsage
 }
@@ -230,6 +258,66 @@ func parseAdd(args []string) (command, error) {
 			return command{}, fmt.Errorf("%w: %v", errUsage, err)
 		}
 		c.publicKey, c.remote = k, true
+	}
+	return c, nil
+}
+
+// parseAdminAdd reads the admin's name, if given here, and the device's
+// public key, if they sent one.
+func parseAdminAdd(args []string) (command, error) {
+	c := command{name: cmdAdminAdd}
+	fs := flag.NewFlagSet("borte admin add", flag.ContinueOnError)
+	fs.SetOutput(io.Discard) // the usage text above is ours
+	var key string
+	named := false
+	fs.Func("name", "the admin's name", func(v string) error {
+		c.adminName, named = v, true
+		return nil
+	})
+	fs.StringVar(&key, "public-key", "", "the admin device's public key, from its WireGuard app")
+	if err := fs.Parse(args); err != nil {
+		return command{}, flagError(err)
+	}
+	if fs.NArg() != 0 {
+		return command{}, fmt.Errorf("%w: unexpected argument %q", errUsage, fs.Arg(0))
+	}
+	if named && !admins.ValidName(c.adminName) {
+		return command{}, fmt.Errorf("%w: --name: %v", errUsage, admins.ErrName)
+	}
+	if key != "" {
+		k, err := devices.ParseKey(key)
+		if err != nil {
+			return command{}, fmt.Errorf("%w: %v", errUsage, err)
+		}
+		c.publicKey, c.remote = k, true
+	}
+	return c, nil
+}
+
+// parseAdminRemove reads one name and --revoke, in either order. A name
+// that starts with a dash comes after --.
+func parseAdminRemove(args []string) (command, error) {
+	c := command{name: cmdAdminRemove}
+	named, flags := false, true
+	for _, a := range args {
+		switch {
+		case flags && a == "--":
+			flags = false
+		case flags && (a == "--revoke" || a == "-revoke"):
+			c.revoke = true
+		case flags && strings.HasPrefix(a, "-"):
+			return command{}, fmt.Errorf("%w: unknown flag %q", errUsage, a)
+		case named:
+			return command{}, fmt.Errorf("%w: one admin at a time: unexpected argument %q", errUsage, a)
+		default:
+			c.adminName, named = a, true
+		}
+	}
+	if !named {
+		return command{}, fmt.Errorf("%w: the admin's name is needed. See them: borte admin list", errUsage)
+	}
+	if !admins.ValidName(c.adminName) {
+		return command{}, fmt.Errorf("%w: %v", errUsage, admins.ErrName)
 	}
 	return c, nil
 }
