@@ -88,9 +88,36 @@ pull request or more:
        74th dropped the check that a query's extra record is OPT; it
        changes nothing, because the parser itself refuses to read any
        other record as OPT.
-   - *Next:* `borted` takes the DNS sockets and the admin-device set from
-     `borte-netd`, the installer writes `borte-lookup`'s units, and devices'
-     configurations gain the `DNS` line, checked on the test VM.
+   - *Done 3 December 2026:* the wiring.
+     - `borted` takes the resolver's UDP and TCP sockets on the pages
+       address at 53 and answers there. It reads the admin-device set from
+       `borte-netd` page by page every 30 seconds and keeps the last whole
+       set when a read fails.
+     - `borte install` reads the host's resolvers from `/etc/resolv.conf`
+       and writes `borte-lookup`'s socket and service and the resolver's two
+       sockets. `borte-lookup` runs as a user systemd makes for it, with no
+       capability and no file, and may reach only those resolvers.
+     - A device's configuration names the pages address as its DNS server.
+     - On the test VM:
+       - the install took 0.8 seconds;
+       - `systemd-analyze security` rates `borte-lookup` 1.2, "OK"; what
+         it counts against it is the network it needs and the real UIDs
+         its check reads, and `borted` stays at 0.2;
+       - a device asked through the tunnel and got:
+         - the pages' name, in any case, and a name under it;
+         - an empty answer for IPv6;
+         - outside names over UDP and TCP;
+         - `REFUSED` without recursion and for a zone transfer;
+         - no address for `_gateway`, the host's name or `localhost`;
+       - `borte-lookup`, pointed at `1.1.1.1` outside its unit's address
+         list, got no answer while the host itself reached it, so the list
+         holds;
+       - the pages' name followed the admin-device set within 30 seconds
+         both ways;
+       - after a reboot, the resolver's sockets listened 3.2 seconds before
+         `wg0` existed;
+       - no name reached a log.
+     - Of 34 deliberate breaks of the new code, tests caught all 34.
 5. **Admin sign-in:** `borte admin add` in root's terminal, TOTP and
    recovery codes, sessions, the fresh factor, and the root-only socket the
    CLI uses.

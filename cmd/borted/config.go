@@ -10,17 +10,26 @@ import (
 
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/pages"
+	"github.com/denyfirst/borte/internal/resolver"
 )
 
 // config is borted's whole configuration. It comes from the command line in
 // the root-owned systemd unit the installer writes; nothing borted serves
 // can change it.
 type config struct {
-	Name     string     // the pages' name, such as gate.example.org
-	Admin    netip.Addr // the gateway's address for the admin page
-	Pages    netip.Addr // the gateway's address for the pages
-	StateDir string     // borted's own directory: the store and the certificate
-	Netd     string     // borte-netd's main socket
+	Name     string       // the pages' name, such as gate.example.org
+	Admin    netip.Addr   // the gateway's address for the admin page
+	Pages    netip.Addr   // the gateway's address for the pages and the resolver
+	Places   netip.Addr   // the gateway's address for the web places
+	Block    netip.Prefix // the devices' addresses
+	StateDir string       // borted's own directory: the store and the certificate
+	Netd     string       // borte-netd's main socket
+	Lookup   string       // borte-lookup's socket
+}
+
+// names is what the resolver answers for the gate itself.
+func (c config) names() resolver.Names {
+	return resolver.Names{Name: c.Name, Block: c.Block, Pages: c.Pages, Admin: c.Admin, Places: c.Places}
 }
 
 var errUsage = errors.New("usage")
@@ -31,12 +40,15 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	fs := flag.NewFlagSet("borted", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var c config
-	var admin, pagesAddr string
+	var admin, pagesAddr, places, block string
 	fs.StringVar(&c.Name, "name", "", "the pages' name, such as gate.example.org")
 	fs.StringVar(&admin, "admin", "", "the gateway's tunnel address for the admin page")
-	fs.StringVar(&pagesAddr, "pages", "", "the gateway's tunnel address for the pages")
+	fs.StringVar(&pagesAddr, "pages", "", "the gateway's tunnel address for the pages and the resolver")
+	fs.StringVar(&places, "places", "", "the gateway's tunnel address for the web places")
+	fs.StringVar(&block, "block", "", "the devices' addresses, such as 10.77.0.0/24")
 	fs.StringVar(&c.StateDir, "state-dir", install.BortedDir, "borted's own directory")
 	fs.StringVar(&c.Netd, "netd", install.MainSocket, "borte-netd's main socket")
+	fs.StringVar(&c.Lookup, "lookup", install.LookupSocket, "borte-lookup's socket")
 	if err := fs.Parse(args); err != nil {
 		return config{}, errUsage
 	}
@@ -51,19 +63,25 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 		flag string
 		text string
 		to   *netip.Addr
-	}{{"admin", admin, &c.Admin}, {"pages", pagesAddr, &c.Pages}} {
+	}{{"admin", admin, &c.Admin}, {"pages", pagesAddr, &c.Pages}, {"places", places, &c.Places}} {
 		*a.to, err = netip.ParseAddr(a.text)
 		if err != nil || a.to.Zone() != "" || a.to.Is4In6() || a.to.IsUnspecified() {
 			return config{}, fmt.Errorf("%w: -%s must be one of the gateway's tunnel addresses", errUsage, a.flag)
 		}
 	}
-	if c.Admin == c.Pages {
-		return config{}, fmt.Errorf("%w: the admin page needs an address of its own", errUsage)
+	if c.Admin == c.Pages || c.Places == c.Pages || c.Places == c.Admin {
+		return config{}, fmt.Errorf("%w: the pages, the admin page and the web places need an address each", errUsage)
 	}
-	for _, p := range []struct{ flag, path string }{{"state-dir", c.StateDir}, {"netd", c.Netd}} {
+	if c.Block, err = netip.ParsePrefix(block); err != nil || c.names().Check() != nil {
+		return config{}, fmt.Errorf("%w: -block must be the devices' network, holding the gateway's three addresses", errUsage)
+	}
+	for _, p := range []struct{ flag, path string }{{"state-dir", c.StateDir}, {"netd", c.Netd}, {"lookup", c.Lookup}} {
 		if !path.IsAbs(p.path) || path.Clean(p.path) != p.path {
 			return config{}, fmt.Errorf("%w: -%s must be an absolute, clean path", errUsage, p.flag)
 		}
+	}
+	if c.Lookup == c.Netd {
+		return config{}, fmt.Errorf("%w: -lookup and -netd are two sockets", errUsage)
 	}
 	return c, nil
 }

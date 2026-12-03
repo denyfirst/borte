@@ -150,3 +150,51 @@ func TestParseAllowNamesTheReasonNotTheLine(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// TestResolversAreReadAsTheCLibraryReadsThem: the first three nameserver
+// lines, each at port 53; one borte-lookup cannot use is left out, and a
+// file that leaves none is refused.
+func TestResolversAreReadAsTheCLibraryReadsThem(t *testing.T) {
+	ubuntu := "# This is /run/systemd/resolve/stub-resolv.conf managed by man:systemd-resolved(8).\n" +
+		"# Do not edit.\n\nnameserver 127.0.0.53\noptions edns0 trust-ad\nsearch lab.example\n"
+	for name, c := range map[string]struct {
+		conf string
+		want []string
+	}{
+		"systemd-resolved's stub": {ubuntu, []string{"127.0.0.53:53"}},
+		"three, in order": {"nameserver 192.0.2.1\nnameserver 2001:db8::1\n\tnameserver   192.0.2.3  # the third\n",
+			[]string{"192.0.2.1:53", "[2001:db8::1]:53", "192.0.2.3:53"}},
+		"a fourth is never asked":            {"nameserver 192.0.2.1\nnameserver 192.0.2.2\nnameserver 192.0.2.3\nnameserver 192.0.2.4\n", []string{"192.0.2.1:53", "192.0.2.2:53", "192.0.2.3:53"}},
+		"a fourth stays out after a bad one": {"nameserver fe80::1%eth0\nnameserver 192.0.2.2\nnameserver 192.0.2.3\nnameserver 192.0.2.4\n", []string{"192.0.2.2:53", "192.0.2.3:53"}},
+		"one named twice":                    {"nameserver 192.0.2.1\nnameserver 192.0.2.1\n", []string{"192.0.2.1:53"}},
+		"commented out":                      {"#nameserver 192.0.2.9\n; nameserver 192.0.2.8\nnameserver 192.0.2.1\n", []string{"192.0.2.1:53"}},
+		"no final newline, CRLF lines":       {"nameserver 192.0.2.1\r\nnameserver 192.0.2.2", []string{"192.0.2.1:53", "192.0.2.2:53"}},
+		"a keyword that only starts alike":   {"nameservers 192.0.2.9\nnameserver 192.0.2.1\n", []string{"192.0.2.1:53"}},
+	} {
+		got, err := Resolvers([]byte(c.conf))
+		var text []string
+		for _, u := range got {
+			text = append(text, u.String())
+		}
+		if err != nil || !slices.Equal(text, c.want) {
+			t.Errorf("%s: %v, %v", name, text, err)
+		}
+	}
+	for name, conf := range map[string]string{
+		"an empty file":           "",
+		"no nameserver":           "search lab.example\noptions edns0\n",
+		"a nameserver of words":   "nameserver dns.example\n",
+		"every address":           "nameserver 0.0.0.0\nnameserver ::\n",
+		"a link-local with zone":  "nameserver fe80::1%eth0\n",
+		"a multicast address":     "nameserver 224.0.0.251\n",
+		"a mapped address":        "nameserver ::ffff:192.0.2.1\n",
+		"an address with a port":  "nameserver 192.0.2.1:5353\n",
+		"a short IPv4 form":       "nameserver 127.1\n",
+		"a nameserver line alone": "nameserver\n",
+		"too long a file":         strings.Repeat("#", MaxResolvConf) + "\nnameserver 192.0.2.1\n",
+	} {
+		if got, err := Resolvers([]byte(conf)); !errors.Is(err, ErrResolvers) || got != nil {
+			t.Errorf("%s: %v, %v", name, got, err)
+		}
+	}
+}

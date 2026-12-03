@@ -101,7 +101,8 @@ func TestFindAndListNeverShowAPresharedKey(t *testing.T) {
 func TestRemoteCarriesNoSecretAndConfigOnlyCheckedValues(t *testing.T) {
 	server := key(7)
 	text := Remote(settings(), netip.MustParseAddr("10.77.0.4"), server)
-	for _, want := range []string{"10.77.0.4/32", base64.StdEncoding.EncodeToString(server[:]), "gate.example.com:51820", "10.77.0.0/24, 10.20.0.0/16"} {
+	for _, want := range []string{"10.77.0.4/32", "DNS servers   10.77.0.1\n", base64.StdEncoding.EncodeToString(server[:]),
+		"gate.example.com:51820", "10.77.0.0/24, 10.20.0.0/16"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the remote text lacks %q:\n%s", want, text)
 		}
@@ -115,8 +116,9 @@ func TestRemoteCarriesNoSecretAndConfigOnlyCheckedValues(t *testing.T) {
 		t.Fatalf("an IPv6 endpoint: %s", Endpoint(v6))
 	}
 	conf, err := Config(settings(), netip.MustParseAddr("10.77.0.4"), key(3), server, key(4))
-	if err != nil || !strings.Contains(conf, "PresharedKey = ") || strings.Contains(conf, "DNS") ||
-		!strings.Contains(conf, "Endpoint = gate.example.com:51820\n") {
+	// Its one resolver is borted's, on the pages address.
+	if err != nil || !strings.Contains(conf, "PresharedKey = ") || strings.Count(conf, "DNS") != 1 ||
+		!strings.Contains(conf, "\nDNS = 10.77.0.1\n") || !strings.Contains(conf, "Endpoint = gate.example.com:51820\n") {
 		t.Fatalf("config: %v\n%s", err, conf)
 	}
 }

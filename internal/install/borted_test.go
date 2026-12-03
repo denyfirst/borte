@@ -30,7 +30,8 @@ func TestBortedRunsWithNoPrivilegeInASandbox(t *testing.T) {
 	u := file(t, files, UnitDir+"/"+BortedUnit).Content
 	for _, line := range []string{
 		"Type=notify", "NotifyAccess=main", "User=borted", "Group=borted",
-		"ExecStart=/usr/local/bin/borted -name borte.example.org -admin 10.77.0.2 -pages 10.77.0.1 -state-dir /var/lib/borted -netd /run/borte-netd/main.sock",
+		"ExecStart=/usr/local/bin/borted -name borte.example.org -admin 10.77.0.2 -pages 10.77.0.1 -places 10.77.0.3 -block 10.77.0.0/24" +
+			" -state-dir /var/lib/borted -netd /run/borte-netd/main.sock -lookup /run/borte-lookup/lookup.sock",
 		"ExecReload=/usr/bin/kill -HUP $MAINPID",
 		"CapabilityBoundingSet=", "AmbientCapabilities=", "NoNewPrivileges=yes",
 		"StateDirectory=borted", "StateDirectoryMode=0700", "UMask=0077",
@@ -42,7 +43,8 @@ func TestBortedRunsWithNoPrivilegeInASandbox(t *testing.T) {
 		"ProtectProc=invisible", "ProcSubset=pid",
 		"RestrictAddressFamilies=AF_UNIX", "IPAddressDeny=any",
 		"SystemCallArchitectures=native", "SystemCallFilter=@system-service", "SystemCallFilter=~@privileged @resources",
-		"Requires=borted-admin.socket borted-pages.socket",
+		"Requires=borted-admin.socket borted-pages.socket borted-dns-udp.socket borted-dns-tcp.socket",
+		"Wants=borte-netd-main.socket borte-lookup.socket",
 		"WantedBy=multi-user.target",
 	} {
 		if !strings.Contains(u, "\n"+line+"\n") {
@@ -66,15 +68,16 @@ func TestBortedRunsWithNoPrivilegeInASandbox(t *testing.T) {
 }
 
 // TestBortedListensOnlyOnItsTunnelAddresses: each of borted's listeners
-// is one TCP socket on its own tunnel address at 443, bound before the
-// address exists, admitting connections from devices' addresses only, and
-// passed to borted alone under the name borted asks for.
+// is one socket on its own tunnel address, the pages' two over TCP at 443
+// and the resolver's over UDP and TCP at 53 on the pages address, bound
+// before the address exists, admitting devices' addresses only, and passed
+// to borted alone under the name borted asks for.
 func TestBortedListensOnlyOnItsTunnelAddresses(t *testing.T) {
 	for _, c := range []struct {
-		block, pages, admin string
+		block, pages, admin, dns string
 	}{
-		{"10.77.0.0/24", "10.77.0.1:443", "10.77.0.2:443"},
-		{"fd77:1::/64", "[fd77:1::1]:443", "[fd77:1::2]:443"},
+		{"10.77.0.0/24", "10.77.0.1:443", "10.77.0.2:443", "10.77.0.1:53"},
+		{"fd77:1::/64", "[fd77:1::1]:443", "[fd77:1::2]:443", "[fd77:1::1]:53"},
 	} {
 		a := answers()
 		a.Block = netip.MustParsePrefix(c.block)
@@ -82,13 +85,15 @@ func TestBortedListensOnlyOnItsTunnelAddresses(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, l := range []struct{ unit, name, at string }{
-			{"borted-admin.socket", AdminListener, c.admin},
-			{"borted-pages.socket", PagesListener, c.pages},
+		for _, l := range []struct{ unit, listen, name, at string }{
+			{"borted-admin.socket", "ListenStream", AdminListener, c.admin},
+			{"borted-pages.socket", "ListenStream", PagesListener, c.pages},
+			{"borted-dns-udp.socket", "ListenDatagram", DNSDatagram, c.dns},
+			{"borted-dns-tcp.socket", "ListenStream", DNSStream, c.dns},
 		} {
 			u := file(t, files, UnitDir+"/"+l.unit).Content
 			for _, line := range []string{
-				"ListenStream=" + l.at, "FileDescriptorName=" + l.name, "FreeBind=yes",
+				l.listen + "=" + l.at, "FileDescriptorName=" + l.name, "FreeBind=yes",
 				"IPAddressAllow=" + c.block, "IPAddressDeny=any", "Service=" + BortedUnit, "WantedBy=sockets.target",
 			} {
 				if !strings.Contains(u, "\n"+line+"\n") {
@@ -118,6 +123,11 @@ func TestPlanRefusesAPagesNameOrProgramThatCouldMisdirect(t *testing.T) {
 		"borted as borte-netd":       func(a *Answers) { a.Borted = a.Binary },
 		"a relative kill":            func(a *Answers) { a.Kill = "kill" },
 		"a kill with an argument":    func(a *Answers) { a.Kill = "/usr/bin/kill -9 1;" },
+		"no borte-lookup":            func(a *Answers) { a.Lookup = "" },
+		"a relative borte-lookup":    func(a *Answers) { a.Lookup = "borte-lookup" },
+		"a borte-lookup with a flag": func(a *Answers) { a.Lookup = "/usr/local/bin/borte-lookup -upstream 10.20.0.1:53" },
+		"borte-lookup as borted":     func(a *Answers) { a.Lookup = a.Borted },
+		"borte-lookup as borte-netd": func(a *Answers) { a.Lookup = a.Binary },
 	} {
 		a := answers()
 		mutate(&a)
@@ -149,5 +159,112 @@ func TestSettingsKeepThePagesName(t *testing.T) {
 		if _, err := DecodeSettings([]byte(text)); !errors.Is(err, ErrSettings) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// TestBorteLookupRunsWithNoPrivilegeReachingOnlyTheResolvers: borte-lookup
+// runs as a user systemd makes for it, with no capability, no file and no
+// user namespace, so the UID it checks is borted's real one. It may open
+// only the address families its resolvers need and reach only their
+// addresses; its socket is root's, open to borted's group alone.
+func TestBorteLookupRunsWithNoPrivilegeReachingOnlyTheResolvers(t *testing.T) {
+	for _, c := range []struct {
+		upstreams        []string
+		args, allow, fam string
+	}{
+		{[]string{"127.0.0.53:53"}, " -upstream 127.0.0.53:53", "127.0.0.53", "AF_UNIX AF_INET"},
+		{[]string{"[2001:db8::53]:53", "192.0.2.53:53", "192.0.2.53:5353"},
+			" -upstream [2001:db8::53]:53 -upstream 192.0.2.53:53 -upstream 192.0.2.53:5353", "2001:db8::53 192.0.2.53", "AF_UNIX AF_INET6 AF_INET"},
+	} {
+		a := answers()
+		a.Upstreams = nil
+		for _, u := range c.upstreams {
+			a.Upstreams = append(a.Upstreams, netip.MustParseAddrPort(u))
+		}
+		files, err := Plan(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u := file(t, files, UnitDir+"/"+LookupUnit).Content
+		for _, line := range []string{
+			"Type=notify", "NotifyAccess=main", "DynamicUser=yes",
+			"ExecStart=/usr/local/bin/borte-lookup -borted-uid 981" + c.args,
+			"CapabilityBoundingSet=", "AmbientCapabilities=", "NoNewPrivileges=yes", "UMask=0077",
+			"ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes",
+			"ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes", "ProtectControlGroups=yes",
+			"ProtectClock=yes", "ProtectHostname=yes", "RestrictNamespaces=yes", "RestrictRealtime=yes", "RestrictSUIDSGID=yes",
+			"LockPersonality=yes", "MemoryDenyWriteExecute=yes", "RemoveIPC=yes", "PrivateIPC=yes",
+			"ProtectProc=invisible", "ProcSubset=pid",
+			"RestrictAddressFamilies=" + c.fam, "IPAddressAllow=" + c.allow, "IPAddressDeny=any",
+			"SystemCallArchitectures=native", "SystemCallFilter=@system-service", "SystemCallFilter=~@privileged @resources",
+			"Requires=borte-lookup.socket", "WantedBy=multi-user.target",
+		} {
+			if !strings.Contains(u, "\n"+line+"\n") {
+				t.Errorf("%v: borte-lookup's unit lacks %q:\n%s", c.upstreams, line, u)
+			}
+		}
+		for _, never := range []string{"CAP_", "\nUser=", "\nGroup=", "PrivateUsers", "PrivateNetwork", "StateDirectory", "ReadWritePaths",
+			"ExecStartPre", "AF_NETLINK", "AF_PACKET", "Sockets=", "/etc/resolv.conf"} {
+			if strings.Contains(u, never) {
+				t.Errorf("borte-lookup's unit holds %q", never)
+			}
+		}
+		if len(unitLines(u, "ExecStart")) != 1 || len(unitLines(u, "IPAddressAllow")) != 1 {
+			t.Fatalf("borte-lookup's unit:\n%s", u)
+		}
+	}
+	files, err := Plan(answers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := file(t, files, UnitDir+"/borte-lookup.socket").Content
+	for _, line := range []string{
+		"ListenSequentialPacket=" + LookupSocket, "FileDescriptorName=" + LookupListener,
+		"SocketUser=root", "SocketGroup=borted", "SocketMode=0660", "Service=" + LookupUnit,
+	} {
+		if !strings.Contains(s, "\n"+line+"\n") {
+			t.Errorf("borte-lookup's socket lacks %q:\n%s", line, s)
+		}
+	}
+	if strings.Count(s, "Listen") != 1 {
+		t.Errorf("borte-lookup's socket listens on more than its path:\n%s", s)
+	}
+}
+
+// TestPlanRefusesResolversBorteLookupCannotUse: one to three plain
+// addresses, each once, none of them a device's.
+func TestPlanRefusesResolversBorteLookupCannotUse(t *testing.T) {
+	ups := func(list ...string) func(*Answers) {
+		return func(a *Answers) {
+			a.Upstreams = nil
+			for _, u := range list {
+				a.Upstreams = append(a.Upstreams, netip.MustParseAddrPort(u))
+			}
+		}
+	}
+	for name, mutate := range map[string]func(*Answers){
+		"none":                      ups(),
+		"four":                      ups("192.0.2.1:53", "192.0.2.2:53", "192.0.2.3:53", "192.0.2.4:53"),
+		"one twice":                 ups("192.0.2.1:53", "192.0.2.1:53"),
+		"one in the devices' block": ups("10.77.0.9:53"),
+		"the gateway's own":         ups("10.77.0.1:53"),
+		"every address":             ups("0.0.0.0:53"),
+		"every IPv6 address":        ups("[::]:53"),
+		"a multicast address":       ups("224.0.0.251:5353"),
+		"port 0":                    ups("192.0.2.1:0"),
+		"an address with a zone":    ups("[fe80::1%eth0]:53"),
+		"a mapped address":          ups("[::ffff:192.0.2.1]:53"),
+		"no address at all":         func(a *Answers) { a.Upstreams = []netip.AddrPort{{}} },
+	} {
+		a := answers()
+		mutate(&a)
+		if files, err := Plan(a); !errors.Is(err, ErrAnswers) || files != nil {
+			t.Errorf("%s: planned %d files (%v)", name, len(files), err)
+		}
+	}
+	a := answers()
+	ups("192.0.2.1:53", "[2001:db8::1]:53", "192.0.2.1:5353")(&a)
+	if _, err := Plan(a); err != nil {
+		t.Fatalf("three good resolvers: %v", err)
 	}
 }
