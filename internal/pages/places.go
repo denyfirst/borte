@@ -10,6 +10,7 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/names"
+	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
 )
 
@@ -162,8 +163,21 @@ func (a *adminPages) removePlace(w http.ResponseWriter, r *http.Request, in sign
 		if err != nil {
 			return err
 		}
+		// No group may keep opening a place that is gone.
+		opened, err := people.ForgetPlace(tx, gone.ID)
+		if err != nil {
+			return err
+		}
+		say := in.admin.Name + " removed the place " + gone.Name + ", at " + gone.Where.String() + "."
+		if len(opened) > 0 {
+			var groups []string
+			for _, g := range opened {
+				groups = append(groups, g.Name)
+			}
+			say += " It left " + list(byName(groups), audit.MaxSay-len(say)-10) + "."
+		}
 		_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: "place-remove",
-			Outcome: audit.Done, Say: in.admin.Name + " removed the place " + gone.Name + ", at " + gone.Where.String() + "."})
+			Outcome: audit.Done, Say: say})
 		return err
 	})
 	switch {

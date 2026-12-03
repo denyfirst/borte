@@ -1,0 +1,166 @@
+{{define "people"}}<!doctype html>
+<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}>
+<head>{{template "head" .}}</head>
+<body>
+  <div class="shell">
+{{template "rail" .}}
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <div>
+            <h1>People</h1>
+            <p class="lede">A person reaches the places their groups open, from each device they hold, until the day you set.</p>
+          </div>
+          <div class="actions">
+            <button class="btn secondary" type="button" data-open-group{{if .GroupsFull}} disabled{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg>New group</button>
+            <button class="btn" type="button" data-open-person{{if .PeopleFull}} disabled{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg>Add person</button>
+          </div>
+        </div>
+        <section class="section" aria-label="Everyone">
+{{- if .People}}
+          <div class="card list people">
+            <div class="list-head"><span>Person</span><span>Groups</span><span>Devices</span><span>Until</span><span></span></div>
+{{- range .People}}
+            <div class="list-row">
+              <div class="cell-main"><span class="face" data-tint="{{.Tint}}">{{.Initials}}</span><div class="cell-text"><span class="cell-title">{{.Name}}</span>{{with .Email}}<span class="cell-sub">{{.}}</span>{{end}}</div></div>
+              <div class="chips">{{range .Groups}}<span class="chip">{{.}}</span>{{else}}<span class="faint">No group yet</span>{{end}}</div>
+              <div><span class="label">Devices</span><span class="state off">No device yet</span></div>
+              <div><span class="label">Until</span>{{if .Until.IsZero}}<span class="until no-end">No end</span>{{else if .Ended}}<span class="until ended"><time datetime="{{iso .Until}}" data-local="ended" title="Ended {{when .Until}}">Ended</time></span>{{else}}<span class="until"><time datetime="{{iso .Until}}" data-local="short">{{when .Until}}</time></span>{{end}}</div>
+              <button class="icon-btn row-menu" type="button" data-person="{{.ID}}" data-name="{{.Name}}" data-email="{{.Email}}" data-groups="{{.GroupIDs}}" data-until="{{if not .Until.IsZero}}{{.Until.Unix}}{{end}}" aria-label="Change {{.Name}}" title="Change"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-more"/></svg></button>
+            </div>
+{{- end}}
+          </div>
+{{- else}}
+          <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>No one yet. Add the first person: a name, and the groups that open places to them.</span></p>
+{{- end}}
+        </section>
+        <section class="section" id="groups" aria-labelledby="groups-title">
+          <div class="section-head"><h2 id="groups-title">Groups</h2><p class="faint">A group opens places. A person can be in several.</p></div>
+{{- if .Groups}}
+          <div class="groups">
+{{- range .Groups}}
+            <article class="card group">
+              <div class="group-head"><h3><button class="group-open" type="button" data-group="{{.ID}}" data-name="{{.Name}}" data-places="{{.PlaceIDs}}" data-people="{{.PeopleIDs}}" aria-label="Change {{.Name}}">{{.Name}}</button></h3><div class="stack">{{range .Faces}}<span class="face small" data-tint="{{.Tint}}">{{.Initials}}</span>{{end}}{{if .More}}<span class="more-faces">+{{.More}}</span>{{end}}</div></div>
+              <p>{{.Opens}}</p>
+{{- if .Places}}
+              <div class="chips">{{range .Places}}<span class="chip">{{.}}</span>{{end}}</div>
+{{- end}}
+            </article>
+{{- end}}
+          </div>
+{{- else}}
+          <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>No groups yet. A group opens places to the people in it.</span></p>
+{{- end}}
+        </section>
+      </div>
+    </main>
+  </div>
+  <div class="scrim" data-dialog="person" hidden>
+    <section class="dialog medium" role="dialog" aria-modal="true" aria-labelledby="person-title">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">People</p>
+          <h2 id="person-title" data-title>Add a person</h2>
+        </div>
+        <button class="icon-btn" type="button" data-cancel aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-close"/></svg></button>
+      </div>
+      <form class="dialog-body stack-form" data-person-form novalidate>
+        <div class="field">
+          <label for="person-name">Name</label>
+          <input class="input" id="person-name" name="name" maxlength="64" autocomplete="off" aria-describedby="person-name-say">
+          <p class="check bad" id="person-name-say" data-say-for="name" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        </div>
+        <div class="field">
+          <label for="person-email">Email <span class="hint">· optional</span></label>
+          <input class="input" id="person-email" name="email" type="email" maxlength="254" autocomplete="off" spellcheck="false" aria-describedby="person-email-hint person-email-say">
+          <p class="hint" id="person-email-hint">Only to tell people apart. Borte sends no mail.</p>
+          <p class="check bad" id="person-email-say" data-say-for="email" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        </div>
+        <fieldset>
+          <legend>Groups</legend>
+{{- if .Tags}}
+          <div class="tags">{{range .Tags}}<label class="tag"><input type="checkbox" name="groups" value="{{.ID}}" data-opens="{{.Opens}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>{{.Name}}</label>{{end}}</div>
+{{- else}}
+          <p class="hint">No groups yet. Make one with New group; a person reaches what their groups open.</p>
+{{- end}}
+        </fieldset>
+        <fieldset>
+          <legend>Access ends</legend>
+          <div class="when">
+            <div class="choice">
+              <label><input type="radio" name="ends" value="never" checked><b>No end</b>Until you remove them</label>
+              <label><input type="radio" name="ends" value="date"><b>On a date</b>It ends by itself</label>
+            </div>
+            <input class="input" type="datetime-local" name="until" aria-label="Access ends on" aria-describedby="person-until-say" hidden>
+          </div>
+          <p class="hint when-hint">It ends at that minute even if these pages are down.</p>
+          <p class="check bad" id="person-until-say" data-say-for="until" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        </fieldset>
+        <p class="say" aria-live="polite"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-reach"/></svg><span data-reach></span></p>
+        <p class="check bad" data-say-for="" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        <div class="dialog-foot">
+          <button class="btn danger-outline" type="button" data-remove-this hidden>Remove</button>
+          <button class="btn secondary" type="button" data-cancel>Cancel</button>
+          <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg><span data-submit>Add person</span></button>
+        </div>
+      </form>
+    </section>
+  </div>
+  <div class="scrim" data-dialog="group" hidden>
+    <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="group-title">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">People</p>
+          <h2 id="group-title" data-title>New group</h2>
+        </div>
+        <button class="icon-btn" type="button" data-cancel aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-close"/></svg></button>
+      </div>
+      <form class="dialog-body stack-form" data-group-form novalidate>
+        <div class="field">
+          <label for="group-name">Name</label>
+          <input class="input" id="group-name" name="name" maxlength="64" autocomplete="off" aria-describedby="group-name-say">
+          <p class="check bad" id="group-name-say" data-say-for="name" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        </div>
+        <fieldset>
+          <legend>Opens</legend>
+{{- if .Places}}
+          <div class="picks three">{{range .Places}}<label class="pick"><input type="checkbox" name="places" value="{{.ID}}" data-name="{{.Name}}"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span><span class="pick-text"><span class="pick-name">{{.Name}}</span><span class="pick-sub">{{.Where}}</span></span><span class="box"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg></span></label>{{end}}</div>
+{{- else}}
+          <p class="hint">No places yet. Add them on the <a href="/places">Places</a> page first.</p>
+{{- end}}
+        </fieldset>
+        <fieldset>
+          <legend>People</legend>
+{{- if .Picks}}
+          <div class="picks three">{{range .Picks}}<label class="pick"><input type="checkbox" name="people" value="{{.ID}}" data-name="{{.Name}}"><span class="face small" data-tint="{{.Tint}}">{{.Initials}}</span><span class="pick-text"><span class="pick-name">{{.Name}}</span><span class="pick-sub">{{with .Groups}}{{.}}{{else}}No group yet{{end}}</span></span><span class="box"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg></span></label>{{end}}</div>
+{{- else}}
+          <p class="hint">No one yet. Add people, and put them in groups here or when you add them.</p>
+{{- end}}
+        </fieldset>
+        <p class="say" aria-live="polite"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-reach"/></svg><span data-reach></span></p>
+        <p class="check bad" data-say-for="" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        <div class="dialog-foot">
+          <button class="btn danger-outline" type="button" data-remove-this hidden>Remove</button>
+          <button class="btn secondary" type="button" data-cancel>Cancel</button>
+          <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg><span data-submit>Create group</span></button>
+        </div>
+      </form>
+    </section>
+  </div>
+  <div class="scrim" data-dialog="remove" hidden>
+    <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-text">
+      <div class="dialog-body">
+        <span class="dialog-mark bad"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg></span>
+        <h2 id="remove-title">Remove <span data-name></span>?</h2>
+        <p class="dialog-text" id="remove-text" data-text data-person-text="They leave every group they are in. You can add them again." data-group-text="Everyone in it leaves it; its places stay. You can make it again."></p>
+        <p class="check bad" data-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        <div class="dialog-foot">
+          <button class="btn secondary" type="button" data-cancel>Keep</button>
+          <button class="btn danger" type="button" data-confirm>Remove</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
+{{end}}

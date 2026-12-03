@@ -220,8 +220,8 @@ pull request or more:
      asking for one in the confirm dialog.
 6. **The pages:** People and groups, Places, Devices (QR once, by public
    key, lost device, until), "Who can reach what", "Everyone out", and the
-   adoption of devices root enrolled. In four parts: places; people,
-   groups, the devices root enrolled and the grants they make; devices; then
+   adoption of devices root enrolled. In five parts: places; people and
+   groups; the devices root enrolled and the grants they make; devices; then
    "Who can reach what" and "Everyone out".
    - *Done 3 December 2026:* places.
      - `internal/places` keeps each place: a name people know, and where it
@@ -276,8 +276,66 @@ pull request or more:
          checks, and a ceiling rule drawn twice;
        - the fifth was a check for the unspecified address that the
          ceiling's own list already makes, so it was removed.
-   - *Next:* people and groups, the devices root enrolled, and the grants
-     they make, each widening of reach asking for a fresh code.
+   - *Done 3 December 2026:* people and groups.
+     - `internal/people` keeps each person (a name, an optional email, their
+       groups, and when their access ends, if it does) and each group (a
+       name and the places it opens). Who is in a group is kept on the
+       person. At most 1024 people and 128 groups; an end is after now and
+       within five years, and one that has passed may stay as it is.
+     - Nothing points at what is gone: removing a group takes everyone out
+       of it, and removing a place takes it out of every group, in the same
+       transaction. A stored list is written as `[]` when empty, and a
+       record read back with `null`, no list, an ID twice or out of order is
+       damage.
+     - The People page lists people with their groups and when access ends
+       (shown in the reader's own time), and groups as cards with what they
+       open and the faces of who is in them. Dialogs add and change a person
+       or a group; a group is changed by clicking its card. The menu counts
+       people.
+     - Each change, and each refusal by the store, is one audit record in
+       the same transaction, in a sentence that fits the log. Input that
+       names nothing is answered and not recorded.
+     - Nothing in this part widens a device's reach, since no device belongs
+       to a person yet; the fresh code for widening comes with the devices
+       root enrolled, as ADR 0007 now says device by device.
+     - In a browser, at 375, 800, 980, 1150 and 1360 pixels, in light and
+       dark: adding, changing and removing people, making and changing a
+       group, a refusal under its field, Escape and focus all worked, nothing
+       overlapped or was wider than the screen, and the policy logged no
+       violation. A date in a row overran its menu and a group card's own
+       menu overflowed, so an end is shown as a short date with 24-hour
+       time and the whole card opens the group.
+     - On the test VM, reinstalled from this code, through the tunnel from
+       the lab admin's device:
+       - without a session, the People page sent to sign-in;
+       - two places, a group opening both and two people were added, and
+         they stayed across a restart of `borted`;
+       - these were refused under their field: a name taken in another case
+         (409), an email Borte does not keep, an end that has passed, an end
+         of 0, an end six years ahead and a name that looks like a key
+         (400);
+       - a group or place that is not there, and a person's ID given as a
+         place, were refused (409) and recorded;
+       - a number in a list, an ID twice, another key, a key twice, no CSRF
+         token, another origin and no session were each refused;
+       - a renamed group kept its places and took both people in;
+       - a name with markup was shown as text;
+       - removing a place took it out of the group, removing the group took
+         both people out of it, and a second removal answered 404;
+       - the audit log said each change in a sentence, the refusals included;
+       - no sign-in key, cookie or CSRF token reached the journal, and
+         `systemd-analyze security` still rates `borted` 0.2, "SAFE";
+       - the tests of people, the pages, places and the store passed as
+         `nobody`, in shuffled order.
+     - Of 98 deliberate breaks of the new code, tests caught all 98. An
+       earlier run missed seven, and tests were added for them: DEL and
+       angle brackets in an email, a domain label of 64, a list past its
+       bound, a group keeping its own name, a list written as `null`, and a
+       group card counting the faces it hides. The `null` case also made a
+       stored `null` list count as damage.
+   - *Next:* the devices root enrolled and the grants they make: a device
+     is assigned to a person, its grants follow the person's groups, and
+     each widening of a device's reach asks for a fresh code.
 7. **The audit page,** with the chain checked.
 8. **`borte-certd`:** Let's Encrypt by DNS-01 with the narrowest token, the
    CNAME route, and renewal by ACME Renewal Information. This needs a test
