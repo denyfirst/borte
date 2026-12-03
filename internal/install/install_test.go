@@ -65,6 +65,7 @@ func TestPlanWritesExactlyTheseFiles(t *testing.T) {
 		UnitDir + "/borted-pages.socket":        {"root", "root", 0o644},
 		UnitDir + "/borted-dns-udp.socket":      {"root", "root", 0o644},
 		UnitDir + "/borted-dns-tcp.socket":      {"root", "root", 0o644},
+		UnitDir + "/borted-root.socket":         {"root", "root", 0o644},
 		UnitDir + "/borte-lookup.socket":        {"root", "root", 0o644},
 		UnitDir + "/borte-lookup.service":       {"root", "root", 0o644},
 		UnitDir + "/borted.service":             {"root", "root", 0o644},

@@ -121,6 +121,54 @@ pull request or more:
 5. **Admin sign-in:** `borte admin add` in root's terminal, TOTP and
    recovery codes, sessions, the fresh factor, and the root-only socket the
    CLI uses.
+   - *Done 3 December 2026:* root's side.
+     - `borte admin add`, `list` and `remove` talk to `borted` on root's
+       socket (`internal/rootwire`), which systemd makes root's alone and
+       `borted` takes only at its path.
+     - An admin's app scans their sign-in key and proves it with a code
+       (`internal/factor`) before anything is kept. The key is sealed under
+       a key systemd keeps as an encrypted credential (`internal/seal`), and
+       the ten recovery codes are kept only as keyed hashes
+       (`internal/admins`). ADR 0007 now says why that replaces Argon2id.
+     - `borted` checks everything before `borte-netd` enrols the admin
+       device, and removes the device again if a later step fails. Every
+       change and refusal is in the audit log.
+     - On the test VM:
+       - the install took 0.5 seconds and said the host has no TPM2;
+       - an admin added by their device's public key, and one whose new
+         device scanned its QR code here, were both led to the admin
+         address and reached it, while an ordinary device was shut out;
+       - the sign-in key's QR code read as the key shown beside it;
+       - three wrong codes, Ctrl+C at the key, and a name taken in another
+         case changed nothing. Ctrl+C while the device's QR code was shown
+         removed the admin and the device;
+       - removing an admin shut their device out of the admin page at once
+         and led it to the pages within a second; with `--revoke` the
+         device was revoked;
+       - only root reached root's socket, not `borted`'s own user;
+       - none of 22 sign-in keys and recovery codes reached the journal;
+       - `systemd-analyze security` still rates `borted` 0.2, "SAFE";
+       - after a reboot, `borted` opened the same sealing key and the
+         audit log was whole.
+     - The VM found two flaws, both fixed in the same change:
+       - When an admin's device sent its public key, the recovery codes'
+         screen wiped the device's settings before root could read them.
+         They now come last and stay on the screen.
+       - Go's `os.Root` follows a link that stays inside its directory,
+         even when asked not to, so a link beside the sealing key was read
+         as the key. The name itself must now be a regular file, and the
+         file opened must be that one.
+     - Of 59 deliberate breaks of the new code, tests caught 53. Each of
+       the other six removes one of several checks that refuse the same
+       thing, and the rest still refuse it: a stream socket where root's
+       should be (two checks) and a link beside the sealing key (four). With
+       both checks of a pair broken at once, the tests catch it. An earlier
+       run missed four more, and four tests were added for them: the two
+       derived keys kept apart, a link inside the credentials directory, a
+       removal while `borte-netd` cannot list its devices, and an unknown
+       flag alone.
+   - *Next:* the sign-in page, sessions, the fresh factor and the limits on
+     failures.
 6. **The pages:** People and groups, Places, Devices (QR once, by public
    key, lost device, until), "Who can reach what", "Everyone out", and the
    adoption of devices root enrolled.

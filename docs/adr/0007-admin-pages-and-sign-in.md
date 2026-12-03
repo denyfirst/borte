@@ -1,6 +1,7 @@
 # 0007 — The admin pages: `borted`, admin sign-in and sessions
 
-Date: 2026-12-02. Status: proposed for Phase 2.
+Date: 2026-12-02; amended 2026-12-03 (the sealing key, recovery codes, root's
+socket and `borte admin`). Status: proposed for Phase 2.
 
 ## Context
 
@@ -53,6 +54,16 @@ protocol and network, so whoever sends grants must send whole port lists.
 - **Root's CLI asks `borted`** once `borted` is installed, over a root-only
   Unix socket that admits UID 0 by `SO_PEERCRED`. Before that, it asks
   `borte-netd` through the relay, as in Phase 1.
+  - The socket is `/run/borted/root.sock`, a seqpacket socket systemd makes
+    root's alone (0600, in a directory only root may enter) and passes to
+    `borted` by name. `borted` takes it only at exactly that path.
+  - `borte` speaks only to a socket root made, so no other user's program
+    can stand in for `borted` and be handed a sign-in key.
+  - Each connection carries one JSON request and one reply. Both are decoded
+    strictly, so each verb and each verb's reply has one form: an unknown
+    field, a field the verb does not use, or anything after the message is
+    refused. `borted` answers one connection at a time, so two of root's
+    commands never change the admins at once.
 - **On first start, `borted` adopts every peer `borte-netd` already holds**
   as an unnamed device of a person called "Not yet assigned". The admin page
   shows these until someone names them. This needs a read-only `Peers` verb
@@ -79,16 +90,59 @@ protocol and network, so whoever sends grants must send whole port lists.
     accepts).
   - A code works once; a second use in its window is refused.
   - Failures are limited per admin and per device.
-  - Ten recovery codes, each usable once, stored as Argon2id hashes.
+  - Ten recovery codes, each usable once: 12 letters from an alphabet of 32
+    without look-alikes (60 random bits), shown as `XXXX-XXXX-XXXX` and
+    taken in any case, with or without the dashes.
+  - The store keeps only each recovery code's HMAC-SHA256, under a key
+    derived from the sealing key below and bound to its admin. This replaces
+    the Argon2id first written here. A slow hash protects a guessable
+    secret; these codes are 60 random bits, so it adds nothing, and it would
+    let anyone who reaches the sign-in page spend the gate's memory. Without
+    the sealing key, a copy of the store cannot test a single guess.
   - Passkeys come in Phase 3 with unlocking, once the certificate is real.
 - **TOTP secrets at rest** are sealed with a key held as a systemd encrypted
   credential, bound to the TPM2 when the host has one, like the DNS token.
   A stolen disk does not give them away. A compromised `borted` can read
   them, which the threat model already admits.
+  - `borte install` makes 32 random bytes and hands them to
+    `systemd-creds encrypt` on its standard input, so the key never touches
+    the disk in the clear. systemd keeps the result in
+    `/etc/credstore.encrypted/borted.seal`, root's alone, and decrypts it
+    for `borted` at each start (`LoadCredentialEncrypted=`).
+  - With a TPM2, the credential is bound to it with no PCR policy, so a
+    firmware or boot update does not lock every admin out. A host without
+    one gets systemd's host key, on the same disk: a copy of the whole disk
+    then opens the sign-in keys. `borte install` says which the host got.
+  - `borted` derives two keys from it with HKDF-SHA256: one for AES-256-GCM
+    with a random nonce, and one for the recovery codes' HMAC. Each sealed
+    value names its use and its admin, so one cannot stand in for another.
+  - `borted` does not start without the key, or with one that is not a
+    regular file of exactly 32 bytes that others cannot read.
+- **The admins** are kept in `borted`'s store. A name is one line of 1 to
+  64 bytes, unique whatever its case, because root and the audit log name
+  admins by it. A device is one admin's at most, and Borte keeps at most
+  64 admins.
 - **The first admin comes from root's terminal:** `borte admin add`.
-  - It enrols the admin's device with its QR code.
-  - It puts the device in the admin-device set.
-  - It shows the TOTP code's QR once and prints the recovery codes once.
+  - It runs only on a terminal, and asks for the admin's name unless
+    `--name` gives it. The name is checked free before anything is shown.
+  - It shows the sign-in key's QR code and its text once. The admin's app
+    scans it, and root types the code the app then shows. `borte` checks
+    the code, and `borted` checks it again: no key is kept that no app
+    holds. That code cannot sign in afterwards.
+  - It enrols the admin device, a new one whose QR code it shows once or
+    one by the public key its owner sent (`--public-key`), and puts it in
+    the admin-device set.
+  - It shows the recovery codes once.
+  - `borted` checks everything before `borte-netd` changes anything. If a
+    later step fails, `borted` removes the enrolled device again. The admin
+    is kept together with the audit record in one transaction, and a
+    refused request gets an audit record of its own.
+  - Ctrl+C before the device is enrolled changes nothing. While the
+    device's QR code is shown, it removes the admin and revokes the device.
+  - `borte admin list` shows the admins, and whether each one's device is
+    still in the admin-device set. `borte admin remove NAME` takes their
+    device out of the set if that address still holds their key, and
+    leaves it enrolled; with `--revoke` the device is revoked too.
   - There is no web setup wizard and no default password.
   - Root runs the same command to recover when every admin is lost.
 - **Sessions:**

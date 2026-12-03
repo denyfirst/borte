@@ -154,3 +154,78 @@ func TestCertificateTakesTwoFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminCommandsTakeOneCheckedName(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))
+	for name, want := range map[string]struct {
+		args   []string
+		cmd    string
+		admin  string
+		remote bool
+		revoke bool
+	}{
+		"add, the name asked for":       {[]string{"admin", "add"}, cmdAdminAdd, "", false, false},
+		"add with a name":               {[]string{"admin", "add", "--name", "Aysel Q"}, cmdAdminAdd, "Aysel Q", false, false},
+		"add by a sent key":             {[]string{"admin", "add", "--public-key", key, "--name", "Aysel"}, cmdAdminAdd, "Aysel", true, false},
+		"list":                          {[]string{"admin", "list"}, cmdAdminList, "", false, false},
+		"remove":                        {[]string{"admin", "remove", "Aysel"}, cmdAdminRemove, "Aysel", false, false},
+		"remove and revoke":             {[]string{"admin", "remove", "--revoke", "Aysel"}, cmdAdminRemove, "Aysel", false, true},
+		"remove and revoke, flag after": {[]string{"admin", "remove", "Aysel", "--revoke"}, cmdAdminRemove, "Aysel", false, true},
+		"remove a name with a dash":     {[]string{"admin", "remove", "--revoke", "--", "-ops"}, cmdAdminRemove, "-ops", false, true},
+	} {
+		c, err := parse(want.args)
+		if err != nil || c.name != want.cmd || c.adminName != want.admin || c.remote != want.remote || c.revoke != want.revoke {
+			t.Errorf("%s: %+v, %v", name, c, err)
+		}
+	}
+	for name, args := range map[string][]string{
+		"admin alone":                 {"admin"},
+		"an unknown admin command":    {"admin", "rename", "Aysel"},
+		"add with a stray argument":   {"admin", "add", "Aysel"},
+		"an empty name":               {"admin", "add", "--name", ""},
+		"a name with a space before":  {"admin", "add", "--name", " Aysel"},
+		"a name on two lines":         {"admin", "add", "--name", "Aysel\nroot"},
+		"a name with an escape":       {"admin", "add", "--name", "Aysel\x1b[2J"},
+		"a name of 65 bytes":          {"admin", "add", "--name", strings.Repeat("a", 65)},
+		"a name that is a key":        {"admin", "add", "--name", key},
+		"a bad sent key":              {"admin", "add", "--public-key", "not-a-key"},
+		"list with an argument":       {"admin", "list", "all"},
+		"remove with no name":         {"admin", "remove"},
+		"remove with only --revoke":   {"admin", "remove", "--revoke"},
+		"remove two admins":           {"admin", "remove", "Aysel", "Kamal"},
+		"remove with an unknown flag": {"admin", "remove", "--force", "Aysel"},
+		"remove a flag alone":         {"admin", "remove", "--force"},
+		"remove a name not one's":     {"admin", "remove", "Aysel\troot"},
+		"remove after -- twice":       {"admin", "remove", "--", "Aysel", "--revoke"},
+	} {
+		if _, err := parse(args); !errors.Is(err, errUsage) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A refused name is not repeated: it could be a key pasted by mistake.
+	if _, err := parse([]string{"admin", "add", "--name", key}); err == nil || strings.Contains(err.Error(), key[:20]) {
+		t.Fatalf("the refusal repeats the name: %v", err)
+	}
+	if _, err := parse([]string{"admin", "remove", key}); err == nil || strings.Contains(err.Error(), key[:20]) {
+		t.Fatalf("the refusal repeats the name: %v", err)
+	}
+}
+
+func TestQuoteNameGivesTheShellOneArgument(t *testing.T) {
+	for name, want := range map[string]string{
+		"Aysel":     "Aysel",
+		"ops@north": "ops@north",
+		"Aysel Q":   "'Aysel Q'",
+		"O'Neill":   `'O'\''Neill'`,
+		"$(reboot)": "'$(reboot)'",
+		"-ops":      "-- '-ops'",
+		"Ayşə":      "'Ayşə'",
+	} {
+		if got := quoteName(name); got != want {
+			t.Errorf("%q: %s, want %s", name, got, want)
+		}
+	}
+	if got := groups("ABCDEFGHIJ", 4); got != "ABCD EFGH IJ" {
+		t.Errorf("groups: %q", got)
+	}
+}

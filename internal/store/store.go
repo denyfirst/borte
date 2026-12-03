@@ -29,13 +29,14 @@ const File = "borted.db"
 const SchemaVersion = 1
 
 // Buckets this version keeps. Meta holds the schema version and the audit
-// log's head; Audit holds the log itself.
+// log's head; Audit holds the log itself; Admins holds the admins.
 var (
-	Meta  = []byte("meta")
-	Audit = []byte("audit")
+	Meta   = []byte("meta")
+	Audit  = []byte("audit")
+	Admins = []byte("admins")
 )
 
-var known = [][]byte{Meta, Audit}
+var known = [][]byte{Meta, Audit, Admins}
 
 var keySchema = []byte("schema")
 

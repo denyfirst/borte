@@ -31,7 +31,7 @@ func TestBortedRunsWithNoPrivilegeInASandbox(t *testing.T) {
 	for _, line := range []string{
 		"Type=notify", "NotifyAccess=main", "User=borted", "Group=borted",
 		"ExecStart=/usr/local/bin/borted -name borte.example.org -admin 10.77.0.2 -pages 10.77.0.1 -places 10.77.0.3 -block 10.77.0.0/24" +
-			" -state-dir /var/lib/borted -netd /run/borte-netd/main.sock -lookup /run/borte-lookup/lookup.sock",
+			" -state-dir /var/lib/borted -netd /run/borte-netd/main.sock -lookup /run/borte-lookup/lookup.sock -root /run/borted/root.sock",
 		"ExecReload=/usr/bin/kill -HUP $MAINPID",
 		"CapabilityBoundingSet=", "AmbientCapabilities=", "NoNewPrivileges=yes",
 		"StateDirectory=borted", "StateDirectoryMode=0700", "UMask=0077",
@@ -43,7 +43,8 @@ func TestBortedRunsWithNoPrivilegeInASandbox(t *testing.T) {
 		"ProtectProc=invisible", "ProcSubset=pid",
 		"RestrictAddressFamilies=AF_UNIX", "IPAddressDeny=any",
 		"SystemCallArchitectures=native", "SystemCallFilter=@system-service", "SystemCallFilter=~@privileged @resources",
-		"Requires=borted-admin.socket borted-pages.socket borted-dns-udp.socket borted-dns-tcp.socket",
+		"Requires=borted-admin.socket borted-pages.socket borted-dns-udp.socket borted-dns-tcp.socket borted-root.socket",
+		"LoadCredentialEncrypted=seal:/etc/credstore.encrypted/borted.seal",
 		"Wants=borte-netd-main.socket borte-lookup.socket",
 		"WantedBy=multi-user.target",
 	} {
@@ -64,6 +65,31 @@ func TestBortedRunsWithNoPrivilegeInASandbox(t *testing.T) {
 	// alone, so neither unit may run as the other.
 	if strings.Contains(file(t, files, UnitDir+"/borte-netd.service").Content, "User=borted") {
 		t.Fatal("borte-netd runs as borted")
+	}
+}
+
+// TestRootsSocketIsRootsAlone: root's socket to borted is made by systemd
+// as root's, mode 0600, in a directory only root may enter, and passed to
+// borted alone under the name it asks for.
+func TestRootsSocketIsRootsAlone(t *testing.T) {
+	files, err := Plan(answers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := file(t, files, UnitDir+"/borted-root.socket").Content
+	for _, line := range []string{
+		"ListenSequentialPacket=/run/borted/root.sock", "FileDescriptorName=root",
+		"SocketUser=root", "SocketGroup=root", "SocketMode=0600", "DirectoryMode=0700", "RemoveOnStop=yes",
+		"Service=borted.service", "WantedBy=sockets.target",
+	} {
+		if !strings.Contains(u, "\n"+line+"\n") {
+			t.Errorf("root's socket lacks %q", line)
+		}
+	}
+	for _, never := range []string{"borted\n", "0660", "0666", "0755", "Accept=", "ListenStream", "ListenDatagram"} {
+		if strings.Contains(u, never) {
+			t.Errorf("root's socket holds %q:\n%s", never, u)
+		}
 	}
 }
 

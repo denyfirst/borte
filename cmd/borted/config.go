@@ -25,6 +25,7 @@ type config struct {
 	StateDir string       // borted's own directory: the store and the certificate
 	Netd     string       // borte-netd's main socket
 	Lookup   string       // borte-lookup's socket
+	Root     string       // root's socket, which systemd passes; it must be at this path
 }
 
 // names is what the resolver answers for the gate itself.
@@ -49,6 +50,7 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&c.StateDir, "state-dir", install.BortedDir, "borted's own directory")
 	fs.StringVar(&c.Netd, "netd", install.MainSocket, "borte-netd's main socket")
 	fs.StringVar(&c.Lookup, "lookup", install.LookupSocket, "borte-lookup's socket")
+	fs.StringVar(&c.Root, "root", install.RootSocket, "root's socket, which systemd passes")
 	if err := fs.Parse(args); err != nil {
 		return config{}, errUsage
 	}
@@ -75,13 +77,13 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	if c.Block, err = netip.ParsePrefix(block); err != nil || c.names().Check() != nil {
 		return config{}, fmt.Errorf("%w: -block must be the devices' network, holding the gateway's three addresses", errUsage)
 	}
-	for _, p := range []struct{ flag, path string }{{"state-dir", c.StateDir}, {"netd", c.Netd}, {"lookup", c.Lookup}} {
+	for _, p := range []struct{ flag, path string }{{"state-dir", c.StateDir}, {"netd", c.Netd}, {"lookup", c.Lookup}, {"root", c.Root}} {
 		if !path.IsAbs(p.path) || path.Clean(p.path) != p.path {
 			return config{}, fmt.Errorf("%w: -%s must be an absolute, clean path", errUsage, p.flag)
 		}
 	}
-	if c.Lookup == c.Netd {
-		return config{}, fmt.Errorf("%w: -lookup and -netd are two sockets", errUsage)
+	if c.Lookup == c.Netd || c.Root == c.Netd || c.Root == c.Lookup {
+		return config{}, fmt.Errorf("%w: -lookup, -netd and -root are three sockets", errUsage)
 	}
 	return c, nil
 }

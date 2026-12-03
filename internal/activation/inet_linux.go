@@ -11,10 +11,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Sockets are the internet sockets a service took over, by name.
+// Sockets are the sockets a service took over, by name.
 type Sockets struct {
-	TCP map[string]*net.TCPListener
-	UDP map[string]*net.UDPConn
+	TCP  map[string]*net.TCPListener
+	UDP  map[string]*net.UDPConn
+	Unix map[string]*net.UnixListener
 }
 
 // Close closes every socket.
@@ -25,15 +26,19 @@ func (s Sockets) Close() {
 	for _, c := range s.UDP {
 		_ = c.Close()
 	}
+	for _, ln := range s.Unix {
+		_ = ln.Close()
+	}
 }
 
-// InetSockets takes over the TCP listeners and UDP sockets systemd passed
-// under the wanted names. Each must be of the kind asked for and bound to
-// exactly the address and port asked for, so a unit that binds a page to
-// every address of the host, or passes two sockets swapped, is refused
-// before anything is served. systemd's variables are cleared first, so a
-// child process can never inherit the claim.
-func InetSockets(want ...Want) (Sockets, error) {
+// Take takes over the TCP listeners, UDP sockets and Unix seqpacket
+// listeners systemd passed under the wanted names. Each must be of the kind
+// asked for and bound to exactly the address and port, or the path, asked
+// for, so a unit that binds a page to every address of the host, or passes
+// two sockets swapped, is refused before anything is served. systemd's
+// variables are cleared first, so a child process can never inherit the
+// claim.
+func Take(want ...Want) (Sockets, error) {
 	names, err := checkWants(want)
 	var fds map[string]int
 	if err == nil {
@@ -45,10 +50,10 @@ func InetSockets(want ...Want) (Sockets, error) {
 	if err != nil {
 		return Sockets{}, err
 	}
-	s := Sockets{TCP: map[string]*net.TCPListener{}, UDP: map[string]*net.UDPConn{}}
+	s := Sockets{TCP: map[string]*net.TCPListener{}, UDP: map[string]*net.UDPConn{}, Unix: map[string]*net.UnixListener{}}
 	for _, w := range want {
 		fd := fds[w.Name]
-		if !isInet(fd, w.Kind) {
+		if !isKind(fd, w.Kind) {
 			s.Close()
 			return Sockets{}, ErrActivation
 		}
@@ -72,6 +77,15 @@ func InetSockets(want ...Want) (Sockets, error) {
 			} else if pc != nil {
 				_ = pc.Close()
 			}
+		case Seqpacket:
+			ln, err := net.FileListener(f)
+			ul, isUnix := ln.(*net.UnixListener)
+			if err == nil && isUnix && ul.Addr().Network() == "unixpacket" && ul.Addr().String() == w.Path {
+				ul.SetUnlinkOnClose(false) // the path is systemd's
+				s.Unix[w.Name], ok = ul, true
+			} else if ln != nil {
+				_ = ln.Close()
+			}
 		}
 		_ = f.Close() // the listener or connection holds its own duplicate
 		if !ok {
@@ -80,6 +94,14 @@ func InetSockets(want ...Want) (Sockets, error) {
 		}
 	}
 	return s, nil
+}
+
+// isKind reports whether fd is a socket of the kind wanted.
+func isKind(fd int, kind Kind) bool {
+	if kind == Seqpacket {
+		return isSeqpacketListener(fd)
+	}
+	return isInet(fd, kind)
 }
 
 // isInet reports whether fd is an IPv4 or IPv6 socket of the kind wanted: a

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
@@ -33,6 +34,9 @@ import (
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/pages/pagestest"
 	"github.com/denyfirst/borte/internal/privfile"
+	"github.com/denyfirst/borte/internal/rootwire"
+	"github.com/denyfirst/borte/internal/seal"
+	"github.com/denyfirst/borte/internal/seqpacket"
 	"github.com/denyfirst/borte/internal/store/storetest"
 )
 
@@ -40,6 +44,7 @@ const (
 	childArgs    = "BORTED_TEST_ARGS"
 	childPort    = "BORTED_TEST_PORT"
 	childDNSPort = "BORTED_TEST_DNS_PORT"
+	childRootUID = "BORTED_TEST_ROOT_UID"
 	testName     = "gate.example.org"
 )
 
@@ -57,6 +62,10 @@ func TestBortedChild(t *testing.T) {
 	dnsPort = uint16(port)
 	netdUID = uint32(os.Geteuid()) // #nosec G115 -- a Linux UID fits in uint32.
 	lookupUID = netdUID
+	rootUID = netdUID
+	if uid, err := strconv.ParseUint(os.Getenv(childRootUID), 10, 32); err == nil {
+		rootUID = uint32(uid)
+	}
 	t.Setenv("LISTEN_PID", strconv.Itoa(os.Getpid()))
 	cfg, err := parseConfig(strings.Fields(args), os.Stderr)
 	if err != nil {
@@ -164,21 +173,25 @@ func fakeLookup(t *testing.T, path string) *lookupLog {
 	return l
 }
 
-// testSockets are borted's four sockets as systemd passes them.
+// testSockets are borted's five sockets as systemd passes them.
 type testSockets struct {
-	admin, pages, dnsUDP, dnsTCP *os.File
-	port, dnsPort                int
+	admin, pages, dnsUDP, dnsTCP, root *os.File
+	port, dnsPort                      int
+	rootPath                           string
 }
 
-func (s testSockets) files() []*os.File { return []*os.File{s.admin, s.pages, s.dnsUDP, s.dnsTCP} }
+func (s testSockets) files() []*os.File {
+	return []*os.File{s.admin, s.pages, s.dnsUDP, s.dnsTCP, s.root}
+}
 
-const socketNames = "admin:pages:dns-udp:dns-tcp"
+const socketNames = "admin:pages:dns-udp:dns-tcp:root"
 
 func allSockets(t *testing.T) testSockets {
 	t.Helper()
 	var s testSockets
 	s.admin, s.pages, s.port = listeners(t)
 	s.dnsUDP, s.dnsTCP, s.dnsPort = dnsSockets(t)
+	s.root, s.rootPath = unixSocket(t, "unixpacket")
 	return s
 }
 
@@ -205,6 +218,38 @@ func dnsSockets(t *testing.T) (udp, tcp *os.File, port int) {
 	}
 	t.Fatal("no free port for both UDP and TCP")
 	return nil, nil, 0
+}
+
+// unixSocket returns a listening socket of the network's kind at a path
+// of its own, as systemd makes root's.
+func unixSocket(t *testing.T, network string) (*os.File, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "root.sock")
+	ln, err := net.ListenUnix(network, &net.UnixAddr{Name: path, Net: network})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.SetUnlinkOnClose(false)
+	f, err := ln.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = ln.Close() // the file holds its own duplicate
+	t.Cleanup(func() { _ = f.Close() })
+	return f, path
+}
+
+// sealDir is the directory systemd passes borted's credentials in: the
+// sealing key, root's and readable by borted alone.
+func sealDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	key := make([]byte, seal.KeySize)
+	_, _ = rand.Read(key)
+	if err := os.WriteFile(filepath.Join(dir, seal.Credential), key, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 // listeners returns two TCP listeners on one free port, at 127.0.0.2 for
@@ -248,7 +293,8 @@ func (c *child) log() string {
 
 // startBorted runs borted on the given sockets and waits until it tells
 // systemd it is ready, or stops.
-func startBorted(t *testing.T, stateDir string, files []*os.File, names string, port, dnsPort int) *child {
+// env adds to or overrides the child's environment.
+func startBorted(t *testing.T, stateDir string, files []*os.File, names, root string, port, dnsPort int, env ...string) *child {
 	t.Helper()
 	run := t.TempDir()
 	netd, lookupAt := filepath.Join(run, "netd.sock"), filepath.Join(run, "lookup.sock")
@@ -263,9 +309,11 @@ func startBorted(t *testing.T, stateDir string, files []*os.File, names string, 
 	c.cmd.ExtraFiles = files
 	c.cmd.Env = append(os.Environ(),
 		childArgs+"=-name "+testName+" -admin 127.0.0.2 -pages 127.0.0.1 -places 127.0.0.3 -block 127.0.0.0/24"+
-			" -state-dir "+stateDir+" -netd "+netd+" -lookup "+lookupAt,
+			" -state-dir "+stateDir+" -netd "+netd+" -lookup "+lookupAt+" -root "+root,
 		childPort+"="+strconv.Itoa(port), childDNSPort+"="+strconv.Itoa(dnsPort),
-		"LISTEN_FDS="+strconv.Itoa(len(files)), "LISTEN_FDNAMES="+names, "NOTIFY_SOCKET="+filepath.Join(run, "notify"))
+		"LISTEN_FDS="+strconv.Itoa(len(files)), "LISTEN_FDNAMES="+names, "NOTIFY_SOCKET="+filepath.Join(run, "notify"),
+		"CREDENTIALS_DIRECTORY="+sealDir(t))
+	c.cmd.Env = append(c.cmd.Env, env...)
 	stderr, err := c.cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -344,7 +392,7 @@ func TestBortedServesThePagesFromTheSocketsSystemdPassed(t *testing.T) {
 	}
 	dir := storetest.Dir(t)
 	s := allSockets(t)
-	c := startBorted(t, dir, s.files(), socketNames, s.port, s.dnsPort)
+	c := startBorted(t, dir, s.files(), socketNames, s.rootPath, s.port, s.dnsPort)
 	adminAt, pagesAt := "127.0.0.2:"+strconv.Itoa(s.port), "127.0.0.1:"+strconv.Itoa(s.port)
 	waitFor(t, c, "borte-netd answers")
 	for _, said := range []string{"the audit log is whole", "borted has no certificate yet"} {
@@ -488,7 +536,7 @@ func TestBortedAnswersDevicesNames(t *testing.T) {
 		t.Skip("borted refuses root; TestKernelBortedRefusesRoot covers that")
 	}
 	s := allSockets(t)
-	c := startBorted(t, storetest.Dir(t), s.files(), socketNames, s.port, s.dnsPort)
+	c := startBorted(t, storetest.Dir(t), s.files(), socketNames, s.rootPath, s.port, s.dnsPort)
 	waitFor(t, c, "borte-netd answers")
 	for i, q := range []struct {
 		network, from, name string
@@ -537,8 +585,98 @@ func TestBortedAnswersDevicesNames(t *testing.T) {
 	}
 }
 
+// askRootAt sends one message on root's socket and returns the reply.
+func askRootAt(path string, msg []byte) ([]byte, error) {
+	c, err := net.DialUnix("unixpacket", nil, &net.UnixAddr{Name: path, Net: "unixpacket"})
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	deadline := time.Now().Add(10 * time.Second)
+	if err := seqpacket.Write(c, msg, deadline); err != nil {
+		return nil, err
+	}
+	return seqpacket.Read(c, rootwire.MaxMessage, deadline)
+}
+
+// borted answers root on the socket systemd made, and only the UID it
+// admits there: a peer of any other UID is refused without a word.
+func TestBortedAnswersRootOnItsSocketAlone(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("borted refuses root; TestKernelBortedRefusesRoot covers that")
+	}
+	list := rootwire.Request{Verb: rootwire.AdminList}
+	msg, err := rootwire.EncodeRequest(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := allSockets(t)
+	c := startBorted(t, storetest.Dir(t), s.files(), socketNames, s.rootPath, s.port, s.dnsPort)
+	data, err := askRootAt(s.rootPath, msg)
+	if err != nil {
+		t.Fatalf("root was not answered: %v\n%s", err, c.log())
+	}
+	if reply, err := rootwire.DecodeReply(list, data); err != nil || !reply.OK || len(reply.Admins) != 0 {
+		t.Fatalf("admin-list: %v, %v", reply.OK, err)
+	}
+	// A request not in its verb's one form is answered with a refusal.
+	data, err = askRootAt(s.rootPath, []byte(`{"verb":"admin-list","name":"Aysel"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply, err := rootwire.DecodeReply(rootwire.Request{}, data); err != nil || reply.OK || !strings.Contains(reply.Why, "did not understand") {
+		t.Fatalf("a malformed request: %v, %q, %v", reply.OK, reply.Why, err)
+	}
+	c.stop(t)
+
+	// A borted that admits another UID gives this one nothing.
+	other := allSockets(t)
+	o := startBorted(t, storetest.Dir(t), other.files(), socketNames, other.rootPath, other.port, other.dnsPort,
+		childRootUID+"="+strconv.Itoa(os.Geteuid()+1))
+	if data, err := askRootAt(other.rootPath, msg); err == nil {
+		t.Fatalf("another UID was answered: %d bytes", len(data))
+	}
+	waitFor(t, o, "root's socket refused a peer")
+	o.stop(t)
+}
+
+// borted does not start without its sealing key, or with one that is not
+// borted's alone or not a whole key.
+func TestBortedNeedsItsSealingKey(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("borted refuses root first")
+	}
+	open := t.TempDir()
+	if err := os.WriteFile(filepath.Join(open, seal.Credential), make([]byte, seal.KeySize), 0o404); err != nil {
+		t.Fatal(err)
+	}
+	short := t.TempDir()
+	if err := os.WriteFile(filepath.Join(short, seal.Credential), make([]byte, seal.KeySize-1), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	for label, dir := range map[string]string{
+		"no credentials":          "",
+		"no key among them":       t.TempDir(),
+		"a key others can read":   open,
+		"a key short of 32 bytes": short,
+	} {
+		s := allSockets(t)
+		b := startBorted(t, storetest.Dir(t), s.files(), socketNames, s.rootPath, s.port, s.dnsPort, "CREDENTIALS_DIRECTORY="+dir)
+		select {
+		case err := <-b.done:
+			if err == nil || !strings.Contains(b.log(), "sealing key") {
+				t.Errorf("%s: %v\n%s", label, err, b.log())
+			}
+		case <-time.After(15 * time.Second):
+			t.Errorf("%s: borted kept running", label)
+			_ = b.cmd.Process.Kill()
+		}
+	}
+}
+
 // borted serves nothing from sockets other than the ones it asked for: one
-// bound to every address, or two swapped.
+// bound to every address, two swapped, or root's elsewhere or of another
+// kind.
 func TestBortedRefusesSocketsItDidNotAskFor(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("borted refuses root first")
@@ -562,21 +700,29 @@ func TestBortedRefusesSocketsItDidNotAskFor(t *testing.T) {
 	everyUDPFile, _ := everyUDP.File()
 	_ = everyUDP.Close()
 	t.Cleanup(func() { _ = everyUDPFile.Close() })
+	// Root's socket elsewhere, or a stream socket where borted asks for a
+	// packet one.
+	elsewhere, _ := unixSocket(t, "unixpacket")
+	stream, streamPath := unixSocket(t, "unix")
 	all := s.files()
 	for label, c := range map[string]struct {
 		files         []*os.File
-		names         string
+		names, root   string
 		port, dnsPort int
 	}{
-		"swapped":                             {all, "pages:admin:dns-udp:dns-tcp", s.port, s.dnsPort},
-		"bound to every address":              {[]*os.File{everyFile, s.pages, s.dnsUDP, s.dnsTCP}, socketNames, everyPort, s.dnsPort},
-		"the admin socket absent":             {all[1:], "pages:dns-udp:dns-tcp", s.port, s.dnsPort},
-		"the resolver's sockets swapped":      {all, "admin:pages:dns-tcp:dns-udp", s.port, s.dnsPort},
-		"the resolver's UDP on every address": {[]*os.File{s.admin, s.pages, everyUDPFile, s.dnsTCP}, socketNames, s.port, everyUDPPort},
-		"the resolver's TCP socket absent":    {all[:3], "admin:pages:dns-udp", s.port, s.dnsPort},
-		"the resolver's UDP socket absent":    {[]*os.File{s.admin, s.pages, s.dnsTCP}, "admin:pages:dns-tcp", s.port, s.dnsPort},
+		"swapped":                             {all, "pages:admin:dns-udp:dns-tcp:root", s.rootPath, s.port, s.dnsPort},
+		"bound to every address":              {[]*os.File{everyFile, s.pages, s.dnsUDP, s.dnsTCP, s.root}, socketNames, s.rootPath, everyPort, s.dnsPort},
+		"the admin socket absent":             {all[1:], "pages:dns-udp:dns-tcp:root", s.rootPath, s.port, s.dnsPort},
+		"the resolver's sockets swapped":      {all, "admin:pages:dns-tcp:dns-udp:root", s.rootPath, s.port, s.dnsPort},
+		"the resolver's UDP on every address": {[]*os.File{s.admin, s.pages, everyUDPFile, s.dnsTCP, s.root}, socketNames, s.rootPath, s.port, everyUDPPort},
+		"the resolver's TCP socket absent":    {[]*os.File{s.admin, s.pages, s.dnsUDP, s.root}, "admin:pages:dns-udp:root", s.rootPath, s.port, s.dnsPort},
+		"the resolver's UDP socket absent":    {[]*os.File{s.admin, s.pages, s.dnsTCP, s.root}, "admin:pages:dns-tcp:root", s.rootPath, s.port, s.dnsPort},
+		"root's socket absent":                {all[:4], "admin:pages:dns-udp:dns-tcp", s.rootPath, s.port, s.dnsPort},
+		"root's socket at another path":       {[]*os.File{s.admin, s.pages, s.dnsUDP, s.dnsTCP, elsewhere}, socketNames, s.rootPath, s.port, s.dnsPort},
+		"root's socket a stream":              {[]*os.File{s.admin, s.pages, s.dnsUDP, s.dnsTCP, stream}, socketNames, streamPath, s.port, s.dnsPort},
+		"root's socket swapped with admin's":  {all, "root:pages:dns-udp:dns-tcp:admin", s.rootPath, s.port, s.dnsPort},
 	} {
-		b := startBorted(t, storetest.Dir(t), c.files, c.names, c.port, c.dnsPort)
+		b := startBorted(t, storetest.Dir(t), c.files, c.names, c.root, c.port, c.dnsPort)
 		select {
 		case err := <-b.done:
 			if err == nil || !strings.Contains(b.log(), "the sockets") {

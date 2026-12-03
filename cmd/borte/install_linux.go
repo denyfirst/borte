@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -13,12 +14,14 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/install"
+	"github.com/denyfirst/borte/internal/seal"
 )
 
 // Where the installer looks for the programs it runs. Each must be root's
@@ -59,6 +62,10 @@ func runInstall(c command, stdout io.Writer) error {
 		return err
 	}
 	kill, err := program("kill")
+	if err != nil {
+		return err
+	}
+	creds, err := program("systemd-creds")
 	if err != nil {
 		return err
 	}
@@ -146,6 +153,18 @@ func runInstall(c command, stdout io.Writer) error {
 	if err := install.Write("/", files[:len(files)-1], ids); err != nil {
 		return err
 	}
+	fmt.Fprintln(stdout, "Sealing the key that keeps admins' sign-in keys…")
+	tpm := run(creds, "has-tpm2", "--quiet") == nil
+	sealed, err := sealKey(creds)
+	if err != nil {
+		return err
+	}
+	if err := credentialDir(); err != nil {
+		return err
+	}
+	if err := install.Write("/", []install.File{{Path: install.SealCredential, Owner: "root", Group: "root", Mode: 0o600, Content: sealed}}, ids); err != nil {
+		return err
+	}
 	fmt.Fprintln(stdout, "Starting borte-netd and borted…")
 	if err := run(systemctl, "daemon-reload"); err != nil {
 		return err
@@ -195,9 +214,54 @@ func runInstall(c command, stdout io.Writer) error {
 		names[i] = u.Addr().String()
 	}
 	fmt.Fprintf(stdout, "  Devices ask for names at    %s, which passes other names to %s\n", pagesAddr, strings.Join(names, ", "))
+	if tpm {
+		fmt.Fprintf(stdout, "  Admins' sign-in keys        sealed with a key systemd keeps, bound to this host's TPM2\n")
+	} else {
+		fmt.Fprintf(stdout, "  Admins' sign-in keys        sealed with a key systemd keeps; this host has no TPM2, so a copy of its whole disk can open them\n")
+	}
 	fmt.Fprintf(stdout, "\nNext:\n")
 	fmt.Fprintf(stdout, "  Give the pages their certificate for %s:\n      borte certificate --chain FILE --key FILE\n", c.pagesName)
+	fmt.Fprintf(stdout, "  Add the first admin, with the device they sign in from:\n      borte admin add\n")
 	fmt.Fprintf(stdout, "  Enrol a device in front of you:\n      borte device add\n")
+	return nil
+}
+
+// sealKey makes borted's sealing key and has systemd encrypt it, bound to
+// the TPM2 when the host has one. It binds to no PCR, so a firmware or boot
+// update does not lock the admins out. The key itself never touches the
+// disk: it goes to systemd-creds on its standard input.
+func sealKey(creds string) (string, error) {
+	secret := make([]byte, seal.KeySize)
+	defer clear(secret)
+	if _, err := rand.Read(secret); err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	out := &capped{max: 64 << 10}
+	errOut := &capped{max: 4096}
+	cmd := exec.CommandContext(ctx, creds, "encrypt", "--with-key=auto", "--tpm2-pcrs=", "--name="+seal.Credential, "-", "-") // #nosec G204 -- a root-owned system program found in fixed directories, with fixed arguments.
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "SYSTEMD_PAGER=", "SYSTEMD_COLORS=0"}
+	cmd.Dir = "/"
+	cmd.Stdin = bytes.NewReader(secret)
+	cmd.Stdout, cmd.Stderr = out, errOut
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("systemd-creds could not seal borted's key: %w\n%s", err, strings.TrimSpace(errOut.String()))
+	}
+	text := out.String()
+	if text == "" || !strings.HasSuffix(text, "\n") {
+		return "", errors.New("systemd-creds gave no sealed key")
+	}
+	return text, nil
+}
+
+// credentialDir makes systemd's directory of encrypted credentials if the
+// host has none yet: root's alone, as systemd makes it.
+func credentialDir() error {
+	dir := filepath.Dir(install.SealCredential)
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
 	return nil
 }
 

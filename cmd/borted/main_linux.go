@@ -33,6 +33,7 @@ import (
 	"github.com/denyfirst/borte/internal/netclient"
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/resolver"
+	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/store"
 )
 
@@ -74,6 +75,18 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	owner := uint32(os.Geteuid()) // #nosec G115 -- a Linux UID fits in uint32.
 
+	// The sealing key, which systemd decrypted for borted alone. No child
+	// may inherit where it is.
+	creds := os.Getenv("CREDENTIALS_DIRECTORY")
+	_ = os.Unsetenv("CREDENTIALS_DIRECTORY")
+	if creds == "" {
+		return errors.New("borted has no sealing key: its unit must load it with LoadCredentialEncrypted=" + seal.Credential + ":" + install.SealCredential)
+	}
+	keys, err := seal.Load(creds)
+	if err != nil {
+		return fmt.Errorf("the sealing key systemd passed: %w", err)
+	}
+
 	db, err := store.Open(cfg.StateDir)
 	if err != nil {
 		return fmt.Errorf("the store: %w", err)
@@ -84,11 +97,12 @@ func run(cfg config, log *slog.Logger) error {
 	certs := pages.NewCertificates(cfg.Name)
 	loadCertificate(cfg, owner, certs, log)
 
-	sockets, err := activation.InetSockets(
+	sockets, err := activation.Take(
 		activation.Want{Name: install.AdminListener, Kind: activation.TCP, At: netip.AddrPortFrom(cfg.Admin, httpsPort)},
 		activation.Want{Name: install.PagesListener, Kind: activation.TCP, At: netip.AddrPortFrom(cfg.Pages, httpsPort)},
 		activation.Want{Name: install.DNSDatagram, Kind: activation.UDP, At: netip.AddrPortFrom(cfg.Pages, dnsPort)},
 		activation.Want{Name: install.DNSStream, Kind: activation.TCP, At: netip.AddrPortFrom(cfg.Pages, dnsPort)},
+		activation.Want{Name: install.RootListener, Kind: activation.Seqpacket, Path: cfg.Root},
 	)
 	if err != nil {
 		return fmt.Errorf("the sockets: %w", err)
@@ -96,7 +110,7 @@ func run(cfg config, log *slog.Logger) error {
 	defer sockets.Close()
 	netd := netclient.New(cfg.Netd, netdUID)
 	defer netd.Close()
-	var adminSet admins
+	var adminSet adminDevices
 	dns, err := resolver.New(resolver.Config{
 		Names: cfg.names(), IsAdmin: adminSet.has, Lookup: lookup.NewClient(cfg.Lookup, lookupUID), Log: log.With("part", "resolver"),
 	})
@@ -112,7 +126,7 @@ func run(cfg config, log *slog.Logger) error {
 
 	handler := pages.Guard(cfg.Name, pages.Routes())
 	var servers []*http.Server
-	stopped := make(chan error, 4)
+	stopped := make(chan error, 5)
 	for _, listener := range []string{install.AdminListener, install.PagesListener} {
 		srv := pages.NewServer(handler, certs, log.With("listener", listener))
 		servers = append(servers, srv)
@@ -122,6 +136,9 @@ func run(cfg config, log *slog.Logger) error {
 	// The resolver stops with ctx; before that, its stopping is a failure.
 	go func() { stopped <- dns.ServeUDP(ctx, sockets.UDP[install.DNSDatagram]) }()
 	go func() { stopped <- dns.ServeTCP(ctx, sockets.TCP[install.DNSStream]) }()
+	// Root's socket stops with ctx too.
+	rootSide := &root{cfg: cfg, db: db, keys: keys, netd: netd, set: &adminSet, log: log.With("part", "root"), now: time.Now}
+	go func() { stopped <- rootSide.serve(ctx, sockets.Unix[install.RootListener]) }()
 	if err := activation.Notify("READY=1"); err != nil {
 		shutdown(servers)
 		return fmt.Errorf("telling systemd it is ready: %w", err)

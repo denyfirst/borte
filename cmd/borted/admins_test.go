@@ -56,7 +56,7 @@ func paged(devices []netwire.PeerInfo, afters *[]netip.Addr) askFunc {
 }
 
 func TestAdminSetIsReadWholeAcrossPages(t *testing.T) {
-	var a admins
+	var a adminDevices
 	if a.has(netip.MustParseAddr("10.77.0.12")) {
 		t.Fatal("a device is an admin device before anything was read")
 	}
@@ -96,7 +96,7 @@ func TestAdminSetIsReadWholeAcrossPages(t *testing.T) {
 // keeps the last whole set.
 func TestAdminSetKeepsTheLastWholeSetWhenAReadFails(t *testing.T) {
 	devices := devicesAt("10.77.0.10", 20, "10.77.0.12")
-	var a admins
+	var a adminDevices
 	if _, _, err := a.read(context.Background(), paged(devices, nil)); err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestAdminSetIsKeptAndOnlyChangesAreSaid(t *testing.T) {
 		return paged(devices, nil)(ctx, req)
 	}
 	var logs syncBuffer
-	var a admins
+	var a adminDevices
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {

@@ -34,7 +34,7 @@ held by code and tests, and grows as code lands.
 | A compromised `borte-certd` | The DNS token and ACME account key | More than that token's scope allows |
 | A compromised `borte-lookup` | Devices' questions for names that are not Borte's, and the resolvers' addresses | Reach any address but the resolvers'; read anything of `borted`'s; take a query from any user but `borted`'s |
 | A compromised `borte-proxy` | The plaintext of the web places it opens, and the wildcard key | Connect anywhere but registered backends; widen a grant; read the pages' key, the DNS token or the server key; stand in for the admin pages |
-| A stolen disk or backup | Files at rest | Use the DNS token (TPM-bound credential); find any device private key |
+| A stolen disk or backup | Files at rest | Use the DNS token, open an admin's sign-in key or test a guess at a recovery code (TPM-bound credentials); find any device private key |
 | A malicious update or dependency | The build | Ship unnoticed: builds are reproducible, signed by a key GitHub does not hold, and rebuilt by a second party |
 
 ## Outside the boundary, said plainly
@@ -43,6 +43,9 @@ held by code and tests, and grows as code lands.
 - Root, or anyone holding the gateway's disk, can read `borte-netd`'s
   directory: the server key and the devices' preshared keys, which a restart
   needs. Encrypting the disk is the host's job.
+- On a host without a TPM2, systemd encrypts `borted`'s sealing key with a
+  key on the same disk, so a copy of the whole disk opens the admins'
+  sign-in keys. `borte install` says which the host got.
 - Borte does not protect the internal services from a person who is allowed
   to reach them, nor the services' own vulnerabilities.
 - A compromised device that is allowed somewhere can act there until it is
