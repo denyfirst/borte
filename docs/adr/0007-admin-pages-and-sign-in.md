@@ -3,7 +3,7 @@
 Date: 2026-12-02; amended 2026-12-03 (the sealing key, recovery codes, root's
 socket and `borte admin`; then the sign-in page, the limits on wrong codes,
 sessions and the fresh factor; then places, with the ceiling's copy for
-`borted`). Status: proposed for Phase 2.
+`borted`; then people and groups). Status: proposed for Phase 2.
 
 ## Context
 
@@ -244,12 +244,57 @@ protocol and network, so whoever sends grants must send whole port lists.
   root allowed there and what is missing, and the refusal is in the audit
   log. A place the ceiling no longer covers after root narrows it stays, and
   its card says so; `borte-netd` already refuses its grants.
-- **Until groups exist**, adding or removing a place changes no one's reach.
-  Once a group names a place, adding the place to a group widens reach and
-  asks for a fresh factor.
+- **Adding or removing a place** changes no one's reach by itself; a group
+  opening it does. A new place for a group asks for a fresh factor only when
+  it widens some device's reach, as People and groups below says.
 - **The way people reach a place** is "Direct" until web places arrive in
   Phase 4, so the page does not ask: a person is asked only when a real
   choice exists.
+
+### People and groups
+
+- **A person** is a name, an email address if the admin gives one, the
+  groups they are in and, if the admin sets one, the minute their access
+  ends. Names follow the admins' rule and are unique whatever their case.
+  The email address is only to tell people apart: Borte sends no mail, so
+  it takes a plain ASCII address and nothing that needs quoting. Borte keeps
+  at most 1,024 people under random IDs.
+- **A group** is a name, unique whatever its case, and the places it opens.
+  A person may be in several groups and reaches every place any of them
+  opens. Membership is kept on the person, so one record says all a person
+  reaches. Borte keeps at most 128 groups.
+- **When access ends** is a minute after now and at most five years ahead,
+  or never. A person changed for another reason keeps an end that has
+  passed, so renaming them does not ask for a new end; no other past end is
+  taken. From that minute the People page says "Ended". Once grants reach
+  `borte-netd`, each carries the end and the kernel enforces it, so access
+  ends at that minute even while the pages are down.
+- **Nothing points at what is gone.** Each ID a change names is checked when
+  it is written, so a group cannot open a place or hold a person that is
+  not there. Removing a place takes it out of every group that opens it, in
+  the same transaction, and the audit record names those groups. Removing a
+  group takes everyone out of it.
+- **The API** takes one JSON object of strings and lists of strings, each key
+  exactly as written and at most once, within 64 KiB. Each ID in a list is
+  one Borte writes, none comes twice, and no list is longer than what Borte
+  keeps.
+- **The audit log** gets a record, in the same transaction as the change,
+  for each change and for each refusal the store makes: a name taken, a
+  list full, or something chosen that is gone. Input that names no change
+  is refused without a record. Each sentence names the people, groups and
+  places, ends "and N more" past what fits, and stays within the log's 400
+  bytes.
+- **A fresh factor is asked for device by device.** A change asks for one
+  only when some device's reach widens:
+  - putting a person who holds a device into a group;
+  - a new place for a group with such a person in it;
+  - moving such a person's end later.
+
+  Until devices are assigned to people, no change widens any device's
+  reach, so the People page asks for no code yet. Narrowing never asks:
+  removing a person, a group or a place, or taking someone out of a group,
+  is never held back by a code. The confirm dialog takes a code from the
+  sign-in key only, since a recovery code renews nothing.
 
 ### Grants until Phase 3
 

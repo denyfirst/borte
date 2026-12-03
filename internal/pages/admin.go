@@ -76,6 +76,13 @@ func AdminRoutes(c AdminConfig) *http.ServeMux {
 	mux.HandleFunc("POST /api/sign-in", a.signIn)
 	mux.HandleFunc("POST /api/sign-out", a.change(a.signOut))
 	mux.HandleFunc("POST /api/fresh", a.change(a.fresh))
+	mux.HandleFunc("GET /people", a.peoplePage)
+	mux.HandleFunc("POST /api/people", a.change(a.addPerson))
+	mux.HandleFunc("POST /api/people/change", a.change(a.changePerson))
+	mux.HandleFunc("POST /api/people/remove", a.change(a.removePerson))
+	mux.HandleFunc("POST /api/groups", a.change(a.addGroup))
+	mux.HandleFunc("POST /api/groups/change", a.change(a.changeGroup))
+	mux.HandleFunc("POST /api/groups/remove", a.change(a.removeGroup))
 	mux.HandleFunc("GET /places", a.placesPage)
 	mux.HandleFunc("POST /api/places", a.change(a.addPlace))
 	mux.HandleFunc("POST /api/places/remove", a.change(a.removePlace))
@@ -144,36 +151,74 @@ func (a *adminPages) sameOrigin(w http.ResponseWriter, r *http.Request) bool {
 // one of allowed, exactly as written and at most once. Anything else, even
 // a key in another case, is refused.
 func object(r *http.Request, allowed ...string) (map[string]string, bool) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxJSON+1))
-	if err != nil || len(body) > maxJSON {
-		return nil, false
+	f, ok := read(r, maxJSON, allowed, nil)
+	return f.text, ok
+}
+
+// fields are a request's body as read reads it.
+type fields struct {
+	text  map[string]string
+	lists map[string][]string
+}
+
+// read reads the request's body, at most limit bytes, as one JSON object:
+// each key in text holds a string, each key in lists an array of strings,
+// every key exactly as written and at most once. Anything else, even a key
+// in another case, is refused.
+func read(r *http.Request, limit int, text, lists []string) (fields, bool) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
+	if err != nil || len(body) > limit {
+		return fields{}, false
 	}
 	d := json.NewDecoder(bytes.NewReader(body))
 	if t, err := d.Token(); err != nil || t != json.Delim('{') {
-		return nil, false
+		return fields{}, false
 	}
-	out := map[string]string{}
+	out := fields{text: map[string]string{}, lists: map[string][]string{}}
 	for d.More() {
 		k, err := d.Token()
 		key, ok := k.(string)
-		if err != nil || !ok || !contains(allowed, key) {
-			return nil, false
-		}
-		if _, twice := out[key]; twice {
-			return nil, false
-		}
-		v, err := d.Token()
-		value, ok := v.(string)
 		if err != nil || !ok {
-			return nil, false
+			return fields{}, false
 		}
-		out[key] = value
+		_, twice := out.text[key]
+		if _, again := out.lists[key]; twice || again {
+			return fields{}, false
+		}
+		switch {
+		case contains(text, key):
+			v, err := d.Token()
+			value, ok := v.(string)
+			if err != nil || !ok {
+				return fields{}, false
+			}
+			out.text[key] = value
+		case contains(lists, key):
+			if t, err := d.Token(); err != nil || t != json.Delim('[') {
+				return fields{}, false
+			}
+			list := []string{}
+			for d.More() {
+				v, err := d.Token()
+				value, ok := v.(string)
+				if err != nil || !ok {
+					return fields{}, false
+				}
+				list = append(list, value)
+			}
+			if t, err := d.Token(); err != nil || t != json.Delim(']') {
+				return fields{}, false
+			}
+			out.lists[key] = list
+		default:
+			return fields{}, false
+		}
 	}
 	if t, err := d.Token(); err != nil || t != json.Delim('}') {
-		return nil, false
+		return fields{}, false
 	}
 	if _, err := d.Token(); err != io.EOF {
-		return nil, false
+		return fields{}, false
 	}
 	return out, true
 }

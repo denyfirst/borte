@@ -1,0 +1,541 @@
+package pages
+
+import (
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/people"
+	"github.com/denyfirst/borte/internal/places"
+)
+
+// maxListJSON bounds a request that names people, groups or places by their
+// IDs: a group of all 1,024 people and 256 places is about 45 KiB.
+const maxListJSON = 64 << 10
+
+// Sentences of the people's and groups' API.
+const (
+	sayName        = "A name is 1 to 64 characters on one line, and nothing that looks like a key or a code."
+	sayEmail       = "That is not an email address Borte keeps, such as rauf@example.org."
+	sayUntil       = "Access must end after now, and within five years."
+	sayPersonTaken = "Someone has that name already. Add something that tells them apart."
+	sayPeopleFull  = "Borte keeps at most 1,024 people. Remove someone first."
+	sayPersonGone  = "That person is gone already."
+	sayGroupTaken  = "A group has that name already. Choose another."
+	sayGroupsFull  = "Borte keeps at most 128 groups. Remove one first."
+	sayGroupGone   = "That group is gone already."
+	sayChoiceGone  = "Something you chose is gone. Reload the page and choose again."
+)
+
+type groupTag struct {
+	ID, Name string
+	Opens    string // the names of the places it opens, one per line, for the page's sentence
+}
+
+type face struct {
+	Initials string
+	Tint     int
+}
+
+type personRow struct {
+	ID, Name, Email string
+	face
+	Groups   []string // the names of their groups
+	GroupIDs string   // their groups' IDs, separated by spaces, for the dialog
+	Until    time.Time
+	Ended    bool
+}
+
+type groupCard struct {
+	ID, Name  string
+	Faces     []face
+	More      int // people beyond the faces shown
+	Opens     string
+	Places    []string // the names of the places it opens
+	PlaceIDs  string
+	PeopleIDs string
+}
+
+type placePick struct {
+	ID, Name, Icon, Where string
+}
+
+type personPick struct {
+	ID, Name string
+	face
+	Groups string // the names of their groups, for the pick's second line
+}
+
+type peopleView struct {
+	shell
+	People     []personRow
+	Groups     []groupCard
+	Tags       []groupTag
+	Places     []placePick
+	Picks      []personPick
+	PeopleFull bool
+	GroupsFull bool
+}
+
+// facesShown is how many faces a group's card shows before "+N".
+const facesShown = 4
+
+// list says names as a sentence does, "A, B and C", in at most budget
+// bytes: past that, it ends "and N more", and with no room for even one
+// name it is "N more".
+func list(all []string, budget int) string {
+	say := func(shown []string, more int) string {
+		if more > 0 {
+			shown = append(shown[:len(shown):len(shown)], strconv.Itoa(more)+" more")
+		}
+		switch len(shown) {
+		case 0:
+			return ""
+		case 1:
+			return shown[0]
+		}
+		return strings.Join(shown[:len(shown)-1], ", ") + " and " + shown[len(shown)-1]
+	}
+	for n := len(all); n > 0; n-- {
+		if s := say(all[:n], len(all)-n); len(s) <= budget {
+			return s
+		}
+	}
+	return say(nil, len(all))
+}
+
+// peoplePage lists the people and the groups, with the dialogs that add and
+// change them.
+func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request) {
+	in, ok := a.session(r)
+	if !ok {
+		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
+		return
+	}
+	now := a.Now()
+	var v peopleView
+	if err := a.Store.View(func(tx *bolt.Tx) error {
+		everyone, err := people.List(tx)
+		if err != nil {
+			return err
+		}
+		groups, err := people.ListGroups(tx)
+		if err != nil {
+			return err
+		}
+		all, err := places.List(tx)
+		if err != nil {
+			return err
+		}
+		v.shell = a.shellFor(r, tx, in, "people", "People")
+		for _, p := range all {
+			v.Places = append(v.Places, placePick{ID: p.ID, Name: p.Name, Icon: places.KindOf(p.Where).Icon, Where: p.Where.String()})
+		}
+		// Names are said in the order the lists keep them, by name.
+		for _, g := range groups {
+			card := groupCard{ID: g.ID, Name: g.Name, PlaceIDs: strings.Join(g.Places, " ")}
+			for _, p := range all {
+				if g.Opens(p.ID) {
+					card.Places = append(card.Places, p.Name)
+				}
+			}
+			card.Opens = "Opens nothing yet."
+			if len(card.Places) > 0 {
+				card.Opens = "Opens " + list(card.Places, 160) + "."
+			}
+			var in []string
+			for _, p := range everyone {
+				if !p.In(g.ID) {
+					continue
+				}
+				in = append(in, p.ID)
+				if len(card.Faces) < facesShown {
+					card.Faces = append(card.Faces, face{initials(p.Name), tint(p.ID)})
+				} else {
+					card.More++
+				}
+			}
+			card.PeopleIDs = strings.Join(in, " ")
+			v.Groups = append(v.Groups, card)
+			v.Tags = append(v.Tags, groupTag{ID: g.ID, Name: g.Name, Opens: strings.Join(card.Places, "\n")})
+		}
+		for _, p := range everyone {
+			row := personRow{ID: p.ID, Name: p.Name, Email: p.Email, face: face{initials(p.Name), tint(p.ID)}, GroupIDs: strings.Join(p.Groups, " ")}
+			for _, g := range groups {
+				if p.In(g.ID) {
+					row.Groups = append(row.Groups, g.Name)
+				}
+			}
+			if p.Until != 0 {
+				row.Until = time.Unix(p.Until, 0)
+				row.Ended = p.Until <= now.Unix()
+			}
+			v.People = append(v.People, row)
+			v.Picks = append(v.Picks, personPick{ID: p.ID, Name: p.Name, face: row.face, Groups: strings.Join(row.Groups, " · ")})
+		}
+		v.PeopleFull = len(everyone) >= people.MaxPeople
+		v.GroupsFull = len(groups) >= people.MaxGroups
+		return nil
+	}); err != nil {
+		a.Log.Error("reading the people", "why", err.Error())
+		plain(w, http.StatusInternalServerError, "Borte could not read its people.")
+		return
+	}
+	a.render(w, http.StatusOK, "people", v)
+}
+
+// personBody reads what the person dialog sends. The end is Unix seconds
+// as digits, or nothing for no end.
+func personBody(r *http.Request, withID bool) (id string, d people.Details, field string, ok bool) {
+	text := []string{"name", "email", "until"}
+	if withID {
+		text = append(text, "id")
+	}
+	f, ok := read(r, maxListJSON, text, []string{"groups"})
+	if !ok || withID != (f.text["id"] != "") || !validTyped(f.text["name"]) || !validTyped(f.text["email"]) || !validTyped(f.text["until"]) {
+		return "", people.Details{}, "", false
+	}
+	d = people.Details{Name: strings.TrimSpace(f.text["name"]), Email: strings.TrimSpace(f.text["email"]), Groups: f.lists["groups"]}
+	if u := f.text["until"]; u != "" {
+		n, err := strconv.ParseInt(u, 10, 64)
+		if err != nil || n <= 0 || len(u) > 12 || strconv.FormatInt(n, 10) != u {
+			return "", people.Details{}, "until", true
+		}
+		d.Until = n
+	}
+	return f.text["id"], d, "", true
+}
+
+// refusedPerson answers a person the store did not take.
+func (a *adminPages) refusedPerson(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, people.ErrName):
+		answer(w, http.StatusBadRequest, reply{Say: sayName, Field: "name"})
+	case errors.Is(err, people.ErrEmail):
+		answer(w, http.StatusBadRequest, reply{Say: sayEmail, Field: "email"})
+	case errors.Is(err, people.ErrUntil):
+		answer(w, http.StatusBadRequest, reply{Say: sayUntil, Field: "until"})
+	case errors.Is(err, people.ErrInput):
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+	case errors.Is(err, people.ErrTaken):
+		answer(w, http.StatusConflict, reply{Say: sayPersonTaken, Field: "name"})
+	case errors.Is(err, people.ErrFull):
+		answer(w, http.StatusConflict, reply{Say: sayPeopleFull})
+	case errors.Is(err, people.ErrNoGroup):
+		answer(w, http.StatusConflict, reply{Say: sayChoiceGone})
+	case errors.Is(err, people.ErrNotFound):
+		answer(w, http.StatusNotFound, reply{Say: sayPersonGone})
+	default:
+		a.Log.Error("keeping a person", "why", err.Error())
+		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
+	}
+}
+
+// storeRefused reports whether err is a refusal the store made, which the
+// audit log records, rather than input that names no change.
+func storeRefused(err error) bool {
+	for _, e := range []error{people.ErrTaken, people.ErrFull, people.ErrNoGroup, people.ErrGroupTaken, people.ErrGroupsFull, people.ErrNoPlace, people.ErrNoPerson} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
+}
+
+// because is a refusal's reason as the audit log says it.
+func because(err error) string {
+	switch {
+	case errors.Is(err, people.ErrTaken):
+		return "someone has that name already."
+	case errors.Is(err, people.ErrFull):
+		return "Borte keeps at most 1,024 people."
+	case errors.Is(err, people.ErrGroupTaken):
+		return "a group has that name already."
+	case errors.Is(err, people.ErrGroupsFull):
+		return "Borte keeps at most 128 groups."
+	default:
+		return "something chosen was gone."
+	}
+}
+
+// byName puts names in the order the pages list them, case aside.
+func byName(names []string) []string {
+	slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	return names
+}
+
+// groupNames are the names of the groups with those IDs, by name.
+func groupNames(tx *bolt.Tx, ids []string) ([]string, error) {
+	var out []string
+	for _, id := range ids {
+		g, err := people.GroupByID(tx, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, g.Name)
+	}
+	return byName(out), nil
+}
+
+// personSays is a person's groups and end as the audit log says them.
+func personSays(groups []string, until int64, budget int) string {
+	in := "in no group"
+	ends := "with no end"
+	if until != 0 {
+		ends = "until " + clock(time.Unix(until, 0))
+	}
+	if len(groups) > 0 {
+		in = "in " + list(groups, budget-len(ends)-5)
+	}
+	return in + ", " + ends
+}
+
+// keep runs one change to people or groups in one transaction with its audit
+// record. A refusal the store makes is recorded too, and the transaction
+// then commits; input that names no change writes nothing.
+func (a *adminPages) keep(in signedIn, action string, change func(tx *bolt.Tx, now time.Time) (string, error)) error {
+	now := a.Now()
+	var refused error
+	err := a.Store.Update(func(tx *bolt.Tx) error {
+		say, err := change(tx, now)
+		rec := audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: action, Outcome: audit.Done, Say: say}
+		switch {
+		case err == nil:
+		case storeRefused(err):
+			refused, rec.Outcome = err, audit.Refused
+		default:
+			return err
+		}
+		_, err = audit.Append(tx, rec)
+		return err
+	})
+	if err == nil {
+		err = refused
+	}
+	return err
+}
+
+// addPerson keeps a new person.
+func (a *adminPages) addPerson(w http.ResponseWriter, r *http.Request, in signedIn) {
+	_, d, field, ok := personBody(r, false)
+	if !ok {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	if field != "" {
+		answer(w, http.StatusBadRequest, reply{Say: sayUntil, Field: field})
+		return
+	}
+	err := a.keep(in, "person-add", func(tx *bolt.Tx, now time.Time) (string, error) {
+		p, err := people.Add(tx, d, now)
+		if err != nil {
+			return in.admin.Name + " could not add " + d.Name + ": " + because(err), err
+		}
+		groups, err := groupNames(tx, p.Groups)
+		if err != nil {
+			return "", err
+		}
+		lead := in.admin.Name + " added " + p.Name + ", "
+		return lead + personSays(groups, p.Until, audit.MaxSay-len(lead)-1) + ".", nil
+	})
+	if err != nil {
+		a.refusedPerson(w, err)
+		return
+	}
+	answer(w, http.StatusOK, reply{Next: "/people"})
+}
+
+// changePerson replaces what was chosen for a person.
+func (a *adminPages) changePerson(w http.ResponseWriter, r *http.Request, in signedIn) {
+	id, d, field, ok := personBody(r, true)
+	if !ok {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	if field != "" {
+		answer(w, http.StatusBadRequest, reply{Say: sayUntil, Field: field})
+		return
+	}
+	err := a.keep(in, "person-change", func(tx *bolt.Tx, now time.Time) (string, error) {
+		before, after, err := people.Change(tx, id, d, now)
+		if err != nil {
+			return in.admin.Name + " could not change " + before.Name + ": " + because(err), err
+		}
+		groups, err := groupNames(tx, after.Groups)
+		if err != nil {
+			return "", err
+		}
+		lead := in.admin.Name + " changed " + after.Name + ": "
+		if before.Name != after.Name {
+			lead = in.admin.Name + " changed " + before.Name + ", now " + after.Name + ": "
+		}
+		return lead + personSays(groups, after.Until, audit.MaxSay-len(lead)-1) + ".", nil
+	})
+	if err != nil {
+		a.refusedPerson(w, err)
+		return
+	}
+	answer(w, http.StatusOK, reply{Next: "/people"})
+}
+
+// removePerson deletes a person.
+func (a *adminPages) removePerson(w http.ResponseWriter, r *http.Request, in signedIn) {
+	body, ok := object(r, "id")
+	if !ok {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	err := a.keep(in, "person-remove", func(tx *bolt.Tx, _ time.Time) (string, error) {
+		gone, err := people.Remove(tx, body["id"])
+		return in.admin.Name + " removed " + gone.Name + ".", err
+	})
+	if err != nil {
+		a.refusedPerson(w, err)
+		return
+	}
+	answer(w, http.StatusOK, reply{Next: "/people"})
+}
+
+// groupBody reads what the group dialog sends.
+func groupBody(r *http.Request, withID bool) (id string, o people.Opening, ok bool) {
+	text := []string{"name"}
+	if withID {
+		text = append(text, "id")
+	}
+	f, ok := read(r, maxListJSON, text, []string{"places", "people"})
+	if !ok || withID != (f.text["id"] != "") || !validTyped(f.text["name"]) {
+		return "", people.Opening{}, false
+	}
+	return f.text["id"], people.Opening{Name: strings.TrimSpace(f.text["name"]), Places: f.lists["places"], People: f.lists["people"]}, true
+}
+
+// refusedGroup answers a group the store did not take.
+func (a *adminPages) refusedGroup(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, people.ErrName):
+		answer(w, http.StatusBadRequest, reply{Say: sayName, Field: "name"})
+	case errors.Is(err, people.ErrInput):
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+	case errors.Is(err, people.ErrGroupTaken):
+		answer(w, http.StatusConflict, reply{Say: sayGroupTaken, Field: "name"})
+	case errors.Is(err, people.ErrGroupsFull):
+		answer(w, http.StatusConflict, reply{Say: sayGroupsFull})
+	case errors.Is(err, people.ErrNoPlace), errors.Is(err, people.ErrNoPerson):
+		answer(w, http.StatusConflict, reply{Say: sayChoiceGone})
+	case errors.Is(err, people.ErrGroupNotFound):
+		answer(w, http.StatusNotFound, reply{Say: sayGroupGone})
+	default:
+		a.Log.Error("keeping a group", "why", err.Error())
+		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
+	}
+}
+
+// groupSays is what a group opens and who is in it, as the audit log says
+// them.
+func groupSays(tx *bolt.Tx, g people.Group, budget int) (string, error) {
+	var opens, in []string
+	for _, id := range g.Places {
+		p, err := places.ByID(tx, id)
+		if err != nil {
+			return "", err
+		}
+		opens = append(opens, p.Name)
+	}
+	members, err := people.Members(tx, g.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range members {
+		in = append(in, p.Name)
+	}
+	what, who := "opening nothing", "no one"
+	if len(opens) > 0 {
+		what = "opening " + list(byName(opens), budget/2-10)
+	}
+	if len(in) > 0 {
+		who = list(in, budget/2-20)
+	}
+	return what + ", with " + who + " in it", nil
+}
+
+// addGroup keeps a new group and puts the people chosen in it. Until people
+// have devices, this changes nothing anyone reaches.
+func (a *adminPages) addGroup(w http.ResponseWriter, r *http.Request, in signedIn) {
+	_, o, ok := groupBody(r, false)
+	if !ok {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	err := a.keep(in, "group-add", func(tx *bolt.Tx, now time.Time) (string, error) {
+		g, err := people.AddGroup(tx, o, now)
+		if err != nil {
+			return in.admin.Name + " could not make the group " + o.Name + ": " + because(err), err
+		}
+		lead := in.admin.Name + " made the group " + g.Name + ", "
+		says, err := groupSays(tx, g, audit.MaxSay-len(lead)-1)
+		return lead + says + ".", err
+	})
+	if err != nil {
+		a.refusedGroup(w, err)
+		return
+	}
+	answer(w, http.StatusOK, reply{Next: "/people"})
+}
+
+// changeGroup replaces a group's name, places and people.
+func (a *adminPages) changeGroup(w http.ResponseWriter, r *http.Request, in signedIn) {
+	id, o, ok := groupBody(r, true)
+	if !ok {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	err := a.keep(in, "group-change", func(tx *bolt.Tx, _ time.Time) (string, error) {
+		before, _, after, err := people.ChangeGroup(tx, id, o)
+		if err != nil {
+			return in.admin.Name + " could not change the group " + before.Name + ": " + because(err), err
+		}
+		lead := in.admin.Name + " changed the group " + after.Name + ", now "
+		if before.Name != after.Name {
+			lead = in.admin.Name + " changed the group " + before.Name + ", now " + after.Name + ", "
+		}
+		says, err := groupSays(tx, after, audit.MaxSay-len(lead)-1)
+		return lead + says + ".", err
+	})
+	if err != nil {
+		a.refusedGroup(w, err)
+		return
+	}
+	answer(w, http.StatusOK, reply{Next: "/people"})
+}
+
+// removeGroup deletes a group and takes everyone out of it.
+func (a *adminPages) removeGroup(w http.ResponseWriter, r *http.Request, in signedIn) {
+	body, ok := object(r, "id")
+	if !ok {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	err := a.keep(in, "group-remove", func(tx *bolt.Tx, _ time.Time) (string, error) {
+		gone, wereIn, err := people.RemoveGroup(tx, body["id"])
+		say := in.admin.Name + " removed the group " + gone.Name + "."
+		switch len(wereIn) {
+		case 0:
+		case 1:
+			say = in.admin.Name + " removed the group " + gone.Name + ", which had 1 person in it."
+		default:
+			say = in.admin.Name + " removed the group " + gone.Name + ", which had " + strconv.Itoa(len(wereIn)) + " people in it."
+		}
+		return say, err
+	})
+	if err != nil {
+		a.refusedGroup(w, err)
+		return
+	}
+	answer(w, http.StatusOK, reply{Next: "/people"})
+}

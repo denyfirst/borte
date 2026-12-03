@@ -5,7 +5,8 @@
         <p class="rail-gate">{{.Name}}</p>
       </div>
       <ul class="nav">
-        <li><a href="/places" data-tip="Places"{{if eq .Page "places"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg>Places<span class="count">{{.Places}}</span></a></li>
+        <li><a href="/people" data-tip="People"{{if eq .Page "people"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>People<span class="count">{{.Counts.People}}</span></a></li>
+        <li><a href="/places" data-tip="Places"{{if eq .Page "places"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg>Places<span class="count">{{.Counts.Places}}</span></a></li>
         <li><a href="/" data-tip="The gate"{{if eq .Page "gate"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg>The gate</a></li>
       </ul>
       <div class="rail-foot">
