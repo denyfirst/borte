@@ -1,0 +1,47 @@
+{{define "sign-in"}}<!doctype html>
+<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}>
+<head>{{template "head" .}}</head>
+<body>
+  <main class="signin">
+    <div class="signin-box">
+{{- if .Admin}}
+      <form class="card signin-card" data-sign-in{{with .Until}} data-until="{{.}}"{{end}} novalidate>
+        <a class="wordmark" href="/sign-in">borte<span class="wordmark-stop">.</span></a>
+        <h1>Sign in to the admin pages</h1>
+        <div class="signin-device">
+          <span class="kind"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg></span>
+          <div class="cell-text"><span class="cell-title">{{.Admin}}</span><span class="cell-sub">An admin device, at {{.Device}}</span></div>
+        </div>
+        <div data-way="code">
+          <span class="code-label" id="code-label">The six-digit code from your authenticator app</span>
+          <div class="code" role="group" aria-labelledby="code-label">
+            <input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1" autofocus>
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 2">
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 3">
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 4">
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 5">
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 6">
+          </div>
+        </div>
+        <div class="field" data-way="recovery" hidden>
+          <label for="recovery">One of your recovery codes</label>
+          <input class="input mono" id="recovery" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="XXXX-XXXX-XXXX">
+        </div>
+        <p class="signin-say" role="alert" data-say>{{.Say}}</p>
+        <button class="btn wide signin-go" type="submit">Sign in</button>
+        <p class="signin-alt"><a href="#recovery" data-switch>Use a recovery code instead</a></p>
+      </form>
+{{- else}}
+      <div class="card signin-card">
+        <a class="wordmark" href="/sign-in">borte<span class="wordmark-stop">.</span></a>
+        <h1>This device signs no one in</h1>
+        <p class="signin-text">Only an admin device signs in here, and the device at <span class="mono">{{.Device}}</span> is not one. Root adds an admin, with their admin device, by running <code>sudo borte admin add</code> on the server.</p>
+      </div>
+{{- end}}
+      <p class="signin-note"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>This page exists only inside the tunnel. The internet sees one UDP port.</p>
+      <noscript><p class="signin-note">These pages need JavaScript, and Borte serves its own.</p></noscript>
+    </div>
+  </main>
+</body>
+</html>
+{{end}}

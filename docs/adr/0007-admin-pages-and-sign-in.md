@@ -1,7 +1,8 @@
 # 0007 — The admin pages: `borted`, admin sign-in and sessions
 
 Date: 2026-12-02; amended 2026-12-03 (the sealing key, recovery codes, root's
-socket and `borte admin`). Status: proposed for Phase 2.
+socket and `borte admin`; then the sign-in page, the limits on wrong codes,
+sessions and the fresh factor). Status: proposed for Phase 2.
 
 ## Context
 
@@ -89,7 +90,23 @@ protocol and network, so whoever sends grants must send whole port lists.
   - A TOTP code (RFC 6238; SHA-1, six digits, 30 seconds, which every app
     accepts).
   - A code works once; a second use in its window is refused.
-  - Failures are limited per admin and per device.
+  - The page names the admin by the device it is asked from: an admin signs
+    in only from their own admin device, whose address and key must both
+    still be in the admin-device set. A device that is no admin's is told
+    so and can try nothing.
+  - Wrong codes are counted on the admin's record, which names their one
+    admin device, so the limit is per admin and per device at once, and a
+    restart of `borted` does not reset it. The first four wrong codes in a
+    row cost nothing; the fifth closes sign-in for 15 minutes, and each
+    wrong code after a wait doubles it, up to a day. While it is closed no
+    code is tried, not even the right one, and nothing is written. A right
+    code opens it again. A stolen admin device guessing for a whole year
+    gets about 375 guesses, each right with odds of 3 in a million (the
+    step before and after count too): about one chance in 900, with every
+    guess in the audit log.
+  - Malformed input, such as five digits, is refused without being counted:
+    it cannot be right. Each wrong code that is counted is in the audit log,
+    and the one that closes sign-in says until when.
   - Ten recovery codes, each usable once: 12 letters from an alphabet of 32
     without look-alikes (60 random bits), shown as `XXXX-XXXX-XXXX` and
     taken in any case, with or without the dashes.
@@ -149,6 +166,8 @@ protocol and network, so whoever sends grants must send whole port lists.
   - The cookie is `__Host-borte`: `Secure`, `HttpOnly`,
     `SameSite=Strict`, `Path=/`.
   - The token is 256 random bits, stored only as a hash.
+  - Sessions live in `borted`'s memory alone, so a restart of `borted` ends
+    every one. An admin has at most four; a fifth ends their oldest.
   - A session is bound to the device it started on. A request from another
     tunnel address ends it.
   - A session ends after 15 minutes idle and 8 hours in all. It also ends at
@@ -156,7 +175,10 @@ protocol and network, so whoever sends grants must send whole port lists.
     admin is removed.
 - **A fresh factor** (a TOTP code within the last ten minutes) is needed for
   "Everyone out", for adding or removing an admin or an admin device, and for
-  anything that widens a person's reach.
+  anything that widens a person's reach. The code typed to sign in counts.
+  A recovery code signs in but renews nothing: a fresh factor is a code from
+  the sign-in key, typed in the confirm dialog. A wrong one counts against
+  the same limit as a wrong code at sign-in.
 
 ### The web
 
@@ -171,12 +193,21 @@ protocol and network, so whoever sends grants must send whole port lists.
   over HTTPS ([ADR 0006](0006-web-places.md)), without preload.
 - **Changes are accepted only when all three checks pass:** the
   `Sec-Fetch-Site` header says `same-origin`, `Origin` exactly matches the
-  pages, and a per-session CSRF token comes in a header.
+  pages, and a per-session CSRF token comes in a header (`Borte-CSRF`). The
+  page carries the token; it is compared in constant time. Signing in has no
+  session yet, so it needs the first two. Every change, signing in included,
+  must also be JSON, which no form on another page can send.
+- **The pages' listener never reads a session.** The sign-in page and
+  everything behind it are served on the admin address alone.
+- **Cookies** are the session's and `__Host-borte-theme`, which holds only
+  `light` or `dark` so the server draws each page in the scheme the admin
+  chose. Neither is ever sent to a web place.
 - **Web places are same-site with the pages** ([ADR 0006](0006-web-places.md)),
   so `SameSite` alone is not enough there.
 - **The API:**
   - It takes JSON only, decoded with unknown fields refused, so there is
-    nothing to mass-assign.
+    nothing to mass-assign. A request to sign in or confirm is one object of
+    strings, each key exactly as written and at most once.
   - Every object is named by a random ID and checked against what the
     session may touch.
   - No answer carries a secret, except the one enrolment answer that holds a

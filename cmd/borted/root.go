@@ -17,6 +17,7 @@ import (
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/rootwire"
 	"github.com/denyfirst/borte/internal/seal"
+	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
 )
 
@@ -37,8 +38,10 @@ type root struct {
 	keys *seal.Keys
 	netd asker
 	set  *adminDevices
-	log  *slog.Logger
-	now  func() time.Time
+	// sessions are the admin pages' sessions; removing an admin ends theirs.
+	sessions *session.Store
+	log      *slog.Logger
+	now      func() time.Time
 }
 
 func refuse(why string) rootwire.Reply { return rootwire.Reply{Why: why} }
@@ -239,6 +242,7 @@ func (r *root) remove(ctx context.Context, req rootwire.Request) rootwire.Reply 
 		r.log.Error("an admin's device left the set but the admin was not removed", "why", err.Error())
 		return refuse(fmt.Sprintf("the admin's device is out of the admin-device set, but the admin could not be removed: %v", err))
 	}
+	r.sessions.EndAdmin(a.ID)
 	_, _, _ = r.set.read(ctx, r.netd)
 	return rootwire.Reply{OK: true, Device: a.Device}
 }

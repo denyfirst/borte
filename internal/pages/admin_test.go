@@ -1,0 +1,700 @@
+package pages
+
+import (
+	"bytes"
+	"crypto/tls"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/admins"
+	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/seal"
+	"github.com/denyfirst/borte/internal/session"
+	"github.com/denyfirst/borte/internal/store"
+	"github.com/denyfirst/borte/internal/store/storetest"
+)
+
+var (
+	leylaAt = netip.MustParseAddr("10.77.0.10")
+	kamalAt = netip.MustParseAddr("10.77.0.11")
+	otherAt = netip.MustParseAddr("10.77.0.12")
+	t0      = time.Unix(1_800_000_015, 0)
+)
+
+// lab is the admin pages over a real store, with a clock and an
+// admin-device set the test moves.
+type lab struct {
+	t        *testing.T
+	db       *store.Store
+	keys     *seal.Keys
+	sessions *session.Store
+	h        http.Handler
+	now      time.Time
+	inSet    map[netip.Addr][32]byte
+	seeds    map[string]factor.Seed
+	ids      map[string]string
+	codes    map[string]factor.Codes
+}
+
+func newLab(t *testing.T) *lab {
+	t.Helper()
+	db, err := store.Open(storetest.Dir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	keys, err := seal.New(bytes.Repeat([]byte{7}, seal.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &lab{t: t, db: db, keys: keys, sessions: &session.Store{}, now: t0, inSet: map[netip.Addr][32]byte{},
+		seeds: map[string]factor.Seed{}, ids: map[string]string{}, codes: map[string]factor.Codes{}}
+	l.h = Guard(name, AdminRoutes(AdminConfig{Name: name, Store: db, Keys: keys, Sessions: l.sessions,
+		InSet: func(a netip.Addr, k [32]byte) bool { got, ok := l.inSet[a]; return ok && got == k },
+		Now:   func() time.Time { return l.now }, Log: slog.New(slog.DiscardHandler)}))
+	l.add("Leyla Aliyeva", leylaAt, 1)
+	l.add("Kamal", kamalAt, 2)
+	l.now = t0.Add(factor.Step * time.Second)
+	return l
+}
+
+func (l *lab) add(who string, at netip.Addr, n byte) {
+	seed, err := factor.NewSeed()
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	key := [32]byte{n, 9}
+	if err := l.db.Update(func(tx *bolt.Tx) error {
+		a, codes, err := admins.Add(tx, l.keys, admins.New{Name: who, Device: at, DeviceKey: key, Seed: seed, Code: factor.Code(seed, t0)}, t0)
+		l.ids[who], l.codes[who] = a.ID, codes
+		return err
+	}); err != nil {
+		l.t.Fatal(err)
+	}
+	l.seeds[who] = seed
+	l.inSet[at] = key
+}
+
+// code is the code who's app shows now.
+func (l *lab) code(who string) string { return factor.Code(l.seeds[who], l.now) }
+
+// wrong is a code who's app shows at no step tried now.
+func (l *lab) wrong(who string) string {
+	for i := 0; ; i++ {
+		c := fmt.Sprintf("%06d", i)
+		ok := true
+		for _, d := range []time.Duration{-1, 0, 1} {
+			if factor.Code(l.seeds[who], l.now.Add(d*factor.Step*time.Second)) == c {
+				ok = false
+			}
+		}
+		if ok {
+			return c
+		}
+	}
+}
+
+type call struct {
+	method, path, body string
+	from               netip.Addr
+	cookie             string
+	header             map[string]string
+	bare               bool // no same-origin headers
+}
+
+// do sends one request as a browser on the device at from would.
+func (l *lab) do(c call) *httptest.ResponseRecorder {
+	l.t.Helper()
+	r := httptest.NewRequest(c.method, "https://"+name+c.path, strings.NewReader(c.body))
+	r.TLS = &tls.ConnectionState{ServerName: name}
+	r.RemoteAddr = netip.AddrPortFrom(c.from, 51234).String()
+	if c.method == http.MethodPost && !c.bare {
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		r.Header.Set("Origin", "https://"+name)
+		r.Header.Set("Content-Type", "application/json")
+	}
+	if c.cookie != "" {
+		r.AddCookie(&http.Cookie{Name: SessionCookie, Value: c.cookie})
+	}
+	for k, v := range c.header {
+		if v == "" {
+			r.Header.Del(k)
+		} else {
+			r.Header.Set(k, v)
+		}
+	}
+	w := httptest.NewRecorder()
+	l.h.ServeHTTP(w, r)
+	return w
+}
+
+func said(t *testing.T, w *httptest.ResponseRecorder) reply {
+	t.Helper()
+	var r reply
+	if err := json.Unmarshal(w.Body.Bytes(), &r); err != nil {
+		t.Fatalf("not JSON (%d): %q", w.Code, w.Body.String())
+	}
+	return r
+}
+
+// signIn signs who in and returns the session's token and its page's CSRF
+// token.
+func (l *lab) signIn(who string, at netip.Addr) (string, string) {
+	l.t.Helper()
+	w := l.do(call{method: "POST", path: "/api/sign-in", from: at, body: `{"code":"` + l.code(who) + `"}`})
+	if w.Code != http.StatusOK {
+		l.t.Fatalf("sign-in: %d %s", w.Code, w.Body)
+	}
+	var token string
+	for _, c := range w.Result().Cookies() {
+		if c.Name == SessionCookie {
+			token = c.Value
+		}
+	}
+	page := l.do(call{method: "GET", path: "/", from: at, cookie: token})
+	m := regexp.MustCompile(`<meta name="borte-csrf" content="([^"]+)">`).FindStringSubmatch(page.Body.String())
+	if page.Code != http.StatusOK || m == nil {
+		l.t.Fatalf("the gate's page: %d, CSRF %v", page.Code, m)
+	}
+	return token, m[1]
+}
+
+func (l *lab) record(who string) admins.Admin {
+	l.t.Helper()
+	var a admins.Admin
+	if err := l.db.View(func(tx *bolt.Tx) error {
+		var err error
+		a, err = admins.ByID(tx, l.ids[who])
+		return err
+	}); err != nil {
+		l.t.Fatal(err)
+	}
+	return a
+}
+
+func (l *lab) audit() []audit.Record {
+	l.t.Helper()
+	var out []audit.Record
+	if err := l.db.View(func(tx *bolt.Tx) error {
+		var err error
+		out, err = audit.Newest(tx, 0, 100)
+		return err
+	}); err != nil {
+		l.t.Fatal(err)
+	}
+	return out
+}
+
+func TestAnAdminSignsInFromTheirDeviceIntoAStrictCookie(t *testing.T) {
+	l := newLab(t)
+	page := l.do(call{method: "GET", path: "/sign-in", from: leylaAt})
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Leyla Aliyeva") ||
+		!strings.Contains(page.Body.String(), "An admin device, at 10.77.0.10") || strings.Contains(page.Body.String(), "Kamal") {
+		t.Fatalf("the sign-in page: %d\n%s", page.Code, page.Body)
+	}
+	w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: `{"code":"` + l.code("Leyla Aliyeva") + `"}`})
+	if w.Code != http.StatusOK || said(t, w).Next != "/" {
+		t.Fatalf("sign-in: %d %s", w.Code, w.Body)
+	}
+	set := w.Header().Values("Set-Cookie")
+	if len(set) != 1 {
+		t.Fatalf("Set-Cookie: %q", set)
+	}
+	m := regexp.MustCompile(`^__Host-borte=([A-Za-z0-9_-]{43}); Path=/; Max-Age=28800; HttpOnly; Secure; SameSite=Strict$`).FindStringSubmatch(set[0])
+	if m == nil {
+		t.Fatalf("the cookie is %q", set[0])
+	}
+	if l.sessions.Count() != 1 || l.record("Leyla Aliyeva").SignedIn != l.now.Unix() {
+		t.Fatal("no session, or the sign-in was not kept")
+	}
+	gate := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: m[1]})
+	body := gate.Body.String()
+	if gate.Code != http.StatusOK || !strings.Contains(body, "Leyla Aliyeva") || !strings.Contains(body, "Kamal") ||
+		!strings.Contains(body, `<meta name="borte-csrf"`) || !strings.Contains(body, "· this one") || !strings.Contains(body, "15 min left") {
+		t.Fatalf("the gate's page: %d\n%s", gate.Code, body)
+	}
+	// A signed-in admin who asks for the sign-in page goes to the gate's.
+	if again := l.do(call{method: "GET", path: "/sign-in", from: leylaAt, cookie: m[1]}); again.Code != http.StatusSeeOther || again.Header().Get("Location") != "/" {
+		t.Fatalf("sign-in page when signed in: %d %s", again.Code, again.Header().Get("Location"))
+	}
+	if r := l.audit()[0]; r.Action != "sign-in" || r.Outcome != audit.Done || r.Actor != "Leyla Aliyeva" || r.Device != leylaAt {
+		t.Fatalf("audit: %+v", r)
+	}
+}
+
+func TestOnlyAnAdminDeviceSignsAnyoneIn(t *testing.T) {
+	l := newLab(t)
+	// No admin's device, and an admin's device out of the set or under
+	// another key, sign no one in.
+	delete(l.inSet, kamalAt)
+	l.inSet[otherAt] = [32]byte{3}
+	for _, at := range []netip.Addr{otherAt, kamalAt} {
+		page := l.do(call{method: "GET", path: "/sign-in", from: at})
+		if page.Code != http.StatusForbidden || !strings.Contains(page.Body.String(), "This device signs no one in") || strings.Contains(page.Body.String(), "Kamal") {
+			t.Fatalf("%v: %d\n%s", at, page.Code, page.Body)
+		}
+		w := l.do(call{method: "POST", path: "/api/sign-in", from: at, body: `{"code":"` + l.code("Kamal") + `"}`})
+		if w.Code != http.StatusForbidden || said(t, w).Say != sayNotAdmin {
+			t.Fatalf("%v: sign-in %d %s", at, w.Code, w.Body)
+		}
+	}
+	l.inSet[kamalAt] = [32]byte{2, 8}
+	if w := l.do(call{method: "POST", path: "/api/sign-in", from: kamalAt, body: `{"code":"` + l.code("Kamal") + `"}`}); w.Code != http.StatusForbidden {
+		t.Fatalf("another key at Kamal's address: %d", w.Code)
+	}
+	if l.sessions.Count() != 0 || l.record("Kamal").Failures != 0 || len(l.audit()) != 0 {
+		t.Fatal("a refused device opened a session or was counted")
+	}
+	// Leyla's code from Kamal's device signs Kamal in or no one.
+	l.inSet[kamalAt] = [32]byte{2, 9}
+	if w := l.do(call{method: "POST", path: "/api/sign-in", from: kamalAt, body: `{"code":"` + l.code("Leyla Aliyeva") + `"}`}); w.Code != http.StatusUnauthorized {
+		t.Fatalf("Leyla's code on Kamal's device: %d", w.Code)
+	}
+}
+
+func TestSignInTakesRequestsOnlyFromThesePages(t *testing.T) {
+	l := newLab(t)
+	good := `{"code":"` + l.code("Leyla Aliyeva") + `"}`
+	for _, h := range []map[string]string{
+		{"Sec-Fetch-Site": ""},
+		{"Sec-Fetch-Site": "same-site"},
+		{"Sec-Fetch-Site": "cross-site"},
+		{"Sec-Fetch-Site": "none"},
+		{"Origin": ""},
+		{"Origin": "null"},
+		{"Origin": "http://" + name},
+		{"Origin": "https://" + name + ":443"},
+		{"Origin": "https://www." + name},
+		{"Origin": "https://" + strings.ToUpper(name)},
+		{"Content-Type": ""},
+		{"Content-Type": "text/plain"},
+		{"Content-Type": "application/x-www-form-urlencoded"},
+		{"Content-Type": "application/json; charset=utf-8"},
+	} {
+		w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: good, header: h})
+		if w.Code != http.StatusForbidden && w.Code != http.StatusUnsupportedMediaType {
+			t.Errorf("%v: %d %s", h, w.Code, w.Body)
+		}
+	}
+	// Two Origin headers, the second the pages' own.
+	r := httptest.NewRequest("POST", "https://"+name+"/api/sign-in", strings.NewReader(good))
+	r.TLS, r.RemoteAddr = &tls.ConnectionState{ServerName: name}, leylaAt.String()+":1"
+	r.Header["Origin"] = []string{"https://evil.example", "https://" + name}
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	l.h.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Errorf("two Origins: %d", w.Code)
+	}
+	if l.sessions.Count() != 0 || l.record("Leyla Aliyeva").Failures != 0 {
+		t.Fatal("a refused request opened a session or was counted")
+	}
+}
+
+func TestSignInReadsOneExactForm(t *testing.T) {
+	l := newLab(t)
+	code := l.code("Leyla Aliyeva")
+	for _, body := range []string{
+		``, `{}x`, `[]`, `null`, `"` + code + `"`,
+		`{"Code":"` + code + `"}`, `{"CODE":"` + code + `"}`, `{"code":` + code + `}`, `{"code":null}`,
+		`{"code":"` + code + `","code":"` + code + `"}`, `{"code":"` + code + `","x":"1"}`,
+		`{"code":"` + code + `"}{}`, `{"code":"` + code + `"} []`, `{"code":["` + code + `"]}`,
+		`{"code":"` + code + `","pad":"` + strings.Repeat("a", 1100) + `"}`,
+	} {
+		w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: body})
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%.40q: %d %s", body, w.Code, w.Body)
+		}
+	}
+	// Well formed but not a code: refused, and not counted.
+	for _, body := range []string{`{}`, `{"code":""}`, `{"code":"12345"}`, `{"code":"12a456"}`, `{"recovery":"ABCD"}`,
+		`{"code":"` + code + `","recovery":"` + l.codes["Leyla Aliyeva"][0] + `"}`} {
+		if w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: body}); w.Code != http.StatusBadRequest {
+			t.Errorf("%.40q: %d %s", body, w.Code, w.Body)
+		}
+	}
+	if l.sessions.Count() != 0 || l.record("Leyla Aliyeva").Failures != 0 || len(l.audit()) != 0 {
+		t.Fatal("malformed input opened a session, was counted or was recorded")
+	}
+}
+
+func TestWrongCodesCloseSignInAndSayUntilWhen(t *testing.T) {
+	l := newLab(t)
+	for i := 1; i <= admins.FreeWrong; i++ {
+		w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: `{"code":"` + l.wrong("Leyla Aliyeva") + `"}`})
+		want := http.StatusUnauthorized
+		if i == admins.FreeWrong {
+			want = http.StatusTooManyRequests
+		}
+		if w.Code != want {
+			t.Fatalf("wrong code %d: %d %s", i, w.Code, w.Body)
+		}
+		if i == admins.FreeWrong {
+			r := said(t, w)
+			if r.Until != l.now.Add(admins.FirstWait).Unix() || w.Header().Get("Retry-After") != "900" {
+				t.Fatalf("closing reply: %+v, Retry-After %q", r, w.Header().Get("Retry-After"))
+			}
+		}
+	}
+	// Even the right code waits, and the page says so before anything is
+	// typed.
+	l.now = l.now.Add(time.Minute)
+	if w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: `{"code":"` + l.code("Leyla Aliyeva") + `"}`}); w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "840" {
+		t.Fatalf("the right code while closed: %d, Retry-After %q", w.Code, w.Header().Get("Retry-After"))
+	}
+	page := l.do(call{method: "GET", path: "/sign-in", from: leylaAt}).Body.String()
+	if !strings.Contains(page, `data-until="`) || !strings.Contains(page, "sign-in is closed until") {
+		t.Fatalf("the sign-in page while closed:\n%s", page)
+	}
+	// Kamal is not held up by Leyla's wrong codes.
+	if w := l.do(call{method: "POST", path: "/api/sign-in", from: kamalAt, body: `{"code":"` + l.code("Kamal") + `"}`}); w.Code != http.StatusOK {
+		t.Fatalf("Kamal: %d", w.Code)
+	}
+	recs := l.audit()
+	refused := 0
+	for _, r := range recs {
+		if r.Action == "sign-in" && r.Outcome == audit.Refused {
+			refused++
+		}
+	}
+	if refused != admins.FreeWrong || !strings.Contains(recs[1].Say, "the fifth in a row") {
+		t.Fatalf("%d refusals recorded, last says %q", refused, recs[1].Say)
+	}
+	l.now = l.now.Add(admins.FirstWait)
+	if w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: `{"code":"` + l.code("Leyla Aliyeva") + `"}`}); w.Code != http.StatusOK {
+		t.Fatalf("after the wait: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestARecoveryCodeSignsInOnce(t *testing.T) {
+	l := newLab(t)
+	c := strings.ToLower(l.codes["Leyla Aliyeva"][4])
+	if w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: `{"recovery":"` + c + `"}`}); w.Code != http.StatusOK {
+		t.Fatalf("a recovery code: %d %s", w.Code, w.Body)
+	}
+	if r := l.audit()[0]; !strings.Contains(r.Say, "recovery code; 9 are left") {
+		t.Fatalf("audit says %q", r.Say)
+	}
+	w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: `{"recovery":"` + c + `"}`})
+	if w.Code != http.StatusUnauthorized || said(t, w).Say != sayWrongSaved {
+		t.Fatalf("the same code again: %d %s", w.Code, w.Body)
+	}
+	// Kamal's code is no use on Leyla's device.
+	if w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: `{"recovery":"` + l.codes["Kamal"][0] + `"}`}); w.Code != http.StatusUnauthorized {
+		t.Fatalf("Kamal's code: %d", w.Code)
+	}
+}
+
+func TestASessionWorksOnlyFromTheDeviceItBeganOn(t *testing.T) {
+	l := newLab(t)
+	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
+	// The cookie, taken to Kamal's admin device, ends the session.
+	if w := l.do(call{method: "GET", path: "/", from: kamalAt, cookie: token}); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/sign-in" {
+		t.Fatalf("from another device: %d", w.Code)
+	}
+	if w := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: token}); w.Code != http.StatusSeeOther {
+		t.Fatalf("the session outlived its move: %d", w.Code)
+	}
+	if r := l.audit()[0]; r.Action != "session-moved" || r.Outcome != audit.Refused || r.Device != kamalAt || r.Actor != "Leyla Aliyeva" {
+		t.Fatalf("audit: %+v", r)
+	}
+}
+
+func TestASessionEndsWithItsDeviceInTheSetAndItsAdmin(t *testing.T) {
+	l := newLab(t)
+	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
+	key := l.inSet[leylaAt]
+	delete(l.inSet, leylaAt)
+	if w := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: token}); w.Code != http.StatusSeeOther {
+		t.Fatalf("out of the set: %d", w.Code)
+	}
+	l.inSet[leylaAt] = key
+	if w := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: token}); w.Code != http.StatusSeeOther {
+		t.Fatalf("back in the set, the ended session came back: %d", w.Code)
+	}
+	l.now = l.now.Add(factor.Step * time.Second)
+	token, _ = l.signIn("Leyla Aliyeva", leylaAt)
+	if err := l.db.Update(func(tx *bolt.Tx) error { return admins.Remove(tx, l.ids["Leyla Aliyeva"]) }); err != nil {
+		t.Fatal(err)
+	}
+	if w := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: token}); w.Code != http.StatusSeeOther {
+		t.Fatalf("admin removed: %d", w.Code)
+	}
+}
+
+func TestASessionEndsIdleAndAfterEightHours(t *testing.T) {
+	l := newLab(t)
+	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
+	l.now = l.now.Add(session.Idle)
+	if w := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: token}); w.Code != http.StatusSeeOther {
+		t.Fatalf("idle: %d", w.Code)
+	}
+	for _, bad := range []string{"", "x", strings.Repeat("A", 43), token} {
+		if w := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: bad}); w.Code != http.StatusSeeOther {
+			t.Errorf("cookie %.10q: %d", bad, w.Code)
+		}
+	}
+}
+
+func TestChangesNeedTheSessionsOwnCSRFToken(t *testing.T) {
+	l := newLab(t)
+	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
+	_, kamals := l.signIn("Kamal", kamalAt)
+	for _, h := range []map[string]string{nil, {CSRFHeader: "x"}, {CSRFHeader: kamals}, {CSRFHeader: token}, {CSRFHeader: strings.ToLower(csrf)}} {
+		if strings.ToLower(csrf) == csrf && h != nil && h[CSRFHeader] == csrf {
+			continue
+		}
+		w := l.do(call{method: "POST", path: "/api/sign-out", from: leylaAt, cookie: token, body: `{}`, header: h})
+		if w.Code != http.StatusForbidden {
+			t.Errorf("%v: %d", h, w.Code)
+		}
+	}
+	// The token without the same-origin headers is refused too.
+	if w := l.do(call{method: "POST", path: "/api/sign-out", from: leylaAt, cookie: token, body: `{}`, bare: true, header: map[string]string{CSRFHeader: csrf}}); w.Code != http.StatusForbidden {
+		t.Fatalf("without the origin headers: %d", w.Code)
+	}
+	if w := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: token}); w.Code != http.StatusOK {
+		t.Fatal("a refused sign-out ended the session")
+	}
+	w := l.do(call{method: "POST", path: "/api/sign-out", from: leylaAt, cookie: token, body: `{}`, header: map[string]string{CSRFHeader: csrf}})
+	if w.Code != http.StatusOK || said(t, w).Next != "/sign-in" || !strings.Contains(w.Header().Get("Set-Cookie"), "__Host-borte=; Path=/; Max-Age=0") {
+		t.Fatalf("sign-out: %d %s %q", w.Code, w.Body, w.Header().Get("Set-Cookie"))
+	}
+	if w := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: token}); w.Code != http.StatusSeeOther {
+		t.Fatal("signing out left the session open")
+	}
+	if w := l.do(call{method: "POST", path: "/api/sign-out", from: leylaAt, cookie: token, body: `{}`, header: map[string]string{CSRFHeader: csrf}}); w.Code != http.StatusUnauthorized {
+		t.Fatalf("a second sign-out: %d", w.Code)
+	}
+	if r := l.audit()[0]; r.Action != "sign-out" || r.Actor != "Leyla Aliyeva" {
+		t.Fatalf("audit: %+v", r)
+	}
+}
+
+func TestAFreshCodeRenewsTheFreshFactor(t *testing.T) {
+	l := newLab(t)
+	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
+	h := map[string]string{CSRFHeader: csrf}
+	l.now = l.now.Add(11 * time.Minute)
+	s, err := l.sessions.Find(token, leylaAt, l.now)
+	if err != nil || s.IsFresh(l.now) {
+		t.Fatalf("eleven minutes on: %v, fresh %v", err, s.IsFresh(l.now))
+	}
+	for _, body := range []string{`{"recovery":"` + l.codes["Leyla Aliyeva"][0] + `"}`, `{"code":"1"}`, `{}`} {
+		if w := l.do(call{method: "POST", path: "/api/fresh", from: leylaAt, cookie: token, body: body, header: h}); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	if w := l.do(call{method: "POST", path: "/api/fresh", from: leylaAt, cookie: token, body: `{"code":"` + l.wrong("Leyla Aliyeva") + `"}`, header: h}); w.Code != http.StatusUnauthorized {
+		t.Fatalf("a wrong fresh code: %d", w.Code)
+	}
+	if l.record("Leyla Aliyeva").Failures != 1 {
+		t.Fatal("a wrong fresh code was not counted")
+	}
+	w := l.do(call{method: "POST", path: "/api/fresh", from: leylaAt, cookie: token, body: `{"code":"` + l.code("Leyla Aliyeva") + `"}`, header: h})
+	if w.Code != http.StatusOK || said(t, w).FreshUntil != l.now.Add(session.FreshFor).Unix() {
+		t.Fatalf("a fresh code: %d %s", w.Code, w.Body)
+	}
+	if s, _ := l.sessions.Find(token, leylaAt, l.now); !s.IsFresh(l.now) {
+		t.Fatal("the session is not fresh")
+	}
+	if a := l.record("Leyla Aliyeva"); a.Failures != 0 || a.SignedIn != t0.Add(factor.Step*time.Second).Unix() {
+		t.Fatalf("after a fresh code: %+v", a)
+	}
+	// Without a session, no fresh code is taken.
+	if w := l.do(call{method: "POST", path: "/api/fresh", from: leylaAt, body: `{"code":"` + l.code("Leyla Aliyeva") + `"}`, header: h}); w.Code != http.StatusUnauthorized {
+		t.Fatalf("no session: %d", w.Code)
+	}
+}
+
+func TestTheAdminPagesAnswerNoSecret(t *testing.T) {
+	l := newLab(t)
+	var bodies []string
+	w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: `{"code":"` + l.code("Leyla Aliyeva") + `"}`})
+	bodies = append(bodies, w.Body.String())
+	token := ""
+	for _, c := range w.Result().Cookies() {
+		token = c.Value
+	}
+	for _, c := range []call{{method: "GET", path: "/", cookie: token}, {method: "GET", path: "/sign-in"},
+		{method: "POST", path: "/api/sign-in", body: `{"recovery":"` + l.codes["Leyla Aliyeva"][1] + `"}`}} {
+		c.from = leylaAt
+		bodies = append(bodies, l.do(c).Body.String())
+	}
+	for _, b := range bodies {
+		if strings.Contains(b, token) || strings.Contains(b, l.seeds["Leyla Aliyeva"].Text()) {
+			t.Fatalf("an answer carries the token or the sign-in key:\n%s", b)
+		}
+		for _, c := range l.codes["Leyla Aliyeva"] {
+			if strings.Contains(b, c) {
+				t.Fatalf("an answer carries a recovery code:\n%s", b)
+			}
+		}
+	}
+}
+
+func TestTheGatesPageEscapesWhatAdminsAreCalled(t *testing.T) {
+	l := newLab(t)
+	l.add(`<img src=x>"'&`, otherAt, 3)
+	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
+	body := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: token}).Body.String()
+	if strings.Contains(body, "<img src=x>") || !strings.Contains(body, "&lt;img src=x&gt;&#34;&#39;&amp;") {
+		t.Fatalf("the name was not escaped:\n%s", body)
+	}
+}
+
+func TestThePagesListenerReadsNoSession(t *testing.T) {
+	l := newLab(t)
+	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
+	h := Guard(name, Routes())
+	for _, path := range []string{"/", "/sign-in", "/api/sign-in"} {
+		r := httptest.NewRequest("GET", "https://"+name+path, nil)
+		r.TLS, r.RemoteAddr = &tls.ConnectionState{ServerName: name}, leylaAt.String()+":1"
+		r.AddCookie(&http.Cookie{Name: SessionCookie, Value: token})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s on the pages' listener: %d", path, w.Code)
+		}
+	}
+}
+
+func TestTheAdminPagesServeOnlyTheirRoutes(t *testing.T) {
+	l := newLab(t)
+	for _, c := range []call{{method: "GET", path: "/api/sign-in"}, {method: "GET", path: "/admin"}, {method: "GET", path: "/sign-in/x"},
+		{method: "PUT", path: "/api/sign-in", body: `{}`}, {method: "GET", path: "/assets/missing.css"}} {
+		c.from = leylaAt
+		if w := l.do(c); w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s %s: %d", c.method, c.path, w.Code)
+		}
+	}
+	if w := l.do(call{method: "GET", path: "/assets/borte.js", from: otherAt}); w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") {
+		t.Fatalf("the script: %d %q", w.Code, w.Header().Get("Content-Type"))
+	}
+	// Every page carries the policy and is not stored.
+	w := l.do(call{method: "GET", path: "/sign-in", from: leylaAt})
+	if w.Header().Get("Content-Security-Policy") != CSP || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("the sign-in page lacks the policy or is stored")
+	}
+}
+
+func TestTheThemeCookieTakesOnlyItsTwoValues(t *testing.T) {
+	for v, want := range map[string]string{"dark": `data-theme="dark"`, "light": `data-theme="light"`, "Dark": "", "system": "", "darkness": "", "": ""} {
+		r := httptest.NewRequest("GET", "/", nil)
+		if v != "" {
+			r.AddCookie(&http.Cookie{Name: ThemeCookie, Value: v})
+		}
+		got := theme(r)
+		if (want == "") != (got == "") {
+			t.Errorf("theme(%q) = %q", v, got)
+		}
+	}
+}
+
+// The handler reads the body only once and never past maxJSON.
+func TestObjectStopsReadingPastItsBound(t *testing.T) {
+	r := httptest.NewRequest("POST", "/", io.MultiReader(strings.NewReader(`{"code":"`), endless{}))
+	if _, ok := object(r, "code"); ok {
+		t.Fatal("an endless body was taken")
+	}
+}
+
+type endless struct{}
+
+func (endless) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = 'a'
+	}
+	return len(p), nil
+}
+
+// The API's reader takes only what the standard decoder reads the same way:
+// one object of strings, each key allowed and once, within maxJSON.
+func FuzzAdminAPIObject(f *testing.F) {
+	for _, s := range []string{`{"code":"123456"}`, `{"recovery":"ABCD-EFGH-JKLM"}`, `{}`, `{"code":"1","code":"2"}`,
+		`{"Code":"1"}`, `{"code":1}`, `{"code":"1"}{}`, `[]`, `{"code":"\u0000"}`, `{"code":"1",}`} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, body []byte) {
+		r := httptest.NewRequest("POST", "/", bytes.NewReader(body))
+		got, ok := object(r, "code", "recovery")
+		if !ok {
+			return
+		}
+		if len(body) > maxJSON {
+			t.Fatalf("took %d bytes", len(body))
+		}
+		for k := range got {
+			if k != "code" && k != "recovery" {
+				t.Fatalf("took the key %q", k)
+			}
+		}
+		var std map[string]string
+		if err := json.Unmarshal(body, &std); err != nil || len(std) != len(got) {
+			t.Fatalf("the standard decoder reads %q otherwise: %v, %v", body, std, err)
+		}
+		for k, v := range std {
+			if got[k] != v {
+				t.Fatalf("%q: %q, the standard decoder %q", k, got[k], v)
+			}
+		}
+	})
+}
+
+// A session ends when its admin's admin device is no longer the one it
+// began on, by address or by key, even while that device stays in the set.
+func TestASessionEndsWhenItsAdminsDeviceChanges(t *testing.T) {
+	for _, change := range []func(map[string]any){
+		func(r map[string]any) { r["device"] = kamalAt.Next().String() },
+		func(r map[string]any) { r["device_key"] = bytes.Repeat([]byte{4}, 32) },
+	} {
+		l := newLab(t)
+		token, _ := l.signIn("Leyla Aliyeva", leylaAt)
+		id := []byte(l.ids["Leyla Aliyeva"])
+		if err := l.db.Update(func(tx *bolt.Tx) error {
+			var r map[string]any
+			if err := json.Unmarshal(tx.Bucket(store.Admins).Get(id), &r); err != nil {
+				return err
+			}
+			change(r)
+			v, err := json.Marshal(r)
+			if err != nil {
+				return err
+			}
+			return tx.Bucket(store.Admins).Put(id, v)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if w := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: token}); w.Code != http.StatusSeeOther {
+			t.Fatalf("after the admin's device changed: %d", w.Code)
+		}
+	}
+}
+
+// The reader takes a body up to maxJSON bytes and none longer, even when
+// it is otherwise one allowed key.
+func TestObjectTakesNoBodyPastItsBound(t *testing.T) {
+	for _, c := range []struct {
+		size int
+		ok   bool
+	}{{maxJSON, true}, {maxJSON + 1, false}, {4 * maxJSON, false}} {
+		body := `{"recovery":"` + strings.Repeat("A", c.size-len(`{"recovery":""}`)) + `"}`
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body))
+		if _, ok := object(r, "recovery"); ok != c.ok || len(body) != c.size {
+			t.Errorf("%d bytes: taken %v", len(body), ok)
+		}
+	}
+}

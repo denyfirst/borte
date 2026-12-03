@@ -2,7 +2,7 @@
 // the binary and served from it; nothing is loaded from anywhere else.
 package web
 
-import _ "embed"
+import "embed"
 
 // Icon is Borte's tab icon: the family's dark square, the name's first letter
 // and the stop in Borte blue.
@@ -25,3 +25,15 @@ var Icons []byte
 //
 //go:embed schibsted-grotesk.woff2
 var Font []byte
+
+// Script is the pages' one script: the code boxes, sign-in and sign-out,
+// the theme and the menu. It writes text with textContent alone, so the
+// Content Security Policy's Trusted Types need no policy.
+//
+//go:embed borte.js
+var Script []byte
+
+// Templates are the admin pages, drawn by html/template.
+//
+//go:embed templates/*.html
+var Templates embed.FS

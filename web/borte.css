@@ -267,6 +267,8 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .state.on::before { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-wash); }
 .state.warn { color: var(--warn); }
 .state.warn::before { background: var(--warn); }
+.state.bad { color: var(--bad); }
+.state.bad::before { background: var(--bad); }
 .state.off::before { background: transparent; border: 1.5px solid var(--ink-faint); }
 .face {
   display: inline-grid; place-items: center; flex: none;
@@ -736,6 +738,11 @@ legend { margin-bottom: var(--s2); padding: 0; font-size: 0.84rem; font-weight: 
 .signin-alt { margin-top: var(--s4); text-align: center; font-size: 0.88rem; }
 .signin-note { margin-top: var(--s5); font-size: 0.8rem; color: var(--ink-faint); text-align: center; text-wrap: balance; }
 .signin-note .icon { margin-right: 6px; vertical-align: -3px; }
+.signin-say { margin-top: var(--s3); font-size: 0.88rem; line-height: 1.45; color: var(--bad); }
+.signin-say:empty { display: none; }
+.signin-say[data-kind="warn"] { color: var(--warn); }
+.signin-text { margin-top: var(--s3); color: var(--ink-soft); }
+.signin-text code, .signin-text .mono { font-family: var(--mono); font-size: 0.86rem; color: var(--ink); }
 
 /* ── Narrow screens ─────────────────────────────────────────────────────── */
 /* Between a phone and a wide screen: a narrower door and tighter lists. */
