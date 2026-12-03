@@ -1,0 +1,184 @@
+package pages
+
+import (
+	"bytes"
+	"errors"
+	"hash/fnv"
+	"html/template"
+	"net/http"
+	"strings"
+	"time"
+	"unicode"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/admins"
+	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/web"
+)
+
+// views are the admin pages, parsed once from the templates in the binary.
+// html/template escapes every value for where it stands.
+var views = template.Must(template.New("").Funcs(template.FuncMap{
+	"iso":  func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
+	"when": func(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") },
+}).ParseFS(web.Templates, "templates/*.html"))
+
+// frame is what every page's head needs.
+type frame struct {
+	Title string
+	Theme string // "light", "dark", or "" to follow the system
+	CSRF  string // only on a signed-in page
+}
+
+// theme is the scheme the admin chose, from its cookie.
+func theme(r *http.Request) string {
+	if c, err := r.Cookie(ThemeCookie); err == nil && (c.Value == "light" || c.Value == "dark") {
+		return c.Value
+	}
+	return ""
+}
+
+// render writes a page. A page that fails to render is not sent half.
+func (a *adminPages) render(w http.ResponseWriter, status int, name string, data any) {
+	var b bytes.Buffer
+	if err := views.ExecuteTemplate(&b, name, data); err != nil {
+		a.Log.Error("rendering a page", "page", name, "why", err.Error())
+		plain(w, http.StatusInternalServerError, "Borte could not draw this page.")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write(b.Bytes())
+}
+
+type signInView struct {
+	frame
+	Admin  string // the admin this device signs in, or "" for none
+	Device string
+	Until  int64 // sign-in is closed until then, Unix seconds
+	Say    string
+}
+
+// signInPage is the sign-in page, which names the admin by the device it is
+// asked from. A device that is no admin's admin device is told so.
+func (a *adminPages) signInPage(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.session(r); ok {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	from, ok := peer(r)
+	if !ok {
+		plain(w, http.StatusBadRequest, "Borte could not tell where this came from.")
+		return
+	}
+	v := signInView{frame: frame{Title: "Sign in", Theme: theme(r)}, Device: from.String()}
+	var ad admins.Admin
+	err := a.Store.View(func(tx *bolt.Tx) error {
+		var err error
+		ad, err = a.deviceAdmin(tx, from)
+		return err
+	})
+	switch {
+	case errors.Is(err, errNotAdmin):
+		a.render(w, http.StatusForbidden, "sign-in", v)
+		return
+	case err != nil:
+		a.Log.Error("reading the admins", "why", err.Error())
+		plain(w, http.StatusInternalServerError, "Borte could not read its admins.")
+		return
+	}
+	v.Admin = ad.Name
+	if now := a.Now(); ad.Wait > now.Unix() {
+		v.Until = ad.Wait
+		v.Say = "Too many wrong codes in a row, so sign-in is closed until " + clock(time.Unix(ad.Wait, 0)) + "."
+	}
+	a.render(w, http.StatusOK, "sign-in", v)
+}
+
+type adminRow struct {
+	Name, Initials string
+	Tint           int
+	Device         string
+	Here, InSet    bool
+	Now            bool      // signed in now
+	SignedIn       time.Time // the last sign-in; zero for never
+	Closed         time.Time // sign-in is closed until then; zero if open
+	RecoveryLeft   int
+}
+
+type gateView struct {
+	frame
+	Name   string
+	Me     adminRow
+	Ends   int64 // the session ends then, Unix seconds
+	Left   int   // and that many minutes from now
+	Admins []adminRow
+}
+
+// gate is the gate's page, where a signed-in admin lands.
+func (a *adminPages) gate(w http.ResponseWriter, r *http.Request) {
+	in, ok := a.session(r)
+	if !ok {
+		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
+		return
+	}
+	var all []admins.Admin
+	if err := a.Store.View(func(tx *bolt.Tx) error {
+		var err error
+		all, err = admins.List(tx)
+		return err
+	}); err != nil {
+		a.Log.Error("reading the admins", "why", err.Error())
+		plain(w, http.StatusInternalServerError, "Borte could not read its admins.")
+		return
+	}
+	now := a.Now()
+	ends := in.Ends()
+	v := gateView{frame: frame{Title: "The gate", Theme: theme(r), CSRF: in.CSRF()}, Name: a.Name,
+		Ends: ends.Unix(), Left: int((ends.Sub(now) + time.Minute - 1) / time.Minute)}
+	for _, ad := range all {
+		row := adminRow{Name: ad.Name, Initials: initials(ad.Name), Tint: tint(ad.ID), Device: ad.Device.String(),
+			Here: ad.ID == in.admin.ID, InSet: a.InSet(ad.Device, ad.DeviceKey), Now: a.Sessions.Open(ad.ID, now),
+			RecoveryLeft: min(ad.RecoveryLeft, factor.RecoveryCodes)}
+		if ad.SignedIn > 0 {
+			row.SignedIn = time.Unix(ad.SignedIn, 0)
+		}
+		if ad.Wait > now.Unix() {
+			row.Closed = time.Unix(ad.Wait, 0)
+		}
+		if row.Here {
+			v.Me = row
+		}
+		v.Admins = append(v.Admins, row)
+	}
+	a.render(w, http.StatusOK, "gate", v)
+}
+
+// initials are the first letters of a name's first two words.
+func initials(name string) string {
+	var out []rune
+	for _, word := range strings.Fields(name) {
+		for _, r := range word {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				out = append(out, unicode.ToUpper(r))
+				break
+			}
+		}
+		if len(out) == 2 {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return "?"
+	}
+	return string(out)
+}
+
+// tint picks one of the faces' six colours by an admin's ID, so it stays
+// the same on every page.
+func tint(id string) int {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(id))
+	return int(h.Sum32()%6) + 1
+}

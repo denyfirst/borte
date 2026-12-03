@@ -1,0 +1,72 @@
+{{define "gate"}}<!doctype html>
+<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}>
+<head>{{template "head" .}}</head>
+<body>
+  <div class="shell">
+    <nav class="rail" aria-label="Borte">
+      <div class="rail-head">
+        <a class="wordmark" href="/">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+        <p class="rail-gate">{{.Name}}</p>
+      </div>
+      <ul class="nav">
+        <li><a href="/" data-tip="The gate" aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg>The gate</a></li>
+      </ul>
+      <div class="rail-foot">
+        <div class="me">
+          <span class="face small" data-tint="{{.Me.Tint}}">{{.Me.Initials}}</span>
+          <div><p class="me-name">{{.Me.Name}}</p><p class="me-where">Admin, at {{.Me.Device}} · <span data-ends="{{.Ends}}">{{.Left}} min left</span></p></div>
+        </div>
+        <div class="rail-row">
+          <div class="segmented" role="group" aria-label="Theme">
+            <button type="button" data-set-theme="system">Auto</button><button type="button" data-set-theme="light">Light</button><button type="button" data-set-theme="dark">Dark</button>
+          </div>
+          <button class="icon-btn" type="button" data-sign-out aria-label="Sign out" title="Sign out"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-signout"/></svg></button>
+        </div>
+        <p class="credit">by <b>denyfirst<span class="wordmark-stop">.</span></b> · keeps nothing</p>
+      </div>
+    </nav>
+    <header class="topbar">
+      <a class="wordmark" href="/">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+      <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-menu"/></svg></button>
+    </header>
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <div>
+            <h1>The gate</h1>
+            <p class="lede">Who runs Borte, and how each admin signs in.</p>
+          </div>
+        </div>
+        <section class="section">
+          <div class="section-head">
+            <div><h2>Admins</h2><p class="faint">An admin signs in only from their admin device, with a code from an authenticator app.</p></div>
+          </div>
+          <div class="card list admins">
+            <div class="list-head"><span>Admin</span><span>Admin device</span><span>Recovery codes</span><span></span></div>
+{{- range .Admins}}
+            <div class="list-row">
+              <div class="cell-main"><span class="face" data-tint="{{.Tint}}">{{.Initials}}</span><div class="cell-text"><span class="cell-title">{{.Name}}</span><span class="cell-sub">
+{{- if not .Closed.IsZero}}Sign-in closed until <time datetime="{{iso .Closed}}" data-local>{{when .Closed}}</time>
+{{- else if .Now}}Signed in now
+{{- else if not .SignedIn.IsZero}}Last signed in <time datetime="{{iso .SignedIn}}" data-local>{{when .SignedIn}}</time>
+{{- else}}Not signed in yet{{end}}</span></div></div>
+              <div><span class="label">Admin device</span><div class="admin-devices">
+{{- if .Here}}<span class="admin-device is-here" title="You are signed in from this device"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>{{.Device}}<span class="here">· this one</span></span>
+{{- else}}<span class="admin-device"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>{{.Device}}</span>{{end}}
+{{- if not .InSet}}<span class="state warn">Not in the admin-device set</span>{{end}}</div></div>
+              <div><span class="label">Recovery codes</span>
+{{- if eq .RecoveryLeft 0}}<span class="state bad">None left</span>
+{{- else if le .RecoveryLeft 3}}<span class="state warn">{{.RecoveryLeft}} of 10 left</span>
+{{- else}}<span class="muted">{{.RecoveryLeft}} of 10 left</span>{{end}}</div>
+              <span></span>
+            </div>
+{{- end}}
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span>Lost every admin device or every code? Root runs <code>sudo borte admin add</code> on the server. There is no other way in.</span></p>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
+{{end}}

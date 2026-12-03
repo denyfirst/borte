@@ -25,6 +25,7 @@ func newAsset(body []byte, kind string) asset {
 var assets = map[string]asset{
 	"/assets/borte.css":               newAsset(web.Style, "text/css; charset=utf-8"),
 	"/assets/icons.svg":               newAsset(web.Icons, "image/svg+xml"),
+	"/assets/borte.js":                newAsset(web.Script, "text/javascript; charset=utf-8"),
 	"/assets/schibsted-grotesk.woff2": newAsset(web.Font, "font/woff2"),
 	"/favicon.svg":                    newAsset(web.Icon, "image/svg+xml"),
 }

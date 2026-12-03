@@ -22,6 +22,7 @@ import (
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/rootwire"
 	"github.com/denyfirst/borte/internal/seal"
+	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/store/storetest"
 )
@@ -134,7 +135,7 @@ func newRoot(t *testing.T) (*root, *memNetd) {
 		t.Fatal(err)
 	}
 	netd := newMemNetd()
-	return &root{cfg: cfg, db: db, keys: keys, netd: netd, set: &adminDevices{}, log: slog.New(slog.DiscardHandler),
+	return &root{cfg: cfg, db: db, keys: keys, netd: netd, set: &adminDevices{}, sessions: &session.Store{}, log: slog.New(slog.DiscardHandler),
 		now: func() time.Time { return rootNow }}, netd
 }
 
@@ -314,6 +315,14 @@ func TestRootRemovesAnAdmin(t *testing.T) {
 			t.Fatal(reply.Why)
 		}
 	}
+	// Each has a session open on the admin pages.
+	ids := map[string]admins.Admin{}
+	for _, a := range r.admins(t) {
+		ids[a.Name] = a
+		if _, _, err := r.sessions.Start(a.ID, a.Device, a.DeviceKey, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Leyla leaves the admin devices; her device stays enrolled.
 	reply := r.handle(context.Background(), rootwire.Request{Verb: rootwire.AdminRemove, Name: "leyla"})
 	if !reply.OK || reply.Device != leyla.Device {
@@ -324,6 +333,9 @@ func TestRootRemovesAnAdmin(t *testing.T) {
 	}
 	if r.set.has(leyla.Device) {
 		t.Fatal("the set still holds Leyla's device")
+	}
+	if r.sessions.Open(ids["Leyla"].ID, time.Now()) || !r.sessions.Open(ids["Farid"].ID, time.Now()) {
+		t.Fatal("removing Leyla did not end her session alone")
 	}
 	// Farid's removal, with his device revoked.
 	reply = r.handle(context.Background(), rootwire.Request{Verb: rootwire.AdminRemove, Name: "Farid", Revoke: true})

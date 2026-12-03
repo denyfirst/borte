@@ -34,6 +34,7 @@ import (
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/resolver"
 	"github.com/denyfirst/borte/internal/seal"
+	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
 )
 
@@ -110,7 +111,8 @@ func run(cfg config, log *slog.Logger) error {
 	defer sockets.Close()
 	netd := netclient.New(cfg.Netd, netdUID)
 	defer netd.Close()
-	var adminSet adminDevices
+	sessions := &session.Store{}
+	adminSet := &adminDevices{sessions: sessions}
 	dns, err := resolver.New(resolver.Config{
 		Names: cfg.names(), IsAdmin: adminSet.has, Lookup: lookup.NewClient(cfg.Lookup, lookupUID), Log: log.With("part", "resolver"),
 	})
@@ -124,20 +126,27 @@ func run(cfg config, log *slog.Logger) error {
 	signal.Notify(reload, syscall.SIGHUP)
 	defer signal.Stop(reload)
 
-	handler := pages.Guard(cfg.Name, pages.Routes())
+	// The admin listener serves the admin pages and their sessions; the
+	// pages' listener never reads a session.
+	adminPages := pages.AdminRoutes(pages.AdminConfig{Name: cfg.Name, Store: db, Keys: keys, Sessions: sessions,
+		InSet: adminSet.holds, Now: time.Now, Log: log.With("part", "admin pages")})
+	handlers := []struct {
+		listener string
+		h        http.Handler
+	}{{install.AdminListener, pages.Guard(cfg.Name, adminPages)}, {install.PagesListener, pages.Guard(cfg.Name, pages.Routes())}}
 	var servers []*http.Server
 	stopped := make(chan error, 5)
-	for _, listener := range []string{install.AdminListener, install.PagesListener} {
-		srv := pages.NewServer(handler, certs, log.With("listener", listener))
+	for _, l := range handlers {
+		srv := pages.NewServer(l.h, certs, log.With("listener", l.listener))
 		servers = append(servers, srv)
-		ln := sockets.TCP[listener]
+		ln := sockets.TCP[l.listener]
 		go func() { stopped <- srv.ServeTLS(ln, "", "") }()
 	}
 	// The resolver stops with ctx; before that, its stopping is a failure.
 	go func() { stopped <- dns.ServeUDP(ctx, sockets.UDP[install.DNSDatagram]) }()
 	go func() { stopped <- dns.ServeTCP(ctx, sockets.TCP[install.DNSStream]) }()
 	// Root's socket stops with ctx too.
-	rootSide := &root{cfg: cfg, db: db, keys: keys, netd: netd, set: &adminSet, log: log.With("part", "root"), now: time.Now}
+	rootSide := &root{cfg: cfg, db: db, keys: keys, netd: netd, set: adminSet, sessions: sessions, log: log.With("part", "root"), now: time.Now}
 	go func() { stopped <- rootSide.serve(ctx, sockets.Unix[install.RootListener]) }()
 	if err := activation.Notify("READY=1"); err != nil {
 		shutdown(servers)

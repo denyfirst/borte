@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/session"
 )
 
 const (
@@ -35,6 +36,9 @@ type asker interface {
 // decides who reaches the admin address.
 type adminDevices struct {
 	set atomic.Pointer[[]adminDevice] // in address order: read takes only pages that move on
+	// sessions, if set, are the admin pages' sessions: each whole read
+	// ends those whose device is no longer in the set.
+	sessions *session.Store
 }
 
 // has reports whether addr is in the set.
@@ -75,6 +79,9 @@ func (a *adminDevices) read(ctx context.Context, netd asker) (devices, admin int
 		devices += len(reply.Peers)
 		if !reply.More {
 			a.set.Store(&set)
+			if a.sessions != nil {
+				a.sessions.Keep(func(s session.Session) bool { return a.holds(s.Device, s.Key) })
+			}
 			return devices, len(set), nil
 		}
 		if len(reply.Peers) == 0 {

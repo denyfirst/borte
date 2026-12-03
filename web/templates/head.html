@@ -1,0 +1,11 @@
+{{define "head"}}
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · borte</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/assets/borte.css">
+  <script src="/assets/borte.js" defer></script>
+{{- with .CSRF}}
+  <meta name="borte-csrf" content="{{.}}">
+{{- end}}
+{{end}}

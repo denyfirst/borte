@@ -394,3 +394,46 @@ func hueDistance(t *testing.T, a, b string) float64 {
 	d := math.Abs(hue(t, a) - hue(t, b))
 	return math.Min(d, 360-d)
 }
+
+// The real pages obey the same policy as the mockups, and the script uses
+// no sink Trusted Types would stop: it writes text alone.
+func TestThePagesNeedNoInlineStyleOrScriptAndNoHTMLSink(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("templates", "*.html"))
+	if err != nil || len(files) < 3 {
+		t.Fatalf("found %d templates: %v", len(files), err)
+	}
+	script := regexp.MustCompile(`<script\b[^>]*>`)
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		html := string(b)
+		for _, banned := range []string{"style=", "<style", "javascript:", "http://", "https://", "//fonts.", "<iframe", "<object", "<embed"} {
+			if strings.Contains(html, banned) {
+				t.Errorf("%s carries %s", filepath.Base(f), banned)
+			}
+		}
+		if regexp.MustCompile(`\son[a-z]+\s*=`).MatchString(html) {
+			t.Errorf("%s carries an event handler", filepath.Base(f))
+		}
+		for _, tag := range script.FindAllString(html, -1) {
+			if tag != `<script src="/assets/borte.js" defer>` {
+				t.Errorf("%s has %s, want only the pages' script", filepath.Base(f), tag)
+			}
+		}
+		if strings.Count(html, "<script") != len(script.FindAllString(html, -1)) {
+			t.Errorf("%s has a script tag the check could not read", filepath.Base(f))
+		}
+	}
+	js := string(Script)
+	for _, sink := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function",
+		"srcdoc", "createContextualFragment", "DOMParser", "trustedTypes", "localStorage", "sessionStorage", "http://", "https://"} {
+		if strings.Contains(js, sink) {
+			t.Errorf("borte.js uses %s", sink)
+		}
+	}
+	if regexp.MustCompile(`set(Timeout|Interval)\(\s*["'\x60]`).MatchString(js) {
+		t.Error("borte.js gives a timer a string to run")
+	}
+}

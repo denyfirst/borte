@@ -167,8 +167,57 @@ pull request or more:
        derived keys kept apart, a link inside the credentials directory, a
        removal while `borte-netd` cannot list its devices, and an unknown
        flag alone.
-   - *Next:* the sign-in page, sessions, the fresh factor and the limits on
-     failures.
+   - *Done 3 December 2026:* the admin's side.
+     - The sign-in page names the admin by the device it is asked from, and
+       takes a code from the sign-in key or a recovery code only from that
+       admin's own device while it is in the admin-device set.
+     - Wrong codes are counted on the admin's record. Four in a row cost
+       nothing; the fifth closes sign-in for 15 minutes, and each later one
+       doubles the wait, up to a day. A restart does not open it.
+     - Sessions live in `borted`'s memory alone (`internal/session`), in a
+       `__Host-` cookie, bound to the device's address and key. They end
+       idle, after eight hours, when the device leaves the set and when root
+       removes the admin.
+     - The fresh factor is a code from the sign-in key within ten minutes.
+       The changes that need it come with the pages.
+     - Every change needs `Sec-Fetch-Site: same-origin`, the pages' own
+       `Origin` and a JSON body, and within a session, the session's CSRF
+       token too.
+     - A signed-in admin lands on the gate's page, which for now lists the
+       admins. The pages' listener reads no session.
+     - In a browser, at 800 and 375 pixels in light and dark, the code
+       boxes, a wrong code, the right one, the theme, the narrow menu,
+       sign-out, a recovery code and a closed sign-in all worked, with no
+       policy violation.
+     - On the test VM, from a lab admin's device through the tunnel:
+       - the sign-in page named the admin by their device, at
+         10.229.120.9;
+       - a wrong code was refused, the right one signed them in with a
+         `__Host-` cookie, and the same code again was refused;
+       - the gate's page showed them signed in, with the session's clock
+         and a 43-letter CSRF token;
+       - a fresh code renewed the fresh factor. Another origin, a
+         same-site request, a form body and a missing CSRF token were each
+         refused;
+       - the pages' address answered 404 at `/sign-in` and `/`, even with
+         their cookie;
+       - sign-out and a restart of `borted` each ended the session;
+       - the fifth wrong code in a row closed sign-in for 15 minutes with
+         `Retry-After: 900`, and it stayed closed after a restart;
+       - the audit log gained a record for each code tried and for the
+         sign-out, and none for the tries while closed;
+       - neither the session's token, the sign-in key nor any code reached
+         the journal;
+       - `systemd-analyze security` still rates `borted` 0.2, "SAFE";
+       - the tests of `borted`, the sessions, the admins and the pages passed
+         as `nobody`, and a minute of fuzzing the API's reader found
+         nothing in 9.9 million inputs.
+     - Of 53 deliberate breaks of the new code, tests caught all 53. An
+       earlier run missed three, and three tests were added for them: a
+       recovery code matched by its first bytes only, a session kept after
+       its admin's device changed, and a body read past its bound.
+   - *Next:* the pages (step 6), each change that needs a fresh code
+     asking for one in the confirm dialog.
 6. **The pages:** People and groups, Places, Devices (QR once, by public
    key, lost device, until), "Who can reach what", "Everyone out", and the
    adoption of devices root enrolled.

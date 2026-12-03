@@ -449,6 +449,25 @@ func TestBortedServesThePagesFromTheSocketsSystemdPassed(t *testing.T) {
 			t.Fatalf("%s by address: %d", at, resp.StatusCode)
 		}
 	}
+	// The sign-in page is the admin listener's alone. This test's address
+	// is no admin's admin device, so the page turns it away.
+	for at, want := range map[string]int{adminAt: http.StatusForbidden, pagesAt: http.StatusNotFound} {
+		client.Transport = &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "tcp", at)
+			},
+			TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}, ForceAttemptHTTP2: true,
+		}
+		resp, err := client.Get("https://" + testName + "/sign-in")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != want || want == http.StatusForbidden && !strings.Contains(string(body), "This device signs no one in") {
+			t.Fatalf("the sign-in page on %s: %d\n%s", at, resp.StatusCode, body)
+		}
+	}
 
 	// A certificate for another name is refused, and the one in use stays.
 	other, otherKey, _ := pagestest.Issue(t, "other.example.org")

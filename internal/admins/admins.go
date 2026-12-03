@@ -54,6 +54,7 @@ var (
 	ErrRecord   = errors.New("an admin's record is damaged")
 	ErrInput    = errors.New("not an admin this package adds")
 	ErrCode     = errors.New("the code is not the one the sign-in key gives now: the app did not scan it, or its clock is wrong")
+	ErrWait     = errors.New("too many wrong codes in a row: sign-in is closed for a while")
 )
 
 // Admin is what may be shown of an admin: nothing secret.
@@ -64,6 +65,9 @@ type Admin struct {
 	DeviceKey    [32]byte   // and its public key
 	Added        int64      // Unix seconds
 	RecoveryLeft int
+	SignedIn     int64 // the last sign-in, Unix seconds; 0 for never
+	Failures     int   // wrong codes in a row
+	Wait         int64 // no code is tried before then, Unix seconds; 0 for none
 }
 
 // New is an admin to add, with the code their app showed once it scanned
@@ -85,6 +89,9 @@ type record struct {
 	Last      int64      `json:"last"`     // the last TOTP step taken
 	Recovery  [][]byte   `json:"recovery"` // keyed hashes of the codes not used yet
 	Added     int64      `json:"added"`
+	SignedIn  int64      `json:"signed_in,omitempty"`
+	Failures  int        `json:"failures,omitempty"` // wrong codes in a row
+	Wait      int64      `json:"wait,omitempty"`     // no code is tried before then
 }
 
 // ValidName reports whether name can be an admin's: 1 to MaxName bytes of
@@ -229,7 +236,8 @@ func Remove(tx *bolt.Tx, id string) error {
 }
 
 func (r record) admin(id string) Admin {
-	a := Admin{ID: id, Name: r.Name, Device: r.Device, Added: r.Added, RecoveryLeft: len(r.Recovery)}
+	a := Admin{ID: id, Name: r.Name, Device: r.Device, Added: r.Added, RecoveryLeft: len(r.Recovery),
+		SignedIn: r.SignedIn, Failures: r.Failures, Wait: r.Wait}
 	copy(a.DeviceKey[:], r.DeviceKey)
 	return a
 }
@@ -262,7 +270,8 @@ func decode(id, v []byte) (record, error) {
 		return record{}, ErrRecord
 	}
 	if !ValidName(r.Name) || !validDevice(r.Device) || len(r.DeviceKey) != 32 || bytes.Equal(r.DeviceKey, make([]byte, 32)) ||
-		len(r.Seed) != factor.SeedSize+seal.Overhead || r.Last < 0 || r.Added <= 0 || len(r.Recovery) > factor.RecoveryCodes {
+		len(r.Seed) != factor.SeedSize+seal.Overhead || r.Last < 0 || r.Added <= 0 || len(r.Recovery) > factor.RecoveryCodes ||
+		r.SignedIn < 0 || r.Failures < 0 || r.Failures > maxFailures || r.Wait < 0 {
 		return record{}, ErrRecord
 	}
 	for _, h := range r.Recovery {

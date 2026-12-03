@@ -1,0 +1,405 @@
+package pages
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/admins"
+	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/seal"
+	"github.com/denyfirst/borte/internal/session"
+	"github.com/denyfirst/borte/internal/store"
+)
+
+// The admin pages' cookies and header. A __Host- cookie is the pages'
+// name's alone: it carries no Domain, so no web place under the name can
+// set or read it.
+const (
+	SessionCookie = "__Host-borte"
+	ThemeCookie   = "__Host-borte-theme"
+	CSRFHeader    = "Borte-CSRF"
+	// maxJSON bounds a request to the admin pages' API.
+	maxJSON = 1 << 10
+)
+
+// AdminConfig is what the admin pages need.
+type AdminConfig struct {
+	Name     string // the pages' name
+	Store    *store.Store
+	Keys     *seal.Keys
+	Sessions *session.Store
+	// InSet reports whether the device at addr with that public key is in
+	// the admin-device set as borte-netd last gave it whole.
+	InSet func(addr netip.Addr, key [32]byte) bool
+	Now   func() time.Time
+	Log   *slog.Logger
+	// Origin is what a request's Origin must be. It is https:// and the
+	// name unless set, which only tests and the design server do.
+	Origin string
+}
+
+type adminPages struct {
+	AdminConfig
+}
+
+// AdminRoutes returns the admin page's routes: the pages' static files, the
+// sign-in page, the gate's page and the API behind them. Only the admin
+// listener serves them; the pages' listener never reads a session.
+func AdminRoutes(c AdminConfig) *http.ServeMux {
+	a := &adminPages{c}
+	a.Origin = cmp.Or(a.Origin, "https://"+a.Name)
+	mux := http.NewServeMux()
+	for path, as := range assets {
+		mux.Handle("GET "+path, as)
+	}
+	mux.HandleFunc("GET /{$}", a.gate)
+	mux.HandleFunc("GET /sign-in", a.signInPage)
+	mux.HandleFunc("POST /api/sign-in", a.signIn)
+	mux.HandleFunc("POST /api/sign-out", a.change(a.signOut))
+	mux.HandleFunc("POST /api/fresh", a.change(a.fresh))
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		plain(w, http.StatusNotFound, "There is no page here.")
+	})
+	return mux
+}
+
+// reply is every answer of the API: a sentence to show, where to go next,
+// and when sign-in opens again.
+type reply struct {
+	Say        string `json:"say,omitempty"`
+	Next       string `json:"next,omitempty"`
+	Until      int64  `json:"until,omitempty"`
+	FreshUntil int64  `json:"fresh_until,omitempty"`
+}
+
+func answer(w http.ResponseWriter, status int, r reply) {
+	b, _ := json.Marshal(r)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(append(b, '\n'))
+}
+
+// Sentences the API answers with.
+const (
+	sayOrigin     = "Borte takes changes only from its own pages."
+	sayRead       = "Borte could not read that request."
+	sayNotAdmin   = "Only an admin device signs in here, and this device is not one."
+	sayEnded      = "Your session has ended. Sign in again."
+	sayCode       = "Type the six digits your app shows now."
+	sayRecovery   = "A recovery code is twelve letters and digits, in three groups of four."
+	sayWrongCode  = "That is not the code your app shows now. Each code works once."
+	sayWrongSaved = "That is not one of your recovery codes, or it was used already."
+	sayFailed     = "Borte could not do that. Try again."
+)
+
+// peer is the tunnel address a request came from.
+func peer(r *http.Request) (netip.Addr, bool) {
+	ap, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return ap.Addr().Unmap().WithZone(""), true
+}
+
+// sameOrigin holds a change to ADR 0007's rule: the browser says the
+// request came from these pages, its Origin is exactly theirs, and it is
+// JSON, which a form on another page cannot send.
+func (a *adminPages) sameOrigin(w http.ResponseWriter, r *http.Request) bool {
+	site, origin := r.Header.Values("Sec-Fetch-Site"), r.Header.Values("Origin")
+	if len(site) != 1 || site[0] != "same-origin" || len(origin) != 1 || origin[0] != a.Origin {
+		answer(w, http.StatusForbidden, reply{Say: sayOrigin})
+		return false
+	}
+	if kind := r.Header.Values("Content-Type"); len(kind) != 1 || kind[0] != "application/json" {
+		answer(w, http.StatusUnsupportedMediaType, reply{Say: sayRead})
+		return false
+	}
+	return true
+}
+
+// object reads the request's body as one JSON object of strings, each key
+// one of allowed, exactly as written and at most once. Anything else, even
+// a key in another case, is refused.
+func object(r *http.Request, allowed ...string) (map[string]string, bool) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxJSON+1))
+	if err != nil || len(body) > maxJSON {
+		return nil, false
+	}
+	d := json.NewDecoder(bytes.NewReader(body))
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
+		return nil, false
+	}
+	out := map[string]string{}
+	for d.More() {
+		k, err := d.Token()
+		key, ok := k.(string)
+		if err != nil || !ok || !contains(allowed, key) {
+			return nil, false
+		}
+		if _, twice := out[key]; twice {
+			return nil, false
+		}
+		v, err := d.Token()
+		value, ok := v.(string)
+		if err != nil || !ok {
+			return nil, false
+		}
+		out[key] = value
+	}
+	if t, err := d.Token(); err != nil || t != json.Delim('}') {
+		return nil, false
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return nil, false
+	}
+	return out, true
+}
+
+func contains(list []string, s string) bool {
+	for _, l := range list {
+		if l == s {
+			return true
+		}
+	}
+	return false
+}
+
+// signedIn is a request's open session and its admin.
+type signedIn struct {
+	session.Session
+	token string
+	admin admins.Admin
+}
+
+// session finds the request's session. It must come from the device it
+// began on, its admin must still have that device, and the device must
+// still be in the admin-device set; otherwise it ends.
+func (a *adminPages) session(r *http.Request) (signedIn, bool) {
+	from, ok := peer(r)
+	c, err := r.Cookie(SessionCookie)
+	if !ok || err != nil {
+		return signedIn{}, false
+	}
+	now := a.Now()
+	s, err := a.Sessions.Find(c.Value, from, now)
+	if errors.Is(err, session.ErrMoved) {
+		a.moved(s, from, now)
+		return signedIn{}, false
+	}
+	if err != nil {
+		return signedIn{}, false
+	}
+	var ad admins.Admin
+	err = a.Store.View(func(tx *bolt.Tx) error {
+		var err error
+		ad, err = admins.ByID(tx, s.Admin)
+		return err
+	})
+	if err != nil || ad.Device != s.Device || ad.DeviceKey != s.Key || !a.InSet(s.Device, s.Key) {
+		a.Sessions.End(c.Value)
+		return signedIn{}, false
+	}
+	return signedIn{Session: s, token: c.Value, admin: ad}, true
+}
+
+// moved records a session that came from another address and so ended.
+func (a *adminPages) moved(s session.Session, from netip.Addr, now time.Time) {
+	err := a.Store.Update(func(tx *bolt.Tx) error {
+		ad, err := admins.ByID(tx, s.Admin)
+		if err != nil {
+			return nil
+		}
+		_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: ad.Name, Device: from, Action: "session-moved", Outcome: audit.Refused,
+			Say: fmt.Sprintf("%s's session came from %s, not the device it began on, so it ended.", ad.Name, from)})
+		return err
+	})
+	if err != nil {
+		a.Log.Error("recording a session that moved", "why", err.Error())
+	}
+}
+
+// change wraps an API call that needs a session: the origin checks, the
+// session, and its CSRF token in a header.
+func (a *adminPages) change(next func(http.ResponseWriter, *http.Request, signedIn)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.sameOrigin(w, r) {
+			return
+		}
+		in, ok := a.session(r)
+		if !ok {
+			answer(w, http.StatusUnauthorized, reply{Say: sayEnded, Next: "/sign-in"})
+			return
+		}
+		if sent := r.Header.Values(CSRFHeader); len(sent) != 1 || !in.CheckCSRF(sent[0]) {
+			answer(w, http.StatusForbidden, reply{Say: sayOrigin})
+			return
+		}
+		next(w, r, in)
+	}
+}
+
+// errNotAdmin is a device that is not an admin's admin device.
+var errNotAdmin = errors.New("not an admin device")
+
+// deviceAdmin is the admin whose admin device the request came from.
+func (a *adminPages) deviceAdmin(tx *bolt.Tx, from netip.Addr) (admins.Admin, error) {
+	ad, err := admins.ByDevice(tx, from)
+	if errors.Is(err, admins.ErrNotFound) || err == nil && !a.InSet(from, ad.DeviceKey) {
+		return admins.Admin{}, errNotAdmin
+	}
+	return ad, err
+}
+
+// ordinal is n written as "fifth" and so on, for the audit log.
+func ordinal(n int) string {
+	words := []string{"first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"}
+	if n >= 1 && n <= len(words) {
+		return words[n-1]
+	}
+	return strconv.Itoa(n) + "th"
+}
+
+// clock is a moment as the audit log says it.
+func clock(t time.Time) string { return t.UTC().Format("2 Jan 2006 15:04 UTC") }
+
+// prove checks a typed code in one transaction with its audit record. A
+// refusal before any code is tried writes nothing.
+func (a *adminPages) prove(from netip.Addr, use admins.Use, p admins.Proof, action string, ok func(admins.Admin, admins.Attempt) string) (admins.Admin, admins.Attempt, error) {
+	now := a.Now()
+	var ad admins.Admin
+	var at admins.Attempt
+	var refused error
+	err := a.Store.Update(func(tx *bolt.Tx) error {
+		var err error
+		if ad, err = a.deviceAdmin(tx, from); err != nil {
+			return err
+		}
+		at, err = admins.Prove(tx, a.Keys, ad.ID, use, p, now)
+		if errors.Is(err, admins.ErrWait) || errors.Is(err, admins.ErrInput) {
+			refused = err
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		r := audit.Record{Time: now.Unix(), Actor: ad.Name, Device: from, Action: action, Outcome: audit.Done, Say: ok(ad, at)}
+		if !at.OK {
+			r.Outcome = audit.Refused
+			r.Say = fmt.Sprintf("A wrong code for %s.", ad.Name)
+			if at.Closed {
+				r.Say = fmt.Sprintf("A wrong code for %s, the %s in a row, so their sign-in is closed until %s.", ad.Name, ordinal(at.Wrong), clock(at.Wait))
+			}
+		}
+		_, err = audit.Append(tx, r)
+		return err
+	})
+	if err == nil {
+		err = refused
+	}
+	return ad, at, err
+}
+
+// refuse answers a code that was not taken.
+func (a *adminPages) refuse(w http.ResponseWriter, at admins.Attempt, err error, recovery bool) {
+	switch {
+	case errors.Is(err, errNotAdmin):
+		answer(w, http.StatusForbidden, reply{Say: sayNotAdmin})
+	case errors.Is(err, admins.ErrInput) && recovery:
+		answer(w, http.StatusBadRequest, reply{Say: sayRecovery})
+	case errors.Is(err, admins.ErrInput):
+		answer(w, http.StatusBadRequest, reply{Say: sayCode})
+	case errors.Is(err, admins.ErrWait) || err == nil && at.Closed:
+		wait := max(at.Wait.Unix()-a.Now().Unix(), 1)
+		w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
+		answer(w, http.StatusTooManyRequests, reply{Say: "Too many wrong codes in a row, so sign-in is closed until " + clock(at.Wait) + ".", Until: at.Wait.Unix()})
+	case err == nil && recovery:
+		answer(w, http.StatusUnauthorized, reply{Say: sayWrongSaved})
+	case err == nil:
+		answer(w, http.StatusUnauthorized, reply{Say: sayWrongCode})
+	default:
+		a.Log.Error("checking a code", "why", err.Error())
+		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
+	}
+}
+
+// signIn takes a code from the sign-in key or a recovery code, from an
+// admin's own admin device, and opens a session.
+func (a *adminPages) signIn(w http.ResponseWriter, r *http.Request) {
+	if !a.sameOrigin(w, r) {
+		return
+	}
+	body, ok := object(r, "code", "recovery")
+	from, known := peer(r)
+	if !ok || !known {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	p := admins.Proof{Code: body["code"], Recovery: body["recovery"]}
+	_, recovery := body["recovery"]
+	ad, at, err := a.prove(from, admins.SignIn, p, "sign-in", func(ad admins.Admin, at admins.Attempt) string {
+		if at.ByRecovery {
+			return fmt.Sprintf("%s signed in with a recovery code; %d are left.", ad.Name, at.RecoveryLeft)
+		}
+		return fmt.Sprintf("%s signed in.", ad.Name)
+	})
+	if err != nil || !at.OK {
+		a.refuse(w, at, err, recovery)
+		return
+	}
+	now := a.Now()
+	token, _, err := a.Sessions.Start(ad.ID, from, ad.DeviceKey, now)
+	if err != nil {
+		a.Log.Error("starting a session", "why", err.Error())
+		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: token, Path: "/", Secure: true, HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, MaxAge: int(session.Total.Seconds())})
+	answer(w, http.StatusOK, reply{Next: "/"})
+}
+
+// signOut ends the session.
+func (a *adminPages) signOut(w http.ResponseWriter, _ *http.Request, in signedIn) {
+	a.Sessions.End(in.token)
+	now := a.Now()
+	if err := a.Store.Update(func(tx *bolt.Tx) error {
+		_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: "sign-out",
+			Outcome: audit.Done, Say: in.admin.Name + " signed out."})
+		return err
+	}); err != nil {
+		a.Log.Error("recording a sign-out", "why", err.Error())
+	}
+	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	answer(w, http.StatusOK, reply{Next: "/sign-in"})
+}
+
+// fresh takes a code from the sign-in key and makes the session fresh for
+// ten minutes: the fresh factor that changes which need one ask for.
+func (a *adminPages) fresh(w http.ResponseWriter, r *http.Request, in signedIn) {
+	body, ok := object(r, "code")
+	if !ok {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	_, at, err := a.prove(in.Device, admins.Confirm, admins.Proof{Code: body["code"]}, "fresh-code", func(ad admins.Admin, _ admins.Attempt) string {
+		return ad.Name + " typed a fresh code."
+	})
+	if err != nil || !at.OK {
+		a.refuse(w, at, err, false)
+		return
+	}
+	now := a.Now()
+	a.Sessions.Refresh(in.token, now)
+	answer(w, http.StatusOK, reply{FreshUntil: now.Add(session.FreshFor).Unix()})
+}

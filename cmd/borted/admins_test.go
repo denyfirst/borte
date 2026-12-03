@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/session"
 )
 
 // askFunc is borte-netd as a function.
@@ -225,5 +226,43 @@ func TestAdminSetIsKeptAndOnlyChangesAreSaid(t *testing.T) {
 	}
 	if !a.has(netip.MustParseAddr("10.77.0.11")) {
 		t.Error("the set was never taken")
+	}
+}
+
+// A whole read of the set ends the admin pages' sessions of devices no
+// longer in it, by address and key; a read that fails ends none.
+func TestAWholeReadEndsTheSessionsOfDevicesThatLeftTheSet(t *testing.T) {
+	sessions := &session.Store{}
+	a := adminDevices{sessions: sessions}
+	devices := devicesAt("10.77.0.10", 3, "10.77.0.10", "10.77.0.11")
+	devices[0].Key, devices[1].Key = [32]byte{1}, [32]byte{2}
+	start := func(addr string, key byte) {
+		t.Helper()
+		if _, _, err := sessions.Start("admin-"+addr, netip.MustParseAddr(addr), [32]byte{key}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start("10.77.0.10", 1)
+	start("10.77.0.11", 2)
+	start("10.77.0.11", 9) // a key the address no longer holds
+	if _, _, err := a.read(context.Background(), paged(devices, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if sessions.Count() != 2 || !sessions.Open("admin-10.77.0.11", time.Now()) {
+		t.Fatalf("%d sessions after the first read", sessions.Count())
+	}
+	// 10.77.0.11 leaves the set; a read that fails first ends nothing.
+	devices[1].Admin = false
+	failing := askFunc(func(context.Context, netwire.Request) (netwire.Reply, error) {
+		return netwire.Reply{}, errors.New("silent")
+	})
+	if _, _, err := a.read(context.Background(), failing); err == nil || sessions.Count() != 2 {
+		t.Fatalf("a failed read: %v, %d sessions", err, sessions.Count())
+	}
+	if _, _, err := a.read(context.Background(), paged(devices, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if sessions.Count() != 1 || !sessions.Open("admin-10.77.0.10", time.Now()) {
+		t.Fatalf("%d sessions after 10.77.0.11 left", sessions.Count())
 	}
 }
