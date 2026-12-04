@@ -472,6 +472,46 @@ protocol and network, so whoever sends grants must send whole port lists.
   answer within two seconds, in a row, and the dialog says everyone is out
   and how to come back.
 
+### The audit log page
+
+- **Newest first, a hundred to a page.** `GET /audit` shows the newest
+  hundred records. "Older records" goes back by record number
+  (`?before=N`, digits only), so a page never shifts as records arrive.
+  Each record shows:
+  - its time and its day, in the reader's own zone;
+  - a mark and a word for its kind;
+  - its sentence, with who acted in bold;
+  - its number and where it came from: an admin device's address, root's
+    terminal, or Borte itself;
+  - the start and end of its hash.
+
+  A refusal is red, and a request that failed is amber.
+- **The chain is checked each time the page is drawn.** `borted` walks
+  every record from the first. For each one it checks the hash and the
+  place after the record before, and at the end it checks the log's head.
+  One check runs at a time; a page asked for while one runs takes its
+  answer. The banner says one of two things:
+  - the chain is whole, with how many records it holds since the first;
+  - or the record where it breaks, why in plain words, and that from there
+    on no record can be trusted. That record is marked in the list.
+
+  Reading the page writes nothing.
+- **A copy to keep.** "Download" gives the whole log as JSON Lines, oldest
+  first. Each line holds a record's number, time, who, from where, kind,
+  outcome and sentence, with its own and the previous record's SHA-256 in
+  hex.
+  - The copy is taken only from the audit page itself
+    (`Sec-Fetch-Site: same-origin`), so a web place under the pages' name
+    cannot start one.
+  - The log records who took the copy before it is read, so the copy ends
+    with its own record.
+  - It is read a thousand records at a time, each read in a short
+    transaction of its own, so a slow download never holds the store. Each
+    part has thirty seconds to leave.
+  - A record that cannot be read stops the copy, so the browser says the
+    download failed rather than keeping a copy that ends early without
+    saying so.
+
 ### Grants until Phase 3
 
 Until the unlock page exists, every place a person's groups name is always

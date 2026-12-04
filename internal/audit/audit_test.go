@@ -83,6 +83,57 @@ func TestAppendChainsRecords(t *testing.T) {
 				t.Errorf("Newest(%d, %d) = %v, %v; want %v", p.before, p.limit, seqs, err, p.want)
 			}
 		}
+		// And oldest first, from a record on.
+		for _, p := range []struct {
+			from  uint64
+			limit int
+			want  []uint64
+		}{
+			{1, 2, []uint64{1, 2}}, {4, 10, []uint64{4, 5}}, {5, 1, []uint64{5}}, {6, 10, nil}, {0, 2, []uint64{1, 2}}, {3, 0, nil},
+		} {
+			got, err := From(tx, p.from, p.limit)
+			var seqs []uint64
+			for _, r := range got {
+				seqs = append(seqs, r.Seq)
+			}
+			if err != nil || !equal(seqs, p.want) {
+				t.Errorf("From(%d, %d) = %v, %v; want %v", p.from, p.limit, seqs, err, p.want)
+			}
+		}
+		return nil
+	})
+}
+
+// Reading oldest first stops at a record that cannot be read, with the
+// records before it.
+func TestFromStopsAtARecordItCannotRead(t *testing.T) {
+	s := open(t)
+	appendN(t, s, 4)
+	if err := s.Update(func(tx *bolt.Tx) error {
+		put(t, tx, key(3), []byte("not a record"))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.View(func(tx *bolt.Tx) error {
+		got, err := From(tx, 1, 10)
+		if !errors.Is(err, ErrRecord) || len(got) != 2 || got[1].Seq != 2 {
+			t.Errorf("From over a damaged record: %d records, %v", len(got), err)
+		}
+		return nil
+	})
+	// A record kept under another's number is not read as either.
+	if err := s.Update(func(tx *bolt.Tx) error {
+		put(t, tx, key(3), bytes.Clone(tx.Bucket(store.Audit).Get(key(4))))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.View(func(tx *bolt.Tx) error {
+		got, err := From(tx, 3, 10)
+		if !errors.Is(err, ErrRecord) || len(got) != 0 {
+			t.Errorf("From over a moved record: %d records, %v", len(got), err)
+		}
 		return nil
 	})
 }

@@ -300,3 +300,18 @@ func Newest(tx *bolt.Tx, before uint64, limit int) ([]Record, error) {
 	}
 	return out, nil
 }
+
+// From returns up to limit records, oldest first, from the record numbered
+// from on.
+func From(tx *bolt.Tx, from uint64, limit int) ([]Record, error) {
+	var out []Record
+	c := tx.Bucket(store.Audit).Cursor()
+	for k, v := c.Seek(key(from)); k != nil && len(out) < limit; k, v = c.Next() {
+		r, ok := decode(v)
+		if !ok || !bytes.Equal(k, key(r.Seq)) {
+			return out, fmt.Errorf("%w: record %x cannot be read", ErrRecord, k)
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
