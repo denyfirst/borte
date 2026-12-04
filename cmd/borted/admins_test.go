@@ -290,11 +290,14 @@ func TestOnlyAWholeReadHandsTheDevicesOn(t *testing.T) {
 	// Every other read fails on its second page; whole counts those that
 	// reached their last.
 	reads, whole := 0, 0
+	// began is the mark as the latest read began.
+	var marked, began uint64
 	netd := func(ctx context.Context, req netwire.Request) (netwire.Reply, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if !req.After.IsValid() {
 			reads++
+			began = marked
 		} else if reads%2 == 1 {
 			return netwire.Reply{}, errors.New("borte-netd went away")
 		}
@@ -305,9 +308,12 @@ func TestOnlyAWholeReadHandsTheDevicesOn(t *testing.T) {
 		return reply, err
 	}
 	var handed [][]netwire.PeerInfo
-	a := adminDevices{seen: func(_ context.Context, peers []netwire.PeerInfo) {
+	var marks, begun []uint64
+	// Each read hands seen the mark taken before it began.
+	a := adminDevices{mark: func() uint64 { mu.Lock(); defer mu.Unlock(); marked++; return marked }, seen: func(_ context.Context, peers []netwire.PeerInfo, mark uint64) {
 		mu.Lock()
 		handed = append(handed, peers)
+		marks, begun = append(marks, mark), append(begun, began)
 		mu.Unlock()
 	}}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -335,6 +341,12 @@ func TestOnlyAWholeReadHandsTheDevicesOn(t *testing.T) {
 	for _, peers := range handed {
 		if len(peers) != len(devices) || peers[0].Addr != devices[0].Addr || peers[19].Key != devices[19].Key {
 			t.Fatalf("a read handed on %d devices", len(peers))
+		}
+	}
+	// Each read took its own mark before it began, and handed it on.
+	for i, m := range marks {
+		if m == 0 || m != begun[i] || i > 0 && m <= marks[i-1] {
+			t.Fatalf("marks handed on: %v", marks)
 		}
 	}
 }
@@ -366,7 +378,7 @@ func TestKeepGrantsAdoptsTheDevicesAndSendsWhatTheyLack(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	s := &grants.Syncer{Store: db, Ceiling: ceil, Netd: netd, Now: func() time.Time { return now }, Log: log}
 	devices := keyed(devicesAt("10.77.0.40", 2))
-	keepGrants(context.Background(), s, devices, log)
+	keepGrants(context.Background(), s, devices, s.Mark(), log)
 	var kept []people.Device
 	_ = db.View(func(tx *bolt.Tx) error { kept, err = people.Devices(tx); return err })
 	if err != nil || len(kept) != 2 || len(asked) != 0 {
@@ -397,22 +409,38 @@ func TestKeepGrantsAdoptsTheDevicesAndSendsWhatTheyLack(t *testing.T) {
 		t.Fatal(err)
 	}
 	answer = errors.New("borte-netd went away")
-	keepGrants(context.Background(), s, devices, log)
+	keepGrants(context.Background(), s, devices, s.Mark(), log)
 	if !strings.Contains(logs.String(), "borte-netd did not take the grants Borte sent; it tries again") {
 		t.Fatal(logs.String())
 	}
 	answer = nil
-	keepGrants(context.Background(), s, devices, log)
+	keepGrants(context.Background(), s, devices, s.Mark(), log)
 	if len(asked) != 1 || asked[0].Verb != netwire.Grant || asked[0].Addr != devices[0].Addr {
 		t.Fatalf("%+v", asked)
 	}
 	// A read borte-netd could not have given changes nothing.
-	keepGrants(context.Background(), s, append(devices, devices[0]), log)
+	keepGrants(context.Background(), s, append(devices, devices[0]), s.Mark(), log)
 	if !strings.Contains(logs.String(), "keeping borte-netd's devices") {
 		t.Fatal(logs.String())
 	}
 	_ = db.View(func(tx *bolt.Tx) error { kept, err = people.Devices(tx); return err })
 	if len(kept) != 2 || kept[0].Name != "Laptop" {
 		t.Fatalf("%+v", kept)
+	}
+	// A read marked before a page changed a device is left for the next.
+	three := keyed(devicesAt("10.77.0.40", 3))
+	mark := s.Mark()
+	if err := s.Devices(func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	keepGrants(context.Background(), s, three, mark, log)
+	_ = db.View(func(tx *bolt.Tx) error { kept, err = people.Devices(tx); return err })
+	if len(kept) != 2 {
+		t.Fatalf("a stale read was adopted: %d devices", len(kept))
+	}
+	keepGrants(context.Background(), s, three, s.Mark(), log)
+	_ = db.View(func(tx *bolt.Tx) error { kept, err = people.Devices(tx); return err })
+	if len(kept) != 3 {
+		t.Fatalf("%d devices", len(kept))
 	}
 }

@@ -109,7 +109,7 @@ type adminRow struct {
 }
 
 // shell is what every signed-in page's frame shows: the menu, with how many
-// people and places there are, and the admin signed in, with their
+// people, devices and places there are, and the admin signed in, with their
 // session's clock.
 type shell struct {
 	frame
@@ -123,14 +123,14 @@ type shell struct {
 
 // counts are kept apart from a page's own lists, which a field of the same
 // name would hide them behind.
-type counts struct{ People, Places int }
+type counts struct{ People, Devices, Places int }
 
 // shellFor draws the frame of a page for a signed-in admin.
 func (a *adminPages) shellFor(r *http.Request, tx *bolt.Tx, in signedIn, page, title string) shell {
 	ends := in.Ends()
 	return shell{frame: frame{Title: title, Theme: theme(r), CSRF: in.CSRF()}, Name: a.Name, Page: page,
 		Me:   adminRow{Name: in.admin.Name, Initials: initials(in.admin.Name), Tint: tint(in.admin.ID), Device: in.admin.Device.String()},
-		Ends: ends.Unix(), Left: int((ends.Sub(a.Now()) + time.Minute - 1) / time.Minute), Counts: counts{People: tx.Bucket(store.People).Stats().KeyN, Places: tx.Bucket(store.Places).Stats().KeyN}}
+		Ends: ends.Unix(), Left: int((ends.Sub(a.Now()) + time.Minute - 1) / time.Minute), Counts: counts{People: tx.Bucket(store.People).Stats().KeyN, Devices: tx.Bucket(store.Devices).Stats().KeyN, Places: tx.Bucket(store.Places).Stats().KeyN}}
 }
 
 type gateView struct {

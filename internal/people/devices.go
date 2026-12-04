@@ -38,6 +38,9 @@ type Device struct {
 	Person string // the person who holds it, by ID; "" until assigned
 	Name   string // "" until assigned
 	Found  int64  // when borted first saw it, Unix seconds
+	// Until is the device's own end, as borte-netd holds it: then
+	// borte-netd revokes it, whatever its person's end. 0 for none.
+	Until int64
 }
 
 // Assigned reports whether the device has a person.
@@ -45,9 +48,13 @@ func (d Device) Assigned() bool { return d.Person != "" }
 
 // Seen is a device as borte-netd holds it.
 type Seen struct {
-	Key  [32]byte
-	Addr netip.Addr
+	Key   [32]byte
+	Addr  netip.Addr
+	Until int64 // its own end; 0 for none
 }
+
+// at is the device as borte-netd knows it, whatever its end.
+func (s Seen) at() Seen { return Seen{Key: s.Key, Addr: s.Addr} }
 
 type deviceRecord struct {
 	Key    string `json:"key"`
@@ -55,70 +62,166 @@ type deviceRecord struct {
 	Person string `json:"person"`
 	Name   string `json:"name"`
 	Found  int64  `json:"found"`
+	Until  int64  `json:"until"`
 }
 
 // Adopt makes the devices borted keeps match those borte-netd holds, given
 // whole: each new one is kept, not yet assigned, and each one gone is
-// dropped with the grants Borte sent it. It returns both, in address order.
-// A device is known by its key and its address together, so a new device
-// at a gone one's address is a new device. Past MaxDevices the rest wait,
-// and Adopt returns ErrDevicesFull with what it did.
-func Adopt(tx *bolt.Tx, seen []Seen, now time.Time) (found, gone []Device, err error) {
+// dropped with the grants Borte sent it. A kept device whose own end
+// borte-netd holds otherwise takes borte-netd's: the kernel ends it then.
+// It returns the three, each in address order. A device is known by its
+// key and its address together, so a new device at a gone one's address is
+// a new device. Past MaxDevices the rest wait, and Adopt returns
+// ErrDevicesFull with what it did.
+func Adopt(tx *bolt.Tx, seen []Seen, now time.Time) (found, gone, moved []Device, err error) {
 	if now.Unix() <= 0 {
-		return nil, nil, ErrInput
+		return nil, nil, nil, ErrInput
 	}
 	kept, err := Devices(tx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// borte-netd holds each key once and each address once.
-	holds := make(map[Seen]bool, len(seen))
+	holds := make(map[Seen]int64, len(seen))
 	keys, addrs := make(map[[32]byte]bool, len(seen)), make(map[netip.Addr]bool, len(seen))
 	for _, s := range seen {
-		if !validAddr(s.Addr) || s.Key == ([32]byte{}) || keys[s.Key] || addrs[s.Addr] {
-			return nil, nil, ErrInput
+		if !validAddr(s.Addr) || s.Key == ([32]byte{}) || s.Until < 0 || keys[s.Key] || addrs[s.Addr] {
+			return nil, nil, nil, ErrInput
 		}
-		holds[s], keys[s.Key], addrs[s.Addr] = true, true, true
+		holds[s.at()], keys[s.Key], addrs[s.Addr] = s.Until, true, true
 	}
 	known := make(map[Seen]bool, len(kept))
 	n := 0
 	for _, d := range kept {
-		s := Seen{d.Key, d.Addr}
-		if holds[s] {
+		s := Seen{Key: d.Key, Addr: d.Addr}
+		if until, ok := holds[s]; ok {
 			known[s] = true
 			n++
+			if until != d.Until {
+				d.Until = until
+				if err := putDevice(tx, d); err != nil {
+					return nil, nil, nil, err
+				}
+				moved = append(moved, d)
+			}
 			continue
 		}
-		if err := tx.Bucket(store.Devices).Delete([]byte(d.ID)); err != nil {
-			return nil, nil, err
-		}
-		if err := tx.Bucket(store.Grants).Delete([]byte(d.ID)); err != nil {
-			return nil, nil, err
+		if err := forget(tx, d.ID); err != nil {
+			return nil, nil, nil, err
 		}
 		gone = append(gone, d)
 	}
 	order := slices.Clone(seen)
 	slices.SortFunc(order, func(a, b Seen) int { return a.Addr.Compare(b.Addr) })
 	for _, s := range order {
-		if known[s] {
+		if known[s.at()] {
 			continue
 		}
 		if n >= MaxDevices {
-			return found, gone, ErrDevicesFull
+			return found, gone, moved, ErrDevicesFull
 		}
 		id, err := store.NewID()
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		d := Device{ID: id, Key: s.Key, Addr: s.Addr, Found: now.Unix()}
+		d := Device{ID: id, Key: s.Key, Addr: s.Addr, Found: now.Unix(), Until: s.Until}
 		if err := putDevice(tx, d); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		known[s] = true
+		known[s.at()] = true
 		found = append(found, d)
 		n++
 	}
-	return found, gone, nil
+	return found, gone, moved, nil
+}
+
+// Enrol keeps a device the pages just enrolled in borte-netd, given to a
+// person under a name no other device of theirs has in any case, and
+// returns it with its new ID. Its key and address must be no kept device's.
+func Enrol(tx *bolt.Tx, d Device, now time.Time) (Device, error) {
+	if now.Unix() <= 0 || !validAddr(d.Addr) || d.Key == ([32]byte{}) || d.Until < 0 {
+		return Device{}, ErrInput
+	}
+	if !names.Valid(d.Name) {
+		return Device{}, ErrName
+	}
+	if !store.ValidID([]byte(d.Person)) || tx.Bucket(store.People).Get([]byte(d.Person)) == nil {
+		return Device{}, ErrNoPerson
+	}
+	kept, err := Devices(tx)
+	if err != nil {
+		return Device{}, err
+	}
+	for _, k := range kept {
+		switch {
+		case k.Key == d.Key || k.Addr == d.Addr:
+			return Device{}, ErrInput
+		case k.Person == d.Person && names.Same(k.Name, d.Name):
+			return Device{}, ErrDeviceTaken
+		}
+	}
+	if len(kept) >= MaxDevices {
+		return Device{}, ErrDevicesFull
+	}
+	id, err := store.NewID()
+	if err != nil {
+		return Device{}, err
+	}
+	d.ID, d.Found = id, now.Unix()
+	return d, putDevice(tx, d)
+}
+
+// Readdress moves a device enrolled in this transaction to another address,
+// when borte-netd still held the first one in quarantine. The address must
+// be no kept device's.
+func Readdress(tx *bolt.Tx, id string, addr netip.Addr) (Device, error) {
+	d, err := DeviceByID(tx, id)
+	if err != nil {
+		return Device{}, err
+	}
+	if !validAddr(addr) {
+		return Device{}, ErrInput
+	}
+	kept, err := Devices(tx)
+	if err != nil {
+		return Device{}, err
+	}
+	if slices.ContainsFunc(kept, func(k Device) bool { return k.Addr == addr && k.ID != id }) {
+		return Device{}, ErrInput
+	}
+	d.Addr = addr
+	return d, putDevice(tx, d)
+}
+
+// SetUntil gives a device its own end, 0 for none, and returns the device
+// as it was and as it is. An end must be after now and within five years.
+func SetUntil(tx *bolt.Tx, id string, until int64, now time.Time) (before, after Device, err error) {
+	if before, err = DeviceByID(tx, id); err != nil {
+		return Device{}, Device{}, err
+	}
+	if until != 0 && (until <= now.Unix() || until > now.Add(MaxAhead).Unix()) {
+		return before, Device{}, ErrUntil
+	}
+	after = before
+	after.Until = until
+	return before, after, putDevice(tx, after)
+}
+
+// Forget drops a device borte-netd no longer holds, with the grants Borte
+// sent it, and returns it as it was.
+func Forget(tx *bolt.Tx, id string) (Device, error) {
+	d, err := DeviceByID(tx, id)
+	if err != nil {
+		return Device{}, err
+	}
+	return d, forget(tx, id)
+}
+
+func forget(tx *bolt.Tx, id string) error {
+	if err := tx.Bucket(store.Devices).Delete([]byte(id)); err != nil {
+		return err
+	}
+	return tx.Bucket(store.Grants).Delete([]byte(id))
 }
 
 // Devices returns every device Borte keeps, in address order. A damaged
@@ -207,7 +310,7 @@ func unassign(tx *bolt.Tx, person string) error {
 }
 
 func putDevice(tx *bolt.Tx, d Device) error {
-	v, err := json.Marshal(deviceRecord{Key: base64.StdEncoding.EncodeToString(d.Key[:]), Addr: d.Addr.String(), Person: d.Person, Name: d.Name, Found: d.Found})
+	v, err := json.Marshal(deviceRecord{Key: base64.StdEncoding.EncodeToString(d.Key[:]), Addr: d.Addr.String(), Person: d.Person, Name: d.Name, Found: d.Found, Until: d.Until})
 	if err != nil {
 		return err
 	}
@@ -215,8 +318,8 @@ func putDevice(tx *bolt.Tx, d Device) error {
 }
 
 // decodeDevice takes a record only as putDevice wrote it: a key that is
-// one, an address in its one written form, and a person and a name both
-// given or neither.
+// one, an address in its one written form, a person and a name both given
+// or neither, and an end that is one or none.
 func decodeDevice(id, v []byte) (Device, error) {
 	var r deviceRecord
 	if err := strict(id, v, maxRecord, &r); err != nil {
@@ -225,10 +328,10 @@ func decodeDevice(id, v []byte) (Device, error) {
 	raw, err := base64.StdEncoding.Strict().DecodeString(r.Key)
 	addr, aerr := netip.ParseAddr(r.Addr)
 	if err != nil || len(raw) != 32 || bytes.Equal(raw, make([]byte, 32)) || aerr != nil || !validAddr(addr) || addr.String() != r.Addr ||
-		r.Found <= 0 || r.Person == "" && r.Name != "" || r.Person != "" && (!store.ValidID([]byte(r.Person)) || !names.Valid(r.Name)) {
+		r.Found <= 0 || r.Until < 0 || r.Person == "" && r.Name != "" || r.Person != "" && (!store.ValidID([]byte(r.Person)) || !names.Valid(r.Name)) {
 		return Device{}, ErrDeviceRecord
 	}
-	return Device{ID: string(id), Key: [32]byte(raw), Addr: addr, Person: r.Person, Name: r.Name, Found: r.Found}, nil
+	return Device{ID: string(id), Key: [32]byte(raw), Addr: addr, Person: r.Person, Name: r.Name, Found: r.Found, Until: r.Until}, nil
 }
 
 // validAddr reports whether a is a device's tunnel address as borte-netd

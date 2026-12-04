@@ -26,7 +26,7 @@ func adopt(t *testing.T, s *store.Store, all ...Seen) (found, gone []Device) {
 	t.Helper()
 	if err := s.Update(func(tx *bolt.Tx) error {
 		var err error
-		found, gone, err = Adopt(tx, all, now)
+		found, gone, _, err = Adopt(tx, all, now)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -151,13 +151,13 @@ func TestAdoptRefusesWhatBorteNetdCannotHold(t *testing.T) {
 	} {
 		s := open(t)
 		adopt(t, s, seen(1))
-		err := s.Update(func(tx *bolt.Tx) error { _, _, err := Adopt(tx, all, now); return err })
+		err := s.Update(func(tx *bolt.Tx) error { _, _, _, err := Adopt(tx, all, now); return err })
 		if !errors.Is(err, ErrInput) || addrs(devices(t, s)) != "10.77.0.1" {
 			t.Fatalf("%s: %v, kept %s", name, err, addrs(devices(t, s)))
 		}
 	}
 	s := open(t)
-	if err := s.Update(func(tx *bolt.Tx) error { _, _, err := Adopt(tx, []Seen{seen(1)}, time.Unix(0, 0)); return err }); !errors.Is(err, ErrInput) {
+	if err := s.Update(func(tx *bolt.Tx) error { _, _, _, err := Adopt(tx, []Seen{seen(1)}, time.Unix(0, 0)); return err }); !errors.Is(err, ErrInput) {
 		t.Fatal(err)
 	}
 }
@@ -176,7 +176,7 @@ func TestAdoptKeepsAtMostMaxDevices(t *testing.T) {
 	var found []Device
 	if err := s.Update(func(tx *bolt.Tx) error {
 		var err error
-		if found, _, err = Adopt(tx, down, now); !errors.Is(err, ErrDevicesFull) {
+		if found, _, _, err = Adopt(tx, down, now); !errors.Is(err, ErrDevicesFull) {
 			return fmt.Errorf("adopting one too many: %v", err)
 		}
 		return nil
@@ -190,7 +190,7 @@ func TestAdoptKeepsAtMostMaxDevices(t *testing.T) {
 	// The one left out waits: the next read still finds no room for it,
 	// and keeps every device it has.
 	if err := s.Update(func(tx *bolt.Tx) error {
-		f, g, err := Adopt(tx, all, now)
+		f, g, _, err := Adopt(tx, all, now)
 		if !errors.Is(err, ErrDevicesFull) || len(f)+len(g) != 0 {
 			return fmt.Errorf("found %d, gone %d: %v", len(f), len(g), err)
 		}
@@ -349,6 +349,8 @@ func TestADamagedDeviceRecordFailsTheList(t *testing.T) {
 		strings.Replace(good, `10.77.0.4`, ``, 1),
 		strings.Replace(good, `"found":1800000000`, `"found":0`, 1),
 		strings.Replace(good, `"found":1800000000`, `"found":-1`, 1),
+		strings.Replace(good, `"found":1800000000`, `"found":1800000000,"until":-1`, 1),
+		strings.Replace(good, `"found":1800000000`, `"found":1800000000,"until":"soon"`, 1),
 		strings.Replace(good, `"name":"Laptop"`, `"name":""`, 1),
 		strings.Replace(good, `"name":"Laptop"`, `"name":"Lap\ttop"`, 1),
 		strings.Replace(good, `"`+person+`"`, `"x"`, 1),
@@ -365,7 +367,7 @@ func TestADamagedDeviceRecordFailsTheList(t *testing.T) {
 			t.Fatalf("%q by ID: %v", bad, err)
 		}
 	}
-	for _, ok := range []string{good, free} {
+	for _, ok := range []string{good, free, strings.Replace(good, `"found":1800000000`, `"found":1800000000,"until":1800003600`, 1)} {
 		s := open(t)
 		_ = s.Update(func(tx *bolt.Tx) error { return tx.Bucket(store.Devices).Put([]byte(id), []byte(ok)) })
 		if d := devices(t, s); len(d) != 1 || d[0].Addr.String() != "10.77.0.4" || d[0].Key[0] != 1 {

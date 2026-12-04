@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/denyfirst/borte/internal/credential"
 )
 
 var errCredential = errors.New("systemd's copy of the ceiling must be a regular file no other user can read")
@@ -81,38 +83,15 @@ func lstatDir(dir string, owner uint32) error {
 // it is typed, while borte-netd still checks every request against its own.
 // The file must be a regular file no other user may read.
 func FromCredential(dir string) (*Ceiling, error) {
-	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
-		return nil, fmt.Errorf("%w: the credentials directory must be an absolute, clean path", ErrInvalid)
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	// os.Root follows a link that stays inside the directory, O_NOFOLLOW
-	// or not, so the name itself must be a regular file, and the file
-	// opened must be that one.
-	named, err := root.Lstat(Credential)
-	if err != nil {
-		return nil, err
-	}
-	if !named.Mode().IsRegular() {
+	data, err := credential.Read(dir, Credential, MaxSize)
+	switch {
+	case errors.Is(err, credential.ErrPath):
+		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+	case errors.Is(err, credential.ErrNotPrivate):
 		return nil, errCredential
-	}
-	f, err := root.OpenFile(Credential, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || !os.SameFile(named, info) || info.Mode().Perm()&0o007 != 0 {
-		return nil, errCredential
-	}
-	data, err := io.ReadAll(io.LimitReader(f, MaxSize+1))
-	if err != nil {
+	case errors.Is(err, credential.ErrTooLarge):
+		return nil, fmt.Errorf("%w: larger than %d bytes", ErrInvalid, MaxSize)
+	case err != nil:
 		return nil, err
 	}
 	return Parse(data)

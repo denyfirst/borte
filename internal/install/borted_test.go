@@ -46,6 +46,7 @@ func TestBortedRunsWithNoPrivilegeInASandbox(t *testing.T) {
 		"Requires=borted-admin.socket borted-pages.socket borted-dns-udp.socket borted-dns-tcp.socket borted-root.socket",
 		"LoadCredentialEncrypted=seal:/etc/credstore.encrypted/borted.seal",
 		"LoadCredential=ceiling:/etc/borte/ceiling",
+		"LoadCredential=settings:/etc/borte/install.json",
 		"Wants=borte-netd-main.socket borte-lookup.socket",
 		"WantedBy=multi-user.target",
 	} {

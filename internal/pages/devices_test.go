@@ -31,7 +31,7 @@ func device(k byte, handshake int64) netwire.PeerInfo {
 func (l *lab) enrol(peers ...netwire.PeerInfo) {
 	l.t.Helper()
 	l.peers = peers
-	if err := l.syncer.Adopt(peers); err != nil {
+	if err := l.syncer.Adopt(peers, l.syncer.Mark()); err != nil {
 		l.t.Fatal(err)
 	}
 }
@@ -146,6 +146,10 @@ func TestThePeoplePageShowsTheDevicesNoOneHoldsYet(t *testing.T) {
 	// Each row's fields are named for its own device.
 	if n := strings.Count(page, `<div class="assign-row" data-device="`); n != 4 {
 		t.Fatalf("%d rows", n)
+	}
+	// Each offers to remove a device no one knows.
+	if n := strings.Count(page, `<button class="remove-instead" type="button" data-remove-device>Nobody knows it? Remove it instead</button>`); n != 4 {
+		t.Fatalf("%d offers to remove", n)
 	}
 }
 

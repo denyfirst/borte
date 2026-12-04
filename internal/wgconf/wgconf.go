@@ -71,6 +71,35 @@ func (d Device) Text() (string, error) {
 	return b.String(), nil
 }
 
+// Remote writes what the owner of a device enrolled by its public key types
+// into the WireGuard app, one setting a line. It carries no secret: the
+// private key never left the device, and no preshared key is made for it,
+// so a configuration holding either is refused. Text refuses a preshared
+// key without its flag.
+func (d Device) Remote() (string, error) {
+	if d.PrivateKey != [32]byte{} || d.HasPSK {
+		return "", ErrDevice
+	}
+	// Text checks every other value; a stand-in key only lets it.
+	d.PrivateKey[0] = 1
+	if _, err := d.Text(); err != nil {
+		return "", err
+	}
+	nets := make([]string, len(d.AllowedIPs))
+	for i, p := range d.AllowedIPs {
+		nets[i] = p.String()
+	}
+	var b strings.Builder
+	b.WriteString("  Address       " + netip.PrefixFrom(d.Address, d.Address.BitLen()).String() + "\n")
+	if d.DNS.IsValid() {
+		b.WriteString("  DNS servers   " + d.DNS.String() + "\n")
+	}
+	b.WriteString("  Peer key      " + base64.StdEncoding.EncodeToString(d.ServerKey[:]) + "\n")
+	b.WriteString("  Endpoint      " + d.Endpoint + "\n")
+	b.WriteString("  Allowed IPs   " + strings.Join(nets, ", ") + "\n")
+	return b.String(), nil
+}
+
 func unicast(a netip.Addr) bool {
 	return a.IsValid() && a.Zone() == "" && !a.Is4In6() && a.IsGlobalUnicast()
 }

@@ -83,15 +83,27 @@ func read(tx *bolt.Tx) (everything, error) {
 	return e, nil
 }
 
-// holder is the person whose reach a device has, if they still reach
-// anything: no one for a device not yet assigned or whose person's access
-// has ended.
-func (e everything) holder(d Device, now time.Time) (Person, bool) {
-	p, ok := e.people[d.Person]
-	if !ok || p.Until != 0 && p.Until <= now.Unix() {
-		return Person{}, false
+// holder is the person whose reach a device has, and when it ends, if the
+// device still reaches anything: no one for a device not yet assigned, or
+// whose own end or person's end has passed.
+func (e everything) holder(d Device, now time.Time) (p Person, until int64, ok bool) {
+	p, ok = e.people[d.Person]
+	until = Earliest(p.Until, d.Until)
+	if !ok || until != 0 && until <= now.Unix() {
+		return Person{}, 0, false
 	}
-	return p, true
+	return p, until, true
+}
+
+// Earliest is the earlier of two ends, where 0 is none.
+func Earliest(a, b int64) int64 {
+	switch {
+	case a == 0:
+		return b
+	case b == 0:
+		return a
+	}
+	return min(a, b)
 }
 
 // opened returns the places a person's groups open, by ID, sorted, each once.
@@ -106,11 +118,11 @@ func (e everything) opened(p Person) []string {
 
 // Reach returns what each device may reach, by device ID, with every
 // device present: the places its person's groups open, joined by protocol
-// and network into one whole port list each, until the person's access
-// ends. A place outside the ceiling, or of the other address family, is
-// left out, as borte-netd would refuse it. A device not yet assigned, or
-// whose person's access has ended, reaches nothing. It returns ErrPorts
-// rather than a grant borte-netd cannot take.
+// and network into one whole port list each, until the person's access or
+// the device's own end, whichever comes first. A place outside the ceiling,
+// or of the other address family, is left out, as borte-netd would refuse
+// it. A device not yet assigned, or past either end, reaches nothing. It
+// returns ErrPorts rather than a grant borte-netd cannot take.
 func Reach(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string][]Grant, error) {
 	e, err := read(tx)
 	if err != nil {
@@ -119,7 +131,7 @@ func Reach(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string][]Grant, 
 	out := make(map[string][]Grant, len(e.devices))
 	for _, d := range e.devices {
 		out[d.ID] = []Grant{}
-		p, ok := e.holder(d, now)
+		p, until, ok := e.holder(d, now)
 		if !ok {
 			continue
 		}
@@ -141,7 +153,7 @@ func Reach(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string][]Grant, 
 			if len(ports) > places.MaxPorts {
 				return nil, ErrPorts
 			}
-			out[d.ID] = append(out[d.ID], Grant{Where: places.Where{Proto: k.proto, Network: k.network, Ports: ports}, Until: p.Until})
+			out[d.ID] = append(out[d.ID], Grant{Where: places.Where{Proto: k.proto, Network: k.network, Ports: ports}, Until: until})
 		}
 		slices.SortFunc(out[d.ID], compareGrants)
 	}
@@ -165,9 +177,9 @@ func Scopes(tx *bolt.Tx, now time.Time) (map[string]Scope, error) {
 	}
 	out := make(map[string]Scope)
 	for _, d := range e.devices {
-		if p, ok := e.holder(d, now); ok {
+		if p, until, ok := e.holder(d, now); ok {
 			if opened := e.opened(p); len(opened) > 0 {
-				out[d.ID] = Scope{Places: opened, Until: p.Until}
+				out[d.ID] = Scope{Places: opened, Until: until}
 			}
 		}
 	}

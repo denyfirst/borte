@@ -233,8 +233,11 @@ func runAdminAdd(c command, stdout io.Writer) error {
 	if c.remote {
 		// Last, and left on the screen: it holds no secret, and their
 		// owner types it in.
-		fmt.Fprintf(stdout, "On that device, in the WireGuard app, edit the tunnel whose public key they sent and set:\n\n%s\n",
-			devices.Remote(s, addr, [32]byte(reply.ServerKey)))
+		text, err := devices.Remote(s, addr, [32]byte(reply.ServerKey))
+		if err != nil {
+			return fmt.Errorf("%s is an admin, but what their device needs could not be written: %w", name, err)
+		}
+		fmt.Fprintf(stdout, "On that device, in the WireGuard app, edit the tunnel whose public key they sent and set:\n\n%s\n", text)
 	}
 	fmt.Fprintf(stdout, "To remove them: borte admin remove %s\n", quoteName(name))
 	return nil

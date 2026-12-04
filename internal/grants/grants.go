@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -40,15 +41,40 @@ type Syncer struct {
 	Log     *slog.Logger
 
 	mu sync.Mutex
+	// devices is held while the pages change borte-netd's devices, and
+	// while a read is adopted. changed counts the pages' changes, so a
+	// read that began before one ended is not adopted: it could undo it.
+	devices sync.Mutex
+	changed atomic.Uint64
 }
 
-// Adopt keeps the devices borte-netd holds, given whole, and records each
-// one found or gone in the audit log, in the same transaction.
-func (s *Syncer) Adopt(peers []netwire.PeerInfo) error {
+// Mark is taken before a read of borte-netd's devices begins, for Adopt.
+func (s *Syncer) Mark() uint64 { return s.changed.Load() }
+
+// Devices runs one change the pages make to borte-netd's devices and to
+// the store's record of them, one at a time and never while a read is
+// adopted. A read marked before it ends is not adopted.
+func (s *Syncer) Devices(change func() error) error {
+	s.devices.Lock()
+	defer s.devices.Unlock()
+	defer s.changed.Add(1)
+	return change()
+}
+
+// Adopt keeps the devices borte-netd holds, given whole by a read that
+// began at mark, and records each one found, gone or with another end in
+// the audit log, in the same transaction. A read that began before the
+// pages last changed a device is left for the next one.
+func (s *Syncer) Adopt(peers []netwire.PeerInfo, mark uint64) error {
+	s.devices.Lock()
+	defer s.devices.Unlock()
+	if s.changed.Load() != mark {
+		return nil
+	}
 	seen := make([]people.Seen, 0, len(peers))
 	holds := make(map[people.Seen]bool, len(peers))
 	for _, p := range peers {
-		seen = append(seen, people.Seen{Key: p.Key, Addr: p.Addr})
+		seen = append(seen, people.Seen{Key: p.Key, Addr: p.Addr, Until: p.Until})
 		holds[seen[len(seen)-1]] = true
 	}
 	// Most reads find nothing new, and write nothing.
@@ -56,7 +82,7 @@ func (s *Syncer) Adopt(peers []netwire.PeerInfo) error {
 	if err := s.Store.View(func(tx *bolt.Tx) error {
 		kept, err := people.Devices(tx)
 		same = err == nil && len(kept) == len(seen) && !slices.ContainsFunc(kept, func(d people.Device) bool {
-			return !holds[people.Seen{Key: d.Key, Addr: d.Addr}]
+			return !holds[people.Seen{Key: d.Key, Addr: d.Addr, Until: d.Until}]
 		})
 		return err
 	}); err != nil || same {
@@ -65,12 +91,18 @@ func (s *Syncer) Adopt(peers []netwire.PeerInfo) error {
 	now := s.Now()
 	var full bool
 	err := s.Store.Update(func(tx *bolt.Tx) error {
-		found, gone, err := people.Adopt(tx, seen, now)
+		found, gone, moved, err := people.Adopt(tx, seen, now)
 		if errors.Is(err, people.ErrDevicesFull) {
 			full, err = true, nil
 		}
 		if err != nil {
 			return err
+		}
+		for _, d := range moved {
+			if _, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "Borte", Action: "device-end", Outcome: audit.Done,
+				Say: endSay(tx, d)}); err != nil {
+				return err
+			}
 		}
 		for _, d := range found {
 			if _, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "Borte", Action: "device-found", Outcome: audit.Done,
@@ -90,6 +122,14 @@ func (s *Syncer) Adopt(peers []netwire.PeerInfo) error {
 		s.Log.Warn("borte-netd holds more devices than Borte keeps; the rest wait", "kept", people.MaxDevices)
 	}
 	return err
+}
+
+// endSay says the end borte-netd holds for a device, which Borte now keeps.
+func endSay(tx *bolt.Tx, d people.Device) string {
+	if d.Until == 0 {
+		return "The device " + called(tx, d) + " has no end of its own in borte-netd, so Borte keeps none."
+	}
+	return "The device " + called(tx, d) + " ends at " + time.Unix(d.Until, 0).UTC().Format("2 Jan 2006 15:04 UTC") + " in borte-netd, so Borte keeps that end."
 }
 
 // called names a device for a sentence: its name and whose it is, with its

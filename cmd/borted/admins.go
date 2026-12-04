@@ -46,8 +46,10 @@ type adminDevices struct {
 	// ends those whose device is no longer in the set.
 	sessions *session.Store
 	// seen, if set, runs after each whole read: borted adopts the devices
-	// and sends them their grants.
-	seen func(ctx context.Context, peers []netwire.PeerInfo)
+	// and sends them their grants. mark, if set, is taken before each read
+	// begins and handed to seen with what it read.
+	seen func(ctx context.Context, peers []netwire.PeerInfo, mark uint64)
+	mark func() uint64
 }
 
 // has reports whether addr is in the set.
@@ -108,6 +110,10 @@ func (a *adminDevices) read(ctx context.Context, netd asker) (devices, admin int
 func (a *adminDevices) keep(ctx context.Context, netd asker, every time.Duration, log *slog.Logger) {
 	answering, said := false, false
 	for {
+		var mark uint64
+		if a.mark != nil {
+			mark = a.mark()
+		}
 		devices, admin, err := a.read(ctx, netd)
 		switch {
 		case ctx.Err() != nil:
@@ -119,7 +125,7 @@ func (a *adminDevices) keep(ctx context.Context, netd asker, every time.Duration
 		}
 		answering, said = err == nil, true
 		if err == nil && a.seen != nil {
-			a.seen(ctx, a.peers())
+			a.seen(ctx, a.peers(), mark)
 		}
 		select {
 		case <-ctx.Done():
@@ -159,9 +165,10 @@ func (a *adminDevices) peers() []netwire.PeerInfo {
 }
 
 // keepGrants adopts the devices borte-netd holds and sends each one the
-// grants it lacks. A failure is logged, and the next read tries again.
-func keepGrants(ctx context.Context, s *grants.Syncer, peers []netwire.PeerInfo, log *slog.Logger) {
-	if err := s.Adopt(peers); err != nil {
+// grants it lacks, given a read that began at mark. A failure is logged,
+// and the next read tries again.
+func keepGrants(ctx context.Context, s *grants.Syncer, peers []netwire.PeerInfo, mark uint64, log *slog.Logger) {
+	if err := s.Adopt(peers, mark); err != nil {
 		log.Error("keeping borte-netd's devices", "why", err.Error())
 		return
 	}

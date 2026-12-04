@@ -267,3 +267,46 @@ func TestChooseBlockAvoidsEveryNetwork(t *testing.T) {
 		t.Fatal("a block was chosen without randomness")
 	}
 }
+
+func TestDeviceAddrsYieldsEveryDeviceAddressInOrder(t *testing.T) {
+	var got []netip.Addr
+	for a := range DeviceAddrs(netip.MustParsePrefix("10.77.0.0/24")) {
+		got = append(got, a)
+	}
+	// The network, the gateway's three and the broadcast address are left.
+	if len(got) != 251 || got[0] != netip.MustParseAddr("10.77.0.4") || got[250] != netip.MustParseAddr("10.77.0.254") {
+		t.Fatalf("%d addresses, %v to %v", len(got), got[0], got[len(got)-1])
+	}
+	for i, a := range got {
+		if !DeviceAddr(netip.MustParsePrefix("10.77.0.0/24"), a) || i > 0 && a.Compare(got[i-1]) <= 0 {
+			t.Fatalf("%v at %d", a, i)
+		}
+	}
+	// It stops when asked, in a block too wide to walk.
+	n := 0
+	for a := range DeviceAddrs(netip.MustParsePrefix("fd77:1::/64")) {
+		if n++; n == 3 {
+			if a != netip.MustParseAddr("fd77:1::6") {
+				t.Fatal(a)
+			}
+			break
+		}
+	}
+	for a, ok := range map[string]bool{"10.64.255.255": true, "10.67.255.255": false, "10.64.0.3": false, "10.68.0.4": false} {
+		if DeviceAddr(netip.MustParsePrefix("10.64.0.0/14"), netip.MustParseAddr(a)) != ok {
+			t.Errorf("%s", a)
+		}
+	}
+}
+
+func TestPeerIsTheEndpointADeviceTakes(t *testing.T) {
+	for host, want := range map[string]string{
+		"gate.example.org": "gate.example.org:51820",
+		"192.0.2.7":        "192.0.2.7:51820",
+		"2001:db8::7":      "[2001:db8::7]:51820",
+	} {
+		if got := (Settings{Endpoint: host, Port: 51820}).Peer(); got != want {
+			t.Errorf("%s: %s", host, got)
+		}
+	}
+}

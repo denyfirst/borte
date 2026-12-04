@@ -3,6 +3,7 @@ package pages
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"regexp"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/places"
 )
 
@@ -296,11 +298,28 @@ func TestAPlaceOutsideANarrowerCeilingIsMarked(t *testing.T) {
 	}
 }
 
-func TestTheAdminPagesNeedTheCeiling(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("the admin pages started without the ceiling")
-		}
-	}()
-	AdminRoutes(AdminConfig{Name: name})
+func TestTheAdminPagesNeedTheCeilingTheSyncerTheDevicesAndTheSettings(t *testing.T) {
+	l := newLab(t)
+	full := func() AdminConfig {
+		return AdminConfig{Name: name, Store: l.db, Keys: l.keys, Sessions: l.sessions, InSet: func(netip.Addr, [32]byte) bool { return false },
+			Ceiling: l.ceiling, Grants: l.syncer, Peers: func() []netwire.PeerInfo { return nil }, Enrol: labEnrol, Now: time.Now, Log: l.log}
+	}
+	AdminRoutes(full())
+	for part, without := range map[string]func(*AdminConfig){
+		"the ceiling":            func(c *AdminConfig) { c.Ceiling = nil },
+		"the grants' syncer":     func(c *AdminConfig) { c.Grants = nil },
+		"borte-netd's devices":   func(c *AdminConfig) { c.Peers = nil },
+		"the tunnel's addresses": func(c *AdminConfig) { c.Enrol.Addrs = nil },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("the admin pages started without %s", part)
+				}
+			}()
+			c := full()
+			without(&c)
+			AdminRoutes(c)
+		}()
+	}
 }
