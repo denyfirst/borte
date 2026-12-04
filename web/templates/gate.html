@@ -9,7 +9,7 @@
         <div class="page-head">
           <div>
             <h1>The gate</h1>
-            <p class="lede">Who runs Borte, and how each admin signs in.</p>
+            <p class="lede">Who runs Borte, how each admin signs in, and the one switch for the worst day.</p>
           </div>
         </div>
         <section class="section">
@@ -39,8 +39,57 @@
             <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span>Lost every admin device or every code? Root runs <code>sudo borte admin add</code> on the server. There is no other way in.</span></p>
           </div>
         </section>
+        <section class="section">
+          <div class="card worst-day">
+            <div>
+              <h3>Everyone out</h3>
+              <p>For the day the server's key may have leaked. Every device leaves at once, yours too, and the server gets a new key. Then every device needs a new QR code, starting with an admin's from root's terminal.</p>
+            </div>
+            <button class="btn danger-outline" type="button" data-everyone-out><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-signout"/></svg>Everyone out…</button>
+          </div>
+        </section>
       </div>
     </main>
+  </div>
+  <div class="scrim" data-dialog="everyone-out" hidden>
+    <section class="dialog medium" role="dialog" aria-modal="true" aria-labelledby="out-title">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">Everyone out</p>
+          <h2 id="out-title" data-title>{{.Out.Title}}</h2>
+        </div>
+        <button class="icon-btn" type="button" data-cancel aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-close"/></svg></button>
+      </div>
+      <form class="dialog-body" data-asking novalidate>
+        <ul class="consequences">
+          <li class="bad"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg><span><strong>{{.Out.Leave}}</strong> this one too, so this page closes as soon as you confirm.</span></li>
+          <li class="bad"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg><span><strong>The server gets a new key.</strong> Every configuration made so far stops working for good.</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span><strong>To come back,</strong> root runs <code>sudo borte admin add</code> on the server, and each admin gets a new sign-in key. Then you add everyone's devices again.</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-audit"/></svg><span><strong>The audit log keeps it:</strong> who sent everyone out, from which device, and when.</span></li>
+        </ul>
+        <span class="code-label" id="out-label">To go on, the six-digit code from your authenticator app</span>
+        <div class="code small" role="group" aria-labelledby="out-label">
+          <input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 2">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 3">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 4">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 5">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 6">
+        </div>
+        <p class="check bad" data-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        <p class="check" data-wait role="status" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><span>Sending everyone out. This device leaves too, so the page checks whether Borte still answers it.</span></p>
+        <div class="dialog-foot">
+          <button class="btn secondary" type="button" data-cancel>Keep everyone in</button>
+          <button class="btn danger" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-signout"/></svg>Send everyone out</button>
+        </div>
+      </form>
+      <div class="dialog-body" data-gone tabindex="-1" hidden>
+        <ul class="consequences">
+          <li class="bad"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg><span><strong>Every device has left,</strong> this one too, so this page can no longer reach Borte.</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span><strong>To come back,</strong> root runs <code>sudo borte admin add</code> on the server.</span></li>
+        </ul>
+      </div>
+    </section>
   </div>
 </body>
 </html>

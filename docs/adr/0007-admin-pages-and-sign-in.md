@@ -173,10 +173,11 @@ protocol and network, so whoever sends grants must send whole port lists.
     tunnel address ends it.
   - A session ends after 15 minutes idle and 8 hours in all. It also ends at
     once when its device is revoked or leaves the admin-device set, or its
-    admin is removed.
+    admin is removed, and every session ends with "Everyone out".
 - **A fresh factor** (a TOTP code within the last ten minutes) is needed for
-  "Everyone out", for adding or removing an admin or an admin device, and for
-  anything that widens a person's reach. The code typed to sign in counts.
+  adding or removing an admin or an admin device, and for anything that
+  widens a person's reach. The code typed to sign in counts. "Everyone out"
+  asks for more: a code typed in its own dialog, every time.
   A recovery code signs in but renews nothing: a fresh factor is a code from
   the sign-in key, typed in the confirm dialog. A wrong one counts against
   the same limit as a wrong code at sign-in.
@@ -436,6 +437,40 @@ protocol and network, so whoever sends grants must send whole port lists.
   Its sentences and the places' IDs are in attributes `html/template`
   escapes, and its script writes text and builds the lines as SVG elements,
   never markup, so the Content Security Policy's Trusted Types hold.
+
+### Everyone out
+
+- **For the day the server's key may have leaked.** The gate's page has one
+  switch for it. Every device leaves at once, the admin's own too, and the
+  server gets a new key, so every configuration made so far stops working
+  for good. People, groups and places stay; each device needs a new QR code.
+- **A code typed in its own dialog.** The request carries a code from the
+  sign-in key, typed in the dialog that says what will happen. A fresh
+  factor from earlier is not enough, and a recovery code is not taken. A
+  wrong code counts against the same limit as a wrong code at sign-in, and
+  a code works once.
+- **One change, then nothing left.** In one transaction, one change at a
+  time with `borte-netd`'s reads, `borted` forgets every device with what
+  `borte-netd` took for it, removes every admin, and asks `borte-netd` for
+  a new server key, which first revokes every device in its four steps.
+  The audit record goes in the same transaction: who, from which device,
+  when, and how many devices and admins Borte forgot. A read of
+  `borte-netd`'s devices that began before is not adopted after, so no
+  device comes back. Every session then ends.
+- **Back in from root's terminal.** With no admin left, root runs
+  `sudo borte admin add` on the server, under the same name if they like,
+  and each admin gets a new sign-in key: no sign-in key or recovery code from
+  before remains.
+- **If `borte-netd` does not do it,** Borte's records stay as they were, and
+  a record says the request failed. If `borte-netd` revoked the devices but
+  could not replace the key, its next read takes them out of Borte's records;
+  root then removes each admin with `borte admin remove` before adding them
+  again.
+- **The page closes.** The device that asked is out of the tunnel too, so
+  the answer cannot reach it. While it waits, the page says so and asks
+  every second and a half whether Borte still answers this device; twice no
+  answer within two seconds, in a row, and the dialog says everyone is out
+  and how to come back.
 
 ### Grants until Phase 3
 

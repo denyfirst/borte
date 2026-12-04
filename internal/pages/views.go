@@ -136,9 +136,10 @@ func (a *adminPages) shellFor(r *http.Request, tx *bolt.Tx, in signedIn, page, t
 type gateView struct {
 	shell
 	Admins []adminRow
+	Out    outView
 }
 
-// gate is the gate's page, where a signed-in admin lands.
+// gate is the gate's page: who runs Borte, and the switch for the worst day.
 func (a *adminPages) gate(w http.ResponseWriter, r *http.Request) {
 	in, ok := a.session(r)
 	if !ok {
@@ -151,6 +152,7 @@ func (a *adminPages) gate(w http.ResponseWriter, r *http.Request) {
 		var err error
 		all, err = admins.List(tx)
 		v.shell = a.shellFor(r, tx, in, "gate", "The gate")
+		v.Out = outSays(v.Counts.Devices)
 		return err
 	}); err != nil {
 		a.Log.Error("reading the admins", "why", err.Error())

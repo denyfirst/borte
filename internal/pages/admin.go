@@ -88,6 +88,7 @@ func AdminRoutes(c AdminConfig) *http.ServeMux {
 	mux.HandleFunc("POST /api/sign-in", a.signIn)
 	mux.HandleFunc("POST /api/sign-out", a.change(a.signOut))
 	mux.HandleFunc("POST /api/fresh", a.change(a.fresh))
+	mux.HandleFunc("POST /api/everyone-out", a.change(a.everyoneOut))
 	mux.HandleFunc("GET /people", a.peoplePage)
 	mux.HandleFunc("POST /api/people", a.change(a.addPerson))
 	mux.HandleFunc("POST /api/people/change", a.change(a.changePerson))
