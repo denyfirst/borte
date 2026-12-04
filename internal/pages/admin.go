@@ -82,7 +82,8 @@ func AdminRoutes(c AdminConfig) *http.ServeMux {
 	for path, as := range assets {
 		mux.Handle("GET "+path, as)
 	}
-	mux.HandleFunc("GET /{$}", a.gate)
+	mux.HandleFunc("GET /{$}", a.reachPage)
+	mux.HandleFunc("GET /gate", a.gate)
 	mux.HandleFunc("GET /sign-in", a.signInPage)
 	mux.HandleFunc("POST /api/sign-in", a.signIn)
 	mux.HandleFunc("POST /api/sign-out", a.change(a.signOut))

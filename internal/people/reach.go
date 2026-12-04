@@ -142,7 +142,7 @@ func Reach(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string][]Grant, 
 		joined := make(map[on][]ceiling.PortRange)
 		for _, id := range e.opened(p) {
 			w := e.places[id]
-			if w.Network.Addr().Is4() != d.Addr.Is4() || !c.Covers(w.Proto, w.Network, w.Ports) {
+			if !takes(c, d, w) {
 				continue
 			}
 			k := on{w.Proto, w.Network}
@@ -160,11 +160,46 @@ func Reach(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string][]Grant, 
 	return out, nil
 }
 
+// takes reports whether borte-netd takes a grant to w for device d: the
+// ceiling covers it, and it is of the device's address family.
+func takes(c *ceiling.Ceiling, d Device, w places.Where) bool {
+	return w.Network.Addr().Is4() == d.Addr.Is4() && c.Covers(w.Proto, w.Network, w.Ports)
+}
+
 // Scope is what one device reaches, by place: the places its person's
 // groups open, by ID and sorted, and when that ends (0 for never).
 type Scope struct {
 	Places []string
 	Until  int64
+}
+
+// Reached returns each device's scope as borte-netd lets it through, by
+// device ID: only the places Reach grants, those the ceiling covers and of
+// the device's address family. A device that reaches nothing has none. It
+// is what the pages say a device reaches; Scopes, which counts every place,
+// decides which changes need a fresh code.
+func Reached(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string]Scope, error) {
+	e, err := read(tx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]Scope)
+	for _, d := range e.devices {
+		p, until, ok := e.holder(d, now)
+		if !ok {
+			continue
+		}
+		var in []string
+		for _, id := range e.opened(p) {
+			if takes(c, d, e.places[id]) {
+				in = append(in, id)
+			}
+		}
+		if len(in) > 0 {
+			out[d.ID] = Scope{Places: in, Until: until}
+		}
+	}
+	return out, nil
 }
 
 // Scopes returns each device's scope, by device ID. A device that reaches

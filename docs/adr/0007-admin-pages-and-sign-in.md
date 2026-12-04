@@ -411,6 +411,32 @@ protocol and network, so whoever sends grants must send whole port lists.
   its flags name; otherwise it does not start. It opens nothing that is not
   a regular file: opening a pipe or a device can do something by itself.
 
+### Who can reach what
+
+- **The page an admin lands on.** "Who can reach what" is at `/`, and the
+  gate's page moves to `/gate`. People are on one side, places on the
+  other, and the one door between them is the WireGuard port the settings
+  name. Choosing a person, by pointing, focus or a tap, draws a line from
+  them through the lock to each place they reach, and says it in a
+  sentence with when it ends, in the reader's own zone.
+- **What borte-netd lets through.** A person reaches a place when one of
+  their groups opens it and a device they hold reaches it: before the
+  device's own end and theirs, with the place inside the ceiling and of the
+  device's address family. That is the grant `borte-netd` takes, not only
+  what the groups name. A place outside the
+  ceiling says so, and a person who reaches nothing is told why: no device,
+  no group, groups that open nothing, every device ended, their access
+  ended, or nothing the gate lets through. The fresh-factor check still
+  counts every place a group names, so it never misses a widening.
+- **At most eight people.** The page draws from the eight people who come
+  first: those connected now, then those who reach something, each by
+  name. The rest are a link to the People page. On a phone the people
+  scroll sideways and no lines are drawn.
+- **Nothing new is exposed.** The page only reads; it has no API of its own.
+  Its sentences and the places' IDs are in attributes `html/template`
+  escapes, and its script writes text and builds the lines as SVG elements,
+  never markup, so the Content Security Policy's Trusted Types hold.
+
 ### Grants until Phase 3
 
 Until the unlock page exists, every place a person's groups name is always
