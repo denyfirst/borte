@@ -504,7 +504,51 @@ pull request or more:
        first run missed two and could not build three: the tests now pin
        one person's state rather than any on the page, and name groups so
        an order by ID shows; the three were rewritten so they build.
-   - *Next:* "Everyone out" (step 6d, second half).
+   - *Done 4 December 2026:* "Everyone out" (step 6d, second half), which
+     ends step 6.
+     - The gate's page has the switch, and its dialog says what happens:
+       every device leaves at once, the admin's own too, the server gets a
+       new key, and root adds an admin again from the terminal.
+     - It takes a code typed in that dialog, every time; an earlier fresh
+       factor or a recovery code is not enough, and a wrong code counts
+       against the sign-in limit.
+     - In one transaction with its audit record, `borted` forgets every
+       device and admin and asks `borte-netd` for a new server key, which
+       revokes every device first. If `borte-netd` does not do it, nothing
+       changes and a record says so. Every session then ends, and a read of
+       `borte-netd`'s devices that began before is not adopted.
+     - The device that asked is out too, so no answer reaches it: the page
+       checks whether Borte still answers it, then says everyone is out.
+     - In a browser, at 375 and 800 pixels in light and at 1360 in dark:
+       the card and the dialog as drawn, a wrong code, the line that says
+       the page is waiting, and "Everyone is out" once the page no longer
+       reached Borte.
+     - On the test VM, reinstalled from this code, with Nərmin on her admin
+       device, Rauf's laptop added in person and Aysel's phone by its key,
+       all three tunnels up:
+       - the dialog asked to send all 3 devices out; a wrong code, no code,
+         no session and no CSRF token were refused, and the kernel, the key
+         and the tunnels stayed as they were;
+       - with the right code, no answer reached her device; the server key
+         changed, WireGuard held no peer, the admin set and the allow sets
+         held no device, and no tunnel reached the gate or a place;
+       - the audit log said who sent everyone out, from which device, and
+         that Borte forgot 3 devices and 1 admin; `borte device list` and
+         `borte admin list` showed none, and `borted`'s next read recorded
+         nothing more;
+       - root added Nərmin again under the same name, at the next free
+         address, since the old ones are held for a day; the old session's
+         cookie and the old sign-in key's code were refused, the new one
+         signed her in, and the old configurations still reached nothing;
+       - no key or token reached the journal: `borted` and `borte-netd`
+         logged nothing during the test. `systemd-analyze security` still
+         rates `borted` 0.2, SAFE, and the tests of the changed package
+         passed as `nobody`, in shuffled order.
+     - Of 40 deliberate breaks of the new code, tests caught all 40. The
+       first run could not build two, which were rewritten so they build.
+   - *Next:* the audit page (step 7). The gate's page still lacks what the
+     internet sees and the certificate, from its approved design; the
+     certificate comes with `borte-certd` (step 8).
 7. **The audit page,** with the chain checked.
 8. **`borte-certd`:** Let's Encrypt by DNS-01 with the narrowest token, the
    CNAME route, and renewal by ACME Renewal Information. This needs a test

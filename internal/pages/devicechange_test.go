@@ -43,6 +43,8 @@ func (l *lab) verbs() string {
 			out = append(out, "grant "+r.Addr.String()+" until "+unix(r.Until))
 		case netwire.RevokeGrant:
 			out = append(out, "revoke "+r.Addr.String())
+		case netwire.RotateServerKey:
+			out = append(out, "new server key")
 		default:
 			out = append(out, "verb")
 		}

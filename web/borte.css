@@ -667,6 +667,7 @@ legend { margin-bottom: var(--s2); padding: 0; font-size: 0.84rem; font-weight: 
 .codes-hint { margin-top: var(--s2); }
 .codes-hint + .once { margin-top: var(--s4); }
 .consequences { display: grid; gap: var(--s3); margin: 0 0 var(--s5); padding: 0; list-style: none; }
+.consequences:last-child { margin-bottom: 0; }
 .consequences li { display: flex; align-items: flex-start; gap: var(--s3); color: var(--ink-soft); }
 .consequences li strong { color: var(--ink); font-weight: 620; }
 .consequences .icon { flex: none; margin-top: 2px; color: var(--ink-soft); }
@@ -738,7 +739,7 @@ button.remove-instead { padding: 0; font: inherit; font-size: 0.84rem; color: va
 button.remove-instead:hover { text-decoration: underline; }
 .assign-row > .check { grid-column: 1 / -1; }
 .assign + .note, .assign ~ .check { margin-top: var(--s4); }
-.dialog [data-fresh-form] .check { margin-top: var(--s3); }
+.dialog [data-fresh-form] .check, .dialog [data-asking] .check { margin-top: var(--s3); }
 /* A new admin's codes, shown once. */
 .codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px var(--s3); margin: 0; padding: var(--s3) var(--s4); list-style: none; background: var(--paper-sunk); border-radius: var(--radius); }
 .codes li { font-family: var(--mono); font-size: 0.84rem; white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; color: var(--ink); }

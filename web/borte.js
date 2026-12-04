@@ -1,7 +1,7 @@
 // The pages' one script: the theme and the menu, times in the reader's own
 // zone, the session's clock, sign-out, the lines of "Who can reach what",
-// the dialogs that change people, groups, devices and places, and the
-// sign-in form's code boxes.
+// the dialogs that change people, groups, devices and places, "Everyone
+// out", and the sign-in form's code boxes.
 // It writes text with textContent alone and builds no HTML, so the Content
 // Security Policy's Trusted Types need no policy.
 "use strict";
@@ -455,6 +455,110 @@
     if (!(await confirmFresh(r.say, from))) return { status: 0, cancelled: true };
     return ask(path, body);
   };
+
+  // Everyone out: the code typed in its own dialog goes with the request.
+  // Once Borte has sent everyone out, this device is out of the tunnel too,
+  // so the answer never comes. While it waits, the page asks every second
+  // and a half whether Borte still answers at all; twice no answer within
+  // two seconds, in a row, means everyone is out.
+  const outScrim = document.querySelector('[data-dialog="everyone-out"]');
+  if (outScrim) {
+    const dialog = dialogOf(outScrim);
+    const f = outScrim.querySelector("form");
+    const title = outScrim.querySelector("[data-title]");
+    const said = outScrim.querySelector("[data-say]");
+    const waiting = outScrim.querySelector("[data-wait]");
+    const gone = outScrim.querySelector("[data-gone]");
+    const go = f.querySelector("button[type=submit]");
+    const cancels = [...outScrim.querySelectorAll("[data-cancel]")];
+    const boxes = [...f.querySelectorAll(".code input")];
+    const code = codeBoxes(boxes, () => f.requestSubmit());
+    let busy = false;
+    const tell = (say) => {
+      said.querySelector("span").textContent = say;
+      said.hidden = !say;
+    };
+    const hold = (on) => {
+      busy = on;
+      go.disabled = on;
+      code.enable(!on);
+      for (const c of cancels) c.disabled = on;
+      waiting.hidden = !on;
+    };
+    for (const b of document.querySelectorAll("[data-everyone-out]")) {
+      b.addEventListener("click", () => {
+        if (!busy) {
+          tell("");
+          code.empty();
+        }
+        dialog.open(b, boxes.find((x) => !x.disabled));
+      });
+    }
+    const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+    // Whether Borte still answers this device, within two seconds.
+    const answers = async () => {
+      const stop = new AbortController();
+      const late = setTimeout(() => stop.abort(), 2000);
+      try {
+        await fetch("/assets/borte.css", {
+          method: "HEAD", credentials: "same-origin", cache: "no-store", redirect: "error", signal: stop.signal,
+        });
+        return true;
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(late);
+      }
+    };
+    const out = () => {
+      title.textContent = "Everyone is out";
+      f.hidden = true;
+      gone.hidden = false;
+      for (const c of cancels) c.disabled = false;
+      outScrim.hidden = false;
+      gone.focus();
+    };
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      const typed = code.digits();
+      if (!/^[0-9]{6}$/.test(typed)) {
+        tell("Type the six digits your app shows now.");
+        boxes[Math.min(typed.length, 5)].focus();
+        return;
+      }
+      tell("");
+      hold(true);
+      let r = null;
+      const sent = ask("/api/everyone-out", { code: typed }).then((answer) => { r = answer; });
+      let silent = 0;
+      while (!r && silent < 2) {
+        await Promise.race([sent, wait(1500)]);
+        if (!r) silent = (await answers()) ? 0 : silent + 1;
+      }
+      if (!r || r.status === 200 || (r.status === 0 && !(await answers()))) {
+        out();
+        return;
+      }
+      if (moveOn(r)) return;
+      hold(false);
+      code.empty();
+      tell(r.say || "Borte could not send everyone out.");
+      if (r.until) {
+        // Closed until a time: the boxes wait, then open on their own.
+        code.enable(false);
+        go.disabled = true;
+        setTimeout(() => {
+          code.enable(true);
+          go.disabled = false;
+          tell("");
+          if (!outScrim.hidden) boxes[0].focus();
+        }, Math.max(r.until * 1000 - Date.now(), 0) + 1000);
+        return;
+      }
+      boxes[0].focus();
+    });
+  }
 
   // What each person reaches, by place, as the page drew it, so a dialog
   // can say beforehand that a change will ask for a code. Borte decides,
