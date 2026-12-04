@@ -30,6 +30,7 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/logsafe"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/pages"
@@ -243,8 +244,14 @@ func unixSocket(t *testing.T, network string) (*os.File, string) {
 // testCeiling is the ceiling borted's tests run under.
 const testCeiling = "borte-ceiling v1\nallow 10.20.0.0/16 tcp 22,443,445\nallow 10.20.0.0/16 udp 53\n"
 
+// testSettings are the installer's settings for the gateway borted's tests
+// name in its flags.
+const testSettings = `{"endpoint":"gate.example.org","name":"` + testName + `","port":51820,"block":"127.0.0.0/24",` +
+	`"pages":"127.0.0.1","admin":"127.0.0.2","places":"127.0.0.3","allowed_ips":["127.0.0.0/24","10.20.0.0/16"]}`
+
 // sealDir is the directory systemd passes borted's credentials in: the
-// sealing key and a copy of the ceiling, each readable by borted alone.
+// sealing key, a copy of the ceiling and the settings, each readable by
+// borted alone.
 func sealDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -254,6 +261,9 @@ func sealDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, ceiling.Credential), []byte(testCeiling), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, install.SettingsCredential), []byte(testSettings), 0o400); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -739,6 +749,83 @@ func TestBortedNeedsItsCeiling(t *testing.T) {
 		select {
 		case err := <-b.done:
 			if err == nil || !strings.Contains(b.log(), "the ceiling systemd passed") {
+				t.Errorf("%s: %v\n%s", label, err, b.log())
+			}
+		case <-time.After(15 * time.Second):
+			t.Errorf("%s: borted kept running", label)
+			_ = b.cmd.Process.Kill()
+		}
+	}
+}
+
+// loadSettings takes only the settings of the gateway borted's flags name.
+func TestLoadSettingsTakesOnlyThisGatewaysSettings(t *testing.T) {
+	dir := sealDir(t)
+	cfg := config{Name: testName, Block: netip.MustParsePrefix("127.0.0.0/24"), Pages: netip.MustParseAddr("127.0.0.1"),
+		Admin: netip.MustParseAddr("127.0.0.2"), Places: netip.MustParseAddr("127.0.0.3")}
+	s, err := loadSettings(dir, cfg)
+	if err != nil || s.Peer() != "gate.example.org:51820" || len(s.AllowedIPs) != 2 || s.Pages != cfg.Pages {
+		t.Fatalf("%+v %v", s, err)
+	}
+	for label, change := range map[string]func(*config){
+		"another name":     func(c *config) { c.Name = "other.example.org" },
+		"another block":    func(c *config) { c.Block = netip.MustParsePrefix("127.0.0.0/25") },
+		"pages elsewhere":  func(c *config) { c.Pages = netip.MustParseAddr("127.0.0.5") },
+		"admin elsewhere":  func(c *config) { c.Admin = netip.MustParseAddr("127.0.0.5") },
+		"places elsewhere": func(c *config) { c.Places = netip.MustParseAddr("127.0.0.5") },
+	} {
+		c := cfg
+		change(&c)
+		if s, err := loadSettings(dir, c); err == nil || s.Name != "" {
+			t.Errorf("%s: taken", label)
+		}
+	}
+}
+
+// borted does not start without systemd's copy of the installer's
+// settings, or with one another user can read, one that does not decode,
+// or one that names another gateway than its flags.
+func TestBortedNeedsItsSettings(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("borted refuses root first")
+	}
+	at := func(dir string) string { return filepath.Join(dir, install.SettingsCredential) }
+	creds := func(write func(dir string) error) string {
+		dir := sealDir(t)
+		if err := os.Remove(at(dir)); err != nil {
+			t.Fatal(err)
+		}
+		if err := write(dir); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	settings := func(from, to string) func(dir string) error {
+		return func(dir string) error {
+			return os.WriteFile(at(dir), []byte(strings.Replace(testSettings, from, to, 1)), 0o400)
+		}
+	}
+	for label, dir := range map[string]string{
+		"no settings": creds(func(string) error { return nil }),
+		"settings others can read": creds(func(dir string) error {
+			return os.WriteFile(at(dir), []byte(testSettings), 0o404)
+		}),
+		"settings that do not decode": creds(settings(`"port":51820`, `"port":"51820"`)),
+		"another gateway's name":      creds(settings(`"name":"`+testName, `"name":"other.example.org`)),
+		"another block": creds(settings(`"block":"127.0.0.0/24","pages":"127.0.0.1","admin":"127.0.0.2","places":"127.0.0.3","allowed_ips":["127.0.0.0/24"`,
+			`"block":"127.0.1.0/24","pages":"127.0.1.1","admin":"127.0.1.2","places":"127.0.1.3","allowed_ips":["127.0.1.0/24"`)),
+		"a link to settings beside it": creds(func(dir string) error {
+			if err := os.WriteFile(filepath.Join(dir, "other"), []byte(testSettings), 0o400); err != nil {
+				return err
+			}
+			return os.Symlink("other", at(dir))
+		}),
+	} {
+		s := allSockets(t)
+		b := startBorted(t, storetest.Dir(t), s.files(), socketNames, s.rootPath, s.port, s.dnsPort, "CREDENTIALS_DIRECTORY="+dir)
+		select {
+		case err := <-b.done:
+			if err == nil || !strings.Contains(b.log(), "the settings systemd passed") {
 				t.Errorf("%s: %v\n%s", label, err, b.log())
 			}
 		case <-time.After(15 * time.Second):

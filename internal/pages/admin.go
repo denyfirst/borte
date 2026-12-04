@@ -48,6 +48,9 @@ type AdminConfig struct {
 	// Ceiling is systemd's copy of the ceiling. The Places page shows it
 	// and refuses a place outside it; borte-netd checks every grant again.
 	Ceiling *ceiling.Ceiling
+	// Enrol is what a new device's configuration needs, from the settings
+	// the installer wrote.
+	Enrol Enrolment
 	// Grants keeps borte-netd's grants as the store says. Each change to
 	// people, groups, places or devices syncs them once it is kept.
 	Grants *grants.Syncer
@@ -70,8 +73,8 @@ type adminPages struct {
 // listener serves them; the pages' listener never reads a session. They
 // do not start without the ceiling.
 func AdminRoutes(c AdminConfig) *http.ServeMux {
-	if c.Ceiling == nil || c.Grants == nil || c.Peers == nil {
-		panic("the admin pages need the ceiling, the grants' syncer and borte-netd's devices")
+	if c.Ceiling == nil || c.Grants == nil || c.Peers == nil || c.Enrol.Addrs == nil {
+		panic("the admin pages need the ceiling, the grants' syncer, borte-netd's devices and the settings")
 	}
 	a := &adminPages{c}
 	a.Origin = cmp.Or(a.Origin, "https://"+a.Name)
@@ -91,7 +94,11 @@ func AdminRoutes(c AdminConfig) *http.ServeMux {
 	mux.HandleFunc("POST /api/groups", a.change(a.addGroup))
 	mux.HandleFunc("POST /api/groups/change", a.change(a.changeGroup))
 	mux.HandleFunc("POST /api/groups/remove", a.change(a.removeGroup))
+	mux.HandleFunc("GET /devices", a.devicesPage)
+	mux.HandleFunc("POST /api/devices", a.change(a.addDevice))
 	mux.HandleFunc("POST /api/devices/assign", a.change(a.assignDevice))
+	mux.HandleFunc("POST /api/devices/revoke", a.change(a.revokeDevice))
+	mux.HandleFunc("POST /api/devices/end", a.change(a.endDevice))
 	mux.HandleFunc("GET /places", a.placesPage)
 	mux.HandleFunc("POST /api/places", a.change(a.addPlace))
 	mux.HandleFunc("POST /api/places/remove", a.change(a.removePlace))

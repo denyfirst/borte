@@ -366,8 +366,30 @@ func personSays(groups []string, until int64, budget int) string {
 // some device reaches without a fresh code (ADR 0007), and one after which
 // a device would need a grant borte-netd cannot take.
 func (a *adminPages) keep(in signedIn, action string, change func(tx *bolt.Tx, now time.Time) (string, error)) error {
+	return a.keepWith(in, action, change, nil)
+}
+
+// tellNetd asks borte-netd for a change to its devices once the store's
+// change passed keep's checks, inside the same transaction, and returns the
+// audit record's sentence if it says more than the change did. A failure
+// undoes the store's change. undo, if not nil, takes back what borte-netd
+// did when the transaction fails after all.
+type tellNetd func(ctx context.Context, tx *bolt.Tx) (say string, undo func(), err error)
+
+// keepDevice runs one change to borte-netd's devices as keep runs a change,
+// asking borte-netd within it, one at a time and never while a read of
+// borte-netd's devices is adopted.
+func (a *adminPages) keepDevice(in signedIn, action string, change func(tx *bolt.Tx, now time.Time) (string, error), tell tellNetd) error {
+	return a.Grants.Devices(func() error { return a.keepWith(in, action, change, tell) })
+}
+
+// netdWithin bounds what one change asks borte-netd.
+const netdWithin = 10 * time.Second
+
+func (a *adminPages) keepWith(in signedIn, action string, change func(tx *bolt.Tx, now time.Time) (string, error), tell tellNetd) error {
 	now := a.Now()
 	var refused error
+	var undo func()
 	err := a.Store.Update(func(tx *bolt.Tx) error {
 		before, err := people.Scopes(tx, now)
 		if err != nil {
@@ -380,6 +402,18 @@ func (a *adminPages) keep(in signedIn, action string, change func(tx *bolt.Tx, n
 			if err := a.reachable(tx, in, before, now); err != nil {
 				return err
 			}
+			if tell != nil {
+				ctx, cancel := context.WithTimeout(context.Background(), netdWithin)
+				defer cancel()
+				said, u, err := tell(ctx, tx)
+				undo = u
+				if err != nil {
+					return err
+				}
+				if said != "" {
+					rec.Say = said
+				}
+			}
 		case storeRefused(err):
 			refused, rec.Outcome = err, audit.Refused
 		default:
@@ -388,6 +422,9 @@ func (a *adminPages) keep(in signedIn, action string, change func(tx *bolt.Tx, n
 		_, err = audit.Append(tx, rec)
 		return err
 	})
+	if err != nil && undo != nil {
+		undo()
+	}
 	if err == nil {
 		a.sync()
 		err = refused
@@ -442,16 +479,19 @@ func freshSay(s session.Session, whose []string, now time.Time) string {
 	case len(whose) <= 3:
 		what = "what " + list(whose, 200) + " reach"
 	}
-	last := "You signed in with a recovery code, which does not count."
-	if !s.Fresh.IsZero() {
-		switch ago := int(now.Sub(s.Fresh) / time.Minute); {
-		case ago >= 60:
-			last = "Your last one was over an hour ago, and Borte asks again after ten minutes."
-		default:
-			last = "Your last one was " + strconv.Itoa(ago) + " minutes ago, and Borte asks again after ten."
-		}
+	return "This change widens " + what + ", so it needs a code from your authenticator app. " + lastCode(s, now)
+}
+
+// lastCode says when the session's last code was typed, and why it no
+// longer counts.
+func lastCode(s session.Session, now time.Time) string {
+	if s.Fresh.IsZero() {
+		return "You signed in with a recovery code, which does not count."
 	}
-	return "This change widens " + what + ", so it needs a code from your authenticator app. " + last
+	if ago := int(now.Sub(s.Fresh) / time.Minute); ago < 60 {
+		return "Your last one was " + strconv.Itoa(ago) + " minutes ago, and Borte asks again after ten."
+	}
+	return "Your last one was over an hour ago, and Borte asks again after ten minutes."
 }
 
 // refusedReach answers a change keep would not keep for what it does to

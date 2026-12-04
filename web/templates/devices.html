@@ -1,0 +1,171 @@
+{{define "devices"}}<!doctype html>
+<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}>
+<head>{{template "head" .}}</head>
+<body>
+  <div class="shell">
+{{template "rail" .}}
+    <main class="page" data-fresh-until="{{.FreshUntil}}">
+      <div class="page-inner">
+        <div class="page-head">
+          <div>
+            <h1>Devices</h1>
+            <p class="lede">{{if .Full}}Borte keeps at most 4,096 devices and holds that many now. Revoke or remove one to add another.{{else}}Each device holds its own key. Borte keeps only the public half, so a lost device is one click away from reaching nothing.{{end}}</p>
+          </div>
+          <div class="actions">
+            <button class="btn" type="button" data-open-add{{if .Full}} disabled{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg>Add device</button>
+          </div>
+        </div>
+        <nav class="tabs" aria-label="Show">
+          <a href="/devices"{{if eq .Show ""}} aria-current="true"{{end}}>All <span class="count">{{.All}}</span></a>
+          <a href="/devices?show=on"{{if eq .Show "on"}} aria-current="true"{{end}}>Connected now <span class="count">{{.On}}</span></a>
+          <a href="/devices?show=unassigned"{{if eq .Show "unassigned"}} aria-current="true"{{end}}>Not assigned <span class="count">{{.Unassigned}}</span></a>
+          <a href="/devices?show=admin"{{if eq .Show "admin"}} aria-current="true"{{end}}>Admin devices <span class="count">{{.Admin}}</span></a>
+        </nav>
+{{- if .Devices}}
+        <div class="card list devices">
+          <div class="list-head"><span>Device</span><span>Person</span><span>Until</span><span></span></div>
+{{- range .Devices}}
+          <div class="list-row" data-row="{{.ID}}">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span><div class="cell-text"><span class="cell-title">{{.Title}}</span><span class="device-say" data-say><span class="state {{.Lit}}">{{.State}}</span>{{.After}}{{if .Admin}} <strong>Admin device</strong>: it reaches this page{{if .Here}}, and you are on it now{{end}}.{{end}}{{if .Reach}} Reaches <strong>{{.Reach}}</strong>.{{else}} {{.Nothing}}{{end}}</span></div></div>
+{{- if .Assigned}}
+            <div class="cell-main"><span class="face small" data-tint="{{.Tint}}">{{.Initials}}</span><span class="cell-sub">{{.Person}}</span></div>
+{{- else}}
+            <div class="cell-main"><span class="face small unknown">?</span><a class="cell-sub" href="/people#assign">Assign a person</a></div>
+{{- end}}
+            <div data-until-cell><span class="label">Until</span><button class="until-edit" type="button" data-end="{{.ID}}" data-name="{{.Title}}" data-own="{{if .Own}}{{.Own}}{{end}}" data-theirs="{{if .Theirs}}{{.Theirs}}{{end}}" data-person-name="{{.Person}}" data-admin="{{if .Admin}}1{{end}}" data-reaches="{{if .Reach}}1{{end}}" aria-label="When {{.Title}} stops, change">{{if .Until.IsZero}}<span class="until no-end">No end</span>{{else if .Ended}}<span class="until ended"><time datetime="{{iso .Until}}" data-local="ended" title="Ended {{when .Until}}">Ended</time></span>{{else}}<span class="until"><time datetime="{{iso .Until}}" data-local="short">{{when .Until}}</time></span>{{end}}</button></div>
+            <div>{{if .Here}}<span class="faint">This device</span>{{else}}<button class="btn secondary small" type="button" data-revoke="{{.ID}}" data-name="{{.Title}}" data-admin="{{if .Admin}}1{{end}}">{{if .Assigned}}Lost device{{else}}Remove{{end}}</button>{{end}}</div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+{{- end}}
+        </div>
+{{- else if eq .All 0}}
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>No devices yet. Add one here for a person, or root enrols one in the terminal.</span></p>
+{{- else}}
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>None of the {{.All}} devices is here. <a href="/devices">Show them all.</a></span></p>
+{{- end}}
+      </div>
+    </main>
+  </div>
+  <template data-revoked>
+    <div class="revoking">
+      <ol class="steps" aria-label="What revoking did">
+        <li class="done"><span class="tick"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg></span>Removed from the tunnel</li>
+        <li class="done"><span class="tick"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg></span>Open connections cut</li>
+        <li class="done"><span class="tick"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg></span>Left every place</li>
+        <li class="done"><span class="tick"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg></span>Address held for a day</li>
+      </ol>
+    </div>
+  </template>
+  <div class="scrim" data-dialog="add-device" hidden>
+    <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="add-title">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow" data-eyebrow>New device</p>
+          <h2 id="add-title" data-title>Add a device</h2>
+        </div>
+        <button class="icon-btn" type="button" data-cancel aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-close"/></svg></button>
+      </div>
+      <form class="dialog-body stack-form" data-step="choose" novalidate>
+        <nav class="modes" aria-label="How the device is added">
+          <button type="button" data-mode="person" aria-current="true"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-qr"/></svg>In person</button>
+          <button type="button" data-mode="key"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg>By public key</button>
+        </nav>
+        <div class="field">
+          <label for="add-person">Person</label>
+          <span class="select"><select class="input" id="add-person" name="person" required{{if not .Owners}} disabled{{end}} aria-describedby="add-person-say"><option value="" disabled selected>Choose a person</option>{{range .Owners}}<option value="{{.ID}}" data-name="{{.Name}}" data-devices="{{.Devices}}"{{if .Reaches}} data-reaches{{end}}>{{.Name}}</option>{{end}}</select></span>
+          <p class="check bad" id="add-person-say" data-say-for="person" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        </div>
+        <div class="field">
+          <label for="add-name">Device name</label>
+          <input class="input" id="add-name" name="name" maxlength="64" placeholder="Whose device is it?" autocomplete="off" aria-describedby="add-name-say">
+          <p class="check bad" id="add-name-say" data-say-for="name" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        </div>
+        <div class="field" data-by-key hidden>
+          <label for="add-key">The device's public key</label>
+          <input class="input mono" id="add-key" name="key" maxlength="64" autocomplete="off" spellcheck="false" placeholder="44 characters, ending in =" aria-describedby="add-key-hint add-key-say">
+          <p class="hint" id="add-key-hint">In the WireGuard app on that device: +, then Create from scratch. It shows the public key under the name. Never send the private one.</p>
+          <p class="check bad" id="add-key-say" data-say-for="key" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        </div>
+{{- if not .Owners}}
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>No one to give a device to yet. <a href="/people">Add a person first.</a></span></p>
+{{- end}}
+        <p class="check bad" data-say-for="" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        <div class="dialog-foot">
+          <p class="fresh" data-fresh hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg><span>Asks for a fresh code: the device gains its person's reach.</span></p>
+          <button class="btn secondary" type="button" data-cancel>Cancel</button>
+          <button class="btn" type="submit"{{if not .Owners}} disabled{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-qr"/></svg><span data-submit>Show the QR code</span></button>
+        </div>
+      </form>
+      <div class="dialog-body" data-step="qr" hidden>
+        <div class="enrol">
+          <div>
+            <div class="qr" data-qr-box><svg class="qr-code" viewBox="0 0 29 29" role="img" aria-label="The device's QR code" shape-rendering="crispEdges"><rect width="29" height="29" fill="#ffffff"/><path fill="#0f1218" d=""/></svg></div>
+            <p class="note" data-qr-gone hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><span>The code is gone. If the device did not scan it, remove the device and add it again.</span></p>
+            <div class="qr-time" data-qr-time>
+              <svg class="ring" viewBox="0 0 40 40" aria-hidden="true"><circle class="track" cx="20" cy="20" r="18"/><circle class="left" cx="20" cy="20" r="18"/></svg>
+              <div><span class="qr-left" data-left>2:00</span><p class="faint">until the code is gone</p></div>
+            </div>
+          </div>
+          <div>
+            <p class="enrol-name"><span class="name-label">Device name</span><span><strong data-device-name></strong> <span class="faint" data-device-addr></span></span></p>
+            <ol class="howto">
+              <li><span>Open the <strong>WireGuard</strong> app on the device.</span></li>
+              <li><span>Tap <strong>+</strong>, then <strong>Scan from QR code</strong>.</span></li>
+              <li><span>Name the tunnel, allow the VPN, and switch it on.</span></li>
+            </ol>
+            <div class="once"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg><p><strong>Shown once.</strong> The code holds the device's private key. Borte never keeps it, so it cannot be shown again; if the scan fails, cancel and add the device anew.</p></div>
+            <p class="check bad" data-qr-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+            <div class="dialog-foot">
+              <button class="btn secondary" type="button" data-undo>Cancel and remove</button>
+              <button class="btn" type="button" data-done><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg><span data-done-word>Scanned</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="dialog-body" data-step="remote" hidden>
+        <p class="dialog-text">On that device, in the WireGuard app, edit the tunnel whose public key you sent, and set:</p>
+        <pre class="remote" data-remote></pre>
+        <div class="once"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg><p><strong>No secret here.</strong> The private key never left the device, so this may go by any channel.</p></div>
+        <div class="dialog-foot">
+          <button class="btn secondary" type="button" data-copy>Copy</button>
+          <button class="btn" type="button" data-done><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>Done</button>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="scrim" data-dialog="device-end" hidden>
+    <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="end-title">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">Devices</p>
+          <h2 id="end-title">When <span data-name></span> stops</h2>
+        </div>
+        <button class="icon-btn" type="button" data-cancel aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-close"/></svg></button>
+      </div>
+      <form class="dialog-body stack-form" novalidate>
+        <fieldset>
+          <legend>The device's own end</legend>
+          <div class="when">
+            <div class="choice">
+              <label><input type="radio" name="ends" value="never" checked><b>No end of its own</b><span data-never-say>Until you revoke it</span></label>
+              <label><input type="radio" name="ends" value="date"><b>On a date</b>It is revoked by itself</label>
+            </div>
+            <input class="input" type="datetime-local" name="until" aria-label="The device ends on" aria-describedby="end-until-say" hidden>
+          </div>
+          <p class="hint when-hint">Then it reaches nothing and leaves the tunnel, even if these pages are down. To use it again, add it anew.</p>
+          <p class="check bad" id="end-until-say" data-say-for="until" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        </fieldset>
+        <p class="say" aria-live="polite"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><span data-reach></span></p>
+        <p class="check bad" data-say-for="" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        <div class="dialog-foot">
+          <p class="fresh" data-fresh hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg><span></span></p>
+          <button class="btn secondary" type="button" data-cancel>Cancel</button>
+          <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>Save</button>
+        </div>
+      </form>
+    </section>
+  </div>
+{{template "fresh"}}
+</body>
+</html>
+{{end}}

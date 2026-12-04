@@ -395,9 +395,82 @@ pull request or more:
        someone else by a second request (the first VM run), and an audit
        sentence ending with a name such as "Nərmin Ə." got a second full
        stop.
-   - *Next:* devices (step 6c): the QR code shown once, enrolling by public
-     key, a lost device, a device's own end, and removing a device no one
-     should hold.
+   - *Done 4 December 2026:* devices (step 6c).
+     - The Devices page lists every device with its state in a sentence
+       (connected now and from where, or when last seen), what it reaches,
+       its person and its end, in four tabs: all, connected now, not
+       assigned, admin devices. The device the session is on says so. At
+       4,096 devices the page says Borte holds as many as it may, and adding
+       is off.
+     - Adding a device in person: `borted` makes its key pair in memory and
+       `borte-netd` its preshared key; both reach the page once, inside the
+       QR code, which the page takes away after two minutes. Neither is
+       stored, logged or shown again. A configuration too long for a code is
+       refused before anything is enrolled.
+     - Adding by public key: the page shows what the owner types, which
+       holds no secret, and the device gets no preshared key.
+     - A new device takes the block's lowest free address and skips one
+       `borte-netd` holds in quarantine, trying at most 64. The store, the
+       fresh-code check, `borte-netd` and the audit record are one
+       transaction; a device `borte-netd` enrolled but Borte could not keep
+       is removed again.
+     - "Lost device" revokes in one click, and the row ticks off
+       `borte-netd`'s four steps. A device no one should hold is removed the
+       same way, from its row or from the Assign dialog. An admin cannot
+       revoke the device they are signed in from.
+     - A device can have an end of its own; it stops at the earlier of that
+       and its person's end, and the kernel ends it even while `borted` is
+       down.
+     - A fresh code is asked for a device for someone who reaches places,
+       for a later end, and for any change to an admin device.
+     - `borted` takes the installer's settings as a systemd credential,
+       read as the ceiling is.
+     - In a browser, at 375, 800 and 1360 pixels, in light and dark: the
+       list and its tabs, both ways of adding, a wrong key, the code taken
+       away at the end of its two minutes, "Cancel and remove", "Lost
+       device" and its four steps, a device's end before and after its
+       person's, and the confirm dialog after a recovery sign-in.
+     - On the test VM, reinstalled from this code:
+       - a device added in person: its code, decoded by `zbarimg`, held one
+         private key and one preshared key, and brought a tunnel up that
+         reached the jump host its person's group opens and nothing else;
+       - a device added by its public key: what its owner typed brought a
+         tunnel up with no preshared key, reaching nothing;
+       - adding refused a known key, a key that is not one, a zero key, the
+         person's own device name in capitals, someone not there, a field it
+         does not take, a 65-letter name, no CSRF token, another origin and
+         no session;
+       - "Lost device" took the device out of the tunnel at once; the next
+         device took the address after the one held for a day;
+       - a device's own end 75 seconds out reached the kernel as a timeout,
+         and three seconds after it the device reached nothing and left
+         the list;
+       - signed in by a recovery code, a device for Rauf and the end of the
+         admin's own device each asked for a fresh code, and revoking the
+         device the session is on was refused;
+       - a device root enrolled after the pages' changes was adopted at the
+         next read, and removed from the page as no one's;
+       - all stayed across a restart of `borted`; the audit log recorded each
+         change and refusal; no device key, preshared key, recovery code,
+         sign-in code, cookie or CSRF token reached the journal or the
+         store;
+       - `systemd-analyze security` still rates `borted` 0.2, SAFE, and the
+         tests of the changed packages passed as `nobody`, in shuffled
+         order.
+     - Of 118 deliberate breaks of the new code, tests caught all 118. The
+       first run missed five and could not build twelve:
+       - tests were added for three: a device kept at the address
+         `borte-netd` refused, the Devices page calling Borte full when it is
+         not, and a credential that is not a regular file opened before it
+         is refused;
+       - two were halves of a check `wgconf` already makes, so one half was
+         removed;
+       - the twelve were rewritten so they build.
+     - Found on the way and fixed: the installer wrote its settings only
+       once the services ran, so `borted`, which now takes them at start,
+       could not start (the first VM install). They now go in just before
+       the services start, and go again if one does not.
+   - *Next:* "Who can reach what" and "Everyone out" (step 6d).
 7. **The audit page,** with the chain checked.
 8. **`borte-certd`:** Let's Encrypt by DNS-01 with the narrowest token, the
    CNAME route, and renewal by ACME Renewal Information. This needs a test

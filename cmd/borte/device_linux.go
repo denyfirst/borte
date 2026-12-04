@@ -105,7 +105,11 @@ func runAdd(c command, stdout io.Writer) error {
 		if reply.Status != netwire.OK {
 			return refused(reply.Status)
 		}
-		fmt.Fprintf(stdout, "Device %s is enrolled. On that device, in the WireGuard app, edit the tunnel whose public key you sent and set:\n\n%s\n", addr, devices.Remote(s, addr, reply.ServerKey))
+		text, err := devices.Remote(s, addr, reply.ServerKey)
+		if err != nil {
+			return fmt.Errorf("device %s is enrolled, but what its owner types could not be written: %w. Remove it: borte device revoke %s", addr, err, addr)
+		}
+		fmt.Fprintf(stdout, "Device %s is enrolled. On that device, in the WireGuard app, edit the tunnel whose public key you sent and set:\n\n%s\n", addr, text)
 		fmt.Fprintf(stdout, "It reaches nothing behind the gate until it is given access.\nTo remove it: borte device revoke %s\n", addr)
 		return nil
 	}

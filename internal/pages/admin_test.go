@@ -42,23 +42,42 @@ var (
 // labCeiling is the ceiling the lab's pages run under.
 const labCeiling = "borte-ceiling v1\nallow 10.20.0.0/16 tcp 22,80,443,445,631\nallow 10.20.0.0/16 udp 53\n"
 
+// The lab's settings: its gateway, resolver and tunnel block, as the
+// installer would write them for 10.77.0.0/24.
+var (
+	labEnrol = Enrolment{Endpoint: "gate.example.org:51820", DNS: netip.MustParseAddr("10.77.0.1"),
+		AllowedIPs: []netip.Prefix{netip.MustParsePrefix("10.77.0.1/32"), netip.MustParsePrefix("10.20.0.0/16")},
+		Addrs: func(yield func(netip.Addr) bool) {
+			for n := 4; n < 255; n++ {
+				if !yield(netip.AddrFrom4([4]byte{10, 77, 0, byte(n)})) {
+					return
+				}
+			}
+		}}
+	labServerKey = [32]byte{0x5e, 0x77}
+	labPSK       = [32]byte{0x9a, 0x51, 0xc0}
+)
+
 // lab is the admin pages over a real store, with a clock and an
 // admin-device set the test moves.
 type lab struct {
-	t        *testing.T
-	db       *store.Store
-	keys     *seal.Keys
-	sessions *session.Store
-	h        http.Handler
-	now      time.Time
-	inSet    map[netip.Addr][32]byte
-	seeds    map[string]factor.Seed
-	ids      map[string]string
-	codes    map[string]factor.Codes
-	ceiling  *ceiling.Ceiling
-	netd     *fakeNetd
-	peers    []netwire.PeerInfo // borte-netd's devices, as last read
-	syncer   *grants.Syncer
+	t         *testing.T
+	db        *store.Store
+	keys      *seal.Keys
+	sessions  *session.Store
+	h         http.Handler
+	now       time.Time
+	inSet     map[netip.Addr][32]byte
+	seeds     map[string]factor.Seed
+	ids       map[string]string
+	codes     map[string]factor.Codes
+	ceiling   *ceiling.Ceiling
+	enrolment Enrolment
+	netd      *fakeNetd
+	peers     []netwire.PeerInfo // borte-netd's devices, as last read
+	syncer    *grants.Syncer
+	logs      *bytes.Buffer // what the pages logged
+	log       *slog.Logger
 }
 
 // fakeNetd answers every request with one status and records each, as
@@ -68,6 +87,9 @@ type fakeNetd struct {
 	asked  []netwire.Request
 	status netwire.Status
 	down   bool
+	held   map[netip.Addr]bool             // addresses AddPeer refuses, as quarantined
+	noKey  bool                            // AddPeer answers OK without the server's key
+	verbs  map[netwire.Verb]netwire.Status // a status for one verb, over status
 }
 
 func (n *fakeNetd) Ask(_ context.Context, req netwire.Request) (netwire.Reply, error) {
@@ -77,7 +99,23 @@ func (n *fakeNetd) Ask(_ context.Context, req netwire.Request) (netwire.Reply, e
 		return netwire.Reply{}, errors.New("borte-netd did not answer")
 	}
 	n.asked = append(n.asked, req)
-	return netwire.Reply{Status: n.status}, nil
+	if req.Verb == netwire.AddPeer && n.held[req.Addr] {
+		return netwire.Reply{Status: netwire.Invalid}, nil
+	}
+	status := n.status
+	if s, ok := n.verbs[req.Verb]; ok {
+		status = s
+	}
+	reply := netwire.Reply{Status: status}
+	if req.Verb == netwire.AddPeer && status == netwire.OK {
+		if !n.noKey {
+			reply.ServerKey = labServerKey
+		}
+		if req.WithPSK {
+			reply.PSK = labPSK
+		}
+	}
+	return reply, nil
 }
 
 // took returns the requests asked since the last call, and forgets them.
@@ -102,6 +140,9 @@ func newLab(t *testing.T) *lab {
 	}
 	l := &lab{t: t, db: db, keys: keys, sessions: &session.Store{}, now: t0, inSet: map[netip.Addr][32]byte{},
 		seeds: map[string]factor.Seed{}, ids: map[string]string{}, codes: map[string]factor.Codes{}, netd: &fakeNetd{}}
+	l.enrolment = labEnrol
+	l.logs = &bytes.Buffer{}
+	l.log = slog.New(slog.NewTextHandler(l.logs, nil))
 	l.ceiling, err = ceiling.Parse([]byte(labCeiling))
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +161,7 @@ func (l *lab) serve() {
 	l.h = Guard(name, AdminRoutes(AdminConfig{Name: name, Store: l.db, Keys: l.keys, Sessions: l.sessions,
 		InSet:   func(a netip.Addr, k [32]byte) bool { got, ok := l.inSet[a]; return ok && got == k },
 		Ceiling: l.ceiling, Grants: l.syncer, Peers: func() []netwire.PeerInfo { return l.peers },
-		Now: now, Log: slog.New(slog.DiscardHandler)}))
+		Enrol: l.enrolment, Now: now, Log: l.log}))
 }
 
 func (l *lab) add(who string, at netip.Addr, n byte) {

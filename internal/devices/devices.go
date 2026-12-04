@@ -9,12 +9,8 @@ package devices
 import (
 	"encoding/base64"
 	"errors"
-	"fmt"
-	"net"
 	"net/netip"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/netd"
@@ -28,30 +24,9 @@ var ErrKey = errors.New("not a WireGuard public key (44 characters of base64)")
 // ErrFull is returned when every address in the block is taken or held.
 var ErrFull = errors.New("devices: no address is free in the tunnel block")
 
-// Addr reports whether a may be a device's address in block: inside it,
-// not its first address, not one of the gateway's three and, for IPv4, not
-// its last. borte-netd's engine holds the same rule.
-func Addr(block netip.Prefix, a netip.Addr) bool {
-	if !block.Contains(a) || a == block.Addr() {
-		return false
-	}
-	pages, admin, places := install.Gateway(block)
-	if a == pages || a == admin || a == places {
-		return false
-	}
-	return !a.Is4() || a != last4(block)
-}
-
-func last4(block netip.Prefix) netip.Addr {
-	b := block.Addr().As4()
-	host := 32 - block.Bits()
-	for i := 3; i >= 0 && host > 0; i-- {
-		n := min(host, 8)
-		b[i] |= byte(1<<n - 1)
-		host -= n
-	}
-	return netip.AddrFrom4(b)
-}
+// Addr reports whether a may be a device's address in block, by
+// install.DeviceAddr's rule.
+func Addr(block netip.Prefix, a netip.Addr) bool { return install.DeviceAddr(block, a) }
 
 // Free returns the lowest address a new device may take: a device address
 // no device holds and no revocation still holds in quarantine at now.
@@ -65,8 +40,8 @@ func Free(block netip.Prefix, s netd.Snapshot, now int64) (netip.Addr, error) {
 			taken[q.Addr] = true
 		}
 	}
-	for a := block.Addr(); block.Contains(a); a = a.Next() {
-		if Addr(block, a) && !taken[a] {
+	for a := range install.DeviceAddrs(block) {
+		if !taken[a] {
 			return a, nil
 		}
 	}
@@ -102,9 +77,7 @@ func List(s netd.Snapshot) []Row {
 
 // Endpoint is the gateway's name or address and its port, as a device's
 // configuration takes it: an IPv6 address in brackets.
-func Endpoint(s install.Settings) string {
-	return net.JoinHostPort(s.Endpoint, strconv.Itoa(s.Port))
-}
+func Endpoint(s install.Settings) string { return s.Peer() }
 
 // Config is the configuration a device scans: its own key pair's private
 // half, its address, borted's resolver on the pages address, the gateway's
@@ -119,18 +92,8 @@ func Config(s install.Settings, a netip.Addr, private, server, psk [32]byte) (st
 // Remote is what the owner of a device enrolled by its public key types
 // into the WireGuard app. It carries no secret: the private key never left
 // the device, and no preshared key is made for it.
-func Remote(s install.Settings, a netip.Addr, server [32]byte) string {
-	nets := make([]string, len(s.AllowedIPs))
-	for i, p := range s.AllowedIPs {
-		nets[i] = p.String()
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "  Address       %s\n", netip.PrefixFrom(a, a.BitLen()))
-	fmt.Fprintf(&b, "  DNS servers   %s\n", s.Pages)
-	fmt.Fprintf(&b, "  Peer key      %s\n", base64.StdEncoding.EncodeToString(server[:]))
-	fmt.Fprintf(&b, "  Endpoint      %s\n", Endpoint(s))
-	fmt.Fprintf(&b, "  Allowed IPs   %s\n", strings.Join(nets, ", "))
-	return b.String()
+func Remote(s install.Settings, a netip.Addr, server [32]byte) (string, error) {
+	return wgconf.Device{Address: a, DNS: s.Pages, ServerKey: server, Endpoint: Endpoint(s), AllowedIPs: s.AllowedIPs}.Remote()
 }
 
 // ParseKey reads a public key as the WireGuard app shows it: canonical

@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/people"
+	"github.com/denyfirst/borte/internal/session"
 )
 
 // onWithin is how recent a device's latest handshake is while it is
@@ -42,16 +44,21 @@ func on(p netwire.PeerInfo, now time.Time) bool {
 
 // ago says how long ago t was, in the largest whole unit.
 func ago(t, now time.Time) string {
-	d := now.Sub(t)
+	if now.Sub(t) < time.Minute {
+		return "just now"
+	}
+	return span(now.Sub(t)) + " ago"
+}
+
+// span says a time of at least a minute in its largest whole unit.
+func span(d time.Duration) string {
 	unit := func(n int, one string) string {
 		if n == 1 {
-			return "1 " + one + " ago"
+			return "1 " + one
 		}
-		return strconv.Itoa(n) + " " + one + "s ago"
+		return strconv.Itoa(n) + " " + one + "s"
 	}
 	switch {
-	case d < time.Minute:
-		return "just now"
 	case d < time.Hour:
 		return unit(int(d/time.Minute), "minute")
 	case d < 24*time.Hour:
@@ -148,4 +155,174 @@ func (a *adminPages) refusedDevice(w http.ResponseWriter, err error) {
 		a.Log.Error("assigning a device", "why", err.Error())
 		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
 	}
+}
+
+// Sentences of the devices' page and API.
+const (
+	sayOwnDevice   = "You are signed in from this device, so it cannot revoke itself here. Use another admin device, or root's terminal."
+	sayDeviceUntil = "A device's end must be after now, and within five years."
+)
+
+// errOwnDevice is a revocation of the device the session is on.
+var errOwnDevice = errors.New("the device the session is on")
+
+// adminDevice reports whether d is an admin's device: by the admins Borte
+// keeps, or by borte-netd's admin-device set as last read.
+func (a *adminPages) adminDevice(tx *bolt.Tx, d people.Device) (bool, error) {
+	all, err := admins.List(tx)
+	if err != nil {
+		return false, err
+	}
+	for _, ad := range all {
+		if ad.Device == d.Addr && ad.DeviceKey == d.Key {
+			return true, nil
+		}
+	}
+	for _, p := range a.Peers() {
+		if p.Key == d.Key && p.Admin {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// label is a device as a sentence names it: its name, or its address while
+// no one holds it.
+func label(d people.Device) string {
+	if d.Assigned() {
+		return d.Name
+	}
+	return d.Addr.String()
+}
+
+// called names a device for the audit log: its name, address and whose it
+// is, or its address alone while no one holds it.
+func called(tx *bolt.Tx, d people.Device) string {
+	if p, err := people.ByID(tx, d.Person); err == nil && d.Assigned() {
+		return d.Name + " (" + d.Addr.String() + ", " + p.Name + "'s)"
+	}
+	return d.Addr.String() + " (no one's)"
+}
+
+// adminFresh holds back a change to an admin device without a fresh code
+// (ADR 0007): what names the change.
+func adminFresh(in signedIn, what string, now time.Time) error {
+	if in.IsFresh(now) {
+		return nil
+	}
+	return &notFresh{say: what + " needs a code from your authenticator app. " + lastCode(in.Session, now)}
+}
+
+// revokeDevice revokes a device in borte-netd's four steps: out of the
+// tunnel, its open connections cut, out of every place, and its address
+// held for a day. A lost device is one click. An admin device asks for a
+// fresh code first, and the device the session is on cannot revoke itself.
+func (a *adminPages) revokeDevice(w http.ResponseWriter, r *http.Request, in signedIn) {
+	body, ok := object(r, "id")
+	if !ok {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	var d people.Device
+	change := func(tx *bolt.Tx, now time.Time) (string, error) {
+		var err error
+		if d, err = people.Forget(tx, body["id"]); err != nil {
+			return "", err
+		}
+		if d.Addr == in.Device && d.Key == in.Key {
+			return "", errOwnDevice
+		}
+		admin, err := a.adminDevice(tx, d)
+		if err != nil {
+			return "", err
+		}
+		if admin {
+			if err := adminFresh(in, "Revoking "+label(d)+", an admin device,", now); err != nil {
+				return "", err
+			}
+		}
+		if d.Assigned() {
+			return stop(in.admin.Name + " revoked the device " + called(tx, d)), nil
+		}
+		return in.admin.Name + " removed the device " + d.Addr.String() + ", which no one held.", nil
+	}
+	tell := func(ctx context.Context, _ *bolt.Tx) (string, func(), error) {
+		reply, err := a.Grants.Netd.Ask(ctx, netwire.Request{Verb: netwire.RemovePeer, Key: d.Key})
+		switch {
+		case err != nil:
+			return "", nil, errNetd
+		// Not found: root revoked it, or its end came, meanwhile.
+		case reply.Status != netwire.OK && reply.Status != netwire.NotFound:
+			return "", nil, errNetdRefused
+		}
+		return "", nil, nil
+	}
+	if err := a.keepDevice(in, "device-revoke", change, tell); err != nil {
+		a.refusedChange(w, err, "revoking a device")
+		return
+	}
+	// Its sessions end now, not at the next read of borte-netd's devices.
+	a.Sessions.Keep(func(s session.Session) bool { return s.Device != d.Addr || s.Key != d.Key })
+	answer(w, http.StatusOK, reply{})
+}
+
+// endDevice gives a device its own end, or takes it away. borte-netd
+// revokes the device then, whatever its person's end, even while borted is
+// down. A later end widens what the device reaches, so keep asks for a
+// fresh code then; an admin device always asks.
+func (a *adminPages) endDevice(w http.ResponseWriter, r *http.Request, in signedIn) {
+	body, ok := object(r, "id", "until")
+	if !ok || !validTyped(body["until"]) {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	var until int64
+	if u := body["until"]; u != "" {
+		n, err := strconv.ParseInt(u, 10, 64)
+		if err != nil || n <= 0 || strconv.FormatInt(n, 10) != u {
+			answer(w, http.StatusBadRequest, reply{Say: sayDeviceUntil, Field: "until"})
+			return
+		}
+		until = n
+	}
+	var d people.Device
+	change := func(tx *bolt.Tx, now time.Time) (string, error) {
+		_, after, err := people.SetUntil(tx, body["id"], until, now)
+		if err != nil {
+			return "", err
+		}
+		d = after
+		admin, err := a.adminDevice(tx, d)
+		if err != nil {
+			return "", err
+		}
+		if admin {
+			if err := adminFresh(in, "Changing when "+label(d)+", an admin device, ends", now); err != nil {
+				return "", err
+			}
+		}
+		if until == 0 {
+			return in.admin.Name + " took away the end of the device " + called(tx, d) + ".", nil
+		}
+		return in.admin.Name + " set the device " + called(tx, d) + " to end at " + clock(time.Unix(until, 0)) + ".", nil
+	}
+	tell := func(ctx context.Context, _ *bolt.Tx) (string, func(), error) {
+		reply, err := a.Grants.Netd.Ask(ctx, netwire.Request{Verb: netwire.SetExpiry, Key: d.Key, Until: until})
+		switch {
+		case err != nil:
+			return "", nil, errNetd
+		case reply.Status == netwire.NotFound:
+			return "", nil, people.ErrNoDevice
+		case reply.Status == netwire.Invalid:
+			return "", nil, people.ErrUntil
+		case reply.Status != netwire.OK:
+			return "", nil, errNetdRefused
+		}
+		return "", nil, nil
+	}
+	if err := a.keepDevice(in, "device-end", change, tell); err != nil {
+		a.refusedChange(w, err, "changing a device's end")
+		return
+	}
+	answer(w, http.StatusOK, reply{Next: "/devices"})
 }

@@ -468,6 +468,10 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .device-say { font-size: 0.86rem; color: var(--ink-soft); }
 .device-say strong { font-weight: 600; color: var(--ink); }
 .kind { display: grid; place-items: center; flex: none; width: 36px; height: 36px; color: var(--ink-soft); background: var(--paper-sunk); border-radius: 10px; }
+.until-edit { display: inline-flex; padding: 0; font: inherit; color: inherit; background: none; border: 0; border-radius: 999px; cursor: pointer; }
+.until-edit:hover .until { border-color: var(--tool); }
+.until-edit:hover .until.no-end { color: var(--ink); }
+.row-say { grid-column: 1 / -1; margin: 0; }
 
 .groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4); }
 .group { position: relative; padding: var(--s4) var(--s5); transition: border-color 0.15s ease, background 0.15s ease; }
@@ -570,8 +574,8 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s4) var(--s4) var(--s4) var(--s5); border-bottom: 1px solid var(--rule); }
 .dialog-body { padding: var(--s5); }
 .modes { display: inline-flex; margin-bottom: var(--s5); padding: 3px; background: var(--paper-sunk); border-radius: 10px; }
-.modes a { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 var(--s3); font-size: 0.86rem; font-weight: 600; color: var(--ink-soft); text-decoration: none; border-radius: 8px; }
-.modes a[aria-current="true"] { color: var(--ink); background: var(--card); box-shadow: var(--shadow); }
+.modes a, .modes button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 var(--s3); font: inherit; font-size: 0.86rem; font-weight: 600; color: var(--ink-soft); text-decoration: none; background: none; border: 0; border-radius: 8px; cursor: pointer; }
+.modes a[aria-current="true"], .modes button[aria-current="true"] { color: var(--ink); background: var(--card); box-shadow: var(--shadow); }
 .enrol { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: var(--s6); align-items: start; }
 .qr { position: relative; padding: var(--s3); background: #ffffff; border: 1px solid var(--rule); border-radius: var(--radius-lg); }
 .qr-code { display: block; width: 100%; height: auto; image-rendering: pixelated; }
@@ -590,6 +594,10 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 }
 .once { display: flex; gap: var(--s3); padding: var(--s3) var(--s4); font-size: 0.86rem; color: var(--ink-soft); background: var(--paper-sunk); border-radius: var(--radius); }
 .once .icon { color: var(--tool); }
+.enrol-name { display: grid; gap: 4px; margin: 0; }
+.enrol-name .name-label { font-size: 0.84rem; font-weight: 620; color: var(--ink-soft); }
+.enrol-name strong { font-size: 1.05rem; font-weight: 650; }
+.remote { margin: 0 0 var(--s4); padding: var(--s3) var(--s4); font-family: var(--mono); font-size: 0.82rem; line-height: 1.7; color: var(--ink); white-space: pre; overflow-x: auto; background: var(--paper-sunk); border-radius: var(--radius); }
 .dialog-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); margin-top: var(--s5); }
 
 /* ── The gate: facts, admins, the certificate, the worst day ────────────── */
@@ -726,6 +734,8 @@ legend { margin-bottom: var(--s2); padding: 0; font-size: 0.84rem; font-weight: 
 .assign-row > .cell-main { align-self: center; }
 .assign-row .kind { background: var(--card); }
 .assign-row .remove-instead { grid-column: 1 / -1; justify-self: start; font-size: 0.84rem; }
+button.remove-instead { padding: 0; font: inherit; font-size: 0.84rem; color: var(--link); background: none; border: 0; cursor: pointer; }
+button.remove-instead:hover { text-decoration: underline; }
 .assign-row > .check { grid-column: 1 / -1; }
 .assign + .note, .assign ~ .check { margin-top: var(--s4); }
 .dialog [data-fresh-form] .check { margin-top: var(--s3); }
@@ -875,7 +885,7 @@ legend { margin-bottom: var(--s2); padding: 0; font-size: 0.84rem; font-weight: 
   .qr-time { justify-content: center; }
   .dialog-foot .btn { flex: 1; }
   .modes { display: flex; }
-  .modes a { flex: 1; justify-content: center; }
+  .modes a, .modes button { flex: 1; justify-content: center; }
   .signin-card { padding: var(--s5) var(--s4); }
   .code input { height: 52px; font-size: 1.4rem; }
   .fact { padding: var(--s3) var(--s4); }

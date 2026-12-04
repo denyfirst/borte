@@ -153,7 +153,7 @@ func (l *lab) records() []audit.Record {
 func (l *lab) give(peers ...netwire.PeerInfo) people.Device {
 	l.t.Helper()
 	if len(peers) > 0 {
-		if err := l.sync.Adopt(peers); err != nil {
+		if err := l.sync.Adopt(peers, l.sync.Mark()); err != nil {
 			l.t.Fatal(err)
 		}
 	}
@@ -176,7 +176,7 @@ func (l *lab) syncs(want int) {
 
 func TestAdoptRecordsEachDeviceFoundOrGone(t *testing.T) {
 	l := newLab(t)
-	if err := l.sync.Adopt([]netwire.PeerInfo{peer(2), peer(1)}); err != nil {
+	if err := l.sync.Adopt([]netwire.PeerInfo{peer(2), peer(1)}, l.sync.Mark()); err != nil {
 		t.Fatal(err)
 	}
 	rs := l.records()
@@ -191,7 +191,7 @@ func TestAdoptRecordsEachDeviceFoundOrGone(t *testing.T) {
 		}
 	}
 	// The same devices again write nothing at all.
-	if err := l.sync.Adopt([]netwire.PeerInfo{peer(1), peer(2)}); err != nil || len(l.records()) != 2 {
+	if err := l.sync.Adopt([]netwire.PeerInfo{peer(1), peer(2)}, l.sync.Mark()); err != nil || len(l.records()) != 2 {
 		t.Fatalf("%d records: %v", len(l.records()), err)
 	}
 	l.update(func(tx *bolt.Tx) error {
@@ -199,7 +199,7 @@ func TestAdoptRecordsEachDeviceFoundOrGone(t *testing.T) {
 		return err
 	})
 	// Root revoked both: each one gone is said, by name where it has one.
-	if err := l.sync.Adopt(nil); err != nil {
+	if err := l.sync.Adopt(nil, l.sync.Mark()); err != nil {
 		t.Fatal(err)
 	}
 	rs = l.records()
@@ -225,7 +225,7 @@ func TestAdoptRefusesAReadBorteNetdCannotHaveGiven(t *testing.T) {
 	l := newLab(t)
 	twice := peer(2)
 	twice.Key = peer(1).Key
-	if err := l.sync.Adopt([]netwire.PeerInfo{peer(1), twice}); !errors.Is(err, people.ErrInput) {
+	if err := l.sync.Adopt([]netwire.PeerInfo{peer(1), twice}, l.sync.Mark()); !errors.Is(err, people.ErrInput) {
 		t.Fatal(err)
 	}
 	if len(l.devices()) != 0 || len(l.records()) != 0 {
@@ -241,7 +241,7 @@ func TestAdoptPastMaxDevicesKeepsWhatFitsAndSaysSo(t *testing.T) {
 		key[0], key[1], key[31] = byte(i>>8), byte(i), 1
 		peers = append(peers, netwire.PeerInfo{Key: key, Addr: netip.AddrFrom4([4]byte{10, 77, byte(i >> 8), byte(i)})})
 	}
-	if err := l.sync.Adopt(peers); err != nil {
+	if err := l.sync.Adopt(peers, l.sync.Mark()); err != nil {
 		t.Fatal(err)
 	}
 	if len(l.devices()) != people.MaxDevices || !strings.Contains(l.log.String(), "borte-netd holds more devices than Borte keeps") {
@@ -252,7 +252,7 @@ func TestAdoptPastMaxDevicesKeepsWhatFitsAndSaysSo(t *testing.T) {
 func TestSyncSendsEachDeviceItsGrantsAndTakesBackTheRest(t *testing.T) {
 	l := newLab(t)
 	// Not yet assigned: nothing to send.
-	if err := l.sync.Adopt([]netwire.PeerInfo{peer(1), peer(2)}); err != nil {
+	if err := l.sync.Adopt([]netwire.PeerInfo{peer(1), peer(2)}, l.sync.Mark()); err != nil {
 		t.Fatal(err)
 	}
 	l.syncs(0)
@@ -426,5 +426,86 @@ func TestSyncSendsNothingWhenTheStoreIsDamaged(t *testing.T) {
 	}
 	if got := l.netd.took(); got != "" {
 		t.Fatal(got)
+	}
+}
+
+func TestAdoptLeavesAReadMarkedBeforeAPageChangedADevice(t *testing.T) {
+	l := newLab(t)
+	// A read began, then a page enrolled a device: the read is stale.
+	mark := l.sync.Mark()
+	if err := l.sync.Devices(func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.sync.Adopt([]netwire.PeerInfo{peer(1)}, mark); err != nil || len(l.devices()) != 0 || len(l.records()) != 0 {
+		t.Fatalf("a stale read was adopted: %d devices, %v", len(l.devices()), err)
+	}
+	// A change that failed counts too: what borte-netd holds may have moved.
+	mark = l.sync.Mark()
+	failed := errors.New("borte-netd did not answer")
+	if err := l.sync.Devices(func() error { return failed }); !errors.Is(err, failed) || l.sync.Mark() == mark {
+		t.Fatalf("%v, mark %d then %d", err, mark, l.sync.Mark())
+	}
+	if err := l.sync.Adopt([]netwire.PeerInfo{peer(1)}, mark); err != nil || len(l.devices()) != 0 {
+		t.Fatalf("%d devices: %v", len(l.devices()), err)
+	}
+	// The next read, marked after, is adopted.
+	if err := l.sync.Adopt([]netwire.PeerInfo{peer(1)}, l.sync.Mark()); err != nil || len(l.devices()) != 1 {
+		t.Fatalf("%d devices: %v", len(l.devices()), err)
+	}
+}
+
+func TestAdoptWaitsForAPagesChange(t *testing.T) {
+	l := newLab(t)
+	inside, release := make(chan struct{}), make(chan struct{})
+	go func() {
+		_ = l.sync.Devices(func() error { close(inside); <-release; return nil })
+	}()
+	<-inside
+	mark := l.sync.Mark()
+	done := make(chan error, 1)
+	go func() { done <- l.sync.Adopt([]netwire.PeerInfo{peer(1)}, mark) }()
+	select {
+	case <-done:
+		t.Fatal("a read was adopted while a page changed a device")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	// The change ended after the read began, so the read is left.
+	if err := <-done; err != nil || len(l.devices()) != 0 {
+		t.Fatalf("%d devices: %v", len(l.devices()), err)
+	}
+}
+
+func TestAdoptRecordsAnEndBorteNetdHolds(t *testing.T) {
+	l := newLab(t)
+	first, second := peer(1), peer(2)
+	first.Until = now.Unix() + 7200
+	if err := l.sync.Adopt([]netwire.PeerInfo{first, second}, l.sync.Mark()); err != nil {
+		t.Fatal(err)
+	}
+	if d := l.devices(); d[0].Until != now.Unix()+7200 || d[1].Until != 0 || len(l.records()) != 2 {
+		t.Fatalf("%+v", d)
+	}
+	l.give()
+	// Root took the laptop's end away and gave the other device one.
+	first.Until, second.Until = 0, now.Unix()+86400
+	if err := l.sync.Adopt([]netwire.PeerInfo{first, second}, l.sync.Mark()); err != nil {
+		t.Fatal(err)
+	}
+	rs := l.records()
+	if len(rs) != 4 || rs[0].Action != "device-end" || rs[1].Action != "device-end" || rs[0].Actor != "Borte" || rs[0].Outcome != audit.Done {
+		t.Fatalf("%+v", rs)
+	}
+	says := rs[1].Say + "\n" + rs[0].Say
+	if says != "The device Laptop (10.77.0.1, Rauf's) has no end of its own in borte-netd, so Borte keeps none.\n"+
+		"The device 10.77.0.2, not yet assigned, ends at 16 Jan 2027 08:00 UTC in borte-netd, so Borte keeps that end." {
+		t.Fatal(says)
+	}
+	if d := l.devices(); d[0].Until != 0 || d[1].Until != now.Unix()+86400 || d[0].Name != "Laptop" {
+		t.Fatalf("%+v", d)
+	}
+	// The same ends again write nothing.
+	if err := l.sync.Adopt([]netwire.PeerInfo{first, second}, l.sync.Mark()); err != nil || len(l.records()) != 4 {
+		t.Fatalf("%d records: %v", len(l.records()), err)
 	}
 }

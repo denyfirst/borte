@@ -100,7 +100,10 @@ func TestFindAndListNeverShowAPresharedKey(t *testing.T) {
 
 func TestRemoteCarriesNoSecretAndConfigOnlyCheckedValues(t *testing.T) {
 	server := key(7)
-	text := Remote(settings(), netip.MustParseAddr("10.77.0.4"), server)
+	text, err := Remote(settings(), netip.MustParseAddr("10.77.0.4"), server)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []string{"10.77.0.4/32", "DNS servers   10.77.0.1\n", base64.StdEncoding.EncodeToString(server[:]),
 		"gate.example.com:51820", "10.77.0.0/24, 10.20.0.0/16"} {
 		if !strings.Contains(text, want) {

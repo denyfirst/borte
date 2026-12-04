@@ -289,7 +289,13 @@ protocol and network, so whoever sends grants must send whole port lists.
   - giving a device to a person who reaches a place;
   - putting a person who holds a device into a group;
   - a new place for a group with such a person in it;
-  - moving such a person's end later, or taking it away.
+  - moving such a person's end later, or taking it away;
+  - adding a device for a person who reaches a place;
+  - moving a device's own end later, or taking it away, while it reaches
+    a place.
+
+  Any change to an admin device, revoking it or moving its end, asks for
+  one whichever way it goes.
 
   The check counts places, not ports, so it never misses a widening: a
   place outside the ceiling counts too. Narrowing never asks: removing a
@@ -301,13 +307,14 @@ protocol and network, so whoever sends grants must send whole port lists.
 
 ### Devices and their grants
 
-- **Root enrols, admins assign.** `borte device add` enrols a device in
-  root's terminal as before. `borted` reads `borte-netd`'s devices every
-  30 seconds and, after each whole read, adopts each new one, not yet
-  assigned, and drops each one root revoked, with what Borte sent it. A
-  device is known by its key and address together. Each one found or gone
-  is one audit record by "Borte". Borte keeps at most 4,096 devices; past
-  that the rest wait, and the journal says so.
+- **Root enrols, and so do admins.** `borte device add` enrols a device in
+  root's terminal as before, and the Devices page adds one for a person
+  (below). `borted` reads `borte-netd`'s devices every 30 seconds and,
+  after each whole read, adopts each new one, not yet assigned, and drops
+  each one root revoked, with what Borte sent it. A device is known by its
+  key and address together. Each one found or gone, or whose own end root
+  moved, is one audit record by "Borte". Borte keeps at most 4,096
+  devices; past that the rest wait, and the journal says so.
 - **A device no one holds reaches nothing.** The People page lists such
   devices, says whose admin device one is and when each was last seen, and
   gives each a person and a name in one dialog. A person's devices have
@@ -318,7 +325,8 @@ protocol and network, so whoever sends grants must send whole port lists.
   until an admin gives them to someone.
 - **`borted` is the only writer of grants.** A device's grants are the
   places its person's groups open, joined by protocol and network into one
-  grant each with its whole port list, until the person's access ends. A
+  grant each with its whole port list, until the person's access or the
+  device's own end, whichever comes first. A
   place outside `borted`'s copy of the ceiling, or of the other address
   family, is left out, as `borte-netd` would refuse it. A change after which
   one device would need more than 64 port ranges on one network is refused
@@ -331,8 +339,77 @@ protocol and network, so whoever sends grants must send whole port lists.
   taken back. The People page says how many devices still wait for
   `borte-netd`, and that until then they may still reach what they reached
   before.
-- **The kernel ends access on time.** Each grant carries the person's end,
-  so `borte-netd` ends it at that minute even while `borted` is down.
+- **The kernel ends access on time.** Each grant carries the earlier of the
+  person's end and the device's own, so `borte-netd` ends it at that minute
+  even while `borted` is down.
+
+### The Devices page
+
+- **Every device in one list.** The Devices page lists each device Borte
+  keeps with its state in one sentence (connected now and from where, not
+  seen for how long, or never connected), whose it is, what it reaches and
+  when it stops. Tabs show the devices connected now, those no one holds and
+  the admin devices. A device is an admin device when Borte keeps an admin
+  on it or `borte-netd`'s admin-device set holds it.
+- **In person.** An admin picks a person and a name. `borted` makes the
+  device's key pair in its memory, `borte-netd` makes its preshared key in
+  its answer to the enrolment, and both reach the page once, inside a QR
+  code of the whole configuration, as [ADR 0003](0003-device-keys-and-enrolment.md)
+  decides. That answer is the only one that carries a secret; like every
+  answer it is marked `no-store`, and neither key is kept, logged or
+  recorded. The page draws the code, counts down two minutes and wipes it;
+  "Cancel and remove" revokes the device at once. The code is drawn at
+  level M, or L when the configuration is too long for M. One too long for
+  L, as many long IPv6 networks can make it, is refused before `borte-netd`
+  enrols anything, and the admin adds that device by its public key.
+- **By public key.** For a device not at hand, its owner creates the tunnel
+  in the WireGuard app and sends the public key by any channel. The page
+  then shows what the owner types, one setting a line: the address, the
+  resolver, the gateway's key, the endpoint and the networks. None of it is
+  secret. Such a device gets no preshared key, since one could reach it
+  only outside the QR code.
+- **Addresses.** `borted` offers the lowest free addresses of the tunnel
+  block, skipping the devices it keeps and those `borte-netd` held at its
+  last read. An address revoked within the last day waits in `borte-netd`'s
+  quarantine, which `borted` does not see: `borte-netd` refuses it and
+  `borted` tries the next, at most 64.
+- **A page's change, then the reads.** A page changes `borte-netd`'s
+  devices and the store's record of them one change at a time, never while a
+  read is adopted. Each read carries a mark taken as it began, and a read
+  that began before a page's change ended is left for the next one. So a read
+  taken before an enrolment does not drop the new device, and one taken
+  before a revocation does not bring it back.
+- **One transaction.** A page keeps its change in the store, checks the
+  fresh factor, asks `borte-netd`, then writes the audit record, all in one
+  transaction. If `borte-netd` refuses or does not answer, nothing is kept
+  or recorded. If the transaction fails after `borte-netd` enrolled the
+  device, `borted` asks it to remove the device again, and logs the address
+  if it cannot.
+- **Lost device.** One click revokes a device in `borte-netd`'s four steps:
+  out of the tunnel, its open connections cut, out of every place, and its
+  address held for a day. What Borte sent the device goes with it, and the
+  sessions on it end at once. The same button removes a device no one holds,
+  and the People page's assign dialog offers it for a device no one knows.
+  A device `borte-netd` no longer holds, because root revoked it meanwhile,
+  is let go too. An admin device asks for a fresh factor first. The device
+  the session is on cannot revoke itself (409); another admin device or
+  root's terminal does it.
+- **A device's own end.** An admin may give a device an end of its own, a
+  minute after now and within five years, or take it away. `borte-netd`
+  holds it and revokes the device then, whatever its person's end and even
+  while `borted` is down. What the device reaches ends at the earlier of its
+  own end and its person's. An end root sets in the terminal is adopted at
+  the next read, with an audit record by "Borte".
+- **The settings reach `borted` as a credential.** A configuration needs the
+  gateway's public name and port, the tunnel's resolver and the networks a
+  device routes, as the installer wrote them in `/etc/borte/install.json`.
+  systemd hands `borted` a copy with `LoadCredential=settings:`, as it does
+  the ceiling. The installer writes the file just before the services start,
+  and takes it away again if one does not, so it still marks a finished
+  installation. `borted` takes only a regular file, read through no link,
+  that no other user can read, within its size, and that names the gateway
+  its flags name; otherwise it does not start. It opens nothing that is not
+  a regular file: opening a pipe or a device can do something by itself.
 
 ### Grants until Phase 3
 

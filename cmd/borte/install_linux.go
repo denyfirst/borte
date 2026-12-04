@@ -143,8 +143,8 @@ func runInstall(c command, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	// Everything but the settings, which mark a finished installation and
-	// are written only once borte-netd runs.
+	// Everything but the settings, which mark a finished installation: they
+	// go in just before the services start, and go again if one does not.
 	settings := files[len(files)-1]
 	if settings.Path != install.SettingsPath {
 		return errors.New("the plan does not end with its settings")
@@ -180,17 +180,25 @@ func runInstall(c command, stdout io.Writer) error {
 	if err := run(systemctl, append([]string{"enable"}, install.Units...)...); err != nil {
 		return err
 	}
+	// borted takes its copy of the settings at each start, so they go in
+	// first.
+	if err := install.Write("/", []install.File{settings}, ids); err != nil {
+		return err
+	}
+	notStarted := func(err error) error {
+		if gone := os.Remove(install.SettingsPath); gone != nil {
+			return errors.Join(err, gone)
+		}
+		return err
+	}
 	startErr := run(systemctl, append([]string{"start"}, install.Units...)...)
 	for _, unit := range install.Units {
 		if run(systemctl, "is-active", "--quiet", unit) != nil {
-			return fmt.Errorf("%s did not start. See why: journalctl -u %s -b", unit, strings.TrimSuffix(unit, ".service"))
+			return notStarted(fmt.Errorf("%s did not start. See why: journalctl -u %s -b", unit, strings.TrimSuffix(unit, ".service")))
 		}
 	}
 	if startErr != nil {
-		return startErr
-	}
-	if err := install.Write("/", []install.File{settings}, ids); err != nil {
-		return err
+		return notStarted(startErr)
 	}
 
 	pagesAddr, admin, _ := install.Gateway(block)

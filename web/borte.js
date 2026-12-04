@@ -715,6 +715,29 @@
         dialog.open(b, rows()[0] && parts(rows()[0]).person);
       });
     }
+    // The Devices page links here to assign one.
+    if (location.hash === "#assign") {
+      history.replaceState(null, "", location.pathname);
+      document.querySelector("[data-open-assign]")?.click();
+    }
+    // A device no one should hold is revoked instead of given.
+    f.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-remove-device]");
+      if (!b) return;
+      const row = b.closest("[data-device]");
+      sayIn(parts(row).say, "");
+      b.disabled = true;
+      const r = await change("/api/devices/revoke", { id: row.dataset.device }, b);
+      b.disabled = false;
+      if (r.status === 200 || r.status === 404) {
+        row.remove();
+        if (!rows().length) location.assign("/people");
+        else tell();
+        return;
+      }
+      if (moveOn(r) || r.cancelled) return;
+      sayIn(parts(row).say, r.say || "Borte could not remove that device.");
+    });
     f.addEventListener("change", (e) => {
       const row = e.target.closest("[data-device]");
       if (row && e.target.name === "person") {
@@ -780,6 +803,311 @@
         return;
       }
       location.assign("/people");
+    });
+  }
+
+  // A datetime-local field holds the reader's own time, without a zone.
+  const localValue = (secs) => {
+    const d = new Date(secs * 1000);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  };
+  // The earlier of two ends, where 0 is none.
+  const earliest = (a, b) => (!a ? b : !b ? a : Math.min(a, b));
+
+  // Devices: add one for a person, in person by a QR code shown once, or by
+  // the public key its owner sent.
+  const addScrim = document.querySelector('[data-dialog="add-device"]');
+  if (addScrim) {
+    const f = addScrim.querySelector('[data-step="choose"]');
+    const qrStep = addScrim.querySelector('[data-step="qr"]');
+    const remoteStep = addScrim.querySelector('[data-step="remote"]');
+    const eyebrow = addScrim.querySelector("[data-eyebrow]");
+    const title = addScrim.querySelector("[data-title]");
+    const go = f.querySelector("button[type=submit]");
+    const submit = f.querySelector("[data-submit]");
+    const hint = f.querySelector("[data-fresh]");
+    const byKey = f.querySelector("[data-by-key]");
+    const person = f.elements.namedItem("person");
+    const name = f.elements.namedItem("name");
+    const key = f.elements.namedItem("key");
+    const svg = qrStep.querySelector("svg.qr-code");
+    const paper = svg.querySelector("rect");
+    const dark = svg.querySelector("path");
+    const box = qrStep.querySelector("[data-qr-box]");
+    const gone = qrStep.querySelector("[data-qr-gone]");
+    const time = qrStep.querySelector("[data-qr-time]");
+    const left = qrStep.querySelector("[data-left]");
+    const ring = qrStep.querySelector(".ring .left");
+    const qrSay = qrStep.querySelector("[data-qr-say]");
+    const undo = qrStep.querySelector("[data-undo]");
+    const doneWord = qrStep.querySelector("[data-done-word]");
+    const remote = remoteStep.querySelector("[data-remote]");
+    const copy = remoteStep.querySelector("[data-copy]");
+    let mode = "person";
+    let added = null;
+    let timer = 0;
+    // The code leaves the page: its drawing, and the clock that showed it.
+    const wipe = () => {
+      clearInterval(timer);
+      timer = 0;
+      dark.setAttribute("d", "");
+      box.hidden = true;
+      time.hidden = true;
+      gone.hidden = false;
+      doneWord.textContent = "Done";
+    };
+    const dialog = dialogOf(addScrim, () => {
+      wipe();
+      remote.textContent = "";
+      // A device added stays; the list shows it.
+      if (added) location.reload();
+    });
+    const show = (step) => {
+      for (const s of [f, qrStep, remoteStep]) s.hidden = s !== step;
+    };
+    const chosen = () => person.selectedOptions[0];
+    const tell = () => {
+      const p = chosen();
+      hint.hidden = isFresh() || !p || !p.value || !("reaches" in p.dataset);
+      byKey.hidden = mode !== "key";
+      submit.textContent = mode === "key" ? "Add the device" : "Show the QR code";
+      go.querySelector("use").setAttribute("href", `/assets/icons.svg#${mode === "key" ? "i-plus" : "i-qr"}`);
+    };
+    // A name to start from, "Aysel's device", unless one was typed.
+    const suggest = () => {
+      const p = chosen();
+      if (name.value.trim() && name.value !== name.dataset.suggested) return;
+      if (!p || !p.value) return;
+      const n = Number(p.dataset.devices || 0) + 1;
+      name.value = name.dataset.suggested = `${firstName(p.dataset.name)}'s device${n === 1 ? "" : ` ${n}`}`;
+    };
+    for (const b of addScrim.querySelectorAll("[data-mode]")) {
+      b.addEventListener("click", () => {
+        mode = b.dataset.mode;
+        for (const o of addScrim.querySelectorAll("[data-mode]")) o.setAttribute("aria-current", String(o === b));
+        unsay(f);
+        tell();
+      });
+    }
+    for (const b of document.querySelectorAll("[data-open-add]")) {
+      b.addEventListener("click", () => {
+        added = null;
+        unsay(f);
+        f.reset();
+        name.dataset.suggested = "";
+        eyebrow.textContent = "New device";
+        title.textContent = "Add a device";
+        show(f);
+        tell();
+        dialog.open(b, person);
+      });
+    }
+    person.addEventListener("change", () => {
+      unsay(f, "person");
+      suggest();
+      tell();
+    });
+    f.addEventListener("input", (e) => unsay(f, e.target.name));
+    // The code's rows as Borte sent them, dark modules as 1, drawn as one
+    // path with a quiet zone of four around it.
+    const draw = (rows) => {
+      const size = rows.length + 8;
+      svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+      paper.setAttribute("width", String(size));
+      paper.setAttribute("height", String(size));
+      const runs = [];
+      rows.forEach((row, y) => {
+        for (const m of row.matchAll(/1+/g)) runs.push(`M${m.index + 4} ${y + 4}h${m[0].length}v1h-${m[0].length}z`);
+      });
+      dark.setAttribute("d", runs.join(""));
+    };
+    const count = (secs) => {
+      const ends = Date.now() + secs * 1000;
+      const tick = () => {
+        const s = Math.max(0, Math.round((ends - Date.now()) / 1000));
+        left.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+        ring.style.setProperty("--gone", String(113.1 * (1 - s / secs)));
+        if (s === 0) wipe();
+      };
+      tick();
+      timer = setInterval(tick, 1000);
+    };
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (go.disabled) return;
+      unsay(f);
+      if (!person.value) return sayUnder(f, "person", "Choose whose device it is.");
+      if (!name.value.trim()) return sayUnder(f, "name", "Give the device a name its person knows it by.");
+      if (mode === "key" && !key.value.trim()) return sayUnder(f, "key", "Paste the public key the device's owner sent.");
+      go.disabled = true;
+      const body = { person: person.value, name: name.value.trim(), key: mode === "key" ? key.value.trim() : "" };
+      const r = await change("/api/devices", body, go);
+      go.disabled = false;
+      if (r.status === 200) {
+        added = { id: r.id };
+        eyebrow.textContent = `New device for ${r.whose}`;
+        if (r.remote) {
+          title.textContent = "Set this in the WireGuard app";
+          remote.textContent = r.remote;
+          show(remoteStep);
+          remoteStep.querySelector("[data-done]").focus();
+          return;
+        }
+        title.textContent = "Scan this with the WireGuard app";
+        qrStep.querySelector("[data-device-name]").textContent = r.name;
+        qrStep.querySelector("[data-device-addr]").textContent = r.addr;
+        box.hidden = false;
+        time.hidden = false;
+        gone.hidden = true;
+        qrSay.hidden = true;
+        doneWord.textContent = "Scanned";
+        draw(r.qr);
+        r.qr = null;
+        show(qrStep);
+        count(r.left);
+        qrStep.querySelector("[data-done]").focus();
+        return;
+      }
+      if (moveOn(r) || r.cancelled) return;
+      sayUnder(f, r.field || "", r.say || "Borte could not add that device.");
+    });
+    for (const b of addScrim.querySelectorAll("[data-done]")) b.addEventListener("click", () => dialog.close());
+    undo.addEventListener("click", async () => {
+      undo.disabled = true;
+      const r = await change("/api/devices/revoke", { id: added.id }, undo);
+      undo.disabled = false;
+      if (r.status === 200 || r.status === 404) {
+        dialog.close();
+        return;
+      }
+      if (moveOn(r) || r.cancelled) return;
+      qrSay.querySelector("span").textContent = r.say || "Borte could not remove that device.";
+      qrSay.hidden = false;
+    });
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(remote.textContent);
+        copy.textContent = "Copied";
+      } catch {
+        copy.textContent = "Select it and copy";
+      }
+    });
+  }
+
+  // Devices: a lost device is one click. Borte answers once borte-netd has
+  // done all four steps, which the row then ticks off.
+  const revokedSteps = document.querySelector("template[data-revoked]");
+  for (const b of document.querySelectorAll("[data-revoke]")) {
+    b.addEventListener("click", async () => {
+      const row = b.closest("[data-row]");
+      const say = row.querySelector("[data-row-say]");
+      say.hidden = true;
+      b.disabled = true;
+      const r = await change("/api/devices/revoke", { id: b.dataset.revoke }, b);
+      if (r.status === 200) {
+        row.querySelector("[data-say]").textContent = "Revoked a moment ago. Its address waits a day before anyone gets it.";
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = "Revoked";
+        row.querySelector("[data-until-cell]").replaceChildren(badge);
+        b.replaceWith(document.createElement("span"));
+        row.append(revokedSteps.content.cloneNode(true));
+        return;
+      }
+      if (r.status === 404) {
+        location.reload();
+        return;
+      }
+      if (moveOn(r)) return;
+      b.disabled = false;
+      if (r.cancelled) return;
+      say.querySelector("span").textContent = r.say || "Borte could not revoke that device.";
+      say.hidden = false;
+    });
+  }
+
+  // Devices: give one an end of its own, or take it away. It stops at the
+  // earlier of that and its person's end.
+  const endScrim = document.querySelector('[data-dialog="device-end"]');
+  if (endScrim) {
+    const dialog = dialogOf(endScrim);
+    const f = endScrim.querySelector("form");
+    const go = f.querySelector("button[type=submit]");
+    const named = endScrim.querySelector("[data-name]");
+    const date = f.elements.namedItem("until");
+    const reach = f.querySelector("[data-reach]");
+    const hint = f.querySelector("[data-fresh]");
+    const neverSay = f.querySelector("[data-never-say]");
+    let from = null;
+    const ending = () => f.querySelector('input[name="ends"]:checked').value;
+    const own = () => {
+      if (ending() !== "date") return 0;
+      const t = new Date(date.value);
+      return date.value && !Number.isNaN(t.getTime()) ? Math.floor(t.getTime() / 1000) : NaN;
+    };
+    const tell = () => {
+      date.hidden = ending() !== "date";
+      const theirs = Number(from.dataset.theirs || 0);
+      const mine = own();
+      hint.hidden = true;
+      if (Number.isNaN(mine)) {
+        reach.textContent = "Choose the day and time it ends.";
+        return;
+      }
+      const end = earliest(mine, theirs);
+      const was = earliest(Number(from.dataset.own || 0), theirs);
+      const later = live(end) && (!end && was || end > was && was);
+      if (!isFresh() && (from.dataset.admin || later && from.dataset.reaches)) {
+        hint.hidden = false;
+        hint.querySelector("span").textContent = from.dataset.admin ? "Asks for a fresh code: it is an admin device." : "Asks for a fresh code: it would reach its places for longer.";
+      }
+      if (!end) {
+        reach.textContent = "It has no end: it stops when you revoke it.";
+        return;
+      }
+      const why = theirs && theirs === end && theirs !== mine ? `, when ${from.dataset.personName}'s access ends` : "";
+      reach.replaceChildren("It stops reaching anything at ", strong(fully(new Date(end * 1000))), why, ".");
+    };
+    for (const b of document.querySelectorAll("[data-end]")) {
+      b.addEventListener("click", () => {
+        from = b;
+        unsay(f);
+        named.textContent = b.dataset.name;
+        const mine = b.dataset.own;
+        f.querySelector(`input[name="ends"][value="${mine ? "date" : "never"}"]`).checked = true;
+        date.value = mine ? localValue(Number(mine)) : "";
+        date.min = localValue(Math.ceil(Date.now() / 60000) * 60);
+        neverSay.textContent = b.dataset.theirs ? `Until ${b.dataset.personName}'s access ends` : "Until you revoke it";
+        go.disabled = false;
+        tell();
+        dialog.open(b);
+      });
+    }
+    f.addEventListener("change", () => {
+      unsay(f);
+      tell();
+    });
+    f.addEventListener("input", () => tell());
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (go.disabled) return;
+      unsay(f);
+      const mine = own();
+      if (Number.isNaN(mine)) return sayUnder(f, "until", "Choose the day and time it ends.");
+      go.disabled = true;
+      const r = await change("/api/devices/end", { id: from.dataset.end, until: mine ? String(mine) : "" }, go);
+      if (r.status === 200) {
+        location.reload();
+        return;
+      }
+      if (moveOn(r)) return;
+      go.disabled = false;
+      if (r.status === 404) {
+        location.reload();
+        return;
+      }
+      if (r.cancelled) return;
+      sayUnder(f, r.field || "", r.say || "Borte could not change when it stops.");
     });
   }
 

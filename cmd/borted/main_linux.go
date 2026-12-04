@@ -28,6 +28,7 @@ import (
 	"github.com/denyfirst/borte/internal/activation"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/credential"
 	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/logsafe"
@@ -96,6 +97,11 @@ func run(cfg config, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("the ceiling systemd passed (its unit must load it with LoadCredential=%s:%s): %w", ceiling.Credential, ceiling.Path, err)
 	}
+	// systemd's copy of the settings, for new devices' configurations.
+	settings, err := loadSettings(creds, cfg)
+	if err != nil {
+		return fmt.Errorf("the settings systemd passed (its unit must load them with LoadCredential=%s:%s): %w", install.SettingsCredential, install.SettingsPath, err)
+	}
 
 	db, err := store.Open(cfg.StateDir)
 	if err != nil {
@@ -125,7 +131,10 @@ func run(cfg config, log *slog.Logger) error {
 	// borted is the only writer of grants: after each whole read of
 	// borte-netd's devices it adopts them and sends what each one lacks.
 	syncer := &grants.Syncer{Store: db, Ceiling: ceil, Netd: netd, Now: time.Now, Log: log.With("part", "grants")}
-	adminSet.seen = func(ctx context.Context, peers []netwire.PeerInfo) { keepGrants(ctx, syncer, peers, log) }
+	adminSet.mark = syncer.Mark
+	adminSet.seen = func(ctx context.Context, peers []netwire.PeerInfo, mark uint64) {
+		keepGrants(ctx, syncer, peers, mark, log)
+	}
 	dns, err := resolver.New(resolver.Config{
 		Names: cfg.names(), IsAdmin: adminSet.has, Lookup: lookup.NewClient(cfg.Lookup, lookupUID), Log: log.With("part", "resolver"),
 	})
@@ -142,7 +151,8 @@ func run(cfg config, log *slog.Logger) error {
 	// The admin listener serves the admin pages and their sessions; the
 	// pages' listener never reads a session.
 	adminPages := pages.AdminRoutes(pages.AdminConfig{Name: cfg.Name, Store: db, Keys: keys, Sessions: sessions,
-		InSet: adminSet.holds, Ceiling: ceil, Grants: syncer, Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages")})
+		InSet: adminSet.holds, Ceiling: ceil, Grants: syncer,
+		Enrol: pages.Enrolment{Endpoint: settings.Peer(), DNS: settings.Pages, AllowedIPs: settings.AllowedIPs, Addrs: install.DeviceAddrs(settings.Block)}, Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages")})
 	handlers := []struct {
 		listener string
 		h        http.Handler
@@ -185,6 +195,23 @@ func run(cfg config, log *slog.Logger) error {
 			return nil
 		}
 	}
+}
+
+// loadSettings reads systemd's copy of the settings, which must name the
+// gateway as borted's flags do.
+func loadSettings(creds string, cfg config) (install.Settings, error) {
+	data, err := credential.Read(creds, install.SettingsCredential, install.MaxSettings)
+	if err != nil {
+		return install.Settings{}, err
+	}
+	s, err := install.DecodeSettings(data)
+	if err != nil {
+		return install.Settings{}, err
+	}
+	if s.Name != cfg.Name || s.Block != cfg.Block || s.Pages != cfg.Pages || s.Admin != cfg.Admin || s.Places != cfg.Places {
+		return install.Settings{}, errors.New("they name another gateway than borted's flags")
+	}
+	return s, nil
 }
 
 // checkAudit walks the audit log's chain at start. A broken chain is said

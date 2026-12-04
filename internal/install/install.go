@@ -14,6 +14,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
+	"net"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -107,6 +109,11 @@ const (
 // borted alone, under the name seal.Credential.
 const SealCredential = "/etc/credstore.encrypted/borted.seal"
 
+// SettingsCredential is the name under which systemd hands borted a copy of
+// the settings file at each start: what a new device's configuration needs,
+// such as the gateway's endpoint and the networks a device routes.
+const SettingsCredential = "settings"
+
 // Units are the unit names, in the order systemctl enables them.
 var Units = []string{"borte-netd-main.socket", "borte-netd-question.socket", "borte-netd.service", "borte-forwarding.service",
 	"borted-admin.socket", "borted-pages.socket", "borted-dns-udp.socket", "borted-dns-tcp.socket",
@@ -141,6 +148,47 @@ func Gateway(block netip.Prefix) (pages, admin, places netip.Addr) {
 	a := block.Addr().Next()
 	return a, a.Next(), a.Next().Next()
 }
+
+// DeviceAddr reports whether a may be a device's address in block: inside
+// it, not its first address, not one of the gateway's three and, for IPv4,
+// not its last. borte-netd's engine holds the same rule.
+func DeviceAddr(block netip.Prefix, a netip.Addr) bool {
+	if !block.Contains(a) || a == block.Addr() {
+		return false
+	}
+	pages, admin, places := Gateway(block)
+	if a == pages || a == admin || a == places {
+		return false
+	}
+	return !a.Is4() || a != last4(block)
+}
+
+// DeviceAddrs yields every address a device may take in block, lowest
+// first.
+func DeviceAddrs(block netip.Prefix) iter.Seq[netip.Addr] {
+	return func(yield func(netip.Addr) bool) {
+		for a := block.Addr(); block.Contains(a); a = a.Next() {
+			if DeviceAddr(block, a) && !yield(a) {
+				return
+			}
+		}
+	}
+}
+
+func last4(block netip.Prefix) netip.Addr {
+	b := block.Addr().As4()
+	host := 32 - block.Bits()
+	for i := 3; i >= 0 && host > 0; i-- {
+		n := min(host, 8)
+		b[i] |= byte(1<<n - 1)
+		host -= n
+	}
+	return netip.AddrFrom4(b)
+}
+
+// Peer is the gateway's name or address and its port, as a device's
+// configuration takes it: an IPv6 address in brackets.
+func (s Settings) Peer() string { return net.JoinHostPort(s.Endpoint, strconv.Itoa(s.Port)) }
 
 // Plan returns every file the installation writes, in writing order.
 func Plan(a Answers) ([]File, error) {
@@ -518,7 +566,8 @@ func validUpstreams(ups []netip.AddrPort, block netip.Prefix) bool {
 // systemd passes are its only way in, borte-netd's main socket its only
 // way to the kernel, and borte-lookup's socket its only way to the host's
 // resolvers. Reloading has it read its certificate again. At each start
-// systemd hands it a copy of the ceiling, which it reads but cannot change.
+// systemd hands it a copy of the ceiling and of the settings, which it
+// reads but cannot change.
 func bortedUnit(a Answers, pagesAddr, admin, places netip.Addr) string {
 	args := []string{
 		a.Borted,
@@ -545,6 +594,7 @@ ExecStart=` + strings.Join(args, " ") + `
 ExecReload=` + a.Kill + ` -HUP $MAINPID
 LoadCredentialEncrypted=` + seal.Credential + ":" + SealCredential + `
 LoadCredential=` + ceiling.Credential + ":" + ceiling.Path + `
+LoadCredential=` + SettingsCredential + ":" + SettingsPath + `
 CapabilityBoundingSet=
 AmbientCapabilities=
 NoNewPrivileges=yes

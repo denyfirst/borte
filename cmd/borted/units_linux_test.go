@@ -100,7 +100,7 @@ func TestTheInstallersUnitsAreOnesBortedTakes(t *testing.T) {
 		if got := unitValues(t, files, install.BortedUnit, "LoadCredentialEncrypted"); !slices.Equal(got, []string{seal.Credential + ":" + install.SealCredential}) {
 			t.Errorf("%s: borted's unit loads %v; borted reads the credential %q", block, got, seal.Credential)
 		}
-		if got := unitValues(t, files, install.BortedUnit, "LoadCredential"); !slices.Equal(got, []string{ceiling.Credential + ":" + ceiling.Path}) {
+		if got := unitValues(t, files, install.BortedUnit, "LoadCredential"); !slices.Equal(got, []string{ceiling.Credential + ":" + ceiling.Path, install.SettingsCredential + ":" + install.SettingsPath}) {
 			t.Errorf("%s: borted's unit loads %v; borted reads the ceiling as %q from %s", block, got, ceiling.Credential, ceiling.Path)
 		}
 	}

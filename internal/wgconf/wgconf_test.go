@@ -126,3 +126,39 @@ func FuzzDeviceEndpointNeverAddsALine(f *testing.F) {
 		}
 	})
 }
+
+func TestRemoteWritesNoSecretAndRefusesOne(t *testing.T) {
+	d := device()
+	d.PrivateKey, d.PSK, d.HasPSK = [32]byte{}, [32]byte{}, false
+	got, err := d.Remote()
+	const say = "  Address       10.77.0.10/32\n" +
+		"  DNS servers   10.77.0.1\n" +
+		"  Peer key      BAUGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n" +
+		"  Endpoint      gate.example.com:51820\n" +
+		"  Allowed IPs   10.77.0.0/24, 10.20.0.0/16\n"
+	if err != nil || got != say {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	// Without a resolver, that line is absent.
+	d.DNS = netip.Addr{}
+	if got, err := d.Remote(); err != nil || strings.Contains(got, "DNS") {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	for name, mutate := range map[string]func(*Device){
+		"a private key":             func(d *Device) { d.PrivateKey = [32]byte{1} },
+		"a preshared key":           func(d *Device) { d.PSK = [32]byte{7} },
+		"a preshared key flagged":   func(d *Device) { d.HasPSK = true },
+		"both":                      func(d *Device) { d.PSK, d.HasPSK = [32]byte{7}, true },
+		"a newline in the endpoint": func(d *Device) { d.Endpoint = "gate.example.com:51820\nPostUp = rm -rf /" },
+		"a zero server key":         func(d *Device) { d.ServerKey = [32]byte{} },
+		"a mapped address":          func(d *Device) { d.Address = netip.MustParseAddr("::ffff:10.77.0.10") },
+		"no networks":               func(d *Device) { d.AllowedIPs = nil },
+	} {
+		d := device()
+		d.PrivateKey, d.PSK, d.HasPSK = [32]byte{}, [32]byte{}, false
+		mutate(&d)
+		if got, err := d.Remote(); !errors.Is(err, ErrDevice) || got != "" {
+			t.Errorf("%s: wrote %q", name, got)
+		}
+	}
+}
