@@ -470,7 +470,41 @@ pull request or more:
        once the services ran, so `borted`, which now takes them at start,
        could not start (the first VM install). They now go in just before
        the services start, and go again if one does not.
-   - *Next:* "Who can reach what" and "Everyone out" (step 6d).
+   - *Done 4 December 2026:* "Who can reach what" (step 6d, first half).
+     - The page an admin lands on, at `/`: people on one side, places on
+       the other, and the one door between them, the WireGuard port the
+       settings name. Choosing a person draws a line through the lock to
+       each place they reach and says it in a sentence, with when it ends
+       in the reader's own zone. The gate's page moved to `/gate`.
+     - What a person reaches is what `borte-netd` lets through:
+       `people.Reached` keeps the places `Reach` grants, inside the ceiling
+       and of the device's address family. A place outside the ceiling
+       says so, and a person who reaches nothing is told why.
+     - The page draws from eight people, those connected now first, and
+       links to the People page for the rest. It only reads.
+     - In a browser, at 375, 800 and 1360 pixels, in light and dark: the
+       lines for each person, an end three days out, an ended person, "1
+       more person", the order following who is connected, and the people
+       scrolling sideways on a phone.
+     - On the test VM, reinstalled from this code, the page was checked
+       against real tunnels:
+       - Rauf reached the jump host and not the wiki, as the page said;
+         Aysel, in no group, reached nothing, as it said;
+       - when his group opened the wiki, the page and his tunnel widened
+         together;
+       - three seconds after his laptop's own end, the page said every
+         device of his had ended, and the kernel held nothing for it;
+       - without a session the page sent the browser to sign in; after a
+         restart of `borted` it said the same; the page wrote no audit
+         record; no key or token reached the page or the journal;
+       - `systemd-analyze security` still rates `borted` 0.2, SAFE, and the
+         tests of the changed packages passed as `nobody`, in shuffled
+         order.
+     - Of 50 deliberate breaks of the new code, tests caught all 50. The
+       first run missed two and could not build three: the tests now pin
+       one person's state rather than any on the page, and name groups so
+       an order by ID shows; the three were rewritten so they build.
+   - *Next:* "Everyone out" (step 6d, second half).
 7. **The audit page,** with the chain checked.
 8. **`borte-certd`:** Let's Encrypt by DNS-01 with the narrowest token, the
    CNAME route, and renewal by ACME Renewal Information. This needs a test

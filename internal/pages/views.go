@@ -22,7 +22,7 @@ import (
 // html/template escapes every value for where it stands.
 var views = template.Must(template.New("").Funcs(template.FuncMap{
 	"iso":  func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
-	"when": func(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") },
+	"when": when,
 }).ParseFS(web.Templates, "templates/*.html"))
 
 // frame is what every page's head needs.

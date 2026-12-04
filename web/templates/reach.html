@@ -1,0 +1,59 @@
+{{define "reach"}}<!doctype html>
+<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}>
+<head>{{template "head" .}}</head>
+<body>
+  <div class="shell">
+{{template "rail" .}}
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <div>
+            <h1>Who can reach what</h1>
+            <p class="lede">{{.Lede}}</p>
+          </div>
+          <div class="actions">
+            <a class="btn secondary" href="/places"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg>Add place</a>
+            <a class="btn" href="/people"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg>Add person</a>
+          </div>
+        </div>
+        <section class="card reach" aria-label="Who can reach what" data-reach>
+          <svg class="reach-lines" aria-hidden="true"></svg>
+          <div class="reach-col people-col">
+            <p class="eyebrow">People</p>
+{{- range $i, $p := .People}}
+            <button class="who" type="button" aria-pressed="{{if eq $i 0}}true{{else}}false{{end}}" data-reaches="{{.Reaches}}" data-until="{{if not .Until.IsZero}}{{.Until.Unix}}{{end}}" data-say="{{.Say}}">
+              <span class="face" data-tint="{{.Tint}}">{{.Initials}}</span>
+              <span class="who-text"><span class="who-name">{{.Name}}</span><span class="who-sub">{{.Sub}}</span></span>
+              {{if not .Ends.IsZero}}<span class="state warn">Ends <time datetime="{{iso .Ends}}" data-local="day">{{when .Ends}}</time></span>{{else}}<span class="state {{.Lit}}">{{.State}}</span>{{end}}
+            </button>
+{{- else}}
+            <p class="faint">No one yet.</p>
+{{- end}}
+{{- with .More}}
+            <a class="faint more" href="/people">{{.}}</a>
+{{- end}}
+          </div>
+          <div class="door" aria-hidden="true">
+            <p class="door-label"><b>UDP{{with .Port}} {{.}}{{end}}</b> <span>the one port the internet sees</span></p>
+            <div class="door-frame"><span class="door-lock"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-keyhole"/></svg></span></div>
+          </div>
+          <div class="reach-col places-col">
+            <p class="eyebrow">Places</p>
+{{- range .Places}}
+            <div class="place{{if .Reached}} is-reached{{end}}" data-place="{{.ID}}">
+              <span class="place-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span>
+              <span class="place-text"><span class="place-name">{{.Name}}</span><span class="place-where">{{.Where}}</span></span>
+              <span class="until{{if eq $.EndSays "no end"}} no-end{{end}}">{{$.EndSays}}</span><span class="not">{{if .Outside}}Outside the ceiling{{else}}Not reached{{end}}</span>
+            </div>
+{{- else}}
+            <p class="faint">No place yet.</p>
+{{- end}}
+          </div>
+          <p class="reach-say" aria-live="polite"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-reach"/></svg><span>{{with .Say}}{{.}}{{else}}Add a person, open a place to their group and give them a device: this page then draws what they reach.{{end}}</span></p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
+{{end}}

@@ -313,13 +313,19 @@ func TestAnAdminSignsInFromTheirDeviceIntoAStrictCookie(t *testing.T) {
 	if l.sessions.Count() != 1 || l.record("Leyla Aliyeva").SignedIn != l.now.Unix() {
 		t.Fatal("no session, or the sign-in was not kept")
 	}
-	gate := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: m[1]})
+	// They land on "Who can reach what"; the gate's page names every admin.
+	first := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: m[1]})
+	if body := first.Body.String(); first.Code != http.StatusOK || !strings.Contains(body, "<h1>Who can reach what</h1>") ||
+		!strings.Contains(body, `<meta name="borte-csrf"`) || !strings.Contains(body, "15 min left") {
+		t.Fatalf("the first page: %d\n%s", first.Code, body)
+	}
+	gate := l.do(call{method: "GET", path: "/gate", from: leylaAt, cookie: m[1]})
 	body := gate.Body.String()
 	if gate.Code != http.StatusOK || !strings.Contains(body, "Leyla Aliyeva") || !strings.Contains(body, "Kamal") ||
 		!strings.Contains(body, `<meta name="borte-csrf"`) || !strings.Contains(body, "· this one") || !strings.Contains(body, "15 min left") {
 		t.Fatalf("the gate's page: %d\n%s", gate.Code, body)
 	}
-	// A signed-in admin who asks for the sign-in page goes to the gate's.
+	// A signed-in admin who asks for the sign-in page goes to the first.
 	if again := l.do(call{method: "GET", path: "/sign-in", from: leylaAt, cookie: m[1]}); again.Code != http.StatusSeeOther || again.Header().Get("Location") != "/" {
 		t.Fatalf("sign-in page when signed in: %d %s", again.Code, again.Header().Get("Location"))
 	}
@@ -644,7 +650,7 @@ func TestTheGatesPageEscapesWhatAdminsAreCalled(t *testing.T) {
 	l := newLab(t)
 	l.add(`<img src=x>"'&`, otherAt, 3)
 	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
-	body := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: token}).Body.String()
+	body := l.do(call{method: "GET", path: "/gate", from: leylaAt, cookie: token}).Body.String()
 	if strings.Contains(body, "<img src=x>") || !strings.Contains(body, "&lt;img src=x&gt;&#34;&#39;&amp;") {
 		t.Fatalf("the name was not escaped:\n%s", body)
 	}

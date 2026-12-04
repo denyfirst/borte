@@ -1,5 +1,6 @@
 // The pages' one script: the theme and the menu, times in the reader's own
-// zone, the session's clock, sign-out, adding and removing places, and the
+// zone, the session's clock, sign-out, the lines of "Who can reach what",
+// the dialogs that change people, groups, devices and places, and the
 // sign-in form's code boxes.
 // It writes text with textContent alone and builds no HTML, so the Content
 // Security Policy's Trusted Types need no policy.
@@ -56,6 +57,7 @@
   const shortWeekday = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const longDay = dayOf("long");
   const longWeekday = new Intl.DateTimeFormat(undefined, { weekday: "long", hour: "2-digit", minute: "2-digit" });
+  const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
   const shortly = (d) => (near(d) ? shortWeekday.format(d) : shortDay(d));
   const fully = (d) => (near(d) ? longWeekday.format(d) : `${longDay(d)}, ${clock.format(d)}`);
   for (const t of document.querySelectorAll("time[data-local]")) {
@@ -64,11 +66,90 @@
     if (t.dataset.local === "short") {
       t.textContent = shortly(d);
       t.title = when.format(d);
+    } else if (t.dataset.local === "day") {
+      t.textContent = near(d) ? weekday.format(d) : shortDay(d);
+      t.title = when.format(d);
     } else if (t.dataset.local === "ended") {
       t.title = `Ended ${when.format(d)}`;
     } else {
       t.textContent = when.format(d);
     }
+  }
+
+  // Who can reach what: lines from the chosen person, through the lock on
+  // the one door, to each place they reach. Pointing at a person, focusing
+  // them or tapping them chooses them.
+  const reach = document.querySelector("[data-reach]");
+  if (reach) {
+    const svg = reach.querySelector(".reach-lines");
+    const whos = [...reach.querySelectorAll(".who")];
+    const places = [...reach.querySelectorAll(".place")];
+    const sayLine = reach.querySelector(".reach-say > span");
+    // The lines are SVG, made in the namespace of the drawing they go in.
+    const ns = svg.namespaceURI;
+    const draw = (animate) => {
+      const chosen = whos.find((w) => w.getAttribute("aria-pressed") === "true");
+      if (!chosen) return;
+      const reached = new Set((chosen.dataset.reaches || "").split(" ").filter(Boolean));
+      const until = Number(chosen.dataset.until || 0);
+      const end = until > 0 ? new Date(until * 1000) : null;
+      for (const p of places) {
+        p.classList.toggle("is-reached", reached.has(p.dataset.place));
+        const u = p.querySelector(".until");
+        u.textContent = end ? `until ${shortly(end)}` : "no end";
+        u.classList.toggle("no-end", !end);
+      }
+      sayLine.textContent = end ? `${chosen.dataset.say}, until ${fully(end)}.` : chosen.dataset.say;
+      svg.replaceChildren();
+      if (getComputedStyle(svg).display === "none") return;
+      const box = reach.getBoundingClientRect();
+      const door = reach.querySelector(".door-frame").getBoundingClientRect();
+      const from = chosen.getBoundingClientRect();
+      const sx = from.right - box.left;
+      const sy = from.top + from.height / 2 - box.top;
+      // Every line passes through the lock, in the middle of the door.
+      const gx = door.left + door.width / 2 - box.left;
+      const gy = door.top + door.height / 2 - box.top;
+      for (const p of places) {
+        if (!reached.has(p.dataset.place)) continue;
+        const r = p.getBoundingClientRect();
+        const ex = r.left - box.left;
+        const ey = r.top + r.height / 2 - box.top;
+        const k = (gx - sx) * 0.55;
+        const m = (ex - gx) * 0.55;
+        const path = document.createElementNS(ns, "path");
+        path.setAttribute("d", `M${sx} ${sy} C${sx + k} ${sy} ${gx - k} ${gy} ${gx} ${gy} C${gx + m} ${gy} ${ex - m} ${ey} ${ex} ${ey}`);
+        svg.append(path);
+        for (const [cx, cy] of [[sx, sy], [ex, ey]]) {
+          const dot = document.createElementNS(ns, "circle");
+          dot.setAttribute("cx", String(cx));
+          dot.setAttribute("cy", String(cy));
+          dot.setAttribute("r", "3.5");
+          svg.append(dot);
+        }
+        if (animate) {
+          path.style.setProperty("--len", String(Math.ceil(path.getTotalLength())));
+          path.classList.add("draw");
+        }
+      }
+    };
+    for (const who of whos) {
+      const choose = () => {
+        if (who.getAttribute("aria-pressed") === "true") return;
+        for (const w of whos) w.setAttribute("aria-pressed", String(w === who));
+        draw(true);
+      };
+      who.addEventListener("click", choose);
+      who.addEventListener("mouseenter", choose);
+      who.addEventListener("focus", choose);
+    }
+    let again = 0;
+    addEventListener("resize", () => {
+      cancelAnimationFrame(again);
+      again = requestAnimationFrame(() => draw(false));
+    });
+    // The lines wait for the fonts, which move what they join.
+    document.fonts.ready.then(() => draw(true));
   }
 
   // One call to the API: JSON in and out, the session's CSRF token in its

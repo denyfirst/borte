@@ -160,6 +160,51 @@ func TestReachEndsWithThePersonsAccess(t *testing.T) {
 	}
 }
 
+func TestReachedIsWhatBorteNetdLetsThrough(t *testing.T) {
+	l := newReachLab(t)
+	reached := func(c string, at time.Time) map[string]Scope {
+		t.Helper()
+		ceil, err := ceiling.Parse([]byte(c))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out map[string]Scope
+		if err := l.s.View(func(tx *bolt.Tx) error {
+			out, err = Reached(tx, ceil, at)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	ids := func(names ...string) []string {
+		var out []string
+		for _, n := range names {
+			out = append(out, l.places[n])
+		}
+		slices.Sort(out)
+		return out
+	}
+	end := now.Unix() + 3600
+	// The laptop reaches each IPv4 place his groups open, the IPv6 phone
+	// the IPv6 one alone; the device no one holds reaches nothing.
+	got := reached(wide, now)
+	if len(got) != 2 || !slices.Equal(got[l.laptop.ID].Places, ids("Files", "Web", "DNS", "Git", "Wiki")) || got[l.laptop.ID].Until != end ||
+		!slices.Equal(got[l.phone.ID].Places, ids("Git6")) || got[l.phone.ID].Until != end {
+		t.Fatalf("%+v", got)
+	}
+	// Under a narrower ceiling, what is outside it is not reached, and a
+	// device left with nothing is not there.
+	got = reached("borte-ceiling v1\nallow 10.20.1.0/24 tcp 22,80,443\nallow 10.20.2.0/24 tcp 22\n", now)
+	if len(got) != 1 || !slices.Equal(got[l.laptop.ID].Places, ids("Git", "Web")) {
+		t.Fatalf("%+v", got)
+	}
+	// Past Rauf's end, nothing is.
+	if got := reached(wide, now.Add(time.Hour)); len(got) != 0 {
+		t.Fatalf("%+v", got)
+	}
+}
+
 // odd lists n odd ports from first, as a place is typed: "1,3,5".
 func odd(first, n int) string {
 	out := make([]string, 0, n)
