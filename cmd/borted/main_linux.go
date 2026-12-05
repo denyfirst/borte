@@ -151,7 +151,7 @@ func run(cfg config, log *slog.Logger) error {
 	// The admin listener serves the admin pages and their sessions; the
 	// pages' listener never reads a session.
 	adminPages := pages.AdminRoutes(pages.AdminConfig{Name: cfg.Name, Store: db, Keys: keys, Sessions: sessions,
-		InSet: adminSet.holds, Ceiling: ceil, Grants: syncer,
+		InSet: adminSet.holds, Revoked: adminSet.drop, Ceiling: ceil, Grants: syncer,
 		Enrol: pages.Enrolment{Endpoint: settings.Peer(), DNS: settings.Pages, AllowedIPs: settings.AllowedIPs, Addrs: install.DeviceAddrs(settings.Block)}, Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages")})
 	handlers := []struct {
 		listener string

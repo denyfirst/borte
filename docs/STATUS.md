@@ -640,6 +640,27 @@ pull request or more:
          in the admin-device set until `borted`'s next read, up to 30 s;
        - `borted` logged no secret, `systemd-analyze security` still rates
          it 0.2, SAFE, and the suite passed as `nobody`, in shuffled order.
+   - *Its two VM findings fixed, 5 December 2026:*
+     - A device the pages revoke now leaves `borted`'s admin-device set at
+       once, not at its next read of `borte-netd`'s devices. The gate's
+       page, root's admin list and the resolver say so straight away. A read
+       that began before the revocation leaves the device out too. Of two
+       reads that overlap (root's socket reads after its changes), the set
+       is the one that began later, so an earlier read cannot undo it.
+     - The audit log names an admin device as its admin's, by address and
+       key: "Kamran Q. removed the device 10.229.120.9 (Nərmin Ə.'s admin
+       device)." rather than "…, which no one held." So do a device's end,
+       and a device gone from `borte-netd` after root revoked it.
+     - Of 23 deliberate breaks, the tests caught all 23. The first run
+       missed one, an admin device known by its address alone, and a test
+       now holds it: an address back from its day in quarantine, under
+       another key, is no admin's.
+     - On the test VM, Kamran revoked Nərmin's admin device from the Devices
+       page. 0.23 s after the click, his gate page and root's admin list
+       said it was out of the admin-device set, and they still said so
+       after `borted`'s next read. Root then revoked her next admin device
+       from the terminal: at the next read, the audit log said it had been
+       hers. `borted` logged no secret, and the tests passed as `nobody`.
 
 ## Phase 1 — done 1 December 2026
 

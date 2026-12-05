@@ -112,6 +112,11 @@ func TestALostDeviceIsRevokedInOneClick(t *testing.T) {
 	if r := l.revoking(w, w.phone.ID); r.StatusCode != http.StatusOK || len(l.devices()) != 0 {
 		t.Fatal(r.Status)
 	}
+	// Each one revoked leaves the admin-device set at once, by its address
+	// and key, whether it was in it or not.
+	if got, want := strings.Join(l.revoked, ","), outOfSet(w.laptop, w.other, w.phone); got != want {
+		t.Fatalf("taken out of the set: %s; want %s", got, want)
+	}
 	l.netd.status = netwire.OK
 	l.netd.took()
 	records := len(l.audit())
@@ -130,9 +135,19 @@ func TestALostDeviceIsRevokedInOneClick(t *testing.T) {
 			t.Fatalf("%s: %d %+v", body, res.Code, r)
 		}
 	}
-	if got := l.verbs(); got != "" || len(l.audit()) != records {
-		t.Fatalf("asked %q, or recorded", got)
+	if got := l.verbs(); got != "" || len(l.audit()) != records || len(l.revoked) != 3 {
+		t.Fatalf("asked %q, recorded, or took a device out of the set: %v", got, l.revoked)
 	}
+}
+
+// outOfSet is what the lab records when the pages take those devices out
+// of the admin-device set.
+func outOfSet(ds ...people.Device) string {
+	var out []string
+	for _, d := range ds {
+		out = append(out, d.Addr.String()+" "+string(rune('0'+d.Key[0]%10)))
+	}
+	return strings.Join(out, ",")
 }
 
 func TestRevokingWhenBorteNetdFailsKeepsTheDevice(t *testing.T) {
@@ -146,8 +161,8 @@ func TestRevokingWhenBorteNetdFailsKeepsTheDevice(t *testing.T) {
 		if r := said(t, res); res.Code != status || r.Say != say {
 			t.Fatalf("%s: %d %+v", label, res.Code, r)
 		}
-		if _, ok := l.device(w.laptop.ID); !ok || len(l.audit()) != records {
-			t.Fatalf("%s: the device went, or the failure was recorded", label)
+		if _, ok := l.device(w.laptop.ID); !ok || len(l.audit()) != records || len(l.revoked) != 0 {
+			t.Fatalf("%s: the device went, the failure was recorded, or it left the admin-device set", label)
 		}
 	}
 	l.netd.down = true
@@ -184,14 +199,19 @@ func TestAnAdminDeviceNeedsAFreshCodeAndCannotRevokeItself(t *testing.T) {
 	}
 	l.refusedFresh(w, "/api/devices/revoke", `{"id":"`+flagged+`"}`,
 		"Revoking 10.77.0.77, an admin device, needs a code from your authenticator app. Your last one was 11 minutes ago, and Borte asks again after ten.")
-	if _, ok := l.device(theirs); !ok {
-		t.Fatal("revoked without a code")
+	if _, ok := l.device(theirs); !ok || len(l.revoked) != 0 {
+		t.Fatal("revoked without a code, or out of the admin-device set:", l.revoked)
 	}
 	if res := l.change(w.token, w.csrf, "/api/fresh", `{"code":"`+l.code("Leyla Aliyeva")+`"}`); res.Code != http.StatusOK {
 		t.Fatal(res.Code, res.Body)
 	}
 	if _, err := l.sessions.Find(kamal, kamalAt, l.now); err != nil {
 		t.Fatal("Kamal's session ended before:", err)
+	}
+	for who, in := range map[string]bool{"Leyla Aliyeva": true, "Kamal": true} {
+		if inSet(t, l.page(w.token, "/gate"), who) != in {
+			t.Fatalf("before: the gate's page says %s's device is in the set: %v", who, !in)
+		}
 	}
 	if r := l.revoking(w, theirs); r.StatusCode != http.StatusOK {
 		t.Fatal(r.Status)
@@ -203,9 +223,95 @@ func TestAnAdminDeviceNeedsAFreshCodeAndCannotRevokeItself(t *testing.T) {
 	if _, err := l.sessions.Find(w.token, leylaAt, l.now); err != nil {
 		t.Fatal(err)
 	}
-	if r := l.audit()[0]; r.Say != "Leyla Aliyeva removed the device 10.77.0.11, which no one held." {
+	// It leaves the admin-device set at once, not at the next read of
+	// borte-netd's devices: the gate's page says so straight away.
+	if got := strings.Join(l.revoked, ","); got != "10.77.0.11 2" {
+		t.Fatal(got)
+	}
+	for who, in := range map[string]bool{"Leyla Aliyeva": true, "Kamal": false} {
+		if inSet(t, l.page(w.token, "/gate"), who) != in {
+			t.Fatalf("after: the gate's page says %s's device is in the set: %v", who, !in)
+		}
+	}
+	// The audit log says whose admin device it was.
+	if r := l.audit()[0]; r.Say != "Leyla Aliyeva removed the device 10.77.0.11 (Kamal's admin device)." {
 		t.Fatal(r.Say)
 	}
+}
+
+// The audit log names an admin device as whose admin device it is, held by
+// a person or not; one only borte-netd counts as an admin device is no
+// one's.
+func TestTheAuditLogSaysWhoseAdminDeviceItIs(t *testing.T) {
+	l := newLab(t)
+	w := newWorld(l)
+	_, kamal := l.adminDevices()
+	end := l.now.Add(time.Hour).Unix()
+	if code, r := l.ending(w, kamal, unix(end)); code != http.StatusOK {
+		t.Fatalf("%d %+v", code, r)
+	}
+	if r := l.audit()[0]; r.Say != "Leyla Aliyeva set the device 10.77.0.11 (Kamal's admin device) to end at "+clock(time.Unix(end, 0))+"." {
+		t.Fatal(r.Say)
+	}
+	if r := l.assign(w, kamal, w.rauf.ID, "Work laptop"); r.StatusCode != http.StatusOK {
+		t.Fatal(r.Status)
+	}
+	if code, r := l.ending(w, kamal, ""); code != http.StatusOK {
+		t.Fatalf("%d %+v", code, r)
+	}
+	if r := l.audit()[0]; r.Say != "Leyla Aliyeva took away the end of the device Work laptop (10.77.0.11, Rauf's, Kamal's admin device)." {
+		t.Fatal(r.Say)
+	}
+	if r := l.revoking(w, kamal); r.StatusCode != http.StatusOK {
+		t.Fatal(r.Status)
+	}
+	if r := l.audit()[0]; r.Say != "Leyla Aliyeva revoked the device Work laptop (10.77.0.11, Rauf's, Kamal's admin device)." {
+		t.Fatal(r.Say)
+	}
+	l.enrol(append(l.peers, netwire.PeerInfo{Key: [32]byte{7, 7}, Addr: netip.MustParseAddr("10.77.0.77"), Admin: true})...)
+	for _, d := range l.devices() {
+		if d.Addr == netip.MustParseAddr("10.77.0.77") {
+			if r := l.revoking(w, d.ID); r.StatusCode != http.StatusOK {
+				t.Fatal(r.Status)
+			}
+		}
+	}
+	if r := l.audit()[0]; r.Say != "Leyla Aliyeva removed the device 10.77.0.77, which no one held." {
+		t.Fatal(r.Say)
+	}
+	// A device at an admin's address with another key is not their admin
+	// device: the address came back after its day in quarantine. Its end
+	// asks for no code, and the log calls it no one's.
+	at := netip.MustParseAddr("10.77.0.55")
+	l.add("Aysel", at, 3)
+	l.enrol(append(l.peers, netwire.PeerInfo{Key: [32]byte{3, 8}, Addr: at})...)
+	var taken string
+	for _, d := range l.devices() {
+		if d.Addr == at {
+			taken = d.ID
+		}
+	}
+	w = l.stale(w)
+	if code, r := l.ending(w, taken, unix(end)); code != http.StatusOK {
+		t.Fatalf("%d %+v", code, r)
+	}
+	if r := l.audit()[0]; r.Say != "Leyla Aliyeva set the device 10.77.0.55 (no one's) to end at "+clock(time.Unix(end, 0))+"." {
+		t.Fatal(r.Say)
+	}
+}
+
+// inSet reports whether the gate's page says the admin's device is in the
+// admin-device set.
+func inSet(t *testing.T, gate, admin string) bool {
+	t.Helper()
+	for _, row := range strings.Split(gate, `<div class="list-row">`)[1:] {
+		if strings.Contains(row, `<span class="cell-title">`+admin+`</span>`) {
+			row, _, _ = strings.Cut(row, `<span class="label">Recovery codes</span>`)
+			return !strings.Contains(row, "Not in the admin-device set")
+		}
+	}
+	t.Fatalf("the gate's page has no row for %s", admin)
+	return false
 }
 
 func TestADeviceTakesAnEndOfItsOwn(t *testing.T) {

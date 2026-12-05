@@ -166,24 +166,25 @@ const (
 // errOwnDevice is a revocation of the device the session is on.
 var errOwnDevice = errors.New("the device the session is on")
 
-// adminDevice reports whether d is an admin's device: by the admins Borte
-// keeps, or by borte-netd's admin-device set as last read.
-func (a *adminPages) adminDevice(tx *bolt.Tx, d people.Device) (bool, error) {
+// adminDevice reports whether d is an admin device: by the admins Borte
+// keeps, when whose names its admin, or by borte-netd's admin-device set as
+// last read.
+func (a *adminPages) adminDevice(tx *bolt.Tx, d people.Device) (whose string, admin bool, err error) {
 	all, err := admins.List(tx)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	for _, ad := range all {
 		if ad.Device == d.Addr && ad.DeviceKey == d.Key {
-			return true, nil
+			return ad.Name, true, nil
 		}
 	}
 	for _, p := range a.Peers() {
 		if p.Key == d.Key && p.Admin {
-			return true, nil
+			return "", true, nil
 		}
 	}
-	return false, nil
+	return "", false, nil
 }
 
 // label is a device as a sentence names it: its name, or its address while
@@ -196,12 +197,20 @@ func label(d people.Device) string {
 }
 
 // called names a device for the audit log: its name, address and whose it
-// is, or its address alone while no one holds it.
-func called(tx *bolt.Tx, d people.Device) string {
+// is, or its address alone while no one holds it; and whose admin device
+// it is, if whose names an admin.
+func called(tx *bolt.Tx, d people.Device, whose string) string {
+	what := "no one's"
+	if whose != "" {
+		what = whose + "'s admin device"
+	}
 	if p, err := people.ByID(tx, d.Person); err == nil && d.Assigned() {
+		if whose != "" {
+			return d.Name + " (" + d.Addr.String() + ", " + p.Name + "'s, " + what + ")"
+		}
 		return d.Name + " (" + d.Addr.String() + ", " + p.Name + "'s)"
 	}
-	return d.Addr.String() + " (no one's)"
+	return d.Addr.String() + " (" + what + ")"
 }
 
 // adminFresh holds back a change to an admin device without a fresh code
@@ -232,7 +241,7 @@ func (a *adminPages) revokeDevice(w http.ResponseWriter, r *http.Request, in sig
 		if d.Addr == in.Device && d.Key == in.Key {
 			return "", errOwnDevice
 		}
-		admin, err := a.adminDevice(tx, d)
+		whose, admin, err := a.adminDevice(tx, d)
 		if err != nil {
 			return "", err
 		}
@@ -241,8 +250,11 @@ func (a *adminPages) revokeDevice(w http.ResponseWriter, r *http.Request, in sig
 				return "", err
 			}
 		}
-		if d.Assigned() {
-			return stop(in.admin.Name + " revoked the device " + called(tx, d)), nil
+		switch {
+		case d.Assigned():
+			return stop(in.admin.Name + " revoked the device " + called(tx, d, whose)), nil
+		case whose != "":
+			return in.admin.Name + " removed the device " + called(tx, d, whose) + ".", nil
 		}
 		return in.admin.Name + " removed the device " + d.Addr.String() + ", which no one held.", nil
 	}
@@ -261,8 +273,10 @@ func (a *adminPages) revokeDevice(w http.ResponseWriter, r *http.Request, in sig
 		a.refusedChange(w, err, "revoking a device")
 		return
 	}
-	// Its sessions end now, not at the next read of borte-netd's devices.
+	// Its sessions end now, and it leaves the admin-device set now, not at
+	// the next read of borte-netd's devices.
 	a.Sessions.Keep(func(s session.Session) bool { return s.Device != d.Addr || s.Key != d.Key })
+	a.Revoked(d.Addr, d.Key)
 	answer(w, http.StatusOK, reply{})
 }
 
@@ -292,7 +306,7 @@ func (a *adminPages) endDevice(w http.ResponseWriter, r *http.Request, in signed
 			return "", err
 		}
 		d = after
-		admin, err := a.adminDevice(tx, d)
+		whose, admin, err := a.adminDevice(tx, d)
 		if err != nil {
 			return "", err
 		}
@@ -302,9 +316,9 @@ func (a *adminPages) endDevice(w http.ResponseWriter, r *http.Request, in signed
 			}
 		}
 		if until == 0 {
-			return in.admin.Name + " took away the end of the device " + called(tx, d) + ".", nil
+			return in.admin.Name + " took away the end of the device " + called(tx, d, whose) + ".", nil
 		}
-		return in.admin.Name + " set the device " + called(tx, d) + " to end at " + clock(time.Unix(until, 0)) + ".", nil
+		return in.admin.Name + " set the device " + called(tx, d, whose) + " to end at " + clock(time.Unix(until, 0)) + ".", nil
 	}
 	tell := func(ctx context.Context, _ *bolt.Tx) (string, func(), error) {
 		reply, err := a.Grants.Netd.Ask(ctx, netwire.Request{Verb: netwire.SetExpiry, Key: d.Key, Until: until})

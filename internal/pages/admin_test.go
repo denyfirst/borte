@@ -80,6 +80,9 @@ type lab struct {
 	log       *slog.Logger
 	// tap sees each request the lab sends and its answer.
 	tap func(call, *http.Request, *httptest.ResponseRecorder)
+	// revoked is each device the pages took out of the admin-device set,
+	// as its address and its key's first byte.
+	revoked []string
 }
 
 // fakeNetd answers every request with one status and records each, as
@@ -161,7 +164,13 @@ func (l *lab) serve() {
 	now := func() time.Time { return l.now }
 	l.syncer = &grants.Syncer{Store: l.db, Ceiling: l.ceiling, Netd: l.netd, Now: now, Log: slog.New(slog.DiscardHandler)}
 	l.h = Guard(name, AdminRoutes(AdminConfig{Name: name, Store: l.db, Keys: l.keys, Sessions: l.sessions,
-		InSet:   func(a netip.Addr, k [32]byte) bool { got, ok := l.inSet[a]; return ok && got == k },
+		InSet: func(a netip.Addr, k [32]byte) bool { got, ok := l.inSet[a]; return ok && got == k },
+		Revoked: func(a netip.Addr, k [32]byte) {
+			l.revoked = append(l.revoked, a.String()+" "+string(rune('0'+k[0]%10)))
+			if got, ok := l.inSet[a]; ok && got == k {
+				delete(l.inSet, a)
+			}
+		},
 		Ceiling: l.ceiling, Grants: l.syncer, Peers: func() []netwire.PeerInfo { return l.peers },
 		Enrol: l.enrolment, Now: now, Log: l.log}))
 }
