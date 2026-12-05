@@ -19,6 +19,7 @@ import (
 
 	bolt "go.etcd.io/bbolt"
 
+	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/netwire"
@@ -133,10 +134,21 @@ func endSay(tx *bolt.Tx, d people.Device) string {
 }
 
 // called names a device for a sentence: its name and whose it is, with its
-// address, or its address alone while no one holds it.
+// address, or its address alone while no one holds it; and whose admin
+// device it is, if it is one.
 func called(tx *bolt.Tx, d people.Device) string {
+	admin := ""
+	if ad, err := admins.ByDevice(tx, d.Addr); err == nil && ad.DeviceKey == d.Key {
+		admin = ad.Name + "'s admin device"
+	}
 	if p, err := people.ByID(tx, d.Person); err == nil && d.Assigned() {
+		if admin != "" {
+			return fmt.Sprintf("%s (%s, %s's, %s)", d.Name, d.Addr, p.Name, admin)
+		}
 		return fmt.Sprintf("%s (%s, %s's)", d.Name, d.Addr, p.Name)
+	}
+	if admin != "" {
+		return d.Addr.String() + " (" + admin + ")"
 	}
 	return d.Addr.String() + ", not yet assigned,"
 }

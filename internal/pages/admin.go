@@ -45,6 +45,10 @@ type AdminConfig struct {
 	// InSet reports whether the device at addr with that public key is in
 	// the admin-device set as borte-netd last gave it whole.
 	InSet func(addr netip.Addr, key [32]byte) bool
+	// Revoked takes the device at addr with that public key out of the
+	// admin-device set once the pages revoked it, so InSet says so at once
+	// rather than at the next read of borte-netd's devices.
+	Revoked func(addr netip.Addr, key [32]byte)
 	// Ceiling is systemd's copy of the ceiling. The Places page shows it
 	// and refuses a place outside it; borte-netd checks every grant again.
 	Ceiling *ceiling.Ceiling
@@ -74,8 +78,8 @@ type adminPages struct {
 // listener serves them; the pages' listener never reads a session. They
 // do not start without the ceiling.
 func AdminRoutes(c AdminConfig) *http.ServeMux {
-	if c.Ceiling == nil || c.Grants == nil || c.Peers == nil || c.Enrol.Addrs == nil {
-		panic("the admin pages need the ceiling, the grants' syncer, borte-netd's devices and the settings")
+	if c.Ceiling == nil || c.Grants == nil || c.Peers == nil || c.InSet == nil || c.Revoked == nil || c.Enrol.Addrs == nil {
+		panic("the admin pages need the ceiling, the grants' syncer, borte-netd's devices, the admin-device set and the settings")
 	}
 	a := &adminPages{AdminConfig: c, chain: &chainCheck{}}
 	a.Origin = cmp.Or(a.Origin, "https://"+a.Name)

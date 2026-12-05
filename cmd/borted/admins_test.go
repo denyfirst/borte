@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -442,5 +443,109 @@ func TestKeepGrantsAdoptsTheDevicesAndSendsWhatTheyLack(t *testing.T) {
 	_ = db.View(func(tx *bolt.Tx) error { kept, err = people.Devices(tx); return err })
 	if len(kept) != 3 {
 		t.Fatalf("%d devices", len(kept))
+	}
+}
+
+// A device the admin pages revoked leaves the set at once, by its address
+// and key. A read that began before the drop leaves it out though
+// borte-netd gave it; one that began after follows borte-netd again.
+func TestARevokedDeviceLeavesTheSetAtOnce(t *testing.T) {
+	held := keyed(devicesAt("10.77.0.10", 4, "10.77.0.11", "10.77.0.12"))
+	at11, at12 := held[1], held[2]
+	// revoke does what the pages do: borte-netd lets the device go, then
+	// the set drops it.
+	var a adminDevices
+	revoke := func(d netwire.PeerInfo) {
+		held = slices.DeleteFunc(slices.Clone(held), func(p netwire.PeerInfo) bool { return p.Key == d.Key })
+		a.drop(d.Addr, d.Key)
+	}
+	if _, _, err := a.read(context.Background(), paged(held, nil)); err != nil {
+		t.Fatal(err)
+	}
+	// Another key at its address takes nothing out.
+	a.drop(at11.Addr, [32]byte{9})
+	if !a.holds(at11.Addr, at11.Key) || !a.has(at11.Addr) {
+		t.Fatal("a drop of another key took the device out")
+	}
+	revoke(at11)
+	if a.holds(at11.Addr, at11.Key) || a.has(at11.Addr) || !a.holds(at12.Addr, at12.Key) {
+		t.Fatal("the revoked device is still in the set, or the other one left")
+	}
+
+	// Two reads borte-netd answers with what it held as they began, just
+	// before the pages revoke 10.77.0.12; they end one after the other.
+	before := slices.Clone(held)
+	var reads []chan struct{}
+	var ended []chan error
+	for range 2 {
+		began, answer, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+		go func() {
+			_, _, err := a.read(context.Background(), askFunc(func(ctx context.Context, req netwire.Request) (netwire.Reply, error) {
+				close(began)
+				<-answer
+				return paged(before, nil)(ctx, req)
+			}))
+			done <- err
+		}()
+		<-began
+		reads, ended = append(reads, answer), append(ended, done)
+	}
+	revoke(at12)
+	for i := range reads {
+		close(reads[i])
+		if err := <-ended[i]; err != nil {
+			t.Fatal(err)
+		}
+		if a.has(at12.Addr) || a.has(at11.Addr) {
+			t.Fatalf("read %d, which began before the drop, put the device back", i+1)
+		}
+	}
+	// A read that began after it follows borte-netd: what it holds is in.
+	// Were it to hold the device again, the drop would not hide it.
+	again := append(slices.Clone(held), at12)
+	slices.SortFunc(again, func(p, q netwire.PeerInfo) int { return p.Addr.Compare(q.Addr) })
+	if _, _, err := a.read(context.Background(), paged(again, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if !a.holds(at12.Addr, at12.Key) || len(a.dropped) != 0 {
+		t.Fatalf("a read after the drop: in the set %v, %d drops kept", a.has(at12.Addr), len(a.dropped))
+	}
+}
+
+// Root's socket reads the set after its changes while keep may be reading
+// too: an earlier read that ends later does not undo a later one.
+func TestAnEarlierReadDoesNotUndoALaterOne(t *testing.T) {
+	sessions := &session.Store{}
+	a := adminDevices{sessions: sessions}
+	before := keyed(devicesAt("10.77.0.10", 3, "10.77.0.11"))
+	after := keyed(devicesAt("10.77.0.10", 3))
+	if _, _, err := sessions.Start("admin", before[1].Addr, before[1].Key, time.Now(), true); err != nil {
+		t.Fatal(err)
+	}
+	began, answer := make(chan struct{}), make(chan struct{})
+	slow := askFunc(func(ctx context.Context, req netwire.Request) (netwire.Reply, error) {
+		close(began)
+		<-answer
+		return paged(before, nil)(ctx, req)
+	})
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := a.read(context.Background(), slow)
+		done <- err
+	}()
+	<-began
+	// 10.77.0.11 left the set meanwhile, and a later read says so first.
+	if _, _, err := a.read(context.Background(), paged(after, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if a.has(after[1].Addr) || sessions.Count() != 0 {
+		t.Fatalf("the later read: in the set %v, %d sessions", a.has(after[1].Addr), sessions.Count())
+	}
+	close(answer)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if a.has(before[1].Addr) || len(a.peers()) != 3 || a.peers()[1].Admin {
+		t.Fatal("an earlier read that ended later undid the later one")
 	}
 }
