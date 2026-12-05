@@ -95,12 +95,7 @@ type auditEvent struct {
 
 // auditLog is the audit log's page: the chain's state, then the records,
 // newest first, a page at a time.
-func (a *adminPages) auditLog(w http.ResponseWriter, r *http.Request) {
-	in, ok := a.session(r)
-	if !ok {
-		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
-		return
-	}
+func (a *adminPages) auditLog(w http.ResponseWriter, r *http.Request, in signedIn) {
 	before, ok := beforeOf(r.URL.RawQuery)
 	if !ok {
 		plain(w, http.StatusNotFound, "There is no page here.")
@@ -325,18 +320,13 @@ var outcomes = map[audit.Outcome]string{audit.Done: "done", audit.Refused: "refu
 // only from the audit log's page, and the log records who took it before
 // it is read, so the copy ends with its own record. A record that cannot
 // be read stops the copy, so the browser says it failed.
-func (a *adminPages) auditCopy(w http.ResponseWriter, r *http.Request) {
+func (a *adminPages) auditCopy(w http.ResponseWriter, r *http.Request, in signedIn) {
 	if r.Method != http.MethodGet {
 		plain(w, http.StatusMethodNotAllowed, "The pages do not take this method.")
 		return
 	}
 	if site := r.Header.Values("Sec-Fetch-Site"); len(site) != 1 || site[0] != "same-origin" {
 		plain(w, http.StatusForbidden, "Take a copy of the log from the audit log's page.")
-		return
-	}
-	in, ok := a.session(r)
-	if !ok {
-		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
 		return
 	}
 	now := a.Now()

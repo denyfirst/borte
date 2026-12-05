@@ -80,37 +80,89 @@ func AdminRoutes(c AdminConfig) *http.ServeMux {
 	a := &adminPages{AdminConfig: c, chain: &chainCheck{}}
 	a.Origin = cmp.Or(a.Origin, "https://"+a.Name)
 	mux := http.NewServeMux()
-	for path, as := range assets {
-		mux.Handle("GET "+path, as)
+	for _, rt := range a.routes() {
+		mux.HandleFunc(rt.pattern, rt.h)
 	}
-	mux.HandleFunc("GET /{$}", a.reachPage)
-	mux.HandleFunc("GET /gate", a.gate)
-	mux.HandleFunc("GET /audit", a.auditLog)
-	mux.HandleFunc("GET /audit/download", a.auditCopy)
-	mux.HandleFunc("GET /sign-in", a.signInPage)
-	mux.HandleFunc("POST /api/sign-in", a.signIn)
-	mux.HandleFunc("POST /api/sign-out", a.change(a.signOut))
-	mux.HandleFunc("POST /api/fresh", a.change(a.fresh))
-	mux.HandleFunc("POST /api/everyone-out", a.change(a.everyoneOut))
-	mux.HandleFunc("GET /people", a.peoplePage)
-	mux.HandleFunc("POST /api/people", a.change(a.addPerson))
-	mux.HandleFunc("POST /api/people/change", a.change(a.changePerson))
-	mux.HandleFunc("POST /api/people/remove", a.change(a.removePerson))
-	mux.HandleFunc("POST /api/groups", a.change(a.addGroup))
-	mux.HandleFunc("POST /api/groups/change", a.change(a.changeGroup))
-	mux.HandleFunc("POST /api/groups/remove", a.change(a.removeGroup))
-	mux.HandleFunc("GET /devices", a.devicesPage)
-	mux.HandleFunc("POST /api/devices", a.change(a.addDevice))
-	mux.HandleFunc("POST /api/devices/assign", a.change(a.assignDevice))
-	mux.HandleFunc("POST /api/devices/revoke", a.change(a.revokeDevice))
-	mux.HandleFunc("POST /api/devices/end", a.change(a.endDevice))
-	mux.HandleFunc("GET /places", a.placesPage)
-	mux.HandleFunc("POST /api/places", a.change(a.addPlace))
-	mux.HandleFunc("POST /api/places/remove", a.change(a.removePlace))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		plain(w, http.StatusNotFound, "There is no page here.")
 	})
 	return mux
+}
+
+// access is who may use a route. The function that makes a route sets its
+// access and wraps its handler in the checks that access needs, so the two
+// cannot differ.
+type access int
+
+const (
+	// open routes answer whoever the admin address lets in: the pages'
+	// files, the sign-in page and signing in.
+	open access = iota
+	// page routes need a session from the device it began on, and send
+	// the browser to the sign-in page without one.
+	page
+	// change routes need these pages' origin, JSON, a session from its
+	// device and the session's CSRF token.
+	change
+)
+
+// route is one of the admin pages' routes and who may use it.
+type route struct {
+	pattern string
+	access  access
+	h       http.HandlerFunc
+}
+
+// routes are every route of the admin pages but "no page here". The exit
+// suite walks the same list, so a new route is tested as its access says.
+func (a *adminPages) routes() []route {
+	rs := []route{
+		opened("GET /sign-in", a.signInPage),
+		opened("POST /api/sign-in", a.signIn),
+		a.page("GET /{$}", a.reachPage),
+		a.page("GET /gate", a.gate),
+		a.page("GET /audit", a.auditLog),
+		a.page("GET /audit/download", a.auditCopy),
+		a.page("GET /people", a.peoplePage),
+		a.page("GET /devices", a.devicesPage),
+		a.page("GET /places", a.placesPage),
+		a.change("POST /api/sign-out", a.signOut),
+		a.change("POST /api/fresh", a.fresh),
+		a.change("POST /api/everyone-out", a.everyoneOut),
+		a.change("POST /api/people", a.addPerson),
+		a.change("POST /api/people/change", a.changePerson),
+		a.change("POST /api/people/remove", a.removePerson),
+		a.change("POST /api/groups", a.addGroup),
+		a.change("POST /api/groups/change", a.changeGroup),
+		a.change("POST /api/groups/remove", a.removeGroup),
+		a.change("POST /api/devices", a.addDevice),
+		a.change("POST /api/devices/assign", a.assignDevice),
+		a.change("POST /api/devices/revoke", a.revokeDevice),
+		a.change("POST /api/devices/end", a.endDevice),
+		a.change("POST /api/places", a.addPlace),
+		a.change("POST /api/places/remove", a.removePlace),
+	}
+	for path, as := range assets {
+		rs = append(rs, opened("GET "+path, as.ServeHTTP))
+	}
+	return rs
+}
+
+// opened is a route anyone the admin address lets in may use.
+func opened(pattern string, h http.HandlerFunc) route {
+	return route{pattern: pattern, access: open, h: h}
+}
+
+// page is a route that needs a session from the device it began on.
+func (a *adminPages) page(pattern string, next func(http.ResponseWriter, *http.Request, signedIn)) route {
+	return route{pattern: pattern, access: page, h: func(w http.ResponseWriter, r *http.Request) {
+		in, ok := a.session(r)
+		if !ok {
+			http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
+			return
+		}
+		next(w, r, in)
+	}}
 }
 
 // reply is every answer of the API: a sentence to show and the field it is
@@ -308,10 +360,10 @@ func (a *adminPages) moved(s session.Session, from netip.Addr, now time.Time) {
 	}
 }
 
-// change wraps an API call that needs a session: the origin checks, the
+// change is an API call that needs a session: the origin checks, the
 // session, and its CSRF token in a header.
-func (a *adminPages) change(next func(http.ResponseWriter, *http.Request, signedIn)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+func (a *adminPages) change(pattern string, next func(http.ResponseWriter, *http.Request, signedIn)) route {
+	return route{pattern: pattern, access: change, h: func(w http.ResponseWriter, r *http.Request) {
 		if !a.sameOrigin(w, r) {
 			return
 		}
@@ -325,7 +377,7 @@ func (a *adminPages) change(next func(http.ResponseWriter, *http.Request, signed
 			return
 		}
 		next(w, r, in)
-	}
+	}}
 }
 
 // errNotAdmin is a device that is not an admin's admin device.
@@ -448,8 +500,13 @@ func (a *adminPages) signIn(w http.ResponseWriter, r *http.Request) {
 	answer(w, http.StatusOK, reply{Next: "/"})
 }
 
-// signOut ends the session.
-func (a *adminPages) signOut(w http.ResponseWriter, _ *http.Request, in signedIn) {
+// signOut ends the session. It takes an empty object, as every change
+// takes only its own fields.
+func (a *adminPages) signOut(w http.ResponseWriter, r *http.Request, in signedIn) {
+	if _, ok := object(r); !ok {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
 	a.Sessions.End(in.token)
 	now := a.Now()
 	if err := a.Store.Update(func(tx *bolt.Tx) error {

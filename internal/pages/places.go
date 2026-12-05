@@ -46,12 +46,7 @@ func ceilingRules(c *ceiling.Ceiling) []string {
 }
 
 // placesPage lists the places and the ceiling, with the form that adds one.
-func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request) {
-	in, ok := a.session(r)
-	if !ok {
-		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
-		return
-	}
+func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signedIn) {
 	v := placesView{Ceiling: ceilingRules(a.Ceiling)}
 	if err := a.Store.View(func(tx *bolt.Tx) error {
 		all, err := places.List(tx)

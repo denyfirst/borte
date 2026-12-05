@@ -131,12 +131,7 @@ func list(all []string, budget int) string {
 
 // peoplePage lists the people and the groups, with the dialogs that add and
 // change them.
-func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request) {
-	in, ok := a.session(r)
-	if !ok {
-		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
-		return
-	}
+func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request, in signedIn) {
 	now := a.Now()
 	var v peopleView
 	if err := a.Store.View(func(tx *bolt.Tx) error {

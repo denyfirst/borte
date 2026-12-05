@@ -70,12 +70,7 @@ func kindIcon(d people.Device) string {
 
 // devicesPage lists every device Borte keeps, each with its state in a
 // sentence, and the dialogs that add one and set its end.
-func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request) {
-	in, ok := a.session(r)
-	if !ok {
-		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
-		return
-	}
+func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request, in signedIn) {
 	now := a.Now()
 	v := devicesView{Show: r.URL.Query().Get("show")}
 	if !slices.Contains([]string{"", "on", "unassigned", "admin"}, v.Show) {

@@ -78,6 +78,8 @@ type lab struct {
 	syncer    *grants.Syncer
 	logs      *bytes.Buffer // what the pages logged
 	log       *slog.Logger
+	// tap sees each request the lab sends and its answer.
+	tap func(call, *http.Request, *httptest.ResponseRecorder)
 }
 
 // fakeNetd answers every request with one status and records each, as
@@ -205,7 +207,8 @@ type call struct {
 	from               netip.Addr
 	cookie             string
 	header             map[string]string
-	bare               bool // no same-origin headers
+	bare               bool                // no same-origin headers
+	edit               func(*http.Request) // a last change to the request, as a test needs
 }
 
 // do sends one request as a browser on the device at from would.
@@ -229,8 +232,14 @@ func (l *lab) do(c call) *httptest.ResponseRecorder {
 			r.Header.Set(k, v)
 		}
 	}
+	if c.edit != nil {
+		c.edit(r)
+	}
 	w := httptest.NewRecorder()
 	l.h.ServeHTTP(w, r)
+	if l.tap != nil {
+		l.tap(c, r, w)
+	}
 	return w
 }
 
