@@ -1,0 +1,65 @@
+{{define "audit"}}<!doctype html>
+<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}>
+<head>{{template "head" .}}</head>
+<body>
+  <div class="shell">
+{{template "rail" .}}
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <div>
+            <h1>Audit log</h1>
+            <p class="lede">Every change, enrolment, sign-in and refusal, in order. Each record holds the one before it, so a record changed or removed later shows.</p>
+          </div>
+          <div class="actions"><a class="btn secondary" href="/audit/download">Download</a></div>
+        </div>
+{{- with .Chain}}
+{{- if .Whole}}
+        <div class="banner ok" role="status">
+          <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-chain"/></svg>
+          <p><strong>The chain is whole:</strong> {{.Records}}{{if not .First.IsZero}}, from the first on <time datetime="{{iso .First}}" data-local="date">{{date .First}}</time> to now{{end}}. Checked <span data-checked>just now</span>.</p>
+          <a class="btn secondary small" href="{{$.Here}}">Check again</a>
+        </div>
+{{- else}}
+        <div class="banner bad" role="alert">
+          <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg>
+          <p><strong>{{if .At}}The chain breaks at record {{.At}}.{{else}}The chain cannot be checked.{{end}}</strong> {{.Why}} {{.Hold}}{{with .Show}} <a href="{{.}}">Show record {{$.Chain.At}}</a>{{end}}</p>
+          <a class="btn secondary small" href="{{$.Here}}">Check again</a>
+        </div>
+{{- end}}
+{{- end}}
+        <div class="log" data-log>
+{{- range .Days}}
+          <section class="day">
+            <h2 class="eyebrow">{{.Label}}</h2>
+            <ol class="card events">
+{{- range .Events}}
+              <li class="event{{with .Lit}} {{.}}{{end}}" id="record-{{.Seq}}">
+                <time datetime="{{iso .At}}" data-local="clock" title="{{when .At}}">{{.Clock}}</time>
+                <span class="kind"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span>
+                <div><p class="event-say">{{with .Who}}<strong>{{.}}</strong>{{end}}{{.Rest}}</p><p class="event-meta">record {{.Number}}{{with .From}} · {{.}}{{end}} · <span title="sha256 {{.Hash}}">sha256 {{.Short}}</span></p></div>
+                <div class="event-tag"><span class="badge{{with .Badge}} {{.}}{{end}}">{{.Word}}</span></div>
+              </li>
+{{- end}}
+            </ol>
+          </section>
+{{- else}}
+          <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>{{if .Newer}}No records before these.{{else}}No records yet.{{end}}</span></p>
+{{- end}}
+        </div>
+{{- if or .Older .Newer}}
+        <nav class="pager" aria-label="Pages of the log">
+{{- if .Newer}}
+          <a class="btn secondary small" href="/audit">Newest records</a>
+{{- end}}
+{{- if .Older}}
+          <a class="btn secondary small" href="/audit?before={{.Older}}">Older records</a>
+{{- end}}
+        </nav>
+{{- end}}
+      </div>
+    </main>
+  </div>
+</body>
+</html>
+{{end}}

@@ -359,6 +359,8 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .banner.warn .icon { color: var(--warn); }
 .banner.ok { background: var(--ok-wash); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
 .banner.ok .icon { color: var(--ok); }
+.banner.bad { background: var(--bad-wash); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
+.banner.bad .icon { color: var(--bad); }
 
 /* Filters above a list. */
 .tabs { display: flex; gap: var(--s1); margin-bottom: var(--s3); overflow-x: auto; }
@@ -550,7 +552,7 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 
 /* ── The audit log ──────────────────────────────────────────────────────── */
 .day { margin-top: var(--s5); }
-.day > .eyebrow { display: block; margin: 0 0 var(--s2) var(--s1); }
+.day > .eyebrow { display: block; margin: 0 0 var(--s2) var(--s1); line-height: inherit; }
 .events { margin: 0; padding: 0; list-style: none; }
 .event { display: grid; grid-template-columns: 64px 36px minmax(0, 1fr) auto; align-items: start; gap: var(--s3); padding: var(--s3) var(--s5); border-bottom: 1px solid var(--rule); }
 .event:last-child { border-bottom: 0; }
@@ -560,10 +562,15 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .event-meta { margin-top: 2px; font-family: var(--mono); font-size: 0.74rem; color: var(--ink-faint); }
 .event-tag { margin-top: 6px; }
 .events.card { overflow: hidden; }
-.event.refused { background: var(--bad-wash); }
-.event.refused .kind { color: var(--bad); background: var(--card); }
+.event.refused, .event.broken { background: var(--bad-wash); }
+.event.refused .kind, .event.broken .kind { color: var(--bad); background: var(--card); }
+.event.failed { background: var(--warn-wash); }
+.event.failed .kind { color: var(--warn); background: var(--card); }
+.event:target { outline: 2px solid var(--tool); outline-offset: -2px; }
 .badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; font-size: 0.72rem; font-weight: 650; border-radius: 6px; color: var(--ink-soft); background: var(--paper-sunk); }
 .badge.bad { color: var(--bad); background: var(--card); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); }
+.badge.warn { color: var(--warn); background: var(--card); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+.pager { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s3); margin-top: var(--s5); }
 
 /* ── A dialog over the page ─────────────────────────────────────────────── */
 .scrim { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: var(--s5); background: var(--scrim); }

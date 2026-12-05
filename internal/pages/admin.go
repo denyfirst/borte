@@ -66,6 +66,7 @@ type AdminConfig struct {
 
 type adminPages struct {
 	AdminConfig
+	chain *chainCheck
 }
 
 // AdminRoutes returns the admin page's routes: the pages' static files, the
@@ -76,7 +77,7 @@ func AdminRoutes(c AdminConfig) *http.ServeMux {
 	if c.Ceiling == nil || c.Grants == nil || c.Peers == nil || c.Enrol.Addrs == nil {
 		panic("the admin pages need the ceiling, the grants' syncer, borte-netd's devices and the settings")
 	}
-	a := &adminPages{c}
+	a := &adminPages{AdminConfig: c, chain: &chainCheck{}}
 	a.Origin = cmp.Or(a.Origin, "https://"+a.Name)
 	mux := http.NewServeMux()
 	for path, as := range assets {
@@ -84,6 +85,8 @@ func AdminRoutes(c AdminConfig) *http.ServeMux {
 	}
 	mux.HandleFunc("GET /{$}", a.reachPage)
 	mux.HandleFunc("GET /gate", a.gate)
+	mux.HandleFunc("GET /audit", a.auditLog)
+	mux.HandleFunc("GET /audit/download", a.auditCopy)
 	mux.HandleFunc("GET /sign-in", a.signInPage)
 	mux.HandleFunc("POST /api/sign-in", a.signIn)
 	mux.HandleFunc("POST /api/sign-out", a.change(a.signOut))

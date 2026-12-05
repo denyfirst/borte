@@ -546,10 +546,52 @@ pull request or more:
          passed as `nobody`, in shuffled order.
      - Of 40 deliberate breaks of the new code, tests caught all 40. The
        first run could not build two, which were rewritten so they build.
-   - *Next:* the audit page (step 7). The gate's page still lacks what the
-     internet sees and the certificate, from its approved design; the
-     certificate comes with `borte-certd` (step 8).
+   - The gate's page still lacks what the internet sees and the
+     certificate, from its approved design; the certificate comes with
+     `borte-certd` (step 8).
 7. **The audit page,** with the chain checked.
+   - *Done 4 December 2026,* from its approved design
+     ([ADR 0007](adr/0007-admin-pages-and-sign-in.md), "The audit log
+     page").
+     - The page lists the newest hundred records, newest first, by day in
+       the reader's own zone: each with a mark and a word for its kind, who
+       acted in bold, where it came from and its hash. A refusal is red, a
+       failure amber, and "Older records" goes back by record number.
+     - Each time the page is drawn, `borted` walks the whole chain, one walk
+       at a time, and the banner says it is whole or where it breaks, with
+       a link to that record, marked in the list. Reading the page writes
+       nothing.
+     - "Download" gives the whole log as JSON Lines, each record with its
+       own and the previous SHA-256. It is taken only from the page, the log
+       records who took it before it is read, and a record that cannot be
+       read ends it as a failed download.
+     - In a browser, at 375 and 800 pixels in light and at 1360 in dark,
+       with 265 records: the page as drawn, a refusal and a failure, a
+       record changed behind Borte's back and the link to it, the older
+       pages, and a copy of every record; nothing cut off or wider than the
+       screen, and no policy violation in the console.
+     - On the test VM, with `borted` from this code over the store of the
+       "Everyone out" test:
+       - the page listed its 18 records and called the chain whole, as the
+         lab's own reader did; an older page and odd queries behaved as
+         designed;
+       - a copy held 19 lines, the last its own record, and the lab
+         computed every record's hash again from the record itself;
+       - a copy asked for from anywhere but the page, without a session or
+         by `HEAD` was refused, and none was recorded;
+       - with record 5 changed behind Borte's back, the page said the chain
+         breaks there and marked it; changed back, the chain was whole
+         again;
+       - `borted` logged no key or token, `systemd-analyze security` still
+         rates it 0.2, SAFE, and the pages tests passed as `nobody`, in
+         shuffled order.
+     - Of 67 deliberate breaks of the new code, tests caught all 67. The
+       first run could not build one, which was rewritten so it builds, and
+       two changed nothing the code does; they were replaced by breaks that
+       do. One of those found a case the tests lacked: a copy whose own
+       record starts a part of a thousand alone.
+   - *Next:* `borte-certd` (step 8), which needs a test domain and a DNS
+     token from the owner.
 8. **`borte-certd`:** Let's Encrypt by DNS-01 with the narrowest token, the
    CNAME route, and renewal by ACME Renewal Information. This needs a test
    domain and a DNS token from the owner.

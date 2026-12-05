@@ -23,6 +23,7 @@ import (
 var views = template.Must(template.New("").Funcs(template.FuncMap{
 	"iso":  func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 	"when": when,
+	"date": func(t time.Time) string { return t.UTC().Format("2 January 2006") },
 }).ParseFS(web.Templates, "templates/*.html"))
 
 // frame is what every page's head needs.

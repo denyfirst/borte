@@ -1,7 +1,7 @@
 // The pages' one script: the theme and the menu, times in the reader's own
-// zone, the session's clock, sign-out, the lines of "Who can reach what",
-// the dialogs that change people, groups, devices and places, "Everyone
-// out", and the sign-in form's code boxes.
+// zone, the session's clock, sign-out, the audit log's days, the lines of
+// "Who can reach what", the dialogs that change people, groups, devices and
+// places, "Everyone out", and the sign-in form's code boxes.
 // It writes text with textContent alone and builds no HTML, so the Content
 // Security Policy's Trusted Types need no policy.
 "use strict";
@@ -60,6 +60,7 @@
   const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
   const shortly = (d) => (near(d) ? shortWeekday.format(d) : shortDay(d));
   const fully = (d) => (near(d) ? longWeekday.format(d) : `${longDay(d)}, ${clock.format(d)}`);
+  const hours = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   for (const t of document.querySelectorAll("time[data-local]")) {
     const d = new Date(t.dateTime);
     if (Number.isNaN(d.getTime())) continue;
@@ -71,9 +72,63 @@
       t.title = when.format(d);
     } else if (t.dataset.local === "ended") {
       t.title = `Ended ${when.format(d)}`;
+    } else if (t.dataset.local === "clock") {
+      t.textContent = hours.format(d);
+      t.title = when.format(d);
+    } else if (t.dataset.local === "date") {
+      t.textContent = longDay(d);
+      t.title = when.format(d);
     } else {
       t.textContent = when.format(d);
     }
+  }
+
+  // The audit log: its records grouped again by the reader's own days, and
+  // how long ago the chain was checked.
+  const log = document.querySelector("[data-log]");
+  const events = log ? [...log.querySelectorAll(".event")] : [];
+  const at = events.map((e) => new Date(e.querySelector("time")?.dateTime ?? ""));
+  if (events.length && at.every((d) => !Number.isNaN(d.getTime()))) {
+    const start = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const today = new Date();
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    const named = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" });
+    const namedYear = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const label = (d) => {
+      if (start(d) === start(today)) return "Today";
+      if (start(d) === start(yesterday)) return "Yesterday";
+      return (d.getFullYear() === today.getFullYear() ? named : namedYear).format(d);
+    };
+    const days = [];
+    let key = null;
+    let list = null;
+    events.forEach((e, i) => {
+      if (start(at[i]) !== key) {
+        key = start(at[i]);
+        const day = document.createElement("section");
+        day.className = "day";
+        const name = document.createElement("h2");
+        name.className = "eyebrow";
+        name.textContent = label(at[i]);
+        list = document.createElement("ol");
+        list.className = "card events";
+        day.append(name, list);
+        days.push(day);
+      }
+      list.append(e);
+    });
+    log.replaceChildren(...days);
+    // The record a link names, now that it has moved.
+    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }
+  const checked = document.querySelector("[data-checked]");
+  if (checked) {
+    const since = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+    const loaded = Date.now();
+    setInterval(() => {
+      const m = Math.floor((Date.now() - loaded) / 6e4);
+      checked.textContent = m < 1 ? "just now" : m < 60 ? since.format(-m, "minute") : since.format(-Math.floor(m / 60), "hour");
+    }, 15e3);
   }
 
   // Who can reach what: lines from the chosen person, through the lock on
