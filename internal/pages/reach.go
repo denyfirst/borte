@@ -62,12 +62,7 @@ type reachView struct {
 // reachPage is "Who can reach what", where a signed-in admin lands: each
 // person, the one door, and the places their devices reach through it, as
 // borte-netd lets them through.
-func (a *adminPages) reachPage(w http.ResponseWriter, r *http.Request) {
-	in, ok := a.session(r)
-	if !ok {
-		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
-		return
-	}
+func (a *adminPages) reachPage(w http.ResponseWriter, r *http.Request, in signedIn) {
 	now := a.Now()
 	var v reachView
 	if _, port, err := net.SplitHostPort(a.Enrol.Endpoint); err == nil {

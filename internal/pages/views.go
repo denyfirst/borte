@@ -141,12 +141,7 @@ type gateView struct {
 }
 
 // gate is the gate's page: who runs Borte, and the switch for the worst day.
-func (a *adminPages) gate(w http.ResponseWriter, r *http.Request) {
-	in, ok := a.session(r)
-	if !ok {
-		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
-		return
-	}
+func (a *adminPages) gate(w http.ResponseWriter, r *http.Request, in signedIn) {
 	var all []admins.Admin
 	var v gateView
 	if err := a.Store.View(func(tx *bolt.Tx) error {

@@ -437,3 +437,28 @@ func TestThePagesNeedNoInlineStyleOrScriptAndNoHTMLSink(t *testing.T) {
 		t.Error("borte.js gives a timer a string to run")
 	}
 }
+
+// The script sets one cookie, the theme's, as ADR 0007 says: under the
+// pages' name alone (__Host-), only over HTTPS, never sent from another
+// site, and holding only light or dark; choosing the system's scheme
+// clears it. It reads no cookie: the server draws the chosen scheme.
+func TestTheScriptSetsOnlyTheThemeCookie(t *testing.T) {
+	js := string(Script)
+	want := []string{
+		"document.cookie = `__Host-borte-theme=${t}; Path=/; Secure; SameSite=Strict; Max-Age=31536000`;",
+		`document.cookie = "__Host-borte-theme=; Path=/; Secure; SameSite=Strict; Max-Age=0";`,
+	}
+	if n := strings.Count(js, "document.cookie"); n != len(want) {
+		t.Fatalf("borte.js names document.cookie %d times", n)
+	}
+	for _, w := range want {
+		if strings.Count(js, w) != 1 {
+			t.Errorf("borte.js does not set %s", w)
+		}
+	}
+	// The first is set only for light or dark.
+	guard := `if (t === "light" || t === "dark") {`
+	if i, j := strings.Index(js, guard), strings.Index(js, want[0]); i < 0 || j < i || strings.Contains(js[i:j], "}") {
+		t.Error("borte.js sets the theme cookie outside its guard")
+	}
+}

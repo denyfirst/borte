@@ -590,14 +590,56 @@ pull request or more:
        two changed nothing the code does; they were replaced by breaks that
        do. One of those found a case the tests lacked: a copy whose own
        record starts a part of a thousand alone.
-   - *Next:* `borte-certd` (step 8), which needs a test domain and a DNS
-     token from the owner.
+   - The exit suite (step 9) came next, while step 8 waits for the owner.
 8. **`borte-certd`:** Let's Encrypt by DNS-01 with the narrowest token, the
    CNAME route, and renewal by ACME Renewal Information. This needs a test
    domain and a DNS token from the owner.
+   - *Next:* this step, the last of Phase 2, once the owner gives a test
+     domain and a DNS token. The gate's page then gains what the internet
+     sees and the certificate, from its approved design.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.
+   - *Done 5 December 2026.*
+     - Every route of the admin pages is made by one of three functions,
+       which set its access and wrap it in that access's checks: open (the
+       pages' files, the sign-in page, signing in), a page that needs a
+       session from its device, or a change that needs these pages' origin,
+       JSON, a session and its CSRF token. The pages lost their own copies
+       of the session check, so a page cannot forget it.
+     - The suite walks the same routes, 29 of them, and fails on one it does
+       not list. It calls every page without a session, with a made-up
+       token, from another device, once its device left the set or its
+       admin was removed, and after fifteen idle minutes; every change in
+       24 ways these pages never send one; every change with a field it does
+       not take, such as `admin`; every field that names an object with
+       another kind's ID, an admin's, one no object holds, or none; and
+       every route for another `Host`, a connection for another name, or
+       no TLS. Each is refused, and nothing changes but a refusal in the
+       audit log.
+     - It reads every answer of every route, refusals included, for a
+       sign-in key, a recovery code, the sealing key, a preshared key, a
+       session's token or a CSRF token in any form, for the pages' headers,
+       for its cookies and for its JSON's shape, and the log for the same
+       secrets. The script sets only the theme's cookie.
+     - It found one gap: signing out read no body, so it took any field.
+       It now takes an empty object, as the page sends.
+     - Of 41 deliberate breaks of what the suite guards, the suite alone
+       caught all 41. The first run missed one, which changed nothing the
+       code does; it was replaced by one that does.
+     - On the test VM, with `borted` from this code and two admins signed
+       in, Nərmin on her admin device and Kamran on his:
+       - root revoked Nərmin's admin device from the terminal in 0.02 s; it
+         reached nothing at once, and her session was over 17 s later, at
+         `borted`'s next read of `borte-netd`'s devices, as Kamran's gate
+         page showed. Her cookie, sent from Kamran's device afterwards,
+         found no session left, so no "session moved" record was written;
+       - root added Nərmin again, and Kamran revoked her new admin device
+         from the Devices page: her session ended at once, and the device
+         reached nothing. Kamran's gate page went on saying her device was
+         in the admin-device set until `borted`'s next read, up to 30 s;
+       - `borted` logged no secret, `systemd-analyze security` still rates
+         it 0.2, SAFE, and the suite passed as `nobody`, in shuffled order.
 
 ## Phase 1 — done 1 December 2026
 
