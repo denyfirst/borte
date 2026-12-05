@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,11 +15,14 @@ import (
 
 	bolt "go.etcd.io/bbolt"
 
+	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
+	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/store/storetest"
 )
@@ -507,5 +511,56 @@ func TestAdoptRecordsAnEndBorteNetdHolds(t *testing.T) {
 	// The same ends again write nothing.
 	if err := l.sync.Adopt([]netwire.PeerInfo{first, second}, l.sync.Mark()); err != nil || len(l.records()) != 4 {
 		t.Fatalf("%d records: %v", len(l.records()), err)
+	}
+}
+
+// A device gone from borte-netd that is an admin's admin device is said to
+// be theirs, by its address and key alike.
+func TestADeviceGoneSaysWhoseAdminDeviceItWas(t *testing.T) {
+	l := newLab(t)
+	if err := l.sync.Adopt([]netwire.PeerInfo{peer(1), peer(2), peer(3)}, l.sync.Mark()); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := seal.New(bytes.Repeat([]byte{7}, seal.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := peer(3).Key
+	other[1] = 9
+	l.update(func(tx *bolt.Tx) error {
+		for _, a := range []struct {
+			name string
+			at   netwire.PeerInfo
+		}{{"Nərmin", peer(1)}, {"Kamal", peer(2)}, {"Aysel", netwire.PeerInfo{Addr: peer(3).Addr, Key: other}}} {
+			seed, err := factor.NewSeed()
+			if err != nil {
+				return err
+			}
+			if _, _, err := admins.Add(tx, keys, admins.New{Name: a.name, Device: a.at.Addr, DeviceKey: a.at.Key, Seed: seed, Code: factor.Code(seed, now)}, now); err != nil {
+				return err
+			}
+		}
+		for _, d := range l.devices() {
+			if d.Addr == peer(2).Addr {
+				_, _, err := people.Assign(tx, d.ID, l.rauf.ID, "Laptop")
+				return err
+			}
+		}
+		return errors.New("no device at 10.77.0.2")
+	})
+	if err := l.sync.Adopt(nil, l.sync.Mark()); err != nil {
+		t.Fatal(err)
+	}
+	var says []string
+	for _, r := range l.records() {
+		if r.Action == "device-gone" {
+			says = append(says, r.Say)
+		}
+	}
+	slices.Sort(says)
+	if got := strings.Join(says, "\n"); got != "The device 10.77.0.1 (Nərmin's admin device) is no longer in borte-netd: root revoked it, or its enrolment ended.\n"+
+		"The device 10.77.0.3, not yet assigned, is no longer in borte-netd: root revoked it, or its enrolment ended.\n"+
+		"The device Laptop (10.77.0.2, Rauf's, Kamal's admin device) is no longer in borte-netd: root revoked it, or its enrolment ended." {
+		t.Fatal(got)
 	}
 }
