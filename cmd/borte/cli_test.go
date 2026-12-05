@@ -6,6 +6,8 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+
+	"github.com/denyfirst/borte/internal/rootwire"
 )
 
 func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
@@ -227,5 +229,29 @@ func TestQuoteNameGivesTheShellOneArgument(t *testing.T) {
 	}
 	if got := groups("ABCDEFGHIJ", 4); got != "ABCD EFGH IJ" {
 		t.Errorf("groups: %q", got)
+	}
+}
+
+// Root is told what became of a removed admin's device, and offered
+// borte device revoke only for a device that stays enrolled.
+func TestAdminRemoveSaysWhatBecameOfTheDevice(t *testing.T) {
+	dev := netip.MustParseAddr("10.77.0.10")
+	for fate, want := range map[rootwire.Fate]string{
+		rootwire.LeftSet: "Aysel is no longer an admin. Their device 10.77.0.10 left the admin-device set and stays enrolled.\n" +
+			"To remove it too: borte device revoke 10.77.0.10\n",
+		rootwire.WasOut: "Aysel is no longer an admin. Their device 10.77.0.10 was already out of the admin-device set and stays enrolled.\n" +
+			"To remove it too: borte device revoke 10.77.0.10\n",
+		rootwire.Revoked: "Aysel is no longer an admin, and their device 10.77.0.10 is revoked: its tunnel, its access and its open connections are gone.\n",
+		rootwire.WasGone: "Aysel is no longer an admin. Their device 10.77.0.10 was already gone: it was revoked, or its enrolment ended.\n",
+	} {
+		var b strings.Builder
+		if err := sayRemoved(&b, "Aysel", rootwire.Reply{OK: true, Device: dev, Fate: fate}); err != nil || b.String() != want {
+			t.Errorf("%s: %q, %v", fate, b.String(), err)
+		}
+	}
+	// A fate this borte does not know is not taken for any of them.
+	var b strings.Builder
+	if err := sayRemoved(&b, "Aysel", rootwire.Reply{OK: true, Device: dev, Fate: "lost"}); err == nil || b.Len() != 0 {
+		t.Errorf("an unknown fate: %q, %v", b.String(), err)
 	}
 }

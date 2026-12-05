@@ -46,7 +46,7 @@ const (
 	// AdminList lists the admins.
 	AdminList Verb = "admin-list"
 	// AdminRemove removes an admin: their device leaves the admin-device
-	// set, or with Revoke is revoked.
+	// set, or with Revoke is revoked. The reply says what became of it.
 	AdminRemove Verb = "admin-remove"
 )
 
@@ -76,7 +76,34 @@ type Reply struct {
 	PSK       []byte     `json:"psk,omitempty"`
 	Recovery  []string   `json:"recovery,omitempty"`
 	Device    netip.Addr `json:"device,omitzero"`
+	Fate      Fate       `json:"fate,omitempty"` // what became of a removed admin's device
 	Admins    []Admin    `json:"admins,omitempty"`
+}
+
+// Fate is what became of a removed admin's device: its address with the
+// public key it had when the admin was added.
+type Fate string
+
+const (
+	// LeftSet: the device left the admin-device set and stays enrolled.
+	LeftSet Fate = "left-set"
+	// WasOut: the device was already out of the admin-device set, and
+	// stays enrolled.
+	WasOut Fate = "was-out"
+	// Revoked: the device was revoked.
+	Revoked Fate = "revoked"
+	// WasGone: borte-netd no longer held the device. It was revoked before,
+	// or its enrolment ended.
+	WasGone Fate = "was-gone"
+)
+
+// fits reports whether f can follow a removal asked with or without
+// revoking the device.
+func (f Fate) fits(revoke bool) bool {
+	if revoke {
+		return f == Revoked || f == WasGone
+	}
+	return f == LeftSet || f == WasOut || f == WasGone
 }
 
 // Format keeps a reply's secrets out of every log and error text.
@@ -114,9 +141,9 @@ func (r Request) valid() bool {
 
 func (r Reply) valid(req Request) bool {
 	if !r.OK {
-		return line(r.Why, MaxWhy) && r.ServerKey == nil && r.PSK == nil && r.Recovery == nil && !r.Device.IsValid() && r.Admins == nil
+		return line(r.Why, MaxWhy) && r.ServerKey == nil && r.PSK == nil && r.Recovery == nil && !r.Device.IsValid() && r.Fate == "" && r.Admins == nil
 	}
-	if r.Why != "" {
+	if r.Why != "" || (req.Verb != AdminRemove && r.Fate != "") {
 		return false
 	}
 	switch req.Verb {
@@ -142,7 +169,7 @@ func (r Reply) valid(req Request) bool {
 		}
 		return true
 	case AdminRemove:
-		return device(r.Device) && r.ServerKey == nil && r.PSK == nil && r.Recovery == nil && r.Admins == nil
+		return device(r.Device) && r.Fate.fits(req.Revoke) && r.ServerKey == nil && r.PSK == nil && r.Recovery == nil && r.Admins == nil
 	}
 	return false
 }

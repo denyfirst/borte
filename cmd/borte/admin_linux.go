@@ -365,10 +365,5 @@ func runAdminRemove(c command, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if c.revoke {
-		fmt.Fprintf(stdout, "%s is no longer an admin, and their device %s is revoked: its tunnel, its access and its open connections are gone.\n", c.adminName, reply.Device)
-		return nil
-	}
-	fmt.Fprintf(stdout, "%s is no longer an admin. Their device %s left the admin-device set and stays enrolled.\nTo remove it too: borte device revoke %s\n", c.adminName, reply.Device, reply.Device)
-	return nil
+	return sayRemoved(stdout, c.adminName, reply)
 }
