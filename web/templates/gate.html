@@ -12,6 +12,12 @@
             <p class="lede">Who runs Borte, how each admin signs in, and the one switch for the worst day.</p>
           </div>
         </div>
+        <dl class="card facts">
+          <div class="fact"><dt>The internet sees</dt><dd class="mono">{{.Facts.Host}} <span class="nobr">· UDP {{.Facts.Port}}</span></dd></div>
+          <div class="fact"><dt>Tunnel addresses</dt><dd class="mono">{{.Facts.Block}}</dd></div>
+          <div class="fact"><dt>These pages</dt><dd class="mono">{{.Name}}</dd></div>
+          <div class="fact"><dt>Installed</dt><dd><time datetime="{{iso .Facts.Installed}}" data-local="dated">{{dated .Facts.Installed}}</time>, <span class="nobr">by root</span></dd></div>
+        </dl>
         <section class="section">
           <div class="section-head">
             <div><h2>Admins</h2><p class="faint">An admin signs in only from their admin device, with a code from an authenticator app.</p></div>

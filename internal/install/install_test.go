@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/denyfirst/borte/internal/ceiling"
 )
@@ -32,6 +33,8 @@ func answers() Answers {
 		Sysctl:    "/usr/sbin/sysctl",
 		Lookup:    "/usr/local/bin/borte-lookup",
 		Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")},
+		// Not in UTC, and past the second: the settings keep it in UTC, to the second.
+		Installed: time.Date(2026, 11, 30, 9, 41, 7, 500, time.FixedZone("AZT", 4*60*60)),
 	}
 }
 
@@ -218,6 +221,7 @@ func TestPlanRefusesAnswersThatCouldMisdirect(t *testing.T) {
 		"an endpoint with a line":  func(a *Answers) { a.Endpoint = "gate.example.com\nPostUp = id" },
 		"a loopback endpoint":      func(a *Answers) { a.Endpoint = "127.0.0.1" },
 		"no ceiling":               func(a *Answers) { a.Ceiling = nil },
+		"no install time":          func(a *Answers) { a.Installed = time.Time{} },
 		"a ceiling on link-local": func(a *Answers) {
 			a.Ceiling = []ceiling.Rule{{Network: netip.MustParsePrefix("169.254.0.0/16"), Proto: ceiling.TCP, Ports: []ceiling.PortRange{{First: 80, Last: 80}}}}
 		},

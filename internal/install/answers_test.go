@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/denyfirst/borte/internal/ceiling"
 )
@@ -86,6 +87,45 @@ func TestDecodeSettingsTakesOnlyWhatPlanWrites(t *testing.T) {
 		"too large":                   good + strings.Repeat(" ", MaxSettings),
 		"not JSON":                    "endpoint = gate.example.com\n",
 	} {
+		if _, err := DecodeSettings([]byte(text)); !errors.Is(err, ErrSettings) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// TestSettingsKeepWhenBorteWasInstalled: the settings keep the install's
+// time in UTC, to the second, for the gate's page, and take no other form.
+func TestSettingsKeepWhenBorteWasInstalled(t *testing.T) {
+	files, err := Plan(answers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := file(t, files, SettingsPath).Content
+	const written = `"installed": "2026-11-30T05:41:07Z"`
+	if !strings.Contains(good, written) {
+		t.Fatalf("the settings do not keep the time as %s:\n%s", written, good)
+	}
+	s, err := DecodeSettings([]byte(good))
+	if want := time.Date(2026, 11, 30, 5, 41, 7, 0, time.UTC); err != nil || s.Installed != want {
+		t.Fatalf("decoded %v, %v; want %v", s.Installed, err, want)
+	}
+	for name, at := range map[string]string{
+		"no time":              ``,
+		"the zero time":        `"installed": "0001-01-01T00:00:00Z"`,
+		"a time in a zone":     `"installed": "2026-11-30T09:41:07+04:00"`,
+		"UTC by its offset":    `"installed": "2026-11-30T05:41:07+00:00"`,
+		"a time past a second": `"installed": "2026-11-30T05:41:07.5Z"`,
+		"a number":             `"installed": 1764481267`,
+		"words":                `"installed": "yesterday"`,
+		"null":                 `"installed": null`,
+	} {
+		text := strings.Replace(good, written, at, 1)
+		if at == "" {
+			text = strings.Replace(good, ",\n  "+written, "", 1)
+		}
+		if text == good {
+			t.Fatalf("%s: the case changes nothing", name)
+		}
 		if _, err := DecodeSettings([]byte(text)); !errors.Is(err, ErrSettings) {
 			t.Errorf("%s: %v", name, err)
 		}

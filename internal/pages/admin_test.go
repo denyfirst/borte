@@ -54,6 +54,7 @@ var (
 				}
 			}
 		}}
+	labGate      = Gate{Block: netip.MustParsePrefix("10.77.0.0/24"), Installed: time.Date(2026, 11, 30, 23, 41, 7, 0, time.UTC)}
 	labServerKey = [32]byte{0x5e, 0x77}
 	labPSK       = [32]byte{0x9a, 0x51, 0xc0}
 )
@@ -73,6 +74,7 @@ type lab struct {
 	codes     map[string]factor.Codes
 	ceiling   *ceiling.Ceiling
 	enrolment Enrolment
+	gate      Gate
 	netd      *fakeNetd
 	peers     []netwire.PeerInfo // borte-netd's devices, as last read
 	syncer    *grants.Syncer
@@ -145,7 +147,7 @@ func newLab(t *testing.T) *lab {
 	}
 	l := &lab{t: t, db: db, keys: keys, sessions: &session.Store{}, now: t0, inSet: map[netip.Addr][32]byte{},
 		seeds: map[string]factor.Seed{}, ids: map[string]string{}, codes: map[string]factor.Codes{}, netd: &fakeNetd{}}
-	l.enrolment = labEnrol
+	l.enrolment, l.gate = labEnrol, labGate
 	l.logs = &bytes.Buffer{}
 	l.log = slog.New(slog.NewTextHandler(l.logs, nil))
 	l.ceiling, err = ceiling.Parse([]byte(labCeiling))
@@ -172,7 +174,7 @@ func (l *lab) serve() {
 			}
 		},
 		Ceiling: l.ceiling, Grants: l.syncer, Peers: func() []netwire.PeerInfo { return l.peers },
-		Enrol: l.enrolment, Now: now, Log: l.log}))
+		Enrol: l.enrolment, Gate: l.gate, Now: now, Log: l.log}))
 }
 
 func (l *lab) add(who string, at netip.Addr, n byte) {
@@ -671,6 +673,39 @@ func TestTheGatesPageEscapesWhatAdminsAreCalled(t *testing.T) {
 	body := l.do(call{method: "GET", path: "/gate", from: leylaAt, cookie: token}).Body.String()
 	if strings.Contains(body, "<img src=x>") || !strings.Contains(body, "&lt;img src=x&gt;&#34;&#39;&amp;") {
 		t.Fatalf("the name was not escaped:\n%s", body)
+	}
+}
+
+// TestTheGatesPageSaysWhatTheInternetSees: the gate's page opens with the
+// gate itself, from the settings: the endpoint devices dial and its UDP
+// port, the tunnel's block, these pages' name, and the day root installed
+// Borte, in UTC until the page's script says it in the reader's zone.
+func TestTheGatesPageSaysWhatTheInternetSees(t *testing.T) {
+	l := newLab(t)
+	// An endpoint apart from the pages' name, so each fact is its own.
+	l.enrolment.Endpoint = "203.0.113.10:51820"
+	l.serve()
+	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
+	holds(t, l.page(token, "/gate"), `<dl class="card facts">`,
+		`<dt>The internet sees</dt><dd class="mono">203.0.113.10 <span class="nobr">· UDP 51820</span></dd>`,
+		`<dt>Tunnel addresses</dt><dd class="mono">10.77.0.0/24</dd>`,
+		`<dt>These pages</dt><dd class="mono">`+name+`</dd>`,
+		`<dt>Installed</dt><dd><time datetime="2026-11-30T23:41:07Z" data-local="dated">30 Nov 2026</time>, <span class="nobr">by root</span></dd>`)
+
+	// An IPv6 endpoint is said without the brackets a configuration needs,
+	// and a time kept in another zone is said in UTC.
+	l.enrolment.Endpoint = "[2001:db8::10]:443"
+	l.gate.Installed = time.Date(2026, 12, 1, 2, 30, 0, 0, time.FixedZone("AZT", 4*60*60))
+	l.serve()
+	holds(t, l.page(token, "/gate"), `>2001:db8::10 <span class="nobr">· UDP 443</span></dd>`,
+		`<time datetime="2026-11-30T22:30:00Z" data-local="dated">30 Nov 2026</time>`)
+
+	// What the settings say is escaped like any other text.
+	l.enrolment.Endpoint = `<b>gate</b>:51820`
+	l.serve()
+	page := l.page(token, "/gate")
+	if strings.Contains(page, "<b>gate</b>") || !strings.Contains(page, `>&lt;b&gt;gate&lt;/b&gt; <span class="nobr">· UDP 51820</span></dd>`) {
+		t.Fatalf("the endpoint was not escaped:\n%s", page)
 	}
 }
 

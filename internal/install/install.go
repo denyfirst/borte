@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/lookup"
@@ -42,6 +43,7 @@ type Answers struct {
 	Kill      string         // where kill is, for systemd to have borted read its certificate again
 	Sysctl    string         // where sysctl is, to turn forwarding on once the firewall is in place
 	Lookup    string         // where borte-lookup is installed
+	Installed time.Time      // now: the settings keep it for the gate's page
 	// Upstreams are the host's resolvers, from /etc/resolv.conf, which
 	// borte-lookup asks in order.
 	Upstreams []netip.AddrPort
@@ -129,8 +131,8 @@ const BortedUnit = "borted.service"
 var ErrAnswers = errors.New("install: an answer cannot be used")
 
 // Settings is what the root CLI keeps for later commands: enough to write a
-// device's configuration and to check the pages' certificate. It holds no
-// secret.
+// device's configuration and to check the pages' certificate, and when
+// Borte was installed, for the gate's page. It holds no secret.
 type Settings struct {
 	Endpoint   string         `json:"endpoint"`
 	Name       string         `json:"name"`
@@ -140,6 +142,7 @@ type Settings struct {
 	Admin      netip.Addr     `json:"admin"`
 	Places     netip.Addr     `json:"places"`
 	AllowedIPs []netip.Prefix `json:"allowed_ips"`
+	Installed  time.Time      `json:"installed"` // in UTC, to the second
 }
 
 // Gateway returns the gateway's three tunnel addresses: the block's
@@ -196,7 +199,8 @@ func Plan(a Answers) ([]File, error) {
 		!a.Block.IsValid() || a.Block.Masked() != a.Block || a.Block.Bits() > a.Block.Addr().BitLen()-3 || ceiling.Refused(a.Block) ||
 		!plainPath(a.Binary) || !plainPath(a.Sysctl) || !plainEndpointHost(a.Endpoint) || len(a.Ceiling) == 0 ||
 		!pages.ValidName(a.Name) || !plainPath(a.Borted) || !plainPath(a.Kill) || a.Borted == a.Binary ||
-		!plainPath(a.Lookup) || a.Lookup == a.Binary || a.Lookup == a.Borted || !validUpstreams(a.Upstreams, a.Block) {
+		!plainPath(a.Lookup) || a.Lookup == a.Binary || a.Lookup == a.Borted || !validUpstreams(a.Upstreams, a.Block) ||
+		a.Installed.IsZero() {
 		return nil, ErrAnswers
 	}
 	limit, err := ceilingText(a.Ceiling)
@@ -217,7 +221,7 @@ func Plan(a Answers) ([]File, error) {
 	}
 	settings, err := json.MarshalIndent(Settings{
 		Endpoint: a.Endpoint, Name: a.Name, Port: a.Port, Block: a.Block, Pages: pagesAddr, Admin: admin, Places: places,
-		AllowedIPs: routes,
+		AllowedIPs: routes, Installed: a.Installed.UTC().Truncate(time.Second),
 	}, "", "  ")
 	if err != nil {
 		return nil, err

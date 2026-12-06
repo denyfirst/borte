@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/lookup"
@@ -74,6 +75,10 @@ func DecodeSettings(data []byte) (Settings, error) {
 	b := s.Block
 	if !plainEndpointHost(s.Endpoint) || !pages.ValidName(s.Name) || s.Port < 1 || s.Port > 65535 ||
 		!b.IsValid() || b.Masked() != b || b.Addr().Is4In6() || b.Bits() > b.Addr().BitLen()-3 {
+		return Settings{}, ErrSettings
+	}
+	// Plan writes the time in UTC to the second; JSON gives UTC only for Z.
+	if s.Installed.IsZero() || s.Installed.Location() != time.UTC || s.Installed.Nanosecond() != 0 {
 		return Settings{}, ErrSettings
 	}
 	if pagesAddr, admin, places := Gateway(b); s.Pages != pagesAddr || s.Admin != admin || s.Places != places {
