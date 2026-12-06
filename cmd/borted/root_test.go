@@ -325,8 +325,8 @@ func TestRootRemovesAnAdmin(t *testing.T) {
 	}
 	// Leyla leaves the admin devices; her device stays enrolled.
 	reply := r.handle(context.Background(), rootwire.Request{Verb: rootwire.AdminRemove, Name: "leyla"})
-	if !reply.OK || reply.Device != leyla.Device {
-		t.Fatalf("removing Leyla: %s", reply.Why)
+	if !reply.OK || reply.Device != leyla.Device || reply.Fate != rootwire.LeftSet {
+		t.Fatalf("removing Leyla: %s, %s", reply.Why, reply.Fate)
 	}
 	if p, ok := netd.peer([32]byte(leyla.Key)); !ok || p.Admin {
 		t.Fatalf("Leyla's device: %+v, %v", p, ok)
@@ -339,8 +339,8 @@ func TestRootRemovesAnAdmin(t *testing.T) {
 	}
 	// Farid's removal, with his device revoked.
 	reply = r.handle(context.Background(), rootwire.Request{Verb: rootwire.AdminRemove, Name: "Farid", Revoke: true})
-	if !reply.OK {
-		t.Fatal(reply.Why)
+	if !reply.OK || reply.Fate != rootwire.Revoked {
+		t.Fatalf("removing Farid: %s, %s", reply.Why, reply.Fate)
 	}
 	if _, ok := netd.peer([32]byte(farid.Key)); ok {
 		t.Fatal("Farid's device stays enrolled")
@@ -349,7 +349,9 @@ func TestRootRemovesAnAdmin(t *testing.T) {
 		t.Fatal("an admin is left")
 	}
 	records := r.audit(t)
-	if len(records) != 4 || !strings.Contains(records[1].Say, "left the admin devices") || !strings.Contains(records[0].Say, "revoked their device") {
+	if len(records) != 4 ||
+		records[1].Say != "Root removed the admin Leyla; their device 10.77.0.10 left the admin-device set and stays enrolled." ||
+		records[0].Say != "Root removed the admin Farid and revoked their device 10.77.0.11." {
 		t.Fatalf("the audit log: %+v", records)
 	}
 	// No such admin.
@@ -376,14 +378,80 @@ func TestRootRemovesOnlyTheAdminsOwnDeviceFromTheSet(t *testing.T) {
 	netd.peers[[32]byte{9}] = netwire.PeerInfo{Key: [32]byte{9}, Addr: leyla.Device, Admin: true}
 	netd.mu.Unlock()
 	asked := len(netd.changed())
-	if reply := r.handle(context.Background(), rootwire.Request{Verb: rootwire.AdminRemove, Name: "Leyla"}); !reply.OK {
-		t.Fatal(reply.Why)
+	if reply := r.handle(context.Background(), rootwire.Request{Verb: rootwire.AdminRemove, Name: "Leyla"}); !reply.OK || reply.Fate != rootwire.WasGone {
+		t.Fatalf("%s, %s", reply.Why, reply.Fate)
 	}
 	if got := netd.changed()[asked:]; len(got) != 0 {
 		t.Fatalf("borte-netd was asked %v", got)
 	}
 	if p, _ := netd.peer([32]byte{9}); !p.Admin {
 		t.Fatal("the other device left the admin-device set")
+	}
+	if got := r.audit(t)[0].Say; got != "Root removed the admin Leyla; their device 10.77.0.10 was no longer enrolled." {
+		t.Fatalf("the audit log says %q", got)
+	}
+}
+
+// Root and the audit log are told what became of the admin's device: out
+// of the set already and still enrolled, gone before root asked, or gone
+// between borted's read of borte-netd's devices and the removal.
+func TestRootSaysWhatBecameOfTheAdminsDevice(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before func(m *memNetd, key [32]byte)
+		revoke bool
+		fate   rootwire.Fate
+		say    string
+		stays  bool // the device stays enrolled
+		asks   []netwire.Verb
+	}{
+		"out of the set already": {
+			before: func(m *memNetd, key [32]byte) { p := m.peers[key]; p.Admin = false; m.peers[key] = p },
+			fate:   rootwire.WasOut, stays: true,
+			say: "Root removed the admin Leyla; their device 10.77.0.10 was already out of the admin-device set and stays enrolled.",
+		},
+		"revoked before": {
+			before: func(m *memNetd, key [32]byte) { delete(m.peers, key) },
+			fate:   rootwire.WasGone,
+			say:    "Root removed the admin Leyla; their device 10.77.0.10 was no longer enrolled.",
+		},
+		"revoked before, asked to revoke": {
+			before: func(m *memNetd, key [32]byte) { delete(m.peers, key) },
+			revoke: true, fate: rootwire.WasGone,
+			asks: []netwire.Verb{netwire.RemovePeer},
+			say:  "Root removed the admin Leyla; their device 10.77.0.10 was no longer enrolled.",
+		},
+		"gone after the read": {
+			before: func(m *memNetd, _ [32]byte) { m.status[netwire.RemoveAdmin] = netwire.NotFound },
+			fate:   rootwire.WasGone, stays: true, // in memory: only the answer says it is gone
+			asks: []netwire.Verb{netwire.RemoveAdmin},
+			say:  "Root removed the admin Leyla; their device 10.77.0.10 was no longer enrolled.",
+		},
+	} {
+		r, netd := newRoot(t)
+		leyla, _ := addition(t, "Leyla", "10.77.0.10", 1)
+		if reply := r.handle(context.Background(), leyla); !reply.OK {
+			t.Fatal(reply.Why)
+		}
+		netd.mu.Lock()
+		tc.before(netd, [32]byte(leyla.Key))
+		netd.mu.Unlock()
+		asked := len(netd.changed())
+		reply := r.handle(context.Background(), rootwire.Request{Verb: rootwire.AdminRemove, Name: "Leyla", Revoke: tc.revoke})
+		if !reply.OK || reply.Device != leyla.Device || reply.Fate != tc.fate {
+			t.Errorf("%s: %s, %s, %s", name, reply.Why, reply.Device, reply.Fate)
+		}
+		if got := r.audit(t)[0].Say; got != tc.say {
+			t.Errorf("%s: the audit log says %q", name, got)
+		}
+		if _, ok := netd.peer([32]byte(leyla.Key)); ok != tc.stays {
+			t.Errorf("%s: enrolled %v", name, ok)
+		}
+		if got := netd.changed()[asked:]; !slices.Equal(got, tc.asks) {
+			t.Errorf("%s: borte-netd was asked %v", name, got)
+		}
+		if len(r.admins(t)) != 0 {
+			t.Errorf("%s: the admin was kept", name)
+		}
 	}
 }
 

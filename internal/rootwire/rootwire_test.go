@@ -108,12 +108,16 @@ func TestARequestOutOfShapeIsRefused(t *testing.T) {
 func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 	reqs := requests()
 	good := map[string][2]any{
-		"added here":   {reqs["add here"], Reply{OK: true, ServerKey: key, PSK: key, Recovery: codes(10)}},
-		"added remote": {reqs["add remote"], Reply{OK: true, ServerKey: key, Recovery: codes(10)}},
-		"listed none":  {reqs["list"], Reply{OK: true}},
-		"listed":       {reqs["list"], Reply{OK: true, Admins: []Admin{{Name: "Leyla", Device: dev, Added: 1, RecoveryLeft: 10, InSet: true}}}},
-		"removed":      {reqs["remove"], Reply{OK: true, Device: dev}},
-		"refused":      {reqs["add here"], Reply{Why: "an admin has that name already"}},
+		"added here":    {reqs["add here"], Reply{OK: true, ServerKey: key, PSK: key, Recovery: codes(10)}},
+		"added remote":  {reqs["add remote"], Reply{OK: true, ServerKey: key, Recovery: codes(10)}},
+		"listed none":   {reqs["list"], Reply{OK: true}},
+		"listed":        {reqs["list"], Reply{OK: true, Admins: []Admin{{Name: "Leyla", Device: dev, Added: 1, RecoveryLeft: 10, InSet: true}}}},
+		"removed":       {reqs["remove"], Reply{OK: true, Device: dev, Fate: LeftSet}},
+		"removed, out":  {reqs["remove"], Reply{OK: true, Device: dev, Fate: WasOut}},
+		"removed, gone": {reqs["remove"], Reply{OK: true, Device: dev, Fate: WasGone}},
+		"revoked":       {reqs["undo"], Reply{OK: true, Device: dev, Fate: Revoked}},
+		"revoked, gone": {reqs["undo"], Reply{OK: true, Device: dev, Fate: WasGone}},
+		"refused":       {reqs["add here"], Reply{Why: "an admin has that name already"}},
 	}
 	for name, pair := range good {
 		req, r := pair[0].(Request), pair[1].(Reply)
@@ -137,13 +141,21 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		"an admin with no device":        {reqs["list"], Reply{OK: true, Admins: []Admin{{Name: "Leyla", Added: 1}}}},
 		"an admin with eleven codes":     {reqs["list"], Reply{OK: true, Admins: []Admin{{Name: "Leyla", Device: dev, Added: 1, RecoveryLeft: 11}}}},
 		"too many admins":                {reqs["list"], Reply{OK: true, Admins: make([]Admin, MaxAdmins+1)}},
-		"removed with no device":         {reqs["remove"], Reply{OK: true}},
+		"removed with no device":         {reqs["remove"], Reply{OK: true, Fate: LeftSet}},
+		"removed with no fate":           {reqs["remove"], Reply{OK: true, Device: dev}},
+		"a fate no one knows":            {reqs["remove"], Reply{OK: true, Device: dev, Fate: "lost"}},
+		"revoked when not asked":         {reqs["remove"], Reply{OK: true, Device: dev, Fate: Revoked}},
+		"set left, asked to revoke":      {reqs["undo"], Reply{OK: true, Device: dev, Fate: LeftSet}},
+		"kept when asked to revoke":      {reqs["undo"], Reply{OK: true, Device: dev, Fate: WasOut}},
+		"a fate in a list":               {reqs["list"], Reply{OK: true, Fate: WasGone}},
+		"a fate in an add":               {reqs["add remote"], Reply{OK: true, ServerKey: key, Recovery: codes(10), Fate: LeftSet}},
+		"a refusal with a fate":          {reqs["remove"], Reply{Why: "no", Fate: WasGone}},
 		"a refusal with no reason":       {reqs["remove"], Reply{}},
 		"a refusal with two lines":       {reqs["remove"], Reply{Why: "no\nreason"}},
 		"a refusal that carries a key":   {reqs["add here"], Reply{Why: "no", ServerKey: key}},
 		"a refusal that carries codes":   {reqs["add here"], Reply{Why: "no", Recovery: codes(10)}},
 		"a refusal with a long reason":   {reqs["remove"], Reply{Why: strings.Repeat("a", MaxWhy+1)}},
-		"done with a reason":             {reqs["remove"], Reply{OK: true, Device: dev, Why: "and why"}},
+		"done with a reason":             {reqs["remove"], Reply{OK: true, Device: dev, Fate: LeftSet, Why: "and why"}},
 		"a reply to a request not valid": {Request{Verb: "admin-promote"}, Reply{OK: true}},
 	}
 	for name, pair := range bad {

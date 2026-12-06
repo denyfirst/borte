@@ -160,7 +160,8 @@ protocol and network, so whoever sends grants must send whole port lists.
   - `borte admin list` shows the admins, and whether each one's device is
     still in the admin-device set. `borte admin remove NAME` takes their
     device out of the set if that address still holds their key, and
-    leaves it enrolled; with `--revoke` the device is revoked too.
+    leaves it enrolled; with `--revoke` the device is revoked too. It says
+    which it did, or that the device was out of the set or gone already.
   - There is no web setup wizard and no default password.
   - Root runs the same command to recover when every admin is lost.
 - **Sessions:**

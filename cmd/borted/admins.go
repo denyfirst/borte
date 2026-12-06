@@ -216,6 +216,21 @@ func (a *adminDevices) holds(addr netip.Addr, key [32]byte) bool {
 	return ok && (*set)[i].key == key
 }
 
+// enrolled reports whether borte-netd held the device at addr with that
+// public key at the last whole read, and the admin pages have not revoked
+// it since.
+func (a *adminDevices) enrolled(addr netip.Addr, key [32]byte) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	d := adminDevice{addr: addr, key: key}
+	if slices.ContainsFunc(a.dropped, func(x dropped) bool { return x.device == d }) {
+		return false
+	}
+	all := a.peers()
+	i, ok := slices.BinarySearchFunc(all, addr, func(p netwire.PeerInfo, addr netip.Addr) int { return p.Addr.Compare(addr) })
+	return ok && all[i].Key == key
+}
+
 // peers returns every device borte-netd held at the last whole read, in
 // address order; nil before the first.
 func (a *adminDevices) peers() []netwire.PeerInfo {

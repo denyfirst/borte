@@ -1,6 +1,12 @@
 package main
 
-import "strings"
+import (
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/denyfirst/borte/internal/rootwire"
+)
 
 // groups writes text in groups of n letters, as apps show a key.
 func groups(text string, n int) string {
@@ -30,4 +36,24 @@ func quoteName(name string) string {
 		return "-- " + q
 	}
 	return q
+}
+
+// sayRemoved tells root what became of a removed admin's device.
+func sayRemoved(w io.Writer, name string, reply rootwire.Reply) error {
+	device := reply.Device.String()
+	switch reply.Fate {
+	case rootwire.LeftSet:
+		_, err := fmt.Fprintf(w, "%s is no longer an admin. Their device %s left the admin-device set and stays enrolled.\nTo remove it too: borte device revoke %s\n", name, device, device)
+		return err
+	case rootwire.WasOut:
+		_, err := fmt.Fprintf(w, "%s is no longer an admin. Their device %s was already out of the admin-device set and stays enrolled.\nTo remove it too: borte device revoke %s\n", name, device, device)
+		return err
+	case rootwire.Revoked:
+		_, err := fmt.Fprintf(w, "%s is no longer an admin, and their device %s is revoked: its tunnel, its access and its open connections are gone.\n", name, device)
+		return err
+	case rootwire.WasGone:
+		_, err := fmt.Fprintf(w, "%s is no longer an admin. Their device %s was already gone: it was revoked, or its enrolment ended.\n", name, device)
+		return err
+	}
+	return fmt.Errorf("%s is no longer an admin, but borted did not say what became of their device %s", name, device)
 }

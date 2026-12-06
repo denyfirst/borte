@@ -661,6 +661,21 @@ pull request or more:
        after `borted`'s next read. Root then revoked her next admin device
        from the terminal: at the next read, the audit log said it had been
        hers. `borted` logged no secret, and the tests passed as `nobody`.
+   - *`borte admin remove` says what became of the device, 6 December 2026:*
+     - Seen in that check: removing an admin whose device was already
+       revoked still said the device "stays enrolled" and offered
+       `borte device revoke`. `borted` now tells root, by the device's
+       address and key, whether it left the admin-device set, was out of it
+       already, was revoked, or was gone already. The command and the audit
+       log say so, and the revoke hint comes only with a device that stays
+       enrolled.
+     - Of 26 deliberate breaks, the tests caught all 26.
+     - On the test VM, root removed five throwaway admins: one whose device
+       left the set, one whose device root had revoked from the terminal,
+       one whose device Kamran had just revoked from the Devices page, and
+       two with `--revoke`, one of them already revoked. Each command and
+       audit sentence said what had happened. `borted` logged no secret, and
+       the tests passed as `nobody`.
 
 ## Phase 1 — done 1 December 2026
 

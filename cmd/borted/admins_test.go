@@ -549,3 +549,42 @@ func TestAnEarlierReadDoesNotUndoALaterOne(t *testing.T) {
 		t.Fatal("an earlier read that ended later undid the later one")
 	}
 }
+
+// A device is enrolled, admin device or not, if borte-netd held it at the
+// last whole read, by its address and key, and the pages did not revoke it
+// since: root is told whether a removed admin's device stays enrolled.
+func TestTheSetSaysWhichDevicesStayEnrolled(t *testing.T) {
+	held := keyed(devicesAt("10.77.0.10", 4, "10.77.0.11"))
+	plain, admin, other := held[0], held[1], held[2]
+	var a adminDevices
+	if a.enrolled(plain.Addr, plain.Key) {
+		t.Fatal("enrolled before any read")
+	}
+	if _, _, err := a.read(context.Background(), paged(held, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if !a.enrolled(plain.Addr, plain.Key) || !a.enrolled(admin.Addr, admin.Key) {
+		t.Fatal("a device borte-netd holds is not enrolled")
+	}
+	if a.enrolled(plain.Addr, admin.Key) || a.enrolled(netip.MustParseAddr("10.77.0.20"), plain.Key) {
+		t.Fatal("a device known by its address or by its key alone is enrolled")
+	}
+	// A drop of another key at an address leaves its device enrolled.
+	a.drop(other.Addr, [32]byte{9})
+	if !a.enrolled(other.Addr, other.Key) {
+		t.Fatal("a drop of another key ended the device's enrolment")
+	}
+	// The pages revoke the admin device: the read the set came from still
+	// holds it, but it is no longer enrolled.
+	a.drop(admin.Addr, admin.Key)
+	if a.enrolled(admin.Addr, admin.Key) || !a.enrolled(plain.Addr, plain.Key) {
+		t.Fatal("a drop did not end the admin device's enrolment alone")
+	}
+	// A later read that no longer holds the first two.
+	if _, _, err := a.read(context.Background(), paged(slices.Clone(held[2:]), nil)); err != nil {
+		t.Fatal(err)
+	}
+	if a.enrolled(plain.Addr, plain.Key) || a.enrolled(admin.Addr, admin.Key) || !a.enrolled(other.Addr, other.Key) {
+		t.Fatal("a later read is not followed")
+	}
+}

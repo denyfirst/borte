@@ -204,7 +204,7 @@ func (r *root) remove(ctx context.Context, req rootwire.Request) rootwire.Reply 
 	}); err != nil {
 		return refused(err.Error())
 	}
-	say := "Root removed the admin " + a.Name + "; the device " + a.Device.String() + " left the admin devices."
+	var fate rootwire.Fate
 	if req.Revoke {
 		// By the device's key: whatever address it holds, no other device
 		// is touched.
@@ -215,14 +215,18 @@ func (r *root) remove(ctx context.Context, req rootwire.Request) rootwire.Reply 
 		if reply.Status != netwire.OK && reply.Status != netwire.NotFound {
 			return refused(netdRefused(reply.Status) + "; nothing changed")
 		}
-		say = "Root removed the admin " + a.Name + " and revoked their device " + a.Device.String() + "."
+		fate = rootwire.Revoked
+		if reply.Status == netwire.NotFound {
+			fate = rootwire.WasGone
+		}
 	} else {
 		// Out of the set only if the device at that address is still the
 		// admin's: an address another device took over is left alone.
 		if _, _, err := r.set.read(ctx, r.netd); err != nil {
 			return refused("borte-netd did not answer; nothing changed")
 		}
-		if r.set.holds(a.Device, a.DeviceKey) {
+		switch {
+		case r.set.holds(a.Device, a.DeviceKey):
 			reply, err := r.netd.Ask(ctx, netwire.Request{Verb: netwire.RemoveAdmin, Addr: a.Device})
 			if err != nil {
 				return refused("borte-netd did not answer; nothing changed")
@@ -230,13 +234,21 @@ func (r *root) remove(ctx context.Context, req rootwire.Request) rootwire.Reply 
 			if reply.Status != netwire.OK && reply.Status != netwire.NotFound {
 				return refused(netdRefused(reply.Status) + "; nothing changed")
 			}
+			fate = rootwire.LeftSet
+			if reply.Status == netwire.NotFound {
+				fate = rootwire.WasGone
+			}
+		case r.set.enrolled(a.Device, a.DeviceKey):
+			fate = rootwire.WasOut
+		default:
+			fate = rootwire.WasGone
 		}
 	}
 	if err := r.db.Update(func(tx *bolt.Tx) error {
 		if err := admins.Remove(tx, a.ID); err != nil {
 			return err
 		}
-		_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: "admin-remove", Outcome: audit.Done, Say: say})
+		_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: "admin-remove", Outcome: audit.Done, Say: removedSay(a, fate)})
 		return err
 	}); err != nil {
 		r.log.Error("an admin's device left the set but the admin was not removed", "why", err.Error())
@@ -244,5 +256,20 @@ func (r *root) remove(ctx context.Context, req rootwire.Request) rootwire.Reply 
 	}
 	r.sessions.EndAdmin(a.ID)
 	_, _, _ = r.set.read(ctx, r.netd)
-	return rootwire.Reply{OK: true, Device: a.Device}
+	return rootwire.Reply{OK: true, Device: a.Device, Fate: fate}
+}
+
+// removedSay is the audit log's sentence for root's removal of the admin a,
+// by what became of their device.
+func removedSay(a admins.Admin, fate rootwire.Fate) string {
+	removed, device := "Root removed the admin "+a.Name, a.Device.String()
+	switch fate {
+	case rootwire.Revoked:
+		return removed + " and revoked their device " + device + "."
+	case rootwire.WasOut:
+		return removed + "; their device " + device + " was already out of the admin-device set and stays enrolled."
+	case rootwire.WasGone:
+		return removed + "; their device " + device + " was no longer enrolled."
+	}
+	return removed + "; their device " + device + " left the admin-device set and stays enrolled."
 }
