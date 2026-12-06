@@ -39,6 +39,29 @@ func randomID() uint16 {
 	return binary.BigEndian.Uint16(b[:])
 }
 
+// Ask asks server q once, over TCP when tcp is set and over UDP otherwise,
+// with an ID no one outside can guess, and returns the answer with q's own
+// ID. It is for questions the gate asks for itself, such as borte-certd's;
+// ctx bounds it, and without a deadline it lasts two seconds.
+func Ask(ctx context.Context, server netip.AddrPort, q dnswire.Query, tcp bool) ([]byte, error) {
+	id := randomID()
+	msg, err := q.Pack(id)
+	if err != nil {
+		return nil, err
+	}
+	var resp []byte
+	if tcp {
+		resp, err = askTCP(ctx, server, q, id, msg)
+	} else {
+		resp, err = askUDP(ctx, server, q, id, msg)
+	}
+	if err != nil {
+		return nil, err
+	}
+	binary.BigEndian.PutUint16(resp, q.ID)
+	return resp, nil
+}
+
 // exchange asks each resolver in turn until one answers q, and returns its
 // answer with q's own ID.
 func (x exchanger) exchange(ctx context.Context, q dnswire.Query, tcp bool) ([]byte, error) {

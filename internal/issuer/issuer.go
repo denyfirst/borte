@@ -1,0 +1,583 @@
+// Package issuer gets the pages' certificate from Let's Encrypt by DNS-01
+// ([ADR 0009]). It is `borte-certd`'s core, without its socket or files.
+//
+// One order runs at a time, step by step:
+//
+//  1. the provider's token is checked: one that can manage tokens is
+//     refused;
+//  2. the ACME account is found, or made when the CA's terms are the ones
+//     root said yes to;
+//  3. the order is placed, with the tlsserver profile when the CA offers it;
+//  4. _acme-challenge.<name> is followed through at most eight CNAMEs, and
+//     the provider says which of the token's zones holds where it leads;
+//  5. the value is noted, then written there;
+//  6. every name server of that zone is asked until each answers with it,
+//     for at most ten minutes;
+//  7. the CA is told to check, and the order is finalised with the request
+//     borted made;
+//  8. the value is removed, also after a failure; one a crash left behind
+//     is removed before the next order, since it was noted first.
+//
+// A failure is one Stage and one Reason, both small numbers with plain
+// words, so nothing the CA, the provider or DNS sent travels further.
+//
+// [ADR 0009]: https://github.com/denyfirst/borte/blob/main/docs/adr/0009-borte-certd.md
+package issuer
+
+import (
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/x509"
+	"errors"
+	"math/big"
+	"slices"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/acme"
+
+	"github.com/denyfirst/borte/internal/desec"
+	"github.com/denyfirst/borte/internal/hostname"
+)
+
+// Profile is the CA's order profile asked for when it offers it: Let's
+// Encrypt's for TLS servers, with 45-day certificates.
+const Profile acme.ProfileName = "tlsserver"
+
+// Times.
+const (
+	// DefaultPatience is how long a written record may take to reach every
+	// name server of its zone.
+	DefaultPatience = 10 * time.Minute
+	// DefaultPoll is the time between looks at the name servers.
+	DefaultPoll = 5 * time.Second
+	// removeTimeout bounds removing one record, also after the order's own
+	// context ended.
+	removeTimeout = time.Minute
+)
+
+// Stage is a step of an order.
+type Stage uint8
+
+// The stages, in order. The numbers are part of borte-certd's wire form:
+// never reuse or reorder one.
+const (
+	StageRequest Stage = iota + 1
+	StageToken
+	StageAccount
+	StageOrder
+	StageFind
+	StageWrite
+	StageVisible
+	StageCheck
+	StageRemove
+	StageFinish
+)
+
+var stageWords = [...]string{
+	StageRequest: "Checking the request",
+	StageToken:   "Checking the DNS token",
+	StageAccount: "Checking the account at Let's Encrypt",
+	StageOrder:   "Ordering the certificate",
+	StageFind:    "Finding where the challenge record lives",
+	StageWrite:   "Writing the challenge record",
+	StageVisible: "Waiting until every name server has the record",
+	StageCheck:   "Let's Encrypt is checking the record",
+	StageRemove:  "Removing the challenge record",
+	StageFinish:  "Collecting the certificate",
+}
+
+// Valid reports whether s is one of the stages.
+func (s Stage) Valid() bool { return s >= StageRequest && s <= StageFinish }
+
+func (s Stage) String() string {
+	if !s.Valid() {
+		return "An unknown step"
+	}
+	return stageWords[s]
+}
+
+// Reason is why an order failed.
+type Reason uint8
+
+// The reasons. The numbers are part of borte-certd's wire form: never
+// reuse or reorder one.
+const (
+	ReasonBusy Reason = iota + 1
+	ReasonRequest
+	ReasonToken
+	ReasonTokenPower
+	ReasonNoZone
+	ReasonCNAME
+	ReasonDNS
+	ReasonNotVisible
+	ReasonProvider
+	ReasonProviderBusy
+	ReasonCAUnreachable
+	ReasonCALimit
+	ReasonCAName
+	ReasonCAA
+	ReasonCAChallenge
+	ReasonCATerms
+	ReasonCA
+	ReasonCertificate
+	ReasonStopped
+	ReasonJournal
+)
+
+var reasonWords = [...]string{
+	ReasonBusy:          "another order is running",
+	ReasonRequest:       "the certificate request is not one for the pages' name",
+	ReasonToken:         "deSEC refused the token: it may be wrong or expired, not allowed from this address, or not allowed to write this record",
+	ReasonTokenPower:    "the token can manage deSEC tokens, so it could give itself any power; make one that can only write the challenge record",
+	ReasonNoZone:        "none of the token's zones at deSEC holds the challenge record",
+	ReasonCNAME:         "the challenge record's name leads through more than eight CNAMEs, in a circle, or to a name that cannot be one",
+	ReasonDNS:           "DNS did not answer: the host's resolvers, or the zone's name servers",
+	ReasonNotVisible:    "the record did not reach every name server of its zone within ten minutes",
+	ReasonProvider:      "deSEC could not be reached, or refused the change",
+	ReasonProviderBusy:  "deSEC asks to wait before the next change",
+	ReasonCAUnreachable: "Let's Encrypt could not be reached, or failed",
+	ReasonCALimit:       "a Let's Encrypt rate limit was reached",
+	ReasonCAName:        "Let's Encrypt will not issue for this name",
+	ReasonCAA:           "the domain's CAA record does not allow this Let's Encrypt account",
+	ReasonCAChallenge:   "Let's Encrypt did not find the challenge record",
+	ReasonCATerms:       "Let's Encrypt's subscriber agreement is not the one root said yes to; root must agree to it again",
+	ReasonCA:            "Let's Encrypt refused the order",
+	ReasonCertificate:   "the certificate Let's Encrypt sent is not one for this request",
+	ReasonStopped:       "the order was stopped",
+	ReasonJournal:       "the note of the record written could not be kept",
+}
+
+// Valid reports whether r is one of the reasons.
+func (r Reason) Valid() bool { return r >= ReasonBusy && r <= ReasonJournal }
+
+func (r Reason) String() string {
+	if !r.Valid() {
+		return "an unknown reason"
+	}
+	return reasonWords[r]
+}
+
+// Failure is a failed order: the stage it failed at and why.
+type Failure struct {
+	Stage  Stage
+	Reason Reason
+	// Wait is how long the CA or the provider asked to wait, when it said.
+	Wait time.Duration
+	err  error
+}
+
+func (f *Failure) Error() string { return "issuer: " + f.Stage.String() + ": " + f.Reason.String() }
+
+// Unwrap gives the error underneath, for tests; it is never shown.
+func (f *Failure) Unwrap() error { return f.err }
+
+func fail(s Stage, r Reason, err error) *Failure { return &Failure{Stage: s, Reason: r, err: err} }
+
+// Provider writes the challenge record. *desec.Client is one.
+type Provider interface {
+	// Check refuses a token with more power than it needs.
+	Check(ctx context.Context) error
+	// Zone returns the token's zone that holds name.
+	Zone(ctx context.Context, name string) (string, error)
+	// Add adds value to name's TXT records in zone.
+	Add(ctx context.Context, zone, name, value string) error
+	// Remove takes value out of name's TXT records in zone.
+	Remove(ctx context.Context, zone, name, value string) error
+}
+
+// providerFailure names a provider's error.
+func providerFailure(s Stage, err error) *Failure {
+	switch {
+	case errors.Is(err, desec.ErrToken):
+		return fail(s, ReasonToken, err)
+	case errors.Is(err, desec.ErrTokenPower):
+		return fail(s, ReasonTokenPower, err)
+	case errors.Is(err, desec.ErrNoZone):
+		return fail(s, ReasonNoZone, err)
+	case errors.Is(err, desec.ErrBusy):
+		return fail(s, ReasonProviderBusy, err)
+	}
+	return fail(s, ReasonProvider, err)
+}
+
+// Record is a challenge value written at the provider.
+type Record struct {
+	Zone  string `json:"zone"`
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// valid reports whether r can be removed: a name inside its zone and an
+// ACME value.
+func (r Record) valid() bool {
+	_, under := hostname.Under(r.Name, r.Zone)
+	return under && hostname.ValidRecord(r.Zone) && hostname.ValidRecord(r.Name) && validValue(r.Value)
+}
+
+// validValue reports whether v is an ACME DNS-01 value: the base64url form
+// of a SHA-256 hash, 43 characters.
+func validValue(v string) bool {
+	if len(v) != 43 {
+		return false
+	}
+	for i := range len(v) {
+		c := v[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// Journal keeps the records written and not yet removed, so a crash does
+// not leave one behind for long. borte-certd keeps it in a file of its own.
+type Journal interface {
+	Load() ([]Record, error)
+	Save([]Record) error
+}
+
+// Issuer runs orders.
+type Issuer struct {
+	// CA is the ACME client. Its Key is the account key, its DirectoryURL
+	// the CA's directory, and its HTTPClient one from HTTPClient.
+	CA *acme.Client
+	// Terms is the subscriber agreement root said yes to. An account is
+	// made only when the CA's terms are exactly these.
+	Terms    string
+	Provider Provider
+	DNS      DNS
+	Journal  Journal
+	// Patience and Poll replace DefaultPatience and DefaultPoll when set.
+	Patience, Poll time.Duration
+
+	busy   sync.Mutex // held by the one order running
+	ariMu  sync.Mutex
+	ari    ariState
+	now    func() time.Time
+	random func(n int64) int64 // in [0, n)
+}
+
+// ErrBusy is Recover called while an order runs.
+var ErrBusy = errors.New("issuer: an order is running")
+
+func (i *Issuer) clock() time.Time {
+	if i.now != nil {
+		return i.now()
+	}
+	return time.Now()
+}
+
+// uniform returns a number in [0, n), n > 0, no one outside can guess.
+func (i *Issuer) uniform(n int64) int64 {
+	if i.random != nil {
+		return i.random(n)
+	}
+	v, err := rand.Int(rand.Reader, big.NewInt(n))
+	if err != nil {
+		return 0
+	}
+	return v.Int64()
+}
+
+// Issue runs one order for name with csr, the request borted made, and
+// returns the chain, leaf first. stage, when set, is told each stage as it
+// begins. A failure is a *Failure.
+func (i *Issuer) Issue(ctx context.Context, name string, csr []byte, stage func(Stage)) ([][]byte, error) {
+	if !i.busy.TryLock() {
+		return nil, fail(StageRequest, ReasonBusy, nil)
+	}
+	defer i.busy.Unlock()
+	if stage == nil {
+		stage = func(Stage) {}
+	}
+	chain, err := i.issue(ctx, name, csr, stage)
+	if f := (*Failure)(nil); errors.As(err, &f) && ctx.Err() != nil {
+		f.Reason = ReasonStopped
+	}
+	return chain, err
+}
+
+func (i *Issuer) issue(ctx context.Context, name string, csr []byte, stage func(Stage)) ([][]byte, error) {
+	stage(StageRequest)
+	req, err := CheckRequest(csr, name)
+	if err != nil {
+		return nil, fail(StageRequest, ReasonRequest, err)
+	}
+	// What an earlier order left behind goes first; what cannot go yet
+	// stays noted, and holds this order up no more than the provider does.
+	_ = i.recover(ctx)
+
+	stage(StageToken)
+	if err := i.Provider.Check(ctx); err != nil {
+		return nil, providerFailure(StageToken, err)
+	}
+	stage(StageAccount)
+	dir, err := i.CA.Discover(ctx)
+	if err != nil {
+		return nil, caFailure(StageAccount, err)
+	}
+	if err := i.account(ctx, dir); err != nil {
+		return nil, err
+	}
+
+	stage(StageOrder)
+	var opts []acme.OrderOption
+	if _, ok := dir.Profiles[Profile]; ok {
+		opts = append(opts, acme.WithOrderIssuanceProfile(Profile))
+	}
+	order, err := i.CA.AuthorizeOrder(ctx, acme.DomainIDs(name), opts...)
+	if err != nil {
+		return nil, caFailure(StageOrder, err)
+	}
+	if len(order.AuthzURLs) != 1 {
+		return nil, fail(StageOrder, ReasonCA, nil)
+	}
+	if err := i.authorize(ctx, name, order.AuthzURLs[0], stage); err != nil {
+		return nil, err
+	}
+
+	stage(StageFinish)
+	if order, err = i.CA.WaitOrder(ctx, order.URI); err != nil {
+		return nil, caFailure(StageFinish, err)
+	}
+	chain, _, err := i.CA.CreateCertFromOrder(ctx, order, csr, true)
+	if err != nil {
+		return nil, caFailure(StageFinish, err)
+	}
+	if err := checkChain(chain, name, req, i.clock()); err != nil {
+		return nil, fail(StageFinish, ReasonCertificate, err)
+	}
+	return chain, nil
+}
+
+// account finds the account of the CA client's key, or makes one when the
+// CA's terms are the ones root said yes to.
+func (i *Issuer) account(ctx context.Context, dir acme.Directory) error {
+	_, err := i.CA.GetReg(ctx, "")
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, acme.ErrNoAccount) {
+		return caFailure(StageAccount, err)
+	}
+	if i.Terms == "" || dir.Terms != i.Terms {
+		return fail(StageAccount, ReasonCATerms, nil)
+	}
+	_, err = i.CA.Register(ctx, &acme.Account{}, func(terms string) bool { return terms == i.Terms })
+	if err != nil && !errors.Is(err, acme.ErrAccountAlreadyExists) {
+		return caFailure(StageAccount, err)
+	}
+	return nil
+}
+
+// authorize proves control of name for one authorization, by DNS-01.
+func (i *Issuer) authorize(ctx context.Context, name, url string, stage func(Stage)) error {
+	authz, err := i.CA.GetAuthorization(ctx, url)
+	if err != nil {
+		return caFailure(StageOrder, err)
+	}
+	if authz.Status == acme.StatusValid {
+		return nil
+	}
+	if authz.Status != acme.StatusPending || authz.Identifier.Type != "dns" || authz.Identifier.Value != name || authz.Wildcard {
+		return fail(StageOrder, ReasonCA, nil)
+	}
+	at := slices.IndexFunc(authz.Challenges, func(c *acme.Challenge) bool { return c != nil && c.Type == "dns-01" })
+	if at < 0 {
+		return fail(StageOrder, ReasonCA, nil)
+	}
+	chal := authz.Challenges[at]
+	value, err := i.CA.DNS01ChallengeRecord(chal.Token)
+	if err != nil || !validValue(value) {
+		return fail(StageOrder, ReasonCA, err)
+	}
+
+	stage(StageFind)
+	record, err := follow(ctx, i.DNS, "_acme-challenge."+name)
+	if err != nil {
+		return err
+	}
+	zone, err := i.Provider.Zone(ctx, record)
+	if err != nil {
+		return providerFailure(StageFind, err)
+	}
+
+	stage(StageWrite)
+	rec := Record{Zone: zone, Name: record, Value: value}
+	if !rec.valid() {
+		return fail(StageFind, ReasonNoZone, nil)
+	}
+	if err := i.note(rec); err != nil {
+		return fail(StageWrite, ReasonJournal, err)
+	}
+	defer func() {
+		stage(StageRemove)
+		_ = i.remove(ctx, rec) // a record that stays is noted, and goes before the next order
+	}()
+	if err := i.Provider.Add(ctx, zone, record, value); err != nil {
+		return providerFailure(StageWrite, err)
+	}
+
+	stage(StageVisible)
+	if err := i.visible(ctx, zone, record, value); err != nil {
+		return err
+	}
+
+	stage(StageCheck)
+	if _, err := i.CA.Accept(ctx, chal); err != nil {
+		return caFailure(StageCheck, err)
+	}
+	if _, err := i.CA.WaitAuthorization(ctx, authz.URI); err != nil {
+		return caFailure(StageCheck, err)
+	}
+	return nil
+}
+
+// note adds rec to the journal before it is written.
+func (i *Issuer) note(rec Record) error {
+	recs, err := i.Journal.Load()
+	if err != nil {
+		return err
+	}
+	if slices.Contains(recs, rec) {
+		return nil
+	}
+	return i.Journal.Save(append(recs, rec))
+}
+
+// remove removes rec at the provider, also after ctx ended, and then from
+// the journal.
+func (i *Issuer) remove(ctx context.Context, rec Record) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), removeTimeout)
+	defer cancel()
+	if err := i.Provider.Remove(ctx, rec.Zone, rec.Name, rec.Value); err != nil {
+		return err
+	}
+	recs, err := i.Journal.Load()
+	if err != nil {
+		return err
+	}
+	return i.Journal.Save(slices.DeleteFunc(recs, func(r Record) bool { return r == rec }))
+}
+
+// Recover removes every record an earlier order wrote and did not remove,
+// as after a crash. borte-certd calls it when it starts; each order calls
+// it too.
+func (i *Issuer) Recover(ctx context.Context) error {
+	if !i.busy.TryLock() {
+		return ErrBusy
+	}
+	defer i.busy.Unlock()
+	return i.recover(ctx)
+}
+
+func (i *Issuer) recover(ctx context.Context) error {
+	recs, err := i.Journal.Load()
+	if err != nil {
+		return err
+	}
+	// A note that could never be removed is dropped: no order wrote it.
+	if bad := slices.DeleteFunc(slices.Clone(recs), Record.valid); len(bad) > 0 {
+		recs = slices.DeleteFunc(recs, func(r Record) bool { return !r.valid() })
+		if err := i.Journal.Save(recs); err != nil {
+			return err
+		}
+	}
+	var left error
+	for _, r := range recs {
+		if err := i.remove(ctx, r); err != nil {
+			left = err
+		}
+	}
+	return left
+}
+
+// caFailure names an error from the CA.
+func caFailure(s Stage, err error) *Failure {
+	if wait, ok := acme.RateLimit(err); ok {
+		f := fail(s, ReasonCALimit, err)
+		f.Wait = wait
+		return f
+	}
+	var authz *acme.AuthorizationError
+	if errors.As(err, &authz) {
+		for _, e := range authz.Errors {
+			if problemIs(e, "caa") {
+				return fail(s, ReasonCAA, err)
+			}
+		}
+		return fail(s, ReasonCAChallenge, err)
+	}
+	var order *acme.OrderError
+	if errors.As(err, &order) {
+		if order.Problem == nil {
+			return fail(s, ReasonCA, err)
+		}
+		err = order.Problem
+	}
+	var problem *acme.Error
+	if !errors.As(err, &problem) {
+		// The CA did not answer: no connection, a timeout, an answer that
+		// is not ACME's.
+		return fail(s, ReasonCAUnreachable, err)
+	}
+	switch {
+	case problemIs(problem, "rejectedIdentifier"):
+		return fail(s, ReasonCAName, err)
+	case problemIs(problem, "caa"):
+		return fail(s, ReasonCAA, err)
+	case problemIs(problem, "userActionRequired"), problemIs(problem, "agreementRequired"):
+		return fail(s, ReasonCATerms, err)
+	case problemIs(problem, "unauthorized"), problemIs(problem, "dns"), problemIs(problem, "incorrectResponse"):
+		if s == StageCheck {
+			return fail(s, ReasonCAChallenge, err)
+		}
+	case problem.StatusCode >= 500:
+		return fail(s, ReasonCAUnreachable, err)
+	}
+	return fail(s, ReasonCA, err)
+}
+
+// problemIs reports whether err is an ACME problem of the given type, in
+// the IETF namespace.
+func problemIs(err error, kind string) bool {
+	var p *acme.Error
+	return errors.As(err, &p) && p.ProblemType == "urn:ietf:params:acme:error:"+kind
+}
+
+// checkChain holds what the CA sent to the request: certificates only,
+// leaf first, each signed by the next; the leaf for name alone, for the
+// request's key, not a CA's, and valid now.
+func checkChain(chain [][]byte, name string, req *x509.CertificateRequest, now time.Time) error {
+	if len(chain) < 1 || len(chain) > maxChain {
+		return errChain
+	}
+	certs := make([]*x509.Certificate, len(chain))
+	for n, der := range chain {
+		c, err := x509.ParseCertificate(der)
+		if err != nil {
+			return errChain
+		}
+		certs[n] = c
+	}
+	leaf := certs[0]
+	key, ok := leaf.PublicKey.(interface{ Equal(crypto.PublicKey) bool })
+	switch {
+	case !ok || !key.Equal(req.PublicKey):
+		return errChain
+	case !slices.Equal(leaf.DNSNames, []string{name}) || len(leaf.IPAddresses)+len(leaf.EmailAddresses)+len(leaf.URIs) != 0:
+		return errChain
+	case leaf.IsCA || now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter):
+		return errChain
+	case len(leaf.ExtKeyUsage) != 0 && !slices.Contains(leaf.ExtKeyUsage, x509.ExtKeyUsageServerAuth):
+		return errChain
+	}
+	for n := range len(certs) - 1 {
+		if certs[n].CheckSignatureFrom(certs[n+1]) != nil {
+			return errChain
+		}
+	}
+	return nil
+}
