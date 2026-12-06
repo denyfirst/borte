@@ -70,9 +70,11 @@ app", "File server", "Servers"), not raw address ranges.
 3. Tunnel addresses come from a random narrow block inside `10.0.0.0/8` or
    `100.64.0.0/10`, to make clashes with home networks unlikely.
 4. The pages' secure address: Borte asks for a name such as
-   `gate.company.example`, recognises the DNS provider from the domain's NS
-   records, takes the narrowest token that provider allows, and obtains the
-   certificate before anything else ([ADR 0005](adr/0005-certificates.md)).
+   `gate.company.example` and finds where its challenge record lives. At
+   deSEC it takes a token that can write that one record; at any other
+   provider it asks for one `CNAME` into a small zone at deSEC. It then
+   obtains the certificate ([ADR 0005](adr/0005-certificates.md),
+   [ADR 0009](adr/0009-borte-certd.md)).
    The same DNS step later proves the web places' wildcard under that name.
 5. A QR code for the first admin device is printed in the terminal. There is
    no web setup wizard and no default password.
@@ -134,7 +136,7 @@ Telegram as in Rootwell. All off by default.
 | `borted` | Admin and unlock pages, API, DNS resolver, audit log | None; own user, systemd sandbox |
 | `borte-lookup` | Passes devices' DNS questions that are not Borte's to the host's resolvers ([ADR 0008](adr/0008-dns-inside-the-tunnel.md)) | None; own user, no file or secret; reaches only the resolvers' addresses |
 | `borte-proxy` | Web places: names, HTTPS, access checked per request, the locked page | None; own user; may connect only to registered backends |
-| `borte-certd` | Obtains and renews the pages' certificate and the web places' wildcard; the only holder of the DNS token | None; own user |
+| `borte-certd` | Obtains and renews the pages' certificate and the web places' wildcard from certificate requests; the only holder of the DNS token ([ADR 0009](adr/0009-borte-certd.md)) | None; own user; reaches only HTTPS and DNS on the internet, nothing inside |
 | systemd sockets | Bind 443 and 53 on tunnel addresses only and hand them to `borted`; 443 and 80 on the places address to `borte-proxy`; create `borte-netd`'s two Unix sockets and `borte-lookup`'s one as root and hand them over by name | None of them binds a port or creates a socket file itself |
 | Ceiling file | The outer limit of what devices may ever reach | Root-owned; the web process can neither read nor write it |
 | bbolt database | Public keys, people, places, rules, audit | `borted` only; no private key inside |

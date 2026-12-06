@@ -619,11 +619,25 @@ pull request or more:
        record starts a part of a thousand alone.
    - The exit suite (step 9) came next, while step 8 waits for the owner.
 8. **`borte-certd`:** Let's Encrypt by DNS-01 with the narrowest token, the
-   CNAME route, and renewal by ACME Renewal Information. This needs a test
-   domain and a DNS token from the owner.
-   - *Next:* this step, the last of Phase 2, once the owner gives a test
-     domain and a DNS token. The gate's page then gains the certificate,
-     from its approved design.
+   CNAME route, and renewal by ACME Renewal Information. The decisions are
+   in [ADR 0009](adr/0009-borte-certd.md). Only the last part needs the
+   owner's test domain and DNS token. Five parts, one at a time:
+   1. *The decisions,* ADR 0009, 6 December 2026: deSEC first and the CNAME
+      route for every other provider; the pages' key stays in `borted`,
+      which sends only a request; renewal by ARI; `borte-certd` fenced to
+      HTTPS and DNS on the internet.
+   2. *The issuing core:* an order, step by step, against a provider; the
+      deSEC client; ARI and the waits after a failure; a CI lab with Pebble
+      and its DNS test server.
+   3. *The processes and root's steps:* `borte-certd` and its socket,
+      `borted`'s side (key, request, checks, audit), the units and both
+      fences, `borte install` and `borte certificate --lets-encrypt`, and a
+      VM run with Pebble.
+   4. *The gate's page:* the certificate card from its approved design,
+      "Renew now", and the `CAA` record offered.
+   5. *Live:* Let's Encrypt's staging service, then production, with the
+      owner's test domain, as part of the first test on a live server.
+   - *Next:* part 2.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.
