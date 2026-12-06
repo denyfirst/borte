@@ -1,0 +1,276 @@
+package issuer
+
+import (
+	"context"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/cryptobyte"
+	cbasn1 "golang.org/x/crypto/cryptobyte/asn1"
+)
+
+// When the CA is asked again about a certificate's renewal (ACME Renewal
+// Information, RFC 9773).
+const (
+	// MinAsk and MaxAsk bound the CA's Retry-After.
+	MinAsk = time.Hour
+	MaxAsk = 24 * time.Hour
+	// AskAfterError is the wait after an error the RFC calls long-term: an
+	// answer that cannot be read, no Retry-After, a refusal.
+	AskAfterError = 6 * time.Hour
+	// AskAfterOutage is the wait after the CA could not be reached or
+	// failed on its side.
+	AskAfterOutage = time.Hour
+	// AskWithoutARI is the wait when the CA offers no renewal information.
+	AskWithoutARI = 24 * time.Hour
+	// maxInfo bounds an answer about renewal, and the CA's directory.
+	maxInfo = 64 << 10
+)
+
+var errInfo = errors.New("issuer: the renewal information cannot be read")
+
+// Window is the time the CA suggests renewing a certificate in.
+type Window struct {
+	Start, End time.Time
+}
+
+// Renewal is when to renew a certificate, and when to ask the CA again.
+type Renewal struct {
+	// At is when to renew; at or before now means now.
+	At time.Time
+	// Ask is when to ask the CA again.
+	Ask time.Time
+	// FromCA is set when At lies in the window the CA suggested, and unset
+	// when it is two thirds into the certificate's life.
+	FromCA bool
+}
+
+// ariState is the last window read and the time chosen in it, so one
+// window keeps one time.
+type ariState struct {
+	id     string
+	window Window
+	at     time.Time
+	info   string // the CA's renewalInfo address, once read
+}
+
+// CertID is a certificate's identifier at the CA (RFC 9773, section 4.1):
+// the key identifier of its issuer and its serial number's DER content,
+// each in base64url without padding, joined by a dot.
+func CertID(leaf *x509.Certificate) (string, error) {
+	if len(leaf.AuthorityKeyId) == 0 || leaf.SerialNumber == nil || leaf.SerialNumber.Sign() <= 0 {
+		return "", errInfo
+	}
+	var b cryptobyte.Builder
+	b.AddASN1BigInt(leaf.SerialNumber)
+	der, err := b.Bytes()
+	if err != nil {
+		return "", errInfo
+	}
+	in := cryptobyte.String(der)
+	var serial cryptobyte.String
+	if !in.ReadASN1(&serial, cbasn1.INTEGER) || !in.Empty() {
+		return "", errInfo
+	}
+	enc := base64.RawURLEncoding
+	return enc.EncodeToString(leaf.AuthorityKeyId) + "." + enc.EncodeToString(serial), nil
+}
+
+// ReadWindow reads the CA's answer about a certificate's renewal: a
+// suggested window whose end is after its start.
+func ReadWindow(body []byte) (Window, error) {
+	if len(body) > maxInfo {
+		return Window{}, errInfo
+	}
+	var info struct {
+		SuggestedWindow *struct {
+			Start *string `json:"start"`
+			End   *string `json:"end"`
+		} `json:"suggestedWindow"`
+	}
+	if json.Unmarshal(body, &info) != nil || info.SuggestedWindow == nil ||
+		info.SuggestedWindow.Start == nil || info.SuggestedWindow.End == nil {
+		return Window{}, errInfo
+	}
+	start, err1 := time.Parse(time.RFC3339, *info.SuggestedWindow.Start)
+	end, err2 := time.Parse(time.RFC3339, *info.SuggestedWindow.End)
+	if err1 != nil || err2 != nil || !end.After(start) {
+		return Window{}, errInfo
+	}
+	return Window{Start: start.UTC(), End: end.UTC()}, nil
+}
+
+// askAgain reads a Retry-After, in seconds or as an HTTP date, and bounds
+// it to MinAsk and MaxAsk. It is unset when missing or unreadable.
+func askAgain(v string, now time.Time) (time.Duration, bool) {
+	v = strings.TrimSpace(v)
+	var d time.Duration
+	if n, err := strconv.ParseUint(v, 10, 32); err == nil {
+		d = time.Duration(n) * time.Second
+	} else if t, err := http.ParseTime(v); err == nil {
+		d = t.Sub(now)
+	} else {
+		return 0, false
+	}
+	return min(max(d, MinAsk), MaxAsk), true
+}
+
+// twoThirds is two thirds into leaf's life.
+func twoThirds(leaf *x509.Certificate) time.Time {
+	life := leaf.NotAfter.Sub(leaf.NotBefore)
+	return leaf.NotBefore.Add(life / 3 * 2)
+}
+
+// Renewal says when to renew leaf, the certificate in use, as the CA
+// suggests; without the CA's word, at two thirds of its life. An expired
+// certificate is renewed now, without asking.
+func (i *Issuer) Renewal(ctx context.Context, leaf *x509.Certificate) Renewal {
+	now := i.clock()
+	if !now.Before(leaf.NotAfter) {
+		return Renewal{At: now, Ask: now.Add(AskAfterOutage)}
+	}
+	fallback := Renewal{At: twoThirds(leaf), Ask: now.Add(AskAfterError)}
+	id, err := CertID(leaf)
+	if err != nil {
+		return fallback
+	}
+	base, err := i.renewalInfo(ctx)
+	switch {
+	case errors.Is(err, errOutage):
+		fallback.Ask = now.Add(AskAfterOutage)
+		return i.lastOr(id, fallback)
+	case err != nil:
+		return i.lastOr(id, fallback)
+	case base == "":
+		fallback.Ask = now.Add(AskWithoutARI)
+		return fallback
+	}
+	w, wait, err := i.window(ctx, base+"/"+id, now)
+	switch {
+	case errors.Is(err, errOutage):
+		fallback.Ask = now.Add(AskAfterOutage)
+		return i.lastOr(id, fallback)
+	case err != nil:
+		return i.lastOr(id, fallback)
+	}
+	at := i.choose(id, w)
+	if !at.Before(leaf.NotAfter) {
+		return fallback
+	}
+	return Renewal{At: at, Ask: now.Add(wait), FromCA: true}
+}
+
+// choose picks a time in w, uniform and new for each new window, and keeps
+// it while the CA suggests the same window for the same certificate.
+func (i *Issuer) choose(id string, w Window) time.Time {
+	i.ariMu.Lock()
+	defer i.ariMu.Unlock()
+	if i.ari.id == id && i.ari.window == w {
+		return i.ari.at
+	}
+	at := w.Start.Add(time.Duration(i.uniform(int64(w.End.Sub(w.Start)))))
+	i.ari.id, i.ari.window, i.ari.at = id, w, at
+	return at
+}
+
+// lastOr is the time chosen in the last window read for the certificate,
+// with fallback's next question, or fallback when there is none.
+func (i *Issuer) lastOr(id string, fallback Renewal) Renewal {
+	i.ariMu.Lock()
+	defer i.ariMu.Unlock()
+	if i.ari.id == id {
+		return Renewal{At: i.ari.at, Ask: fallback.Ask, FromCA: true}
+	}
+	return fallback
+}
+
+// errOutage is the CA out of reach, or failing on its side.
+var errOutage = errors.New("issuer: the CA could not be reached")
+
+// renewalInfo returns the renewalInfo address in the CA's directory, or ""
+// when it has none.
+func (i *Issuer) renewalInfo(ctx context.Context) (string, error) {
+	i.ariMu.Lock()
+	known := i.ari.info
+	i.ariMu.Unlock()
+	if known != "" {
+		return known, nil
+	}
+	body, _, err := i.get(ctx, i.CA.DirectoryURL)
+	if err != nil {
+		return "", err
+	}
+	var dir struct {
+		RenewalInfo *string `json:"renewalInfo"`
+	}
+	if json.Unmarshal(body, &dir) != nil {
+		return "", errInfo
+	}
+	if dir.RenewalInfo == nil {
+		return "", nil
+	}
+	u, err := url.Parse(*dir.RenewalInfo)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+		return "", errInfo
+	}
+	info := strings.TrimSuffix(u.String(), "/")
+	i.ariMu.Lock()
+	i.ari.info = info
+	i.ariMu.Unlock()
+	return info, nil
+}
+
+// window asks the CA about one certificate, and returns its window and
+// when to ask again.
+func (i *Issuer) window(ctx context.Context, address string, now time.Time) (Window, time.Duration, error) {
+	body, header, err := i.get(ctx, address)
+	if err != nil {
+		return Window{}, 0, err
+	}
+	w, err := ReadWindow(body)
+	if err != nil {
+		return Window{}, 0, err
+	}
+	wait, ok := askAgain(header.Get("Retry-After"), now)
+	if !ok {
+		wait = AskAfterError
+	}
+	return w, wait, nil
+}
+
+// get reads address with the CA client's HTTP client.
+func (i *Issuer) get(ctx context.Context, address string) ([]byte, http.Header, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, nil, errInfo
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "borte-certd")
+	hc := i.CA.HTTPClient
+	if hc == nil {
+		return nil, nil, errInfo
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, nil, errOutage
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxInfo+1))
+	switch {
+	case err != nil:
+		return nil, nil, errOutage
+	case resp.StatusCode >= 500:
+		return nil, nil, errOutage
+	case resp.StatusCode != http.StatusOK || len(body) > maxInfo:
+		return nil, nil, errInfo
+	}
+	return body, resp.Header, nil
+}
