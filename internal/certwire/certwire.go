@@ -1,0 +1,467 @@
+// Package certwire is the protocol between borted and `borte-certd`
+// ([ADR 0009]).
+//
+// borted connects to `borte-certd`'s socket and sends one request; the
+// connection carries that request and its answer, then ends. Each message is
+// one Unix seqpacket message with a fixed shape for its kind: a version
+// byte, the kind, then exactly the fields that kind takes, each in one
+// binary form. Anything else is refused: a short or long message, a byte
+// past the last field, a time, stage, reason or address outside its range.
+// What Decode takes, Encode writes back byte for byte.
+//
+// The answers:
+//
+//   - When gets one Renew.
+//   - Issue gets a Stage as each stage of the order begins, in order, and
+//     then either the Chain or Failed.
+//   - State gets one Status.
+//   - Terms gets the CA's Terms, or Failed.
+//
+// Nothing the CA, deSEC or DNS said travels here but the chain, the
+// subscriber agreement's address and the account's, each checked first: a
+// failure is a stage and a reason, small numbers with plain words.
+//
+// [ADR 0009]: https://github.com/denyfirst/borte/blob/main/docs/adr/0009-borte-certd.md
+package certwire
+
+import (
+	"encoding/binary"
+	"errors"
+	"time"
+
+	"github.com/denyfirst/borte/internal/issuer"
+)
+
+// Version is the protocol version every message starts with.
+const Version = 1
+
+// Bounds.
+const (
+	// MaxMessage bounds every message.
+	MaxMessage = 64 << 10
+	// MaxTime is the latest time a message carries: 2100-01-01 UTC.
+	MaxTime = 4102444800
+	// MaxCert bounds one certificate of a chain.
+	MaxCert = 8 << 10
+	// MaxWait bounds how long a failure may say to wait.
+	MaxWait = 7 * 24 * time.Hour
+)
+
+// ErrMalformed is any message this protocol refuses.
+var ErrMalformed = errors.New("certwire: malformed message")
+
+// Verb names what borted asks.
+type Verb uint8
+
+const (
+	When  Verb = 1 // when to renew the certificate in use
+	Issue Verb = 2 // run an order for this request
+	State Verb = 3 // the CA, the account, the order running, the last one
+	Terms Verb = 4 // the subscriber agreement the CA names now
+)
+
+// Request is one request. Only the fields its verb takes are set.
+type Request struct {
+	Verb Verb
+	// Held is the certificate in use (When).
+	Held issuer.Held
+	// CSR is borted's certificate request in DER, and Terms the
+	// subscriber agreement root said yes to, or "" (Issue).
+	CSR   []byte
+	Terms string
+}
+
+// Kind names an answer.
+type Kind uint8
+
+const (
+	KindRenew  Kind = 1 // When's answer
+	KindStage  Kind = 2 // a stage of the order, as it begins
+	KindChain  Kind = 3 // the order's certificates, leaf first
+	KindFailed Kind = 4 // the order, or reading the terms, failed
+	KindStatus Kind = 5 // State's answer
+	KindTerms  Kind = 6 // Terms' answer
+)
+
+// Takes reports whether k is an answer to v.
+func (v Verb) Takes(k Kind) bool {
+	switch v {
+	case When:
+		return k == KindRenew
+	case Issue:
+		return k == KindStage || k == KindChain || k == KindFailed
+	case State:
+		return k == KindStatus
+	case Terms:
+		return k == KindTerms || k == KindFailed
+	}
+	return false
+}
+
+// Final reports whether k ends its request's answer.
+func (k Kind) Final() bool { return k != KindStage }
+
+// Reply is one answer. Only the fields its kind takes are set.
+type Reply struct {
+	Kind Kind
+	// Renewal is when to renew (KindRenew).
+	Renewal issuer.Renewal
+	// Stage is the stage that begins (KindStage) or failed (KindFailed).
+	Stage issuer.Stage
+	// Reason is why, and Wait how long the CA or deSEC asked to wait, in
+	// whole seconds up to MaxWait (KindFailed).
+	Reason issuer.Reason
+	Wait   time.Duration
+	// Chain is the certificates, leaf first (KindChain).
+	Chain [][]byte
+	// Status is the state (KindStatus).
+	Status Status
+	// Terms is the subscriber agreement's address (KindTerms).
+	Terms string
+}
+
+// Status is `borte-certd`'s state.
+type Status struct {
+	// Directory is the CA's directory it orders from.
+	Directory string
+	// Account is the account's address at the CA, or "" while unknown.
+	Account string
+	// Running is the stage of the order running, or 0 when none runs.
+	Running issuer.Stage
+	// Last is how the last order ended.
+	Last Outcome
+}
+
+// Outcome is how an order ended.
+type Outcome struct {
+	// At is when it ended; zero for no order yet.
+	At time.Time
+	// Stage and Reason say where and why it failed; both are 0 when it
+	// gave a certificate.
+	Stage  issuer.Stage
+	Reason issuer.Reason
+}
+
+// Issued reports whether the order gave a certificate.
+func (o Outcome) Issued() bool { return !o.At.IsZero() && o.Reason == 0 }
+
+// Encode writes a request in its one form. It refuses a request that sets
+// a field its verb does not take, or a field out of its range.
+func Encode(r Request) ([]byte, error) {
+	b := []byte{Version, byte(r.Verb)}
+	ok := false
+	switch r.Verb {
+	case When:
+		b, ok = putHeld(b, r.Held)
+		ok = ok && r.CSR == nil && r.Terms == ""
+	case Issue:
+		ok = len(r.CSR) > 0 && len(r.CSR) <= issuer.MaxRequest && (r.Terms == "" || issuer.ValidTerms(r.Terms)) &&
+			r.Held == (issuer.Held{})
+		b = putBytes(b, r.CSR)
+		b = putBytes(b, []byte(r.Terms))
+	case State, Terms:
+		ok = r.Held == (issuer.Held{}) && r.CSR == nil && r.Terms == ""
+	}
+	if !ok || len(b) > MaxMessage {
+		return nil, ErrMalformed
+	}
+	return b, nil
+}
+
+// Decode reads one request. It takes only what Encode writes.
+func Decode(data []byte) (Request, error) {
+	if len(data) < 2 || len(data) > MaxMessage || data[0] != Version {
+		return Request{}, ErrMalformed
+	}
+	r := Request{Verb: Verb(data[1])}
+	in := reader{b: data[2:]}
+	switch r.Verb {
+	case When:
+		r.Held = in.held()
+	case Issue:
+		r.CSR = in.bytes()
+		r.Terms = string(in.bytes())
+		if len(r.CSR) == 0 || len(r.CSR) > issuer.MaxRequest || (r.Terms != "" && !issuer.ValidTerms(r.Terms)) {
+			in.bad = true
+		}
+	case State, Terms:
+	default:
+		return Request{}, ErrMalformed
+	}
+	if !in.done() {
+		return Request{}, ErrMalformed
+	}
+	return r, nil
+}
+
+// EncodeReply writes an answer to verb in its one form. It refuses an
+// answer the verb does not take, a field the kind does not take, or a
+// field out of its range.
+func EncodeReply(verb Verb, r Reply) ([]byte, error) {
+	if !verb.Takes(r.Kind) || !onlyTaken(r) {
+		return nil, ErrMalformed
+	}
+	b := []byte{Version, byte(r.Kind)}
+	ok := false
+	switch r.Kind {
+	case KindRenew:
+		b, ok = putRenewal(b, r.Renewal)
+	case KindStage:
+		b, ok = append(b, byte(r.Stage)), r.Stage.Valid()
+	case KindChain:
+		b, ok = putChain(b, r.Chain)
+	case KindFailed:
+		b = append(b, byte(r.Stage), byte(r.Reason))
+		b = binary.BigEndian.AppendUint32(b, uint32(r.Wait/time.Second)) // #nosec G115 -- checked to be 0..MaxWait.
+		ok = r.Stage.Valid() && r.Reason.Valid() && r.Wait >= 0 && r.Wait <= MaxWait && r.Wait%time.Second == 0
+	case KindStatus:
+		b, ok = putStatus(b, r.Status)
+	case KindTerms:
+		b, ok = putBytes(b, []byte(r.Terms)), issuer.ValidTerms(r.Terms)
+	}
+	if !ok || len(b) > MaxMessage {
+		return nil, ErrMalformed
+	}
+	return b, nil
+}
+
+// DecodeReply reads one answer to verb. It takes only what EncodeReply
+// writes.
+func DecodeReply(verb Verb, data []byte) (Reply, error) {
+	if len(data) < 2 || len(data) > MaxMessage || data[0] != Version {
+		return Reply{}, ErrMalformed
+	}
+	r := Reply{Kind: Kind(data[1])}
+	if !verb.Takes(r.Kind) {
+		return Reply{}, ErrMalformed
+	}
+	in := reader{b: data[2:]}
+	switch r.Kind {
+	case KindRenew:
+		r.Renewal = in.renewal()
+	case KindStage:
+		r.Stage = issuer.Stage(in.u8())
+		in.check(r.Stage.Valid())
+	case KindChain:
+		r.Chain = in.chain()
+	case KindFailed:
+		r.Stage, r.Reason = issuer.Stage(in.u8()), issuer.Reason(in.u8())
+		r.Wait = time.Duration(in.u32()) * time.Second
+		in.check(r.Stage.Valid() && r.Reason.Valid() && r.Wait <= MaxWait)
+	case KindStatus:
+		r.Status = in.status()
+	case KindTerms:
+		r.Terms = string(in.bytes())
+		in.check(issuer.ValidTerms(r.Terms))
+	}
+	if !in.done() {
+		return Reply{}, ErrMalformed
+	}
+	return r, nil
+}
+
+// onlyTaken reports whether every field r's kind does not take is zero.
+func onlyTaken(r Reply) bool {
+	k := r.Kind
+	return (k == KindRenew || r.Renewal == (issuer.Renewal{})) &&
+		(k == KindStage || k == KindFailed || r.Stage == 0) &&
+		(k == KindFailed || r.Reason == 0 && r.Wait == 0) &&
+		(k == KindChain || r.Chain == nil) &&
+		(k == KindStatus || r.Status == (Status{})) &&
+		(k == KindTerms || r.Terms == "")
+}
+
+// validTime reports whether t is whole seconds from 1 to MaxTime.
+func validTime(t time.Time) bool {
+	s := t.Unix()
+	return s >= 1 && s <= MaxTime && t.Equal(time.Unix(s, 0))
+}
+
+// putTime writes t as Unix seconds; ok when validTime holds.
+func putTime(b []byte, t time.Time) ([]byte, bool) {
+	return binary.BigEndian.AppendUint64(b, uint64(t.Unix())), validTime(t) // #nosec G115 -- checked to be 1..MaxTime when used.
+}
+
+func putBytes(b, v []byte) []byte {
+	b = binary.BigEndian.AppendUint16(b, uint16(len(v))) // #nosec G115 -- every caller bounds v below MaxMessage.
+	return append(b, v...)
+}
+
+func putHeld(b []byte, h issuer.Held) ([]byte, bool) {
+	b, ok1 := putTime(b, h.NotBefore)
+	b, ok2 := putTime(b, h.NotAfter)
+	b = append(b, byte(len(h.ID))) // #nosec G115 -- ValidCertID bounds the length to MaxCertID (128).
+	b = append(b, h.ID...)
+	return b, ok1 && ok2 && h.NotBefore.Before(h.NotAfter) && (h.ID == "" || issuer.ValidCertID(h.ID))
+}
+
+func putRenewal(b []byte, r issuer.Renewal) ([]byte, bool) {
+	b, ok1 := putTime(b, r.At)
+	b, ok2 := putTime(b, r.Ask)
+	return append(b, flag(r.FromCA)), ok1 && ok2
+}
+
+func putChain(b []byte, chain [][]byte) ([]byte, bool) {
+	ok := len(chain) >= 1 && len(chain) <= issuer.MaxChain
+	b = append(b, byte(len(chain))) // #nosec G115 -- checked to be at most MaxChain when used.
+	for _, c := range chain {
+		ok = ok && len(c) >= 1 && len(c) <= MaxCert
+		b = putBytes(b, c)
+	}
+	return b, ok
+}
+
+func putStatus(b []byte, s Status) ([]byte, bool) {
+	ok := issuer.ValidAddress(s.Directory) && (s.Account == "" || issuer.ValidAddress(s.Account)) &&
+		(s.Running == 0 || s.Running.Valid()) && ValidOutcome(s.Last)
+	b = putBytes(b, []byte(s.Directory))
+	b = putBytes(b, []byte(s.Account))
+	b = append(b, byte(s.Running))
+	if s.Last.At.IsZero() {
+		b = binary.BigEndian.AppendUint64(b, 0)
+	} else {
+		var okAt bool
+		b, okAt = putTime(b, s.Last.At)
+		ok = ok && okAt
+	}
+	return append(b, byte(s.Last.Stage), byte(s.Last.Reason)), ok
+}
+
+// ValidOutcome reports whether o has one of three forms: no order yet, a
+// certificate, or a stage and a reason, each at a time a message carries.
+func ValidOutcome(o Outcome) bool {
+	switch {
+	case o.At.IsZero():
+		return o.Stage == 0 && o.Reason == 0
+	case !validTime(o.At):
+		return false
+	case o.Reason == 0:
+		return o.Stage == 0
+	}
+	return o.Stage.Valid() && o.Reason.Valid()
+}
+
+func flag(v bool) byte {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+// reader takes fields from the front of a message; any short or
+// out-of-range field marks it bad.
+type reader struct {
+	b   []byte
+	bad bool
+}
+
+func (in *reader) check(ok bool) {
+	if !ok {
+		in.bad = true
+	}
+}
+
+func (in *reader) done() bool { return !in.bad && len(in.b) == 0 }
+
+func (in *reader) take(n int) []byte {
+	if in.bad || len(in.b) < n {
+		in.bad = true
+		return nil
+	}
+	out := in.b[:n:n]
+	in.b = in.b[n:]
+	return out
+}
+
+func (in *reader) u8() uint8 {
+	if v := in.take(1); v != nil {
+		return v[0]
+	}
+	return 0
+}
+
+func (in *reader) u16() uint16 {
+	if v := in.take(2); v != nil {
+		return binary.BigEndian.Uint16(v)
+	}
+	return 0
+}
+
+func (in *reader) u32() uint32 {
+	if v := in.take(4); v != nil {
+		return binary.BigEndian.Uint32(v)
+	}
+	return 0
+}
+
+func (in *reader) u64() uint64 {
+	if v := in.take(8); v != nil {
+		return binary.BigEndian.Uint64(v)
+	}
+	return 0
+}
+
+// time reads a time from 1 to MaxTime.
+func (in *reader) time() time.Time {
+	s := in.u64()
+	if s < 1 || s > MaxTime {
+		in.bad = true
+		return time.Time{}
+	}
+	return time.Unix(int64(s), 0).UTC() // #nosec G115 -- checked to be at most MaxTime.
+}
+
+func (in *reader) bytes() []byte {
+	n := in.u16()
+	v := in.take(int(n))
+	if v == nil {
+		return nil
+	}
+	return append([]byte(nil), v...)
+}
+
+func (in *reader) flag() bool {
+	v := in.u8()
+	in.check(v <= 1)
+	return v == 1
+}
+
+func (in *reader) held() issuer.Held {
+	h := issuer.Held{NotBefore: in.time(), NotAfter: in.time()}
+	h.ID = string(in.take(int(in.u8())))
+	in.check(h.NotBefore.Before(h.NotAfter) && (h.ID == "" || issuer.ValidCertID(h.ID)))
+	return h
+}
+
+func (in *reader) renewal() issuer.Renewal {
+	return issuer.Renewal{At: in.time(), Ask: in.time(), FromCA: in.flag()}
+}
+
+func (in *reader) chain() [][]byte {
+	n := int(in.u8())
+	in.check(n >= 1 && n <= issuer.MaxChain)
+	var chain [][]byte
+	for range n {
+		if in.bad {
+			return nil
+		}
+		c := in.bytes()
+		in.check(len(c) >= 1 && len(c) <= MaxCert)
+		chain = append(chain, c)
+	}
+	return chain
+}
+
+func (in *reader) status() Status {
+	s := Status{Directory: string(in.bytes()), Account: string(in.bytes()), Running: issuer.Stage(in.u8())}
+	switch at := in.u64(); {
+	case at > MaxTime:
+		in.bad = true
+	case at != 0:
+		s.Last.At = time.Unix(int64(at), 0).UTC() // #nosec G115 -- checked to be at most MaxTime.
+	}
+	s.Last.Stage, s.Last.Reason = issuer.Stage(in.u8()), issuer.Reason(in.u8())
+	in.check(issuer.ValidAddress(s.Directory) && (s.Account == "" || issuer.ValidAddress(s.Account)) &&
+		(s.Running == 0 || s.Running.Valid()) && ValidOutcome(s.Last))
+	return s
+}

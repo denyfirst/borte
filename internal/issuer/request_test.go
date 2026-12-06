@@ -126,7 +126,7 @@ func TestTheChainMustFitTheRequest(t *testing.T) {
 	if err := checkChain(chain(nil), gate, req, now); err != nil {
 		t.Fatalf("a fitting chain: %v", err)
 	}
-	if err := checkChain(append(chain(nil)[:1], slices.Repeat([][]byte{ca.Raw}, maxChain-1)...), gate, req, now); err != nil {
+	if err := checkChain(append(chain(nil)[:1], slices.Repeat([][]byte{ca.Raw}, MaxChain-1)...), gate, req, now); err != nil {
 		t.Errorf("the longest chain: %v", err)
 	}
 	other, otherKey := testCA(t)
@@ -141,7 +141,7 @@ func TestTheChainMustFitTheRequest(t *testing.T) {
 		"for clients only":      chain(func(c *x509.Certificate) { c.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth} }),
 		"signed by another":     {issue(t, key.Public(), other, otherKey, nil).Raw, ca.Raw},
 		"no certificate":        {},
-		"too many certificates": append(chain(nil)[:1], slices.Repeat([][]byte{ca.Raw}, maxChain)...),
+		"too many certificates": append(chain(nil)[:1], slices.Repeat([][]byte{ca.Raw}, MaxChain)...),
 		"not a certificate":     {[]byte("x"), ca.Raw},
 	} {
 		if err := checkChain(c, gate, req, now); err == nil {

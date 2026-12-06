@@ -59,6 +59,11 @@ Some facts as of 6 December 2026 shape the answer:
   given.
 - **`borte-certd` refuses a token that can manage deSEC tokens.** Such a
   token could give itself any other power.
+- **Until root gives a token, `borte-certd` runs without one.** It can then
+  read the CA's subscriber agreement for root, and every order stops at the
+  token's check and says that no token was given. A token file that holds
+  anything a token cannot stops `borte-certd`, so root hears it was not
+  taken.
 
 ### The pages' key stays in `borted`
 
@@ -76,7 +81,9 @@ Some facts as of 6 December 2026 shape the answer:
   certificate in use stays until a new one passes. Each issue, and each
   failure, is written to the audit log in plain words.
 - **`borte-certd` holds the ACME account key.** It makes the key itself
-  (ECDSA P-256) and keeps it in its own directory, readable by it alone.
+  (ECDSA P-256) and keeps it in its own directory, readable by it alone. A
+  key file that holds anything else stops it, and is never replaced: the
+  account would be lost.
 
 ### How `borted` and `borte-certd` talk
 
@@ -87,9 +94,18 @@ Some facts as of 6 December 2026 shape the answer:
   - when to renew the certificate in use;
   - issue for this request, which answers with each stage and then the
     chain, or a reason in plain words;
-  - the state: the account, the last try and its result, the next check.
+  - the state: the CA, the account, the order running, and how the last
+    one ended (the next check is `borted`'s own);
+  - the subscriber agreement the CA names now, for root to read before
+    saying yes. An order carries the agreement root said yes to, and an
+    account is made only under exactly that one.
 - **The wire form is strict.** Each verb has one binary form, and anything
-  else ends the connection, as with `borte-netd`.
+  else ends the connection, as with `borte-netd`. A connection carries one
+  request and its answer. An order stops when `borted` leaves, says anything
+  more, or cannot be told a stage.
+- **The pages' name comes from root's unit.** `borted` sends only the
+  request; the name it is checked against is on `borte-certd`'s command
+  line.
 - **`borted` decides to renew.** When it starts, and every hour after that,
   it asks when the certificate in use should be renewed. When that time
   comes, it makes a key and a request and asks for a certificate.

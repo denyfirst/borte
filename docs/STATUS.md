@@ -674,15 +674,48 @@ pull request or more:
         (`TestNoRequestLeavesTheAPI`).
       - Whether a deSEC token limited to one record set may still list its
         zones is not documented. Part 5 checks it.
-   3. *The processes and root's steps:* `borte-certd` and its socket,
-      `borted`'s side (key, request, checks, audit), the units and both
-      fences, `borte install` and `borte certificate --lets-encrypt`, and a
-      VM run with Pebble.
+   3. *The processes and root's steps,* in three parts, one at a time:
+      1. `borte-certd` and its socket.
+      2. `borted`'s side: the key, the request, the checks, the audit, and
+         when to renew.
+      3. The units and both fences, `borte install` and
+         `borte certificate --lets-encrypt`, and a VM run with Pebble.
+      - *Part 1 done 7 December 2026,* in `cmd/borte-certd`,
+        `internal/certd` and `internal/certwire`. No unit runs it yet; part
+        3 does.
+      - It admits only `borted`'s user, and a connection carries one
+        request in its one form (`TestServeAnswersBortedAndNoOneElse`,
+        `FuzzDecodeCertRequest`, `FuzzDecodeCertReply`). The verbs are when
+        to renew, issue, the state, and the CA's subscriber agreement, which
+        root reads before saying yes; ADR 0009 now names the fourth.
+      - An order is for the pages' name from root's unit, never `borted`'s
+        word, and stops when `borted` leaves or says anything more
+        (`TestTheOrderStopsWhenBortedLeavesOrSaysMore`).
+      - The DNS token comes only from systemd's credential. Without one,
+        `borte-certd` still reads the agreement, and orders stop at the
+        token with a reason of their own
+        (`TestTheTokenComesOnlyFromSystemdsCredential`,
+        `TestAnOrderWithoutATokenStopsAtTheToken`).
+      - Only the agreement's address and the account's travel from the CA,
+        each in printable ASCII, so a terminal or a page can show them
+        (`TestValidTermsTakesOnlyWhatATerminalCanShow`).
+      - Of 110 deliberate breaks, the first run caught 88. Seven did not
+        build and were rewritten so they do, and three ran again after the
+        Pebble lab failed for a moment. Of the twelve unseen, three changed
+        nothing the code does and were dropped, one ran against the wrong
+        package, and the rest were cases the tests lacked, which they now
+        hold: a wait sent with a stage, terms a terminal cannot show, too
+        long a chain, a state with no CA, and a connection still waiting
+        when `borte-certd` stops. One was a real flaw: the strict JSON
+        reader took `[]]`, and now refuses anything after the value but
+        white space. A second run of 108 missed two in the lab, the
+        account's address and a CA that names no agreement; each now has a
+        unit test, and all 108 are caught.
    4. *The gate's page:* the certificate card from its approved design,
       "Renew now", and the `CAA` record offered.
    5. *Live:* Let's Encrypt's staging service, then production, with the
       owner's test domain, as part of the first test on a live server.
-   - *Next:* part 3.
+   - *Next:* part 3's second part, `borted`'s side.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.

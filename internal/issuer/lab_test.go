@@ -302,7 +302,6 @@ func (l *lab) issuerWith(account *ecdsa.PrivateKey, j Journal) *Issuer {
 	hc.Transport = &recorder{next: hc.Transport}
 	return &Issuer{
 		CA:       &acme.Client{Key: account, DirectoryURL: l.directory, HTTPClient: hc, UserAgent: "borte-certd-lab"},
-		Terms:    pebbleTerms,
 		Provider: p,
 		DNS:      labDNS{Resolvers: r, server: l.dns},
 		Journal:  j,
@@ -399,7 +398,7 @@ func TestLabIssuesThroughAZoneAtDeSEC(t *testing.T) {
 	for n := range 2 { // the second order finds the account the first made
 		key := newKey(t)
 		var stages []Stage
-		chain, err := i.Issue(ctx, gate, request(t, key, nil), func(s Stage) { stages = append(stages, s) })
+		chain, err := i.Issue(ctx, Order{Name: gate, Request: request(t, key, nil), Terms: pebbleTerms}, func(s Stage) { stages = append(stages, s) })
 		if err != nil {
 			t.Fatalf("order %d: %v (%v)", n+1, err, errors.Unwrap(err))
 		}
@@ -460,7 +459,7 @@ func TestLabIssuesThroughACNAMEIntoAZoneOfItsOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	const name = "gate.company.test"
-	chain, err := l.issuer(&memJournal{}).Issue(ctx, name, requestFor(t, newKey(t), name), nil)
+	chain, err := l.issuer(&memJournal{}).Issue(ctx, Order{Name: name, Request: requestFor(t, newKey(t), name), Terms: pebbleTerms}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +481,7 @@ func TestLabStopsWhenTheRecordNeverAppears(t *testing.T) {
 	l.setMute(true)
 	i := l.issuer(&memJournal{})
 	i.Patience = 2 * time.Second
-	_, err := i.Issue(context.Background(), gate, request(t, newKey(t), nil), nil)
+	_, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Terms: pebbleTerms}, nil)
 	asFailure(t, err, StageVisible, ReasonNotVisible)
 	if r := l.desec.Records("borte.test", "_acme-challenge.gate"); r != nil {
 		t.Errorf("the record stayed at deSEC: %q", r)
@@ -491,7 +490,7 @@ func TestLabStopsWhenTheRecordNeverAppears(t *testing.T) {
 
 func TestLabStopsWhenTheCARefusesTheName(t *testing.T) {
 	l := newLab(t, "borte.test")
-	_, err := l.issuer(&memJournal{}).Issue(context.Background(), refusedName, requestFor(t, newKey(t), refusedName), nil)
+	_, err := l.issuer(&memJournal{}).Issue(context.Background(), Order{Name: refusedName, Request: requestFor(t, newKey(t), refusedName), Terms: pebbleTerms}, nil)
 	asFailure(t, err, StageOrder, ReasonCAName)
 	if c := l.desec.Changes(); len(c) != 0 {
 		t.Errorf("deSEC took %+v", c)
@@ -501,7 +500,7 @@ func TestLabStopsWhenTheCARefusesTheName(t *testing.T) {
 func TestLabRefusesATokenThatCanManageTokens(t *testing.T) {
 	l := newLab(t, "borte.test")
 	l.desec.Power = true
-	_, err := l.issuer(&memJournal{}).Issue(context.Background(), gate, request(t, newKey(t), nil), nil)
+	_, err := l.issuer(&memJournal{}).Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Terms: pebbleTerms}, nil)
 	asFailure(t, err, StageToken, ReasonTokenPower)
 	if c := l.desec.Changes(); len(c) != 0 {
 		t.Errorf("deSEC took %+v", c)
@@ -512,9 +511,13 @@ func TestLabMakesAnAccountOnlyUnderTheTermsRootAgreedTo(t *testing.T) {
 	ctx := context.Background()
 	l := newLab(t, "borte.test")
 	i := l.issuer(&memJournal{})
-	i.Terms = "https://letsencrypt.test/an-older-agreement.pdf"
-	_, err := i.Issue(ctx, gate, request(t, newKey(t), nil), nil)
-	asFailure(t, err, StageAccount, ReasonCATerms)
+	for _, terms := range []string{"https://letsencrypt.test/an-older-agreement.pdf", ""} {
+		_, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Terms: terms}, nil)
+		asFailure(t, err, StageAccount, ReasonCATerms)
+	}
+	if i.Account() != "" {
+		t.Errorf("an account is known: %s", i.Account())
+	}
 	if _, err := i.CA.GetReg(ctx, ""); !errors.Is(err, acme.ErrNoAccount) {
 		t.Errorf("an account was made: %v", err)
 	}
@@ -529,15 +532,17 @@ func TestLabMakesAnAccountOnlyUnderTheTermsRootAgreedTo(t *testing.T) {
 			t.Errorf("an account was asked for under other terms: %v", p)
 		}
 	}
-	i.Terms = pebbleTerms
-	if _, err := i.Issue(ctx, gate, request(t, newKey(t), nil), nil); err != nil {
+	if _, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Terms: pebbleTerms}, nil); err != nil {
 		t.Errorf("with the CA's terms: %v", err)
+	}
+	if !ValidAddress(i.Account()) {
+		t.Errorf("the account made is not known: %q", i.Account())
 	}
 }
 
 func TestLabWritesNoRecordWithoutItsNote(t *testing.T) {
 	l := newLab(t, "borte.test")
-	_, err := l.issuer(&memJournal{saveErr: errors.New("disk full")}).Issue(context.Background(), gate, request(t, newKey(t), nil), nil)
+	_, err := l.issuer(&memJournal{saveErr: errors.New("disk full")}).Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Terms: pebbleTerms}, nil)
 	asFailure(t, err, StageWrite, ReasonJournal)
 	if c := l.desec.Changes(); len(c) != 0 {
 		t.Errorf("deSEC took %+v", c)
@@ -548,7 +553,7 @@ func TestLabRenewalFollowsTheCAsWindow(t *testing.T) {
 	ctx := context.Background()
 	l := newLab(t, "borte.test")
 	i := l.issuer(&memJournal{})
-	chain, err := i.Issue(ctx, gate, request(t, newKey(t), nil), nil)
+	chain, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Terms: pebbleTerms}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -559,8 +564,8 @@ func TestLabRenewalFollowsTheCAsWindow(t *testing.T) {
 	// Pebble suggests a two-day window around two thirds of the life, and
 	// asks again in six hours.
 	now := time.Now()
-	r := i.Renewal(ctx, leaf)
-	mid := twoThirds(leaf)
+	r := i.Renewal(ctx, HeldOf(leaf))
+	mid := HeldOf(leaf).twoThirds()
 	if !r.FromCA || r.At.Before(mid.Add(-25*time.Hour)) || r.At.After(mid.Add(25*time.Hour)) {
 		t.Errorf("renewal %+v, two thirds at %v", r, mid)
 	}
@@ -571,12 +576,12 @@ func TestLabRenewalFollowsTheCAsWindow(t *testing.T) {
 	// The CA asking for early renewal, as before a revocation: now.
 	past := window(now.Add(-2*time.Hour), now.Add(-time.Hour))
 	l.setRenewalInfo(chain[0], past)
-	if r := i.Renewal(ctx, leaf); !r.FromCA || r.At.After(time.Now()) {
+	if r := i.Renewal(ctx, HeldOf(leaf)); !r.FromCA || r.At.After(time.Now()) {
 		t.Errorf("an early renewal: %+v", r)
 	}
 	// An answer that cannot be read keeps the time chosen last.
 	l.setRenewalInfo(chain[0], "{")
-	if again := i.Renewal(ctx, leaf); again.At.After(time.Now()) || time.Until(again.Ask) < AskAfterError-time.Minute {
+	if again := i.Renewal(ctx, HeldOf(leaf)); again.At.After(time.Now()) || time.Until(again.Ask) < AskAfterError-time.Minute {
 		t.Errorf("after an unreadable answer: %+v", again)
 	}
 }
@@ -735,7 +740,6 @@ func labChild(config string) int {
 	}
 	i := &Issuer{
 		CA:       &acme.Client{Key: key, DirectoryURL: cfg.Directory, HTTPClient: HTTPClient(roots)},
-		Terms:    pebbleTerms,
 		Provider: p,
 		DNS:      labDNS{Resolvers: r, server: server},
 		Journal:  fileJournal(cfg.Journal),
@@ -750,7 +754,7 @@ func labChild(config string) int {
 	if err != nil {
 		return 2
 	}
-	_, err = i.Issue(context.Background(), gate, csr, nil)
+	_, err = i.Issue(context.Background(), Order{Name: gate, Request: csr, Terms: pebbleTerms}, nil)
 	fmt.Fprintln(os.Stderr, "the child's order ended:", err)
 	return 1
 }
