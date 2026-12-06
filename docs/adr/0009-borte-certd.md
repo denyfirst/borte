@@ -1,0 +1,229 @@
+# 0009 — `borte-certd`: the pages' certificate from Let's Encrypt
+
+Date: 6 December 2026. Status: proposed for Phase 2, step 8.
+
+## Context
+
+[ADR 0005](0005-certificates.md) chose the path: Let's Encrypt by DNS-01,
+with the narrowest DNS token the provider allows, held by `borte-certd`
+alone. It left open how that works: which providers come first, how the
+token is given, where the pages' key is made, how renewal is timed and what
+`borte-certd` may reach.
+
+Some facts as of 6 December 2026 shape the answer:
+
+- Let's Encrypt has still not deployed `dns-persist-01`, so a token is still
+  needed for each renewal.
+- Let's Encrypt recommends that clients renew when ACME Renewal Information
+  (ARI) suggests, or at about two thirds of a certificate's life without it.
+  Its `tlsserver` profile already issues 45-day certificates, and the default
+  profile moves to 64 days in February 2027 and to 45 days in February 2028.
+- Let's Encrypt sends no expiry mail since June 2025, so an account needs no
+  contact address.
+- deSEC can limit a token to writing one record set, chosen by zone, name
+  and type, and to the addresses it may be used from. It is free and run by
+  a non-profit. Most hosted providers give tokens for a whole zone or a
+  whole account.
+- Go's `golang.org/x/crypto/acme` speaks RFC 8555 and order profiles, but
+  not ARI.
+
+## Decision
+
+### One provider, and a CNAME for the rest
+
+- **deSEC is the first and, for now, the only provider.** Its token can
+  write `TXT` at `_acme-challenge.<name>` and nothing else. Root may also
+  limit the token to the gate's own outgoing address.
+- **Every other provider uses the CNAME route.** The owner adds one record
+  once: `_acme-challenge.gate.company.example` as a `CNAME` to a name in a
+  zone at deSEC. That can be a free name under deSEC's `dedyn.io` or a small
+  zone of the organisation's own. Let's Encrypt follows the `CNAME`, so the
+  token on the gate can write only in that small zone. No token for the
+  organisation's main zone ever exists on the gate.
+- **Another provider comes only if its tokens are as narrow.** Examples
+  would be RFC 2136 updates with a TSIG key limited to one name, for
+  self-hosted DNS, or Route 53 with a policy limited to one record name. A
+  provider whose tokens reach a whole zone keeps using the CNAME route, as
+  [ADR 0005](0005-certificates.md) says.
+
+### The token
+
+- **Root types the token into `borte`'s terminal.** It is read with no
+  echo, and never taken as an argument or an environment variable, since
+  other users can read those from `/proc`.
+- **It is kept as a systemd encrypted credential.** It is bound to the TPM2
+  when the host has one, as the sealing key is. Only `borte-certd`'s unit
+  loads it.
+- **It never leaves `borte-certd`.** It never appears in a log, the audit
+  log, a page, an answer or an error. Root replaces it the same way it was
+  given.
+- **`borte-certd` refuses a token that can manage deSEC tokens.** Such a
+  token could give itself any other power.
+
+### The pages' key stays in `borted`
+
+- **`borted` makes the pages' key.** It is ECDSA P-256, and a new one is
+  made for each certificate. `borted` sends `borte-certd` only a certificate
+  request. The key never leaves `borted`, just as the wildcard's key never
+  leaves `borte-proxy` ([ADR 0006](0006-web-places.md)).
+- **`borte-certd` takes only a request for the pages' name.** It refuses any
+  other name, wildcard, address or key type. In Phase 4 it takes only the
+  wildcard from `borte-proxy`, over a socket of the proxy's own.
+- **`borted` keeps a certificate only after its own checks.** It applies
+  the same checks as for an uploaded certificate: the pages' name and
+  nothing else, its own key, a whole chain, and in date. Only then does it
+  write the certificate and key to its own directory and use them. The
+  certificate in use stays until a new one passes. Each issue, and each
+  failure, is written to the audit log in plain words.
+- **`borte-certd` holds the ACME account key.** It makes the key itself
+  (ECDSA P-256) and keeps it in its own directory, readable by it alone.
+
+### How `borted` and `borte-certd` talk
+
+- **systemd makes `borte-certd`'s socket.** It is a Unix seqpacket socket
+  owned by root, of group `borted`, mode 0660. `borte-certd` serves only
+  `borted`'s UID, checked by `SO_PEERCRED`, as `borte-netd` does.
+- **The verbs are few:**
+  - when to renew the certificate in use;
+  - issue for this request, which answers with each stage and then the
+    chain, or a reason in plain words;
+  - the state: the account, the last try and its result, the next check.
+- **The wire form is strict.** Each verb has one binary form, and anything
+  else ends the connection, as with `borte-netd`.
+- **`borted` decides to renew.** When it starts, and every hour after that,
+  it asks when the certificate in use should be renewed. When that time
+  comes, it makes a key and a request and asks for a certificate.
+  `borte-certd` never pushes anything into `borted`.
+
+### One order, step by step
+
+1. **Find the record to write.** Follow `_acme-challenge.<name>` through at
+   most eight `CNAME`s. Ask deSEC which of the token's zones holds the
+   record, and refuse if none does.
+2. **Order from Let's Encrypt.** Use the `tlsserver` profile when the CA
+   offers it, else its default.
+3. **Write the `TXT` record at deSEC.** Then wait until every authoritative
+   server of that zone answers with it, for at most ten minutes.
+4. **Tell Let's Encrypt to check.** Wait for the order, then finalise it
+   with `borted`'s request.
+5. **Delete the record.** Always, also after a failure. On its next start,
+   `borte-certd` also deletes any value it wrote that a crash left behind.
+
+Only one order runs at a time.
+
+### Renewal and failure
+
+- **Renewal follows ARI.** `borte-certd` reads the `renewalInfo` address
+  from the CA's directory and asks about the certificate in use. `borted`
+  then renews at a random time inside the window ARI suggests.
+- **ARI's answer is checked again later.** That is at the time its
+  `Retry-After` names, but never sooner than an hour or later than a day.
+- **A window that is already past means now.** This is how a CA asks for
+  early renewal before a revocation.
+- **Without ARI,** renewal starts at two thirds of the certificate's life.
+- **After a failure, Borte waits before trying again:** one hour, doubling
+  to a day. That stays well inside Let's Encrypt's limit of five failed
+  checks an hour.
+- **"Renew now" on the gate's page has limits.** It works only when no order
+  is running and the last try was at least ten minutes before.
+- **A failed renewal shows on the gate's page and in the menu at once.** The
+  warning turns urgent when fourteen days are left. Notices by mail or
+  Telegram come with Phase 5.
+
+### What `borte-certd` may reach
+
+`borte-certd` is the only Borte process that talks to the internet beyond
+the resolvers. It is fenced twice, so a compromised `borte-certd` reaches
+HTTPS and DNS on the internet and nothing inside:
+
+- **systemd:**
+  - Its own user, with no capability.
+  - Address families `AF_UNIX`, `AF_INET` and `AF_INET6`.
+  - `IPAddressDeny` for loopback, link-local, multicast and private
+    addresses, shared-address space, unique local addresses, the tunnel's
+    block and the ceiling's networks.
+  - `IPAddressAllow` only for the host's resolvers, read at install as for
+    `borte-lookup`.
+- **`borte-netd`'s output chain:**
+  - From `borte-certd`'s UID, only TCP 443 and DNS on UDP or TCP 53 leave.
+  - Nothing goes to an address of the gateway itself, except the host's
+    resolvers when they live on the host.
+  - Everything else is dropped, as the chain already does for
+    `borte-proxy`.
+
+It contacts the Let's Encrypt API, the deSEC API, the authoritative servers
+of the zone it writes in, and the host's resolvers. The gate's page lists
+them.
+
+### Root's steps
+
+- **Install.** `borte install` takes the pages' name, as today. It then
+  finds where `_acme-challenge.<name>` lives:
+  - if the zone is at deSEC, it prints how to make the narrow token;
+  - otherwise it prints the CNAME route.
+- **Root says yes first.** Install shows what the gate will contact and the
+  Let's Encrypt subscriber agreement, and root types yes. Then it takes the
+  token and follows the first certificate stage by stage, until the pages
+  serve it.
+- **If the first certificate fails,** the gate stays installed and says why.
+  `sudo borte certificate --lets-encrypt` tries again, also with a new token.
+- **`--staging` gets a test certificate.** It comes from Let's Encrypt's
+  staging service, so the DNS step can be tried without using up any
+  production limit. Browsers do not trust what it gives, and the command
+  says so.
+- **`borte certificate --chain FILE --key FILE` stays as it is.** It now
+  also stops and disables `borte-certd`, so an uploaded certificate is never
+  replaced behind root's back. The gate's page then shows its expiry and
+  warns at thirty and fourteen days. Its "Upload one instead" shows this
+  command: the pages never take a private key.
+- **CAA is offered, not required.** Once `borte-certd` has an account, the
+  gate's page shows the `CAA` record that would let only this account issue
+  for the pages' name, and only by DNS-01. Adding it is the owner's choice.
+  If the domain's own `CAA` refuses this account, the order fails with that
+  reason, and the page shows the record that would allow it.
+
+### Certificate on the gate's page
+
+The card follows its approved design, with one difference: until Phase 4 it
+names only the pages' name, because the wildcard is a second certificate
+with its own key ([ADR 0006](0006-web-places.md)).
+
+### Tests
+
+- **Unit tests** cover:
+  - the request rules;
+  - the `CNAME` walk;
+  - the deSEC client against a fake deSEC, with its error answers;
+  - reading ARI, as a fuzz target;
+  - the timing of tries after failures;
+  - the wire forms, fuzzed.
+- **A lab in CI runs whole orders.** It uses Pebble, Let's Encrypt's test CA,
+  and its DNS test server, at pinned versions that the freshness check
+  follows, with a fake deSEC writing into that DNS server. The orders cover:
+  - success;
+  - a record that never appears;
+  - the CA refusing;
+  - a crash between writing and deleting the record.
+- **The VM** runs Pebble beside the real units. It proves the fence:
+  `borte-certd` reaches no internal address and no port but 443 and 53.
+- **The live test** uses the owner's test domain. It runs against Let's
+  Encrypt's staging service, then production, as part of the first test on
+  a live server.
+
+## Consequences
+
+- **Only the token's scope limits what a stolen token can do.** With a
+  deSEC token, that is one `TXT` record set. On the CNAME route, it is a
+  zone that holds nothing else.
+- **A certificate for the pages' name is of little use to anyone else.**
+  The name leads somewhere only inside the tunnel, and WireGuard keeps the
+  tunnel closed to everyone without a key.
+- **Some organisations need a second account.** Those whose DNS is not at
+  deSEC open a free deSEC account for the CNAME route. One record and one
+  account are the price of never keeping a zone-wide token.
+- **x/crypto/acme does not say which certificate a renewal replaces.** So
+  Let's Encrypt cannot tie a renewal to the certificate it replaces, though
+  ARI still times it. If x/crypto/acme gains this, Borte uses it.
+- **`dns-persist-01` would remove the token.** When Let's Encrypt deploys
+  it, it becomes the default, as [ADR 0005](0005-certificates.md) says, and
+  the token step goes away.
