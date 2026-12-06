@@ -546,9 +546,36 @@ pull request or more:
          passed as `nobody`, in shuffled order.
      - Of 40 deliberate breaks of the new code, tests caught all 40. The
        first run could not build two, which were rewritten so they build.
-   - The gate's page still lacks what the internet sees and the
-     certificate, from its approved design; the certificate comes with
-     `borte-certd` (step 8).
+   - *The gate itself, 6 December 2026,* from the gate's approved design:
+     - The gate's page opens with four facts: what the internet sees (the
+       endpoint devices dial and its UDP port), the tunnel's addresses,
+       these pages' name, and the day root installed Borte, in the
+       reader's own zone.
+     - The installer keeps the install's time in the settings, in UTC to
+       the second. `borted` and root's CLI take the settings only in that
+       form, and the admin pages do not start without the block and the
+       time.
+     - A real name is longer than the design's sample address, and at
+       1360 pixels the design's single line cut it short. A fact now wraps
+       rather than being cut: the endpoint before its "· UDP" part, the
+       day before "by root". In a browser at 375, 800 and 1360 pixels, in
+       light and dark, nothing was cut or wider than the screen, and the
+       console was empty.
+     - Of 21 deliberate breaks, the tests caught all 21. The first run
+       could not build two, which were rewritten so they build. It also
+       missed one, the pages' name said in the endpoint's place, because
+       the tests' endpoint was the pages' name; the test now has an
+       endpoint of its own.
+     - On the test VM, `borted` and `borte` from this code refused the
+       settings of the earlier install, which had no time: `borted` did not
+       start and said why, and `borte device list` said the settings were
+       damaged. With the time added from when the installer had written the
+       file, `borted` started and Kamran's gate page said "192.168.83.10 ·
+       UDP 51820", "10.229.120.0/24", "gate.borte.test" and "4 Dec 2026, by
+       root". No secret reached the journal, `systemd-analyze security`
+       still rates `borted` 0.2, SAFE, and the tests passed as `nobody`.
+   - The gate's page still lacks the certificate, from its approved design;
+     it comes with `borte-certd` (step 8).
 7. **The audit page,** with the chain checked.
    - *Done 4 December 2026,* from its approved design
      ([ADR 0007](adr/0007-admin-pages-and-sign-in.md), "The audit log
@@ -595,8 +622,8 @@ pull request or more:
    CNAME route, and renewal by ACME Renewal Information. This needs a test
    domain and a DNS token from the owner.
    - *Next:* this step, the last of Phase 2, once the owner gives a test
-     domain and a DNS token. The gate's page then gains what the internet
-     sees and the certificate, from its approved design.
+     domain and a DNS token. The gate's page then gains the certificate,
+     from its approved design.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.

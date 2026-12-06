@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/install"
@@ -44,6 +45,7 @@ func TestTheInstallersUnitsAreOnesBortedTakes(t *testing.T) {
 			Block: netip.MustParsePrefix(block), BortedUID: 981, ProxyUID: 982,
 			Binary: "/usr/local/bin/borte-netd", Borted: "/usr/local/bin/borted", Kill: "/usr/bin/kill", Sysctl: "/usr/sbin/sysctl",
 			Lookup: "/usr/local/bin/borte-lookup", Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")},
+			Installed: time.Date(2026, 11, 30, 9, 41, 7, 0, time.UTC),
 		}
 		files, err := install.Plan(a)
 		if err != nil {

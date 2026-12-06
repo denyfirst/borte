@@ -405,6 +405,8 @@ protocol and network, so whoever sends grants must send whole port lists.
 - **The settings reach `borted` as a credential.** A configuration needs the
   gateway's public name and port, the tunnel's resolver and the networks a
   device routes, as the installer wrote them in `/etc/borte/install.json`.
+  The gate's page also says the tunnel's block and the day root installed
+  Borte, whose time the installer keeps there in UTC, to the second.
   systemd hands `borted` a copy with `LoadCredential=settings:`, as it does
   the ceiling. The installer writes the file just before the services start,
   and takes it away again if one does not, so it still marks a finished

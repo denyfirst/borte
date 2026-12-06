@@ -61,6 +61,8 @@
   const shortly = (d) => (near(d) ? shortWeekday.format(d) : shortDay(d));
   const fully = (d) => (near(d) ? longWeekday.format(d) : `${longDay(d)}, ${clock.format(d)}`);
   const hours = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  // A day long past, such as the install's, always with its year.
+  const dated = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
   for (const t of document.querySelectorAll("time[data-local]")) {
     const d = new Date(t.dateTime);
     if (Number.isNaN(d.getTime())) continue;
@@ -77,6 +79,9 @@
       t.title = when.format(d);
     } else if (t.dataset.local === "date") {
       t.textContent = longDay(d);
+      t.title = when.format(d);
+    } else if (t.dataset.local === "dated") {
+      t.textContent = dated.format(d);
       t.title = when.format(d);
     } else {
       t.textContent = when.format(d);

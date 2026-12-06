@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/netip"
 	"strings"
+	"time"
 
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/ceiling"
@@ -211,7 +212,7 @@ func parseInstall(args []string) (command, error) {
 	}
 	if _, err := install.Plan(install.Answers{Endpoint: c.endpoint, Name: c.pagesName, Port: c.port, Ceiling: c.allow,
 		Block: dry, BortedUID: 1, ProxyUID: 2, Binary: c.netd, Borted: c.borted, Kill: "/usr/bin/kill", Sysctl: "/usr/sbin/sysctl",
-		Lookup: c.lookup, Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")}}); err != nil {
+		Lookup: c.lookup, Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")}, Installed: time.Now()}); err != nil {
 		return command{}, fmt.Errorf("%w: %v", errUsage, strings.TrimPrefix(err.Error(), "install: "))
 	}
 	return c, nil

@@ -55,6 +55,9 @@ type AdminConfig struct {
 	// Enrol is what a new device's configuration needs, from the settings
 	// the installer wrote.
 	Enrol Enrolment
+	// Gate is what the gate's page says of the gate itself, from the same
+	// settings.
+	Gate Gate
 	// Grants keeps borte-netd's grants as the store says. Each change to
 	// people, groups, places or devices syncs them once it is kept.
 	Grants *grants.Syncer
@@ -68,6 +71,13 @@ type AdminConfig struct {
 	Origin string
 }
 
+// Gate is what the gate's page says of the gate besides the pages' name and
+// the endpoint.
+type Gate struct {
+	Block     netip.Prefix // the devices' addresses
+	Installed time.Time    // when root installed Borte
+}
+
 type adminPages struct {
 	AdminConfig
 	chain *chainCheck
@@ -78,7 +88,8 @@ type adminPages struct {
 // listener serves them; the pages' listener never reads a session. They
 // do not start without the ceiling.
 func AdminRoutes(c AdminConfig) *http.ServeMux {
-	if c.Ceiling == nil || c.Grants == nil || c.Peers == nil || c.InSet == nil || c.Revoked == nil || c.Enrol.Addrs == nil {
+	if c.Ceiling == nil || c.Grants == nil || c.Peers == nil || c.InSet == nil || c.Revoked == nil || c.Enrol.Addrs == nil ||
+		!c.Gate.Block.IsValid() || c.Gate.Installed.IsZero() {
 		panic("the admin pages need the ceiling, the grants' syncer, borte-netd's devices, the admin-device set and the settings")
 	}
 	a := &adminPages{AdminConfig: c, chain: &chainCheck{}}

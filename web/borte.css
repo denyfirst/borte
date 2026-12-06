@@ -612,7 +612,8 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .fact { display: grid; gap: 4px; min-width: 0; padding: var(--s4) var(--s5); border-left: 1px solid var(--rule); }
 .fact:first-child { border-left: 0; }
 .fact dt { font-size: 0.72rem; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); }
-.fact dd { margin: 0; overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+/* A real name is longer than a mockup's: it wraps, never cut. */
+.fact dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .fact dd.mono { font-family: var(--mono); font-size: 0.88rem; }
 .admins { --cols: minmax(0, 1.2fr) minmax(0, 1.7fr) 150px 40px; }
 .admin-devices { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -829,7 +830,6 @@ button.remove-instead:hover { text-decoration: underline; }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fact:nth-child(3) { border-left: 0; }
   .fact:nth-child(n + 3) { border-top: 1px solid var(--rule); }
-  .fact dd { white-space: normal; overflow-wrap: anywhere; }
 }
 @media (max-width: 760px) {
   body { font-size: 0.92rem; }

@@ -247,7 +247,8 @@ const testCeiling = "borte-ceiling v1\nallow 10.20.0.0/16 tcp 22,443,445\nallow 
 // testSettings are the installer's settings for the gateway borted's tests
 // name in its flags.
 const testSettings = `{"endpoint":"gate.example.org","name":"` + testName + `","port":51820,"block":"127.0.0.0/24",` +
-	`"pages":"127.0.0.1","admin":"127.0.0.2","places":"127.0.0.3","allowed_ips":["127.0.0.0/24","10.20.0.0/16"]}`
+	`"pages":"127.0.0.1","admin":"127.0.0.2","places":"127.0.0.3","allowed_ips":["127.0.0.0/24","10.20.0.0/16"],` +
+	`"installed":"2026-11-30T09:41:07Z"}`
 
 // sealDir is the directory systemd passes borted's credentials in: the
 // sealing key, a copy of the ceiling and the settings, each readable by
@@ -810,8 +811,9 @@ func TestBortedNeedsItsSettings(t *testing.T) {
 		"settings others can read": creds(func(dir string) error {
 			return os.WriteFile(at(dir), []byte(testSettings), 0o404)
 		}),
-		"settings that do not decode": creds(settings(`"port":51820`, `"port":"51820"`)),
-		"another gateway's name":      creds(settings(`"name":"`+testName, `"name":"other.example.org`)),
+		"settings that do not decode":   creds(settings(`"port":51820`, `"port":"51820"`)),
+		"settings with no install time": creds(settings(`,"installed":"2026-11-30T09:41:07Z"`, ``)),
+		"another gateway's name":        creds(settings(`"name":"`+testName, `"name":"other.example.org`)),
 		"another block": creds(settings(`"block":"127.0.0.0/24","pages":"127.0.0.1","admin":"127.0.0.2","places":"127.0.0.3","allowed_ips":["127.0.0.0/24"`,
 			`"block":"127.0.1.0/24","pages":"127.0.1.1","admin":"127.0.1.2","places":"127.0.1.3","allowed_ips":["127.0.1.0/24"`)),
 		"a link to settings beside it": creds(func(dir string) error {

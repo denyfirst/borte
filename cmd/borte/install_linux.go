@@ -138,7 +138,7 @@ func runInstall(c command, stdout io.Writer) error {
 		Endpoint: c.endpoint, Name: c.pagesName, Port: c.port, Ceiling: c.allow, Block: block,
 		BortedUID: ids.Users["borted"], ProxyUID: ids.Users["borte-proxy"],
 		Binary: c.netd, Borted: c.borted, Kill: kill, Sysctl: sysctl, ForwardOnlyTunnel: onlyTunnel,
-		Lookup: c.lookup, Upstreams: upstreams,
+		Lookup: c.lookup, Upstreams: upstreams, Installed: time.Now(),
 	})
 	if err != nil {
 		return err

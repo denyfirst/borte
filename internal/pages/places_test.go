@@ -303,7 +303,7 @@ func TestTheAdminPagesNeedTheCeilingTheSyncerTheDevicesTheSetAndTheSettings(t *t
 	full := func() AdminConfig {
 		return AdminConfig{Name: name, Store: l.db, Keys: l.keys, Sessions: l.sessions, InSet: func(netip.Addr, [32]byte) bool { return false },
 			Revoked: func(netip.Addr, [32]byte) {}, Ceiling: l.ceiling, Grants: l.syncer, Peers: func() []netwire.PeerInfo { return nil },
-			Enrol: labEnrol, Now: time.Now, Log: l.log}
+			Enrol: labEnrol, Gate: labGate, Now: time.Now, Log: l.log}
 	}
 	AdminRoutes(full())
 	for part, without := range map[string]func(*AdminConfig){
@@ -313,6 +313,8 @@ func TestTheAdminPagesNeedTheCeilingTheSyncerTheDevicesTheSetAndTheSettings(t *t
 		"the admin-device set":             func(c *AdminConfig) { c.InSet = nil },
 		"what leaves the admin-device set": func(c *AdminConfig) { c.Revoked = nil },
 		"the tunnel's addresses":           func(c *AdminConfig) { c.Enrol.Addrs = nil },
+		"the tunnel's block":               func(c *AdminConfig) { c.Gate.Block = netip.Prefix{} },
+		"when Borte was installed":         func(c *AdminConfig) { c.Gate.Installed = time.Time{} },
 	} {
 		func() {
 			defer func() {

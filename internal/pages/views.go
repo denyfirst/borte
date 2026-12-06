@@ -5,7 +5,9 @@ import (
 	"errors"
 	"hash/fnv"
 	"html/template"
+	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 	"unicode"
@@ -21,9 +23,10 @@ import (
 // views are the admin pages, parsed once from the templates in the binary.
 // html/template escapes every value for where it stands.
 var views = template.Must(template.New("").Funcs(template.FuncMap{
-	"iso":  func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
-	"when": when,
-	"date": func(t time.Time) string { return t.UTC().Format("2 January 2006") },
+	"iso":   func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
+	"when":  when,
+	"date":  func(t time.Time) string { return t.UTC().Format("2 January 2006") },
+	"dated": func(t time.Time) string { return t.UTC().Format("2 Jan 2006") },
 }).ParseFS(web.Templates, "templates/*.html"))
 
 // frame is what every page's head needs.
@@ -136,14 +139,24 @@ func (a *adminPages) shellFor(r *http.Request, tx *bolt.Tx, in signedIn, page, t
 
 type gateView struct {
 	shell
+	Facts  gateFacts
 	Admins []adminRow
 	Out    outView
 }
 
-// gate is the gate's page: who runs Borte, and the switch for the worst day.
+// gateFacts are the gate's page's first row, beside the pages' name.
+type gateFacts struct {
+	Host, Port string // the endpoint devices dial: what the internet sees
+	Block      netip.Prefix
+	Installed  time.Time
+}
+
+// gate is the gate's page: the gate itself, who runs Borte, and the switch
+// for the worst day.
 func (a *adminPages) gate(w http.ResponseWriter, r *http.Request, in signedIn) {
 	var all []admins.Admin
-	var v gateView
+	v := gateView{Facts: gateFacts{Block: a.Gate.Block, Installed: a.Gate.Installed}}
+	v.Facts.Host, v.Facts.Port, _ = net.SplitHostPort(a.Enrol.Endpoint)
 	if err := a.Store.View(func(tx *bolt.Tx) error {
 		var err error
 		all, err = admins.List(tx)
