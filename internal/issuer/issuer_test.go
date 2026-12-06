@@ -1,0 +1,212 @@
+package issuer
+
+import (
+	"context"
+	"crypto/x509"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/acme"
+
+	"github.com/denyfirst/borte/internal/desec"
+)
+
+func TestStagesAndReasonsKeepTheirNumbersAndHavePlainWords(t *testing.T) {
+	// The numbers are borte-certd's wire form.
+	if StageRequest != 1 || StageFinish != 10 || ReasonBusy != 1 || ReasonJournal != 20 {
+		t.Error("a stage or reason changed its number")
+	}
+	for s := StageRequest; s <= StageFinish; s++ {
+		if w := s.String(); w == "" || w == "An unknown step" || strings.ContainsAny(w, "\n%") {
+			t.Errorf("stage %d: %q", s, w)
+		}
+	}
+	for r := ReasonBusy; r <= ReasonJournal; r++ {
+		if w := r.String(); w == "" || w == "an unknown reason" || strings.ContainsAny(w, "\n%") {
+			t.Errorf("reason %d: %q", r, w)
+		}
+	}
+	for _, s := range []Stage{0, StageFinish + 1, 255} {
+		if s.Valid() || s.String() != "An unknown step" {
+			t.Errorf("stage %d is taken", s)
+		}
+	}
+	for _, r := range []Reason{0, ReasonJournal + 1, 255} {
+		if r.Valid() || r.String() != "an unknown reason" {
+			t.Errorf("reason %d is taken", r)
+		}
+	}
+}
+
+func problem(kind string, status int) *acme.Error {
+	return &acme.Error{StatusCode: status, ProblemType: "urn:ietf:params:acme:error:" + kind, Detail: "the CA's own words"}
+}
+
+func TestCAErrorsMapToPlainReasons(t *testing.T) {
+	limited := problem("rateLimited", 429)
+	limited.Header = http.Header{"Retry-After": {"120"}}
+	for _, c := range []struct {
+		stage Stage
+		err   error
+		want  Reason
+	}{
+		{StageOrder, limited, ReasonCALimit},
+		{StageOrder, problem("rejectedIdentifier", 400), ReasonCAName},
+		{StageOrder, problem("caa", 403), ReasonCAA},
+		{StageAccount, problem("userActionRequired", 403), ReasonCATerms},
+		{StageAccount, problem("agreementRequired", 403), ReasonCATerms},
+		{StageCheck, problem("unauthorized", 403), ReasonCAChallenge},
+		{StageCheck, problem("dns", 400), ReasonCAChallenge},
+		{StageOrder, problem("unauthorized", 403), ReasonCA},
+		{StageOrder, problem("serverInternal", 500), ReasonCAUnreachable},
+		{StageOrder, problem("malformed", 400), ReasonCA},
+		{StageCheck, &acme.AuthorizationError{Errors: []error{problem("dns", 400)}}, ReasonCAChallenge},
+		{StageCheck, &acme.AuthorizationError{Errors: []error{problem("unauthorized", 403), problem("caa", 403)}}, ReasonCAA},
+		{StageFinish, &acme.OrderError{Status: acme.StatusInvalid, Problem: problem("caa", 403)}, ReasonCAA},
+		{StageFinish, &acme.OrderError{Status: acme.StatusInvalid}, ReasonCA},
+		{StageOrder, errors.New("dial tcp: connection refused"), ReasonCAUnreachable},
+	} {
+		f := caFailure(c.stage, c.err)
+		if f.Reason != c.want || f.Stage != c.stage {
+			t.Errorf("%v at %v: %v, want %v", c.err, c.stage, f.Reason, c.want)
+		}
+		if strings.Contains(f.Error(), "the CA's own words") {
+			t.Errorf("a failure holds the CA's words: %v", f)
+		}
+	}
+	if f := caFailure(StageOrder, limited); f.Wait != 2*time.Minute {
+		t.Errorf("the rate limit's wait: %v", f.Wait)
+	}
+}
+
+func TestProviderErrorsMapToPlainReasons(t *testing.T) {
+	for err, want := range map[error]Reason{
+		desec.ErrToken:      ReasonToken,
+		desec.ErrTokenPower: ReasonTokenPower,
+		desec.ErrNoZone:     ReasonNoZone,
+		desec.ErrBusy:       ReasonProviderBusy,
+		desec.ErrDown:       ReasonProvider,
+		desec.ErrRefused:    ReasonProvider,
+		desec.ErrAnswer:     ReasonProvider,
+	} {
+		if f := providerFailure(StageWrite, err); f.Reason != want {
+			t.Errorf("%v: %v", err, f.Reason)
+		}
+	}
+}
+
+func TestOneOrderRunsAtATime(t *testing.T) {
+	i := &Issuer{Journal: &memJournal{}, Provider: &fakeProvider{}}
+	i.busy.Lock()
+	var f *Failure
+	if _, err := i.Issue(context.Background(), gate, nil, nil); !errors.As(err, &f) || f.Reason != ReasonBusy {
+		t.Errorf("a second order: %v", err)
+	}
+	if err := i.Recover(context.Background()); !errors.Is(err, ErrBusy) {
+		t.Errorf("Recover during an order: %v", err)
+	}
+	i.busy.Unlock()
+}
+
+func TestARefusedRequestOrdersNothing(t *testing.T) {
+	p := &fakeProvider{}
+	// No CA client at all: asking it anything would panic.
+	i := &Issuer{Journal: &memJournal{}, Provider: p, DNS: &fakeDNS{}}
+	var stages []Stage
+	csr := request(t, newKey(t), func(r *x509.CertificateRequest) { r.DNSNames = []string{"other.borte.test"} })
+	var f *Failure
+	if _, err := i.Issue(context.Background(), gate, csr, func(s Stage) { stages = append(stages, s) }); !errors.As(err, &f) ||
+		f.Stage != StageRequest || f.Reason != ReasonRequest {
+		t.Errorf("a request for another name: %v", err)
+	}
+	if !slices.Equal(stages, []Stage{StageRequest}) || len(p.Calls()) != 0 {
+		t.Errorf("went on: stages %v, provider %v", stages, p.Calls())
+	}
+}
+
+func TestATokenWithTooMuchPowerOrdersNothing(t *testing.T) {
+	p := &fakeProvider{checkErr: desec.ErrTokenPower}
+	i := &Issuer{Journal: &memJournal{}, Provider: p, DNS: &fakeDNS{}}
+	var f *Failure
+	if _, err := i.Issue(context.Background(), gate, request(t, newKey(t), nil), nil); !errors.As(err, &f) ||
+		f.Stage != StageToken || f.Reason != ReasonTokenPower {
+		t.Errorf("a token that manages tokens: %v", err)
+	}
+	if !slices.Equal(p.Calls(), []string{"check"}) {
+		t.Errorf("the provider was asked %v", p.Calls())
+	}
+}
+
+func TestAnOrderFirstRemovesWhatAnEarlierOrderLeft(t *testing.T) {
+	left := Record{Zone: "borte.test", Name: "_acme-challenge." + gate, Value: value}
+	j := &memJournal{recs: []Record{left}}
+	p := &fakeProvider{checkErr: desec.ErrTokenPower}
+	i := &Issuer{Journal: j, Provider: p, DNS: &fakeDNS{}}
+	if _, err := i.Issue(context.Background(), gate, request(t, newKey(t), nil), nil); err == nil {
+		t.Fatal("a token with too much power ordered")
+	}
+	if !slices.Equal(p.Calls(), []string{"remove _acme-challenge." + gate, "check"}) {
+		t.Errorf("the provider was asked %v", p.Calls())
+	}
+	if recs, _ := j.Load(); len(recs) != 0 {
+		t.Errorf("notes left: %v", recs)
+	}
+}
+
+func TestAnOrderWhoseContextEndedSaysItWasStopped(t *testing.T) {
+	p := &fakeProvider{checkErr: desec.ErrDown}
+	i := &Issuer{Journal: &memJournal{}, Provider: p, DNS: &fakeDNS{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var f *Failure
+	if _, err := i.Issue(ctx, gate, request(t, newKey(t), nil), nil); !errors.As(err, &f) ||
+		f.Stage != StageToken || f.Reason != ReasonStopped {
+		t.Errorf("a stopped order: %v", err)
+	}
+	// Without the context ending, the same failure is the provider's.
+	if _, err := i.Issue(context.Background(), gate, request(t, newKey(t), nil), nil); !errors.As(err, &f) ||
+		f.Reason != ReasonProvider {
+		t.Errorf("the provider out of reach: %v", err)
+	}
+}
+
+func TestRecoverRemovesWhatAnEarlierOrderLeft(t *testing.T) {
+	ctx := context.Background()
+	left := Record{Zone: "borte.test", Name: "_acme-challenge." + gate, Value: value}
+	bad := Record{Zone: "borte.test", Name: "_acme-challenge.gate.other.test", Value: value}
+	short := Record{Zone: "borte.test", Name: "_acme-challenge." + gate, Value: value[:42]}
+	j := &memJournal{recs: []Record{left, bad, short}}
+	p := &fakeProvider{removeErr: desec.ErrDown}
+	i := &Issuer{Journal: j, Provider: p}
+
+	// A removal that fails keeps the note; a note that could never be
+	// removed is dropped without asking the provider.
+	if err := i.Recover(ctx); err == nil {
+		t.Error("a failed removal gave no error")
+	}
+	if recs, _ := j.Load(); !slices.Equal(recs, []Record{left}) {
+		t.Errorf("notes after a failed removal: %v", recs)
+	}
+	if !slices.Equal(p.Calls(), []string{"remove _acme-challenge." + gate}) {
+		t.Errorf("the provider was asked %v", p.Calls())
+	}
+	p.removeErr = nil
+	if err := i.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if recs, _ := j.Load(); len(recs) != 0 {
+		t.Errorf("notes left: %v", recs)
+	}
+
+	// A context that has ended still lets the removal run.
+	j.recs = []Record{left}
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := i.Recover(cctx); err != nil {
+		t.Errorf("after the context ended: %v", err)
+	}
+}

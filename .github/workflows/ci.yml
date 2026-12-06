@@ -76,6 +76,22 @@ jobs:
             fi
           done
 
+      - name: The certificate lab, whole orders against Pebble and its DNS test server
+        run: |
+          set -euo pipefail
+          export GOBIN="${RUNNER_TEMP}/borte-pebble"
+          mkdir -p "${GOBIN}"
+          go install github.com/letsencrypt/pebble/v2/cmd/pebble@v2.10.3
+          go install github.com/letsencrypt/pebble/v2/cmd/pebble-challtestsrv@v2.10.3
+          out="${RUNNER_TEMP}/borte-issuer-lab.log"
+          BORTE_PEBBLE="${GOBIN}" go test -count=1 -timeout=5m -v -run '^TestLab' ./internal/issuer | tee "${out}"
+          # Every lab test ran; none was skipped.
+          test "$(grep -c '^--- PASS: TestLab' "${out}")" -eq "$(cat internal/issuer/*_test.go | grep -c '^func TestLab')"
+          if grep -q '^--- SKIP' "${out}"; then
+            echo "a lab test was skipped" >&2
+            exit 1
+          fi
+
       - name: Fuzz every parser briefly
         run: |
           set -eu

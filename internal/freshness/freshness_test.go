@@ -27,13 +27,19 @@ func TestPinsFromTheRepository(t *testing.T) {
 		}
 		found[p.Name] = p
 	}
-	for _, name := range []string{"Go", "staticcheck", "gosec", "govulncheck", "actionlint"} {
+	for _, name := range []string{"Go", "staticcheck", "gosec", "govulncheck", "actionlint", "pebble", "pebble-challtestsrv"} {
 		if _, ok := found[name]; !ok {
 			t.Errorf("the check no longer watches %s", name)
 		}
 	}
 	if got := found["staticcheck"].Key; got != "honnef.co/go/tools" {
 		t.Errorf("staticcheck is looked up as %q, want its module", got)
+	}
+	// The certificate lab's CA and DNS server are one module.
+	for _, name := range []string{"pebble", "pebble-challtestsrv"} {
+		if got := found[name].Key; got != "github.com/letsencrypt/pebble/v2" {
+			t.Errorf("%s is looked up as %q, want its module", name, got)
+		}
 	}
 }
 

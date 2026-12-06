@@ -629,6 +629,51 @@ pull request or more:
    2. *The issuing core:* an order, step by step, against a provider; the
       deSEC client; ARI and the waits after a failure; a CI lab with Pebble
       and its DNS test server.
+      - *Done 6 December 2026,* in `internal/issuer` and `internal/desec`.
+        No process runs it yet; part 3 does.
+      - One order runs at a time (`TestOneOrderRunsAtATime`). It takes only
+        a P-256 request for the pages' name alone
+        (`TestCheckRequestTakesOnlyARequestForThePagesName`) and refuses a
+        token that can manage tokens before anything else is asked
+        (`TestATokenWithTooMuchPowerOrdersNothing`).
+      - It follows at most eight CNAMEs (`TestFollowStopsAfterEightCNAMEsOrACircle`)
+        and asks the CA to check only once every name server holds the
+        value (`TestVisibleWaitsForEveryNameServer`). It takes back only a
+        chain that fits the request (`TestTheChainMustFitTheRequest`).
+      - The value is noted before it is written and removed after every
+        order. One a crash left goes before the next order
+        (`TestLabRemovesTheRecordACrashLeft`,
+        `TestAnOrderFirstRemovesWhatAnEarlierOrderLeft`).
+      - The deSEC client adds and removes only its own value
+        (`TestAddAndRemoveTouchOnlyTheirOwnValue`). It follows no redirect,
+        and no error holds the token or deSEC's words
+        (`TestNoErrorHoldsTheTokenOrDeSECsWords`).
+      - Renewal follows the CA's ARI window. The CA is asked again between
+        an hour and a day, and without its word renewal is at two thirds
+        of the life (`TestRenewalFollowsTheCAsWindowAndFallsBackToTwoThirds`).
+        After a failed order the next waits an hour, doubling to a day
+        (`TestBackoffDoublesFromAnHourToADay`).
+      - CI runs nine whole orders against Pebble v2.10.3 and its DNS test
+        server, with a strict fake deSEC, and fails if one is skipped
+        (`TestLabIssuesThroughAZoneAtDeSEC`,
+        `TestLabIssuesThroughACNAMEIntoAZoneOfItsOwn`).
+      - Of 112 deliberate breaks, the first runs caught 93. Five did not
+        build, and were rewritten so they do. Fifteen went unseen, each a
+        case the tests lacked, which they now hold. The cases included an
+        answer to another DNS question, a circle of CNAMEs walked to its
+        end, a 403 from deSEC, and a P-384 key signing with SHA-256. One
+        showed that Pebble picks a profile at random when none is asked
+        for, so the lab now reads the profile each order sends. All 112
+        are caught now.
+      - Fuzzing DNS answers found that a name's bytes beyond ASCII come
+        through as they are. No such name is ever followed, asked or
+        written, and `FuzzReadAnswer` now holds that, with the input it
+        found kept.
+      - `gosec` flagged the client's URL join. The client now puts its path
+        below deSEC's API as it is, and refuses one that could leave it
+        (`TestNoRequestLeavesTheAPI`).
+      - Whether a deSEC token limited to one record set may still list its
+        zones is not documented. Part 5 checks it.
    3. *The processes and root's steps:* `borte-certd` and its socket,
       `borted`'s side (key, request, checks, audit), the units and both
       fences, `borte install` and `borte certificate --lets-encrypt`, and a
@@ -637,7 +682,7 @@ pull request or more:
       "Renew now", and the `CAA` record offered.
    5. *Live:* Let's Encrypt's staging service, then production, with the
       owner's test domain, as part of the first test on a live server.
-   - *Next:* part 2.
+   - *Next:* part 3.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.

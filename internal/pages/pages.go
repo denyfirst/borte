@@ -20,26 +20,15 @@ import (
 	"crypto/tls"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
+
+	"github.com/denyfirst/borte/internal/hostname"
 )
 
 // ValidName reports whether name can be the pages' name: a DNS name of at
 // least two labels, in small letters, digits and hyphens, with no trailing
 // dot. Browsers send the name this way, so the pages compare it exactly.
-func ValidName(name string) bool {
-	if len(name) > 253 || !strings.Contains(name, ".") {
-		return false
-	}
-	for _, l := range strings.Split(name, ".") {
-		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' ||
-			strings.ContainsFunc(l, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') }) {
-			return false
-		}
-	}
-	// A name of digits and dots alone is an address in disguise.
-	return strings.ContainsFunc(name, func(r rune) bool { return r >= 'a' && r <= 'z' })
-}
+func ValidName(name string) bool { return hostname.Valid(name) }
 
 // TLSConfig is the pages' TLS: 1.3 only, hybrid post-quantum first.
 // crypto/tls picks the key exchange by its own preference among these,

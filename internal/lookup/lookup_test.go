@@ -333,6 +333,57 @@ func TestExchangeSendsAFreshIDAndPutsTheQuerysBack(t *testing.T) {
 	}
 }
 
+func TestAskAsksOneServerWithAFreshIDOverWhatItIsTold(t *testing.T) {
+	q, _ := packed(t, 0xbeef, "example.org.", true)
+	// Over UDP a datagram that is not the answer is passed over; over TCP
+	// the one message is the answer or nothing.
+	wrongFirst := newResolver(t, func(msg []byte) [][]byte {
+		return [][]byte{answer(t, msg, func(h *dnsmessage.Header, _ *dnsmessage.Question) { h.ID ^= 1 }), answer(t, msg, nil)}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	if _, err := Ask(ctx, wrongFirst.addr(), q, false); err != nil {
+		t.Errorf("over UDP the answer after another was not taken: %v", err)
+	}
+	if _, err := Ask(ctx, wrongFirst.addr(), q, true); err == nil {
+		t.Error("over TCP a message that is not the answer was taken")
+	}
+	cancel()
+
+	r := newResolver(t, func(msg []byte) [][]byte { return [][]byte{answer(t, msg, nil)} })
+	for _, tcp := range []bool{false, true} {
+		before := r.count()
+		out, err := Ask(context.Background(), r.addr(), q, tcp)
+		if err != nil {
+			t.Fatalf("over TCP %v: %v", tcp, err)
+		}
+		if binary.BigEndian.Uint16(out) != 0xbeef || !q.Answers(0xbeef, out) {
+			t.Errorf("over TCP %v: the answer did not get the query's ID back", tcp)
+		}
+		if r.count() != before+1 {
+			t.Errorf("over TCP %v: the server was asked %d times", tcp, r.count()-before)
+		}
+	}
+	r.mu.Lock()
+	if a, b := binary.BigEndian.Uint16(r.seen[0]), binary.BigEndian.Uint16(r.seen[1]); a == 0xbeef || b == 0xbeef {
+		t.Error("the query's own ID left the gate")
+	}
+	r.mu.Unlock()
+
+	// A server that does not answer ends the try at the context's end.
+	ctx, cancel = context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := Ask(ctx, silent(t), q, false); err == nil {
+		t.Error("a silent server answered")
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Errorf("the try outlived its context: %v", time.Since(start))
+	}
+	if _, err := Ask(context.Background(), r.addr(), dnswire.Query{}, false); err == nil {
+		t.Error("a query with no question was sent")
+	}
+}
+
 func TestExchangeTakesOnlyTheAnswerToItsQuestion(t *testing.T) {
 	q, _ := packed(t, 7, "example.org.", false)
 	r := newResolver(t, func(msg []byte) [][]byte {
