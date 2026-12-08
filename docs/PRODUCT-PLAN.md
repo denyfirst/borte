@@ -292,6 +292,10 @@ Decided by the owner: the name Borte, Borte blue, the family icon recipe,
 AGPL-3.0, the certificate path in [ADR 0005](adr/0005-certificates.md), and
 web places inside the tunnel in [ADR 0006](adr/0006-web-places.md).
 
+On 8 December 2026 the owner decided that Borte stays free. There is no paid
+edition and no closed module: everything Borte does is published under
+AGPL-3.0, so anyone can read and check all of it.
+
 Still open: the default unlock window (for example ten hours) and which places
 need unlocking by default.
 

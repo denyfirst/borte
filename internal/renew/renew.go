@@ -1,0 +1,435 @@
+// Package renew is borted's side of the pages' certificate from Let's
+// Encrypt. borted decides when to renew. Each time, it makes a new key,
+// sends borte-certd only a certificate request for the pages' name, and
+// keeps what comes back only after the checks an uploaded certificate
+// passes, with a chain whose every certificate the next one signed. Each
+// new certificate, failure and refusal is written to the audit log.
+package renew
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/certwire"
+	"github.com/denyfirst/borte/internal/hostname"
+	"github.com/denyfirst/borte/internal/issuer"
+	"github.com/denyfirst/borte/internal/logsafe"
+	"github.com/denyfirst/borte/internal/pages"
+	"github.com/denyfirst/borte/internal/store"
+)
+
+// Every is how often borted asks when to renew when nothing is due sooner,
+// and the least time between two orders the loop starts.
+const Every = time.Hour
+
+var (
+	// ErrBusy is an order asked for while another runs.
+	ErrBusy = errors.New("renew: an order is running")
+	// ErrTerms is an agreement that root could not have said yes to.
+	ErrTerms = errors.New("renew: not a subscriber agreement root could have said yes to")
+)
+
+// Certd is what borted asks borte-certd. *certclient.Client is it.
+type Certd interface {
+	When(ctx context.Context, h issuer.Held) (issuer.Renewal, error)
+	Issue(ctx context.Context, csr []byte, terms string, stage func(issuer.Stage)) ([][]byte, error)
+	State(ctx context.Context) (certwire.Status, error)
+}
+
+// Renewer keeps the pages' certificate from Let's Encrypt.
+type Renewer struct {
+	// Name is the pages' name, from root's unit.
+	Name  string
+	Certd Certd
+	// Agreed returns the subscriber agreement root said yes to, or "" while
+	// root has said yes to none.
+	Agreed func() (string, error)
+	// Current returns the certificate the pages serve now, or nil.
+	Current func() *tls.Certificate
+	// Keep writes the new certificate and its key in borted's directory and
+	// serves it. Until it returns nil, the certificate in use stays.
+	Keep func(chainPEM, keyPEM []byte, cert *tls.Certificate) error
+	// Record writes a record to the audit log.
+	Record func(audit.Record) error
+	Now    func() time.Time // time.Now when nil
+	Log    *slog.Logger     // nil discards
+
+	busy      sync.Mutex // held while an order runs
+	mu        sync.Mutex
+	failures  int       // failed orders in a row
+	notBefore time.Time // the loop starts no order before this
+	idle      bool      // the loop has said it waits for root's yes
+}
+
+func (r *Renewer) now() time.Time {
+	if r.Now == nil {
+		return time.Now()
+	}
+	return r.Now()
+}
+
+func (r *Renewer) log() *slog.Logger {
+	if r.Log == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return r.Log
+}
+
+// Run renews until ctx ends. It asks when to renew at once, then when that
+// is due, and at least every hour.
+func (r *Renewer) Run(ctx context.Context) {
+	r.resume(ctx)
+	for {
+		t := time.NewTimer(min(max(r.Step(ctx), time.Second), Every))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// resume carries over a failure from before borted started: the next
+// order waits as after one failure, so restarting borted never hurries
+// one. After a certificate it does not wait: if borted stopped before
+// keeping it, the pages may have none.
+func (r *Renewer) resume(ctx context.Context) {
+	st, err := r.Certd.State(ctx)
+	if err != nil {
+		r.log().Warn("borte-certd did not say how its last order ended", "error", err.Error())
+		return
+	}
+	if last := st.Last; !last.At.IsZero() && !last.Issued() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.failures = 1
+		r.notBefore = last.At.Add(issuer.Backoff(1))
+	}
+}
+
+// Step orders a certificate when one is due, and returns how long until
+// the next step. One is due when the pages have none, or when borte-certd
+// says the one in use should be renewed now: at a time inside the window
+// the CA suggests, or two thirds into its life.
+func (r *Renewer) Step(ctx context.Context) time.Duration {
+	now := r.now()
+	if wait := r.wait(now); wait > 0 {
+		return wait
+	}
+	terms, err := r.Agreed()
+	switch {
+	case err != nil:
+		r.log().Error("the subscriber agreement root said yes to cannot be read", "error", err.Error())
+		return Every
+	case terms == "":
+		if !r.idle {
+			r.idle = true
+			r.log().Warn("no certificate is ordered until root says yes to Let's Encrypt's subscriber agreement: sudo borte certificate --lets-encrypt")
+		}
+		return Every
+	}
+	r.idle = false
+	if cur := r.Current(); cur != nil && cur.Leaf != nil {
+		ren, err := r.Certd.When(ctx, issuer.HeldOf(cur.Leaf))
+		if err != nil {
+			r.log().Warn("borte-certd did not say when to renew", "error", err.Error())
+			return Every
+		}
+		if now.Before(ren.At) {
+			return ren.At.Sub(now)
+		}
+	}
+	if _, err := r.Order(ctx, terms, nil); errors.Is(err, ErrBusy) {
+		// Root's order runs; the loop looks again when it may have ended.
+		return time.Minute
+	}
+	return r.wait(r.now())
+}
+
+// wait is how long until the loop may start an order.
+func (r *Renewer) wait(now time.Time) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.notBefore.Sub(now)
+}
+
+// Order runs one order under terms, the agreement root said yes to, and
+// keeps its certificate. stage, when not nil, hears each stage as it
+// begins. The certificate in use stays unless the new one passes every
+// check and is written. An order stopped by ctx counts as nothing.
+func (r *Renewer) Order(ctx context.Context, terms string, stage func(issuer.Stage)) (*x509.Certificate, error) {
+	if !r.busy.TryLock() {
+		return nil, ErrBusy
+	}
+	defer r.busy.Unlock()
+	ca := r.ca(ctx)
+	key, csr, err := Request(r.Name)
+	if err != nil {
+		r.record(audit.Failed, r.failed(0), func(wait string) []string {
+			return []string{fmt.Sprintf("Borte could not make a key for %s. It tries again in %s.", r.Name, wait)}
+		})
+		return nil, err
+	}
+	chain, err := r.Certd.Issue(ctx, csr, terms, stage)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var f *issuer.Failure
+		asked := time.Duration(0)
+		if errors.As(err, &f) {
+			asked = f.Wait
+		}
+		r.record(audit.Failed, r.failed(asked), func(wait string) []string { return couldNot(r.Name, ca, err, wait) })
+		return nil, err
+	}
+	chainPEM, keyPEM, cert, err := Accept(chain, key, r.Name, r.now())
+	if err != nil {
+		r.record(audit.Refused, r.failed(0), func(wait string) []string { return refused(r.Name, ca, err, wait) })
+		return nil, err
+	}
+	if err := r.Keep(chainPEM, keyPEM, cert); err != nil {
+		r.record(audit.Failed, r.failed(0), func(wait string) []string {
+			return []string{
+				fmt.Sprintf("Borte got a new certificate for %s from %s, but could not write it, so the one in use stays. It tries again in %s.", r.Name, ca, wait),
+				fmt.Sprintf("Borte got a new certificate for the pages, but could not write it, so the one in use stays. It tries again in %s.", wait),
+			}
+		})
+		return nil, err
+	}
+	r.issued()
+	until := cert.Leaf.NotAfter.UTC().Format("2 January 2006, 15:04 UTC")
+	r.record(audit.Done, 0, func(string) []string {
+		return []string{
+			fmt.Sprintf("Borte got a new certificate for %s from %s, valid until %s.", r.Name, ca, until),
+			fmt.Sprintf("Borte got a new certificate for the pages, valid until %s.", until),
+		}
+	})
+	return cert.Leaf, nil
+}
+
+// failed counts a failed order and returns the wait before the loop's
+// next: an hour, doubling to a day, or longer when the CA or deSEC asked.
+func (r *Renewer) failed(asked time.Duration) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failures++
+	wait := max(issuer.Backoff(r.failures), asked)
+	r.notBefore = r.now().Add(wait)
+	return wait
+}
+
+// issued ends a run of failures. The loop's next order waits an hour, so
+// it never starts two orders within one.
+func (r *Renewer) issued() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failures = 0
+	r.notBefore = r.now().Add(Every)
+}
+
+// record writes the first of say's sentences that the audit log takes. say
+// is given the wait in words; the last sentence names nothing outside
+// Borte's own words, so one always fits.
+func (r *Renewer) record(o audit.Outcome, wait time.Duration, say func(wait string) []string) {
+	sentence := fit(say(inWords(wait)))
+	level := slog.LevelWarn
+	if o == audit.Done {
+		level = slog.LevelInfo
+	}
+	r.log().Log(context.Background(), level, sentence)
+	if err := r.Record(audit.Record{Time: r.now().Unix(), Actor: "Borte", Action: "certificate", Outcome: o, Say: sentence}); err != nil {
+		r.log().Error("the audit log did not take the certificate's record", "error", err.Error())
+	}
+}
+
+// fit returns the first sentence the audit log takes: printable, short
+// enough, and with nothing in it that looks like a secret. The last is
+// taken in any case.
+func fit(sentences []string) string {
+	for _, s := range sentences[:len(sentences)-1] {
+		if len(s) <= audit.MaxSay && shown(s, audit.MaxSay) && !logsafe.Secret(s) {
+			return s
+		}
+	}
+	return sentences[len(sentences)-1]
+}
+
+// shown reports whether s is 1 to max characters of printable ASCII.
+func shown(s string, max int) bool {
+	return s != "" && len(s) <= max && strings.IndexFunc(s, func(c rune) bool { return c < ' ' || c > '~' }) < 0
+}
+
+// couldNot says why an order failed.
+func couldNot(name, ca string, err error, wait string) []string {
+	why := "borte-certd did not answer"
+	var f *issuer.Failure
+	switch {
+	case errors.As(err, &f):
+		why = fmt.Sprintf("At the step \"%s\": %s", f.Stage, f.Reason)
+	case errors.Is(err, certwire.ErrMalformed):
+		why = "borte-certd answered in a form Borte does not take"
+	}
+	short := why
+	if f != nil {
+		short = f.Reason.String()
+	}
+	return []string{
+		fmt.Sprintf("Borte could not get a new certificate for %s from %s. %s. It tries again in %s.", name, ca, why, wait),
+		fmt.Sprintf("Borte could not get a new certificate for %s: %s. It tries again in %s.", name, short, wait),
+		fmt.Sprintf("Borte could not get a new certificate for the pages: %s. It tries again in %s.", short, wait),
+	}
+}
+
+// refused says why borted did not keep what borte-certd sent.
+func refused(name, ca string, err error, wait string) []string {
+	why := strings.TrimPrefix(err.Error(), pages.ErrCertificate.Error()+": ")
+	if !shown(why, 200) {
+		why = "it is not one for this gate's name and key, or not valid now"
+	}
+	return []string{
+		fmt.Sprintf("Borte refused the certificate %s sent for %s: %s. The one in use stays; Borte tries again in %s.", ca, name, why, wait),
+		fmt.Sprintf("Borte refused the new certificate for the pages: %s. The one in use stays; Borte tries again in %s.", why, wait),
+		fmt.Sprintf("Borte refused the new certificate for the pages. The one in use stays; Borte tries again in %s.", wait),
+	}
+}
+
+// ca names the CA borte-certd orders from, for the audit log.
+func (r *Renewer) ca(ctx context.Context) string {
+	st, err := r.Certd.State(ctx)
+	if err != nil {
+		return "the CA"
+	}
+	return caName(st.Directory)
+}
+
+// caName names the CA whose directory is given: Let's Encrypt and its
+// staging service by name, any other by its host, when that is short and
+// plain.
+func caName(directory string) string {
+	u, err := url.Parse(directory)
+	if err != nil {
+		return "the CA"
+	}
+	switch u.Host {
+	case "acme-v02.api.letsencrypt.org":
+		return "Let's Encrypt"
+	case "acme-staging-v02.api.letsencrypt.org":
+		return "Let's Encrypt's staging service"
+	}
+	if !hostname.Valid(u.Hostname()) || len(u.Host) > 64 || !shown(u.Host, 64) {
+		return "the CA"
+	}
+	return "the CA at " + u.Host
+}
+
+// inWords says a wait in whole minutes, hours or days, rounded up.
+func inWords(d time.Duration) string {
+	switch {
+	case d < time.Hour:
+		return count(max(1, ceil(d, time.Minute)), "minute")
+	case d < 48*time.Hour:
+		return count(ceil(d, time.Hour), "hour")
+	}
+	return count(ceil(d, 24*time.Hour), "day")
+}
+
+func ceil(d, unit time.Duration) int64 { return int64((d + unit - 1) / unit) }
+
+func count(n int64, unit string) string {
+	if n == 1 {
+		return "1 " + unit
+	}
+	return fmt.Sprintf("%d %ss", n, unit)
+}
+
+// Request makes a new ECDSA P-256 key for the pages and a certificate
+// request for name alone, signed by it. Only the request leaves borted.
+func Request(name string) (*ecdsa.PrivateKey, []byte, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
+		DNSNames: []string{name}, SignatureAlgorithm: x509.ECDSAWithSHA256,
+	}, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return key, csr, nil
+}
+
+// Accept turns the chain borte-certd sent, leaf first, into the files
+// borted keeps, and takes it only as borted takes an uploaded certificate:
+// for name alone and key, and valid now. It also takes it only when each
+// certificate of the chain was signed by the one after it.
+func Accept(chain [][]byte, key *ecdsa.PrivateKey, name string, now time.Time) (chainPEM, keyPEM []byte, cert *tls.Certificate, err error) {
+	for _, der := range chain {
+		chainPEM = append(chainPEM, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	if cert, err = pages.ParseCertificate(chainPEM, keyPEM, name, now); err != nil {
+		return nil, nil, nil, err
+	}
+	certs := make([]*x509.Certificate, len(chain))
+	for n, der := range chain {
+		if certs[n], err = x509.ParseCertificate(der); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	for n := range len(certs) - 1 {
+		if certs[n].CheckSignatureFrom(certs[n+1]) != nil {
+			return nil, nil, nil, fmt.Errorf("%w: certificate %d of the chain did not sign the one before it", pages.ErrCertificate, n+2)
+		}
+	}
+	return chainPEM, keyPEM, cert, nil
+}
+
+// keyTerms is where the store's Meta bucket keeps the agreement root said
+// yes to.
+var keyTerms = []byte("lets-encrypt-terms")
+
+// Agreed reads the subscriber agreement root said yes to: "" when none.
+func Agreed(tx *bolt.Tx) (string, error) {
+	v := tx.Bucket(store.Meta).Get(keyTerms)
+	if v == nil {
+		return "", nil
+	}
+	if !issuer.ValidTerms(string(v)) {
+		return "", ErrTerms
+	}
+	return string(v), nil
+}
+
+// Agree keeps terms as the agreement root said yes to. "" forgets it, and
+// then no order runs. Only root's steps call it.
+func Agree(tx *bolt.Tx, terms string) error {
+	b := tx.Bucket(store.Meta)
+	if terms == "" {
+		return b.Delete(keyTerms)
+	}
+	if !issuer.ValidTerms(terms) {
+		return ErrTerms
+	}
+	return b.Put(keyTerms, []byte(terms))
+}
