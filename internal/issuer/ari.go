@@ -123,23 +123,61 @@ func askAgain(v string, now time.Time) (time.Duration, bool) {
 	return min(max(d, MinAsk), MaxAsk), true
 }
 
-// twoThirds is two thirds into leaf's life.
-func twoThirds(leaf *x509.Certificate) time.Time {
-	life := leaf.NotAfter.Sub(leaf.NotBefore)
-	return leaf.NotBefore.Add(life / 3 * 2)
+// MaxCertID bounds a certificate's identifier at the CA.
+const MaxCertID = 128
+
+// ValidCertID reports whether id has CertID's form: two non-empty parts in
+// canonical base64url without padding, joined by a dot, at most MaxCertID
+// characters in all.
+func ValidCertID(id string) bool {
+	if len(id) > MaxCertID {
+		return false
+	}
+	aki, serial, ok := strings.Cut(id, ".")
+	// Decoding skips line ends, and takes bits past the last byte; only
+	// the one form the bytes encode to is taken.
+	enc := base64.RawURLEncoding
+	a, err1 := enc.DecodeString(aki)
+	s, err2 := enc.DecodeString(serial)
+	return ok && err1 == nil && err2 == nil && len(a) > 0 && len(s) > 0 &&
+		enc.EncodeToString(a) == aki && enc.EncodeToString(s) == serial
 }
 
-// Renewal says when to renew leaf, the certificate in use, as the CA
-// suggests; without the CA's word, at two thirds of its life. An expired
-// certificate is renewed now, without asking.
-func (i *Issuer) Renewal(ctx context.Context, leaf *x509.Certificate) Renewal {
-	now := i.clock()
-	if !now.Before(leaf.NotAfter) {
-		return Renewal{At: now, Ask: now.Add(AskAfterOutage)}
-	}
-	fallback := Renewal{At: twoThirds(leaf), Ask: now.Add(AskAfterError)}
+// Held is what renewal needs of the certificate in use: its life, and its
+// identifier at the CA.
+type Held struct {
+	// ID is the identifier CertID gives, or "" when the certificate has
+	// none, which leaves the CA unasked.
+	ID                  string
+	NotBefore, NotAfter time.Time
+}
+
+// HeldOf reads Held from leaf.
+func HeldOf(leaf *x509.Certificate) Held {
 	id, err := CertID(leaf)
 	if err != nil {
+		id = ""
+	}
+	return Held{ID: id, NotBefore: leaf.NotBefore, NotAfter: leaf.NotAfter}
+}
+
+// twoThirds is two thirds into the certificate's life.
+func (h Held) twoThirds() time.Time {
+	life := h.NotAfter.Sub(h.NotBefore)
+	return h.NotBefore.Add(life / 3 * 2)
+}
+
+// Renewal says when to renew h, the certificate in use, as the CA suggests;
+// without the CA's word, at two thirds of its life. An expired certificate,
+// or a life that ends before it begins, is renewed now, without asking.
+func (i *Issuer) Renewal(ctx context.Context, h Held) Renewal {
+	now := i.clock()
+	if !now.Before(h.NotAfter) || !h.NotBefore.Before(h.NotAfter) {
+		return Renewal{At: now, Ask: now.Add(AskAfterOutage)}
+	}
+	fallback := Renewal{At: h.twoThirds(), Ask: now.Add(AskAfterError)}
+	id := h.ID
+	if !ValidCertID(id) {
 		return fallback
 	}
 	base, err := i.renewalInfo(ctx)
@@ -162,7 +200,7 @@ func (i *Issuer) Renewal(ctx context.Context, leaf *x509.Certificate) Renewal {
 		return i.lastOr(id, fallback)
 	}
 	at := i.choose(id, w)
-	if !at.Before(leaf.NotAfter) {
+	if !at.Before(h.NotAfter) {
 		return fallback
 	}
 	return Renewal{At: at, Ask: now.Add(wait), FromCA: true}

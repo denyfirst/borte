@@ -170,7 +170,7 @@ func TestRenewalFollowsTheCAsWindowAndFallsBackToTwoThirds(t *testing.T) {
 	start, end := now.Add(10*24*time.Hour), now.Add(12*24*time.Hour)
 	ca.set(func(c *ariCA) { c.body = window(start, end) })
 
-	r := i.Renewal(ctx, leaf)
+	r := i.Renewal(ctx, HeldOf(leaf))
 	if want := start.Add(12 * time.Hour); !r.At.Equal(want) || !r.Ask.Equal(now.Add(6*time.Hour)) || !r.FromCA {
 		t.Errorf("in the window: %+v, want At %v", r, want)
 	}
@@ -178,30 +178,30 @@ func TestRenewalFollowsTheCAsWindowAndFallsBackToTwoThirds(t *testing.T) {
 		t.Errorf("the CA was asked about %q, not %q", ca.lastAsked, id)
 	}
 	// The same window keeps its time; the directory is read once.
-	if again := i.Renewal(ctx, leaf); !again.At.Equal(r.At) || draws != 1 || ca.dirAsked.Load() != 1 {
+	if again := i.Renewal(ctx, HeldOf(leaf)); !again.At.Equal(r.At) || draws != 1 || ca.dirAsked.Load() != 1 {
 		t.Errorf("asked again: %+v after %d draws and %d directory reads", again, draws, ca.dirAsked.Load())
 	}
 	// A window already past means now; a CA asking too often is held to
 	// an hour.
 	ca.set(func(c *ariCA) { c.body, c.retry = window(now.Add(-2*time.Hour), now.Add(-time.Hour)), "5" })
-	if r := i.Renewal(ctx, leaf); r.At.After(now) || !r.Ask.Equal(now.Add(MinAsk)) || !r.FromCA {
+	if r := i.Renewal(ctx, HeldOf(leaf)); r.At.After(now) || !r.Ask.Equal(now.Add(MinAsk)) || !r.FromCA {
 		t.Errorf("a past window: %+v", r)
 	}
-	last := i.Renewal(ctx, leaf).At
+	last := i.Renewal(ctx, HeldOf(leaf)).At
 
 	// The CA failing keeps the last time chosen, and asks again in an hour.
 	ca.set(func(c *ariCA) { c.status = http.StatusServiceUnavailable })
-	if r := i.Renewal(ctx, leaf); !r.At.Equal(last) || !r.Ask.Equal(now.Add(AskAfterOutage)) {
+	if r := i.Renewal(ctx, HeldOf(leaf)); !r.At.Equal(last) || !r.Ask.Equal(now.Add(AskAfterOutage)) {
 		t.Errorf("the CA failing: %+v", r)
 	}
 	// An answer that cannot be read is asked about again in six hours.
 	ca.set(func(c *ariCA) { c.status, c.body = http.StatusOK, `{"suggestedWindow":{}}` })
-	if r := i.Renewal(ctx, leaf); !r.Ask.Equal(now.Add(AskAfterError)) {
+	if r := i.Renewal(ctx, HeldOf(leaf)); !r.Ask.Equal(now.Add(AskAfterError)) {
 		t.Errorf("an unreadable answer: %+v", r)
 	}
 	// A window without Retry-After is taken, and asked about in six hours.
 	ca.set(func(c *ariCA) { c.body, c.retry = window(start, end), "" })
-	if r := i.Renewal(ctx, leaf); !r.FromCA || !r.Ask.Equal(now.Add(AskAfterError)) {
+	if r := i.Renewal(ctx, HeldOf(leaf)); !r.FromCA || !r.Ask.Equal(now.Add(AskAfterError)) {
 		t.Errorf("no Retry-After: %+v", r)
 	}
 
@@ -210,14 +210,14 @@ func TestRenewalFollowsTheCAsWindowAndFallsBackToTwoThirds(t *testing.T) {
 		c.NotBefore, c.NotAfter = now.Add(-15*24*time.Hour), now.Add(30*24*time.Hour)
 	})
 	ca.set(func(c *ariCA) { c.status = http.StatusNotFound })
-	if r := i.Renewal(ctx, other); !r.At.Equal(now.Add(15*24*time.Hour)) || r.FromCA || !r.Ask.Equal(now.Add(AskAfterError)) {
+	if r := i.Renewal(ctx, HeldOf(other)); !r.At.Equal(now.Add(15*24*time.Hour)) || r.FromCA || !r.Ask.Equal(now.Add(AskAfterError)) {
 		t.Errorf("no window for another certificate: %+v", r)
 	}
 	// A window that ends after the certificate is not taken.
 	ca.set(func(c *ariCA) {
 		c.status, c.body, c.retry = http.StatusOK, window(now.Add(40*24*time.Hour), now.Add(41*24*time.Hour)), "3600"
 	})
-	if r := i.Renewal(ctx, other); r.FromCA {
+	if r := i.Renewal(ctx, HeldOf(other)); r.FromCA {
 		t.Errorf("a window after expiry: %+v", r)
 	}
 	// An expired certificate is renewed now, and the CA is not asked.
@@ -225,7 +225,7 @@ func TestRenewalFollowsTheCAsWindowAndFallsBackToTwoThirds(t *testing.T) {
 		c.NotBefore, c.NotAfter = now.Add(-50*24*time.Hour), now.Add(-time.Second)
 	})
 	before := ca.asked.Load()
-	if r := i.Renewal(ctx, expired); !r.At.Equal(now) || ca.asked.Load() != before {
+	if r := i.Renewal(ctx, HeldOf(expired)); !r.At.Equal(now) || ca.asked.Load() != before {
 		t.Errorf("an expired certificate: %+v", r)
 	}
 
@@ -233,12 +233,12 @@ func TestRenewalFollowsTheCAsWindowAndFallsBackToTwoThirds(t *testing.T) {
 	noARI := newARICA(t)
 	noARI.set(func(c *ariCA) { c.noARI = true })
 	j := &Issuer{CA: &acme.Client{DirectoryURL: noARI.srv.URL + "/dir", HTTPClient: noARI.srv.Client()}, now: func() time.Time { return now }}
-	if r := j.Renewal(ctx, leaf); !r.At.Equal(now.Add(15*24*time.Hour)) || r.FromCA || !r.Ask.Equal(now.Add(AskWithoutARI)) || noARI.asked.Load() != 0 {
+	if r := j.Renewal(ctx, HeldOf(leaf)); !r.At.Equal(now.Add(15*24*time.Hour)) || r.FromCA || !r.Ask.Equal(now.Add(AskWithoutARI)) || noARI.asked.Load() != 0 {
 		t.Errorf("no renewal information: %+v", r)
 	}
 	// A CA that cannot be reached: two thirds, asked again in an hour.
 	gone := &Issuer{CA: &acme.Client{DirectoryURL: "https://127.0.0.1:1/dir", HTTPClient: HTTPClient(nil)}, now: func() time.Time { return now }}
-	if r := gone.Renewal(ctx, other); r.FromCA || !r.Ask.Equal(now.Add(AskAfterOutage)) {
+	if r := gone.Renewal(ctx, HeldOf(other)); r.FromCA || !r.Ask.Equal(now.Add(AskAfterOutage)) {
 		t.Errorf("the CA out of reach: %+v", r)
 	}
 }

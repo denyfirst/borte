@@ -124,6 +124,8 @@ const (
 	ReasonCertificate
 	ReasonStopped
 	ReasonJournal
+	ReasonCANoTerms
+	ReasonNoToken
 )
 
 var reasonWords = [...]string{
@@ -147,10 +149,12 @@ var reasonWords = [...]string{
 	ReasonCertificate:   "the certificate Let's Encrypt sent is not one for this request",
 	ReasonStopped:       "the order was stopped",
 	ReasonJournal:       "the note of the record written could not be kept",
+	ReasonCANoTerms:     "Let's Encrypt's directory names no subscriber agreement that can be shown",
+	ReasonNoToken:       "no deSEC token was given yet",
 }
 
 // Valid reports whether r is one of the reasons.
-func (r Reason) Valid() bool { return r >= ReasonBusy && r <= ReasonJournal }
+func (r Reason) Valid() bool { return r >= ReasonBusy && r <= ReasonNoToken }
 
 func (r Reason) String() string {
 	if !r.Valid() {
@@ -187,9 +191,23 @@ type Provider interface {
 	Remove(ctx context.Context, zone, name, value string) error
 }
 
+// ErrNoToken is every answer of NoToken.
+var ErrNoToken = errors.New("issuer: no DNS token was given")
+
+// NoToken is the provider while root has given no token: every order stops
+// at the token's check, and nothing is written.
+type NoToken struct{}
+
+func (NoToken) Check(context.Context) error                          { return ErrNoToken }
+func (NoToken) Zone(context.Context, string) (string, error)         { return "", ErrNoToken }
+func (NoToken) Add(context.Context, string, string, string) error    { return ErrNoToken }
+func (NoToken) Remove(context.Context, string, string, string) error { return ErrNoToken }
+
 // providerFailure names a provider's error.
 func providerFailure(s Stage, err error) *Failure {
 	switch {
+	case errors.Is(err, ErrNoToken):
+		return fail(s, ReasonNoToken, err)
 	case errors.Is(err, desec.ErrToken):
 		return fail(s, ReasonToken, err)
 	case errors.Is(err, desec.ErrTokenPower):
@@ -242,10 +260,7 @@ type Journal interface {
 type Issuer struct {
 	// CA is the ACME client. Its Key is the account key, its DirectoryURL
 	// the CA's directory, and its HTTPClient one from HTTPClient.
-	CA *acme.Client
-	// Terms is the subscriber agreement root said yes to. An account is
-	// made only when the CA's terms are exactly these.
-	Terms    string
+	CA       *acme.Client
 	Provider Provider
 	DNS      DNS
 	Journal  Journal
@@ -255,8 +270,22 @@ type Issuer struct {
 	busy   sync.Mutex // held by the one order running
 	ariMu  sync.Mutex
 	ari    ariState
+	acctMu sync.Mutex
+	acct   string // the account's address at the CA, once known
 	now    func() time.Time
 	random func(n int64) int64 // in [0, n)
+}
+
+// Order is what one order asks for.
+type Order struct {
+	// Name is the pages' name, and Request the certificate request borted
+	// made for it, in DER.
+	Name    string
+	Request []byte
+	// Terms is the subscriber agreement root said yes to, or "" when root
+	// was not asked. An account is made only when the CA's terms are
+	// exactly these; an account that exists needs none.
+	Terms string
 }
 
 // ErrBusy is Recover called while an order runs.
@@ -281,10 +310,9 @@ func (i *Issuer) uniform(n int64) int64 {
 	return v.Int64()
 }
 
-// Issue runs one order for name with csr, the request borted made, and
-// returns the chain, leaf first. stage, when set, is told each stage as it
-// begins. A failure is a *Failure.
-func (i *Issuer) Issue(ctx context.Context, name string, csr []byte, stage func(Stage)) ([][]byte, error) {
+// Issue runs one order and returns the chain, leaf first. stage, when set,
+// is told each stage as it begins. A failure is a *Failure.
+func (i *Issuer) Issue(ctx context.Context, o Order, stage func(Stage)) ([][]byte, error) {
 	if !i.busy.TryLock() {
 		return nil, fail(StageRequest, ReasonBusy, nil)
 	}
@@ -292,14 +320,15 @@ func (i *Issuer) Issue(ctx context.Context, name string, csr []byte, stage func(
 	if stage == nil {
 		stage = func(Stage) {}
 	}
-	chain, err := i.issue(ctx, name, csr, stage)
+	chain, err := i.issue(ctx, o, stage)
 	if f := (*Failure)(nil); errors.As(err, &f) && ctx.Err() != nil {
 		f.Reason = ReasonStopped
 	}
 	return chain, err
 }
 
-func (i *Issuer) issue(ctx context.Context, name string, csr []byte, stage func(Stage)) ([][]byte, error) {
+func (i *Issuer) issue(ctx context.Context, o Order, stage func(Stage)) ([][]byte, error) {
+	name, csr := o.Name, o.Request
 	stage(StageRequest)
 	req, err := CheckRequest(csr, name)
 	if err != nil {
@@ -318,7 +347,7 @@ func (i *Issuer) issue(ctx context.Context, name string, csr []byte, stage func(
 	if err != nil {
 		return nil, caFailure(StageAccount, err)
 	}
-	if err := i.account(ctx, dir); err != nil {
+	if err := i.account(ctx, dir, o.Terms); err != nil {
 		return nil, err
 	}
 
@@ -353,23 +382,61 @@ func (i *Issuer) issue(ctx context.Context, name string, csr []byte, stage func(
 }
 
 // account finds the account of the CA client's key, or makes one when the
-// CA's terms are the ones root said yes to.
-func (i *Issuer) account(ctx context.Context, dir acme.Directory) error {
-	_, err := i.CA.GetReg(ctx, "")
+// CA's terms are terms, the ones root said yes to.
+func (i *Issuer) account(ctx context.Context, dir acme.Directory, terms string) error {
+	a, err := i.CA.GetReg(ctx, "")
 	if err == nil {
+		i.known(a.URI)
 		return nil
 	}
 	if !errors.Is(err, acme.ErrNoAccount) {
 		return caFailure(StageAccount, err)
 	}
-	if i.Terms == "" || dir.Terms != i.Terms {
+	if terms == "" || dir.Terms != terms {
 		return fail(StageAccount, ReasonCATerms, nil)
 	}
-	_, err = i.CA.Register(ctx, &acme.Account{}, func(terms string) bool { return terms == i.Terms })
-	if err != nil && !errors.Is(err, acme.ErrAccountAlreadyExists) {
+	a, err = i.CA.Register(ctx, &acme.Account{}, func(t string) bool { return t == terms })
+	switch {
+	case err == nil:
+		i.known(a.URI)
+	case errors.Is(err, acme.ErrAccountAlreadyExists):
+		i.known(string(i.CA.KID))
+	default:
 		return caFailure(StageAccount, err)
 	}
 	return nil
+}
+
+// known keeps the account's address, when the CA named one that can be
+// passed on.
+func (i *Issuer) known(uri string) {
+	if !ValidAddress(uri) {
+		return
+	}
+	i.acctMu.Lock()
+	defer i.acctMu.Unlock()
+	i.acct = uri
+}
+
+// Account returns the account's address at the CA, once an order found or
+// made it, or "".
+func (i *Issuer) Account() string {
+	i.acctMu.Lock()
+	defer i.acctMu.Unlock()
+	return i.acct
+}
+
+// Terms returns the subscriber agreement the CA's directory names, for
+// root to read before saying yes. A failure is a *Failure.
+func (i *Issuer) Terms(ctx context.Context) (string, error) {
+	dir, err := i.CA.Discover(ctx)
+	if err != nil {
+		return "", caFailure(StageAccount, err)
+	}
+	if !ValidTerms(dir.Terms) {
+		return "", fail(StageAccount, ReasonCANoTerms, nil)
+	}
+	return dir.Terms, nil
 }
 
 // authorize proves control of name for one authorization, by DNS-01.
@@ -551,7 +618,7 @@ func problemIs(err error, kind string) bool {
 // leaf first, each signed by the next; the leaf for name alone, for the
 // request's key, not a CA's, and valid now.
 func checkChain(chain [][]byte, name string, req *x509.CertificateRequest, now time.Time) error {
-	if len(chain) < 1 || len(chain) > maxChain {
+	if len(chain) < 1 || len(chain) > MaxChain {
 		return errChain
 	}
 	certs := make([]*x509.Certificate, len(chain))

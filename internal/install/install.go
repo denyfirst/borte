@@ -99,6 +99,17 @@ const (
 	LookupSocket   = "/run/borte-lookup/lookup.sock"
 )
 
+// borte-certd's one listener: systemd makes it at CertdSocket and passes
+// it by this name.
+const (
+	CertdListener = "certd"
+	CertdSocket   = "/run/borte-certd/certd.sock"
+)
+
+// TokenCredential is the name under which systemd hands borte-certd the
+// DNS token root gave, decrypted for it alone.
+const TokenCredential = "desec-token"
+
 // borted's root socket: systemd makes it at RootSocket, root's alone, and
 // passes it by this name. Root's command line asks borted over it.
 const (

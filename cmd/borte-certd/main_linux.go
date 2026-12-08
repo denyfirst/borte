@@ -1,0 +1,169 @@
+//go:build linux
+
+// Command borte-certd gets the pages' certificate from Let's Encrypt by
+// DNS-01 ([ADR 0009]). It is the one Borte process that talks to the
+// internet beyond the resolvers: to the CA, to deSEC and to the name
+// servers of the zone it writes in. It runs as its own user with no
+// capability, holds the ACME account key and the DNS token, and never the
+// pages' key: borted sends it only a certificate request, on the socket
+// systemd hands over, from borted's user alone.
+//
+// [ADR 0009]: https://github.com/denyfirst/borte/blob/main/docs/adr/0009-borte-certd.md
+package main
+
+import (
+	"context"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"golang.org/x/crypto/acme"
+	"golang.org/x/sys/unix"
+
+	"github.com/denyfirst/borte/internal/activation"
+	"github.com/denyfirst/borte/internal/certd"
+	"github.com/denyfirst/borte/internal/credential"
+	"github.com/denyfirst/borte/internal/desec"
+	"github.com/denyfirst/borte/internal/install"
+	"github.com/denyfirst/borte/internal/issuer"
+	"github.com/denyfirst/borte/internal/logsafe"
+)
+
+// maxRoots bounds the lab's file of CA certificates.
+const maxRoots = 1 << 20
+
+func main() {
+	cfg, err := parseConfig(os.Args[1:], os.Stderr)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "borte-certd:", err)
+		os.Exit(2)
+	}
+	log := slog.New(logsafe.NewHandler(slog.NewTextHandler(os.Stderr, nil)))
+	if err := run(cfg, log); err != nil {
+		log.Error("borte-certd stopped", "error", err.Error())
+		os.Exit(1)
+	}
+}
+
+func run(cfg config, log *slog.Logger) error {
+	if os.Geteuid() == 0 || os.Getuid() == 0 {
+		return errors.New("borte-certd must run as its own user with no privilege, not as root")
+	}
+	me := uint32(os.Geteuid()) // #nosec G115 -- a Linux UID fits in uint32.
+	if me == cfg.BortedUID {
+		return errors.New("borte-certd must run as a user of its own, not as borted's")
+	}
+	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+		return fmt.Errorf("protecting borte-certd's memory: %w", err)
+	}
+
+	files := certd.Dir{Path: cfg.StateDir, Owner: me}
+	key, err := certd.AccountKey(files)
+	if err != nil {
+		return fmt.Errorf("the account key: %w", err)
+	}
+	book, err := certd.OpenBook(files)
+	if err != nil {
+		log.Warn("borte-certd's book could not be read; it starts empty", "error", err.Error())
+	}
+	roots, err := labRoots(cfg.LabRoots)
+	if err != nil {
+		return err
+	}
+	hc := issuer.HTTPClient(roots)
+	provider, err := tokenProvider(cfg.DeSEC, hc)
+	if err != nil {
+		return err
+	}
+	if _, ok := provider.(issuer.NoToken); ok {
+		log.Info("no deSEC token was given yet; orders stop at the token until root gives one")
+	}
+	dns, err := issuer.NewResolvers(cfg.Resolvers)
+	if err != nil {
+		return fmt.Errorf("the resolvers: %w", err)
+	}
+	iss := &issuer.Issuer{
+		CA:       &acme.Client{Key: key, DirectoryURL: cfg.Directory, HTTPClient: hc, UserAgent: "borte-certd"},
+		Provider: provider,
+		DNS:      dns,
+		Journal:  certd.Journal{Files: files},
+	}
+
+	listeners, err := activation.SeqpacketListeners(install.CertdListener)
+	if err != nil {
+		return fmt.Errorf("the socket: %w", err)
+	}
+	ln := listeners[install.CertdListener]
+	defer ln.Close()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	if err := activation.Notify("READY=1"); err != nil {
+		return fmt.Errorf("telling systemd it is ready: %w", err)
+	}
+	log.Info("borte-certd is ready", "directory", cfg.Directory)
+	// What a crash left at deSEC goes first; an order that comes meanwhile
+	// waits for the next try.
+	go func() {
+		switch err := iss.Recover(ctx); {
+		case err == nil:
+		case errors.Is(err, issuer.ErrNoToken):
+			log.Warn("a challenge record an earlier order wrote stays until root gives a token")
+		default:
+			log.Warn("a challenge record an earlier order wrote could not be removed yet; the next order tries again")
+		}
+	}()
+	return certd.Serve(ctx, certd.Config{BortedUID: cfg.BortedUID, Name: cfg.Name, Directory: cfg.Directory,
+		Orders: iss, Book: book, Log: log}, ln)
+}
+
+// labRoots reads a lab's CA certificates, or returns nil, the system's,
+// when there is no file.
+func labRoots(file string) (*x509.CertPool, error) {
+	if file == "" {
+		return nil, nil
+	}
+	f, err := os.Open(file) // #nosec G304 -- root's unit names the file.
+	if err != nil {
+		return nil, fmt.Errorf("the lab's CA certificates: %w", err)
+	}
+	defer f.Close()
+	pem, err := io.ReadAll(io.LimitReader(f, maxRoots+1))
+	if err != nil || len(pem) > maxRoots {
+		return nil, errors.New("the lab's CA certificates cannot be read")
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, errors.New("the lab's file holds no CA certificate")
+	}
+	return pool, nil
+}
+
+// tokenProvider is deSEC with the token systemd hands over, or NoToken
+// when root has given none. A token that cannot be one stops borte-certd:
+// root gave something, and it must hear that it was not taken.
+func tokenProvider(api string, hc *http.Client) (issuer.Provider, error) {
+	dir := os.Getenv("CREDENTIALS_DIRECTORY")
+	if dir == "" {
+		return issuer.NoToken{}, nil
+	}
+	raw, err := credential.Read(dir, install.TokenCredential, desec.MaxToken)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return issuer.NoToken{}, nil
+	case err != nil:
+		return nil, fmt.Errorf("the deSEC token: %w", err)
+	}
+	p, err := desec.NewAt(api, string(raw), hc)
+	if err != nil {
+		return nil, errors.New("the deSEC token holds what a token cannot; give it again with sudo borte certificate --lets-encrypt")
+	}
+	return p, nil
+}

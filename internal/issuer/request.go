@@ -16,9 +16,9 @@ const (
 	// MaxRequest is the longest certificate request taken. borted's is
 	// about 250 bytes.
 	MaxRequest = 4 << 10
-	// maxChain bounds the certificates the CA may send, as borted bounds
+	// MaxChain bounds the certificates the CA may send, as borted bounds
 	// an uploaded chain.
-	maxChain = 6
+	MaxChain = 6
 )
 
 var (
