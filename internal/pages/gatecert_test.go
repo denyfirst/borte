@@ -1,0 +1,291 @@
+package pages
+
+import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"fmt"
+	"math/big"
+	"strings"
+	"testing"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+)
+
+const day = 24 * time.Hour
+
+// leafFrom is a certificate for names until until, with key, from an
+// issuer whose name is issuer.
+func leafFrom(t testing.TB, issuer pkix.Name, names []string, until time.Time, key crypto.Signer) *x509.Certificate {
+	t.Helper()
+	caKey := ecKey(elliptic.P256())
+	ca := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: issuer, NotBefore: until.Add(-400 * day), NotAfter: until.Add(400 * day),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, ca, ca, caKey.Public(), caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ca, err = x509.ParseCertificate(der); err != nil {
+		t.Fatal(err)
+	}
+	if key == nil {
+		key = ecKey(elliptic.P256())
+	}
+	der, err = x509.CreateCertificate(rand.Reader, &x509.Certificate{SerialNumber: big.NewInt(2), DNSNames: names,
+		NotBefore: until.Add(-90 * day), NotAfter: until}, ca, key.Public(), caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return leaf
+}
+
+var letsEncrypt = pkix.Name{Organization: []string{"Let's Encrypt"}, CommonName: "E6"}
+
+const caa = `0 issue "letsencrypt.org; validationmethods=dns-01; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/2318477203"`
+
+// TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext: the gate's
+// page says who issued the certificate in use, whether Borte renews it and
+// when, how the last try ended, and what root runs to change it; the card
+// and the menu warn as the certificate nears its end or a try fails.
+func TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext(t *testing.T) {
+	l := newLab(t)
+	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
+	at := func(d time.Duration) string {
+		u := l.now.Add(d).UTC()
+		return fmt.Sprintf(`<time datetime="%s" data-local>%s</time>`, u.Format(time.RFC3339), when(u))
+	}
+	on := func(d time.Duration) string {
+		u := l.now.Add(d).UTC()
+		return fmt.Sprintf(`<time datetime="%s" data-local="date">%s</time>`, u.Format(time.RFC3339), u.Format("2 January 2006"))
+	}
+	const failed = `at the step "Waiting until every name server has the record": the record did not reach every name server of its zone within ten minutes`
+	ours := func(left time.Duration) Cert {
+		return Cert{Leaf: leafFrom(t, letsEncrypt, []string{name}, l.now.Add(left), nil), Ours: true, Orders: "Let's Encrypt"}
+	}
+	own := func(left time.Duration) Cert {
+		return Cert{Leaf: leafFrom(t, pkix.Name{Organization: []string{"Sectigo Limited"}}, []string{name}, l.now.Add(left), nil)}
+	}
+	with := func(c Cert, edit func(*Cert)) Cert { edit(&c); return c }
+	for what, c := range map[string]struct {
+		cert        Cert
+		tone        string
+		says, lacks []string
+	}{
+		"Borte's, renewed on its own": {with(ours(60*day), func(c *Cert) { c.Next, c.CAA = l.now.Add(30*day), caa }), "ok",
+			[]string{"Valid until " + on(60*day), "From Let&#39;s Encrypt. Borte renews it on its own when Let&#39;s Encrypt suggests; the next try is around " + on(30*day) + ".",
+				`<dt>Proved by</dt><dd>A DNS record at <span class="mono">_acme-challenge.` + name + `</span>`,
+				"ECDSA P-256, made on this server and never sent anywhere",
+				`<code class="caa">` + name + `. CAA 0 issue &#34;letsencrypt.org; validationmethods=dns-01; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/2318477203&#34;</code>`,
+				"root runs <code>sudo borte certificate --chain FILE --key FILE</code> on the server, and Borte stops renewing. These pages never take a private key."},
+			[]string{"banner", "--lets-encrypt", "The CAA record below would allow"}},
+		"Borte's, when borte-certd has not said when": {ours(60 * day), "ok",
+			[]string{"Borte renews it on its own when Let&#39;s Encrypt suggests.</p>"}, []string{"next try", "CAA record"}},
+		"Borte's, a try that failed": {with(ours(60*day), func(c *Cert) { c.Failed, c.FailedAt, c.Next = failed, l.now.Add(-2*time.Hour), l.now.Add(2*time.Hour) }), "warn",
+			[]string{`<div class="banner warn" role="alert">`, "The last try, " + at(-2*time.Hour) + ", failed: at the step &#34;Waiting until every name server has the record&#34;: the record did not reach every name server of its zone within ten minutes. Borte tries again around " + at(2*time.Hour) + ".</p>"},
+			[]string{"next try is around", "The certificate ends"}},
+		"Borte's, a try that failed fourteen days before the end": {with(ours(14*day), func(c *Cert) { c.Failed, c.FailedAt = failed, l.now.Add(-time.Hour) }), "bad",
+			[]string{`<div class="banner bad" role="alert">`, "The certificate ends in 14 days.</p>"}, []string{"Borte tries again around"}},
+		"Borte's, ending soon with nothing failed": {ours(3 * day), "ok", nil, []string{"banner", "The certificate ends"}},
+		"Borte's, an order running": {with(ours(60*day), func(c *Cert) { c.Running, c.Next = "Writing the challenge record", l.now.Add(30*day) }), "ok",
+			[]string{`<div class="banner" role="status">`, "Borte is getting a new certificate now, at the step “Writing the challenge record”."},
+			[]string{"next try is around"}},
+		"Borte's, the domain's CAA record refuses": {with(ours(60*day), func(c *Cert) {
+			c.Failed, c.FailedAt, c.CAA, c.CAARefused = "the domain's CAA record does not allow this Let's Encrypt account", l.now.Add(-time.Hour), caa, true
+		}), "warn", []string{"The CAA record below would allow Borte's account.</p>", `<code class="caa">`}, nil},
+		"Borte's, the CAA record refuses an account not yet known": {with(ours(60*day), func(c *Cert) {
+			c.Failed, c.FailedAt, c.CAARefused = "the domain's CAA record does not allow this Let's Encrypt account", l.now.Add(-time.Hour), true
+		}), "warn", nil, []string{"The CAA record below", "CAA record</dt>"}},
+		"Borte's, with renewals turned off": {with(ours(60*day), func(c *Cert) { c.Orders = "" }), "ok",
+			[]string{"From Let&#39;s Encrypt. Root has turned Borte's renewals off, so Borte does not renew it. This page warns thirty days before it ends.",
+				"made on this server", "root runs <code>sudo borte certificate --lets-encrypt</code>"}, nil},
+		"Borte's, with no borte-certd": {with(ours(60*day), func(c *Cert) { c.Failed = "borted runs without borte-certd: install Borte again with borte install" }), "warn",
+			[]string{"Borte cannot renew it: borted runs without borte-certd: install Borte again with borte install.</p>"}, []string{"The last try"}},
+		"root's, while Borte gets its first": {with(own(200*day), func(c *Cert) { c.Orders, c.Failed, c.FailedAt = "Let's Encrypt", failed, l.now.Add(-time.Hour) }), "warn",
+			[]string{"From Sectigo Limited, put in place by root. Borte is getting one from Let&#39;s Encrypt to take its place.", "The last try, "},
+			[]string{"Proved by", "made on this server", "next try"}},
+		"root's": {own(200 * day), "ok",
+			[]string{"From Sectigo Limited, put in place by root. Borte does not renew it. This page warns thirty days before it ends.", "<dd>ECDSA P-256</dd>",
+				"To let Borte get one from Let's Encrypt and renew it, root runs <code>sudo borte certificate --lets-encrypt</code> on the server. A new one of root's own goes in with <code>sudo borte certificate --chain FILE --key FILE</code>. These pages never take a private key."},
+			[]string{"banner", "Proved by", "made on this server", "and Borte stops renewing"}},
+		"root's, thirty days before the end": {own(30 * day), "warn",
+			[]string{`<div class="banner warn" role="status">`, "It ends in 30 days, and Borte does not renew a certificate root put in place."}, []string{"This page warns"}},
+		"root's, fourteen days before the end": {own(14 * day), "bad",
+			[]string{`<div class="banner bad" role="status">`, "It ends in 14 days"}, nil},
+		"root's, its last hours": {own(5 * time.Hour), "bad", []string{"It ends in less than a day"}, nil},
+		"root's, ended": {own(-time.Second), "bad",
+			[]string{"Ended on " + on(-time.Second), `<div class="banner bad" role="alert">`, "It has ended, so browsers refuse these pages until a new one is in place."},
+			[]string{"This page warns", "It ends in"}},
+		"Borte's, ended after a failure": {with(ours(-day), func(c *Cert) { c.Failed, c.FailedAt = failed, l.now.Add(-time.Hour) }), "bad",
+			[]string{"The certificate has ended, so browsers refuse these pages.</p>"}, []string{"It has ended, so"}},
+	} {
+		l.cert = func(*bolt.Tx) Cert { return c.cert }
+		l.serve()
+		gate := l.page(token, "/gate")
+		card := gate[strings.Index(gate, "<h2>Certificate</h2>"):]
+		card = card[:strings.Index(card, "</section>")]
+		mark := map[string]string{"ok": "lock", "warn": "alert", "bad": "alert"}[c.tone]
+		for _, s := range append(c.says, `<div class="card cert" data-tone="`+c.tone+`">`, `<use href="/assets/icons.svg#i-`+mark+`"/></svg></span>`) {
+			if !strings.Contains(card, s) {
+				t.Errorf("%s: the card lacks %q:\n%s", what, s, card)
+			}
+		}
+		for _, s := range c.lacks {
+			if strings.Contains(card, s) {
+				t.Errorf("%s: the card says %q:\n%s", what, s, card)
+			}
+		}
+		// The menu marks the gate on every page while the card warns.
+		people := l.page(token, "/people")
+		marked := strings.Contains(people, `The gate<span class="nav-mark `+c.tone+`" title="The certificate needs a look"><span class="visually-hidden">: the certificate needs a look</span></span></a>`)
+		if marked != (c.tone != "ok") || strings.Contains(people, "nav-mark") != marked {
+			t.Errorf("%s: the menu marks the gate: %v", what, marked)
+		}
+	}
+
+	// Without a word from borted, or a certificate in use, there is no card.
+	for _, cert := range []func(*bolt.Tx) Cert{nil, func(*bolt.Tx) Cert { return Cert{Orders: "Let's Encrypt", Failed: failed} }} {
+		l.cert = cert
+		l.serve()
+		if gate := l.page(token, "/gate"); strings.Contains(gate, "Certificate</h2>") || strings.Contains(gate, "nav-mark") {
+			t.Error("a card or a mark with no certificate")
+		}
+	}
+}
+
+// TestTheCertificateCardEscapesWhatItShows: whatever a certificate or
+// borted's words hold is shown as text, and an issuer's name that is not
+// short plain text gives way to another, or to Borte's own words.
+func TestTheCertificateCardEscapesWhatItShows(t *testing.T) {
+	l := newLab(t)
+	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
+	until := l.now.Add(60 * day)
+	l.cert = func(*bolt.Tx) Cert {
+		return Cert{Leaf: leafFrom(t, pkix.Name{Organization: []string{`<img src=x>`}}, []string{name, "<b>x</b>.example.org"}, until, nil),
+			Orders: `<i>CA</i>`, Failed: `<script>alert(1)</script>`, FailedAt: l.now, CAA: `0 issue "<b>"`, Running: "<u>step</u>"}
+	}
+	l.serve()
+	gate := l.page(token, "/gate")
+	card := gate[strings.Index(gate, "<h2>Certificate</h2>"):]
+	card = card[:strings.Index(card, "</section>")]
+	for _, bad := range []string{"<img", "<b>", "<i>", "<script>", "<u>"} {
+		if strings.Contains(card, bad) {
+			t.Fatalf("the card holds %q:\n%s", bad, gate)
+		}
+	}
+	holds(t, gate, "From &lt;img src=x&gt;, put in place by root.", "&lt;b&gt;x&lt;/b&gt;.example.org", "&lt;i&gt;CA&lt;/i&gt;",
+		"&lt;script&gt;alert(1)&lt;/script&gt;", "&lt;u&gt;step&lt;/u&gt;", "CAA 0 issue &#34;&lt;b&gt;&#34;")
+
+	for what, c := range map[string]struct {
+		issuer pkix.Name
+		says   string
+	}{
+		"an organisation with a control character": {pkix.Name{Organization: []string{"Evil\x07CA"}, CommonName: "R11"}, "R11"},
+		"an organisation too long":                 {pkix.Name{Organization: []string{strings.Repeat("A", 65)}, CommonName: "R11"}, "R11"},
+		"an organisation with spaces around":       {pkix.Name{Organization: []string{" Spaced "}, CommonName: "R11"}, "R11"},
+		"a line break":                             {pkix.Name{Organization: []string{"Two\nlines"}, CommonName: "R11"}, "R11"},
+		"the longest plain name":                   {pkix.Name{Organization: []string{strings.Repeat("A", 64)}}, strings.Repeat("A", 64)},
+		"no plain name at all":                     {pkix.Name{CommonName: "\u200bhidden"}, "a CA that gives no name"},
+		"no name":                                  {pkix.Name{}, "a CA that gives no name"},
+	} {
+		if got := issuerOf(leafFrom(t, c.issuer, []string{name}, until, nil)); got != c.says {
+			t.Errorf("%s: %q", what, got)
+		}
+	}
+}
+
+// TestTheCertificateCardNamesTheKeyTheNamesAndTheFingerprint: the card
+// says the key's kind, the first six names and how many more, and the
+// SHA-256 root's terminal and browsers show, broken only at its colons.
+func TestTheCertificateCardNamesTheKeyTheNamesAndTheFingerprint(t *testing.T) {
+	until := t0.Add(60 * day)
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, edKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, key := range map[string]crypto.Signer{
+		"ECDSA P-256": ecKey(elliptic.P256()), "ECDSA P-384": ecKey(elliptic.P384()), "RSA, 2048 bits": rsaKey, "Ed25519": edKey,
+	} {
+		if got := keyOf(leafFrom(t, letsEncrypt, []string{name}, until, key)); got != kind {
+			t.Errorf("%s: %q", kind, got)
+		}
+	}
+	if got := keyOf(&x509.Certificate{PublicKey: &ecdsa.PublicKey{Curve: elliptic.P224()}}); got != "ECDSA P-224" {
+		t.Errorf("P-224: %q", got)
+	}
+	if got := keyOf(&x509.Certificate{PublicKey: "a key"}); got != "A kind Borte does not name" {
+		t.Errorf("an unknown kind: %q", got)
+	}
+
+	names := []string{"a.example.org", "b.example.org", "c.example.org", "d.example.org", "e.example.org", "f.example.org", "g.example.org", "h.example.org"}
+	for n, want := range map[int]string{
+		1: "a.example.org", 6: strings.Join(names[:6], ", "), 7: strings.Join(names[:6], ", ") + ", and 1 more", 8: strings.Join(names[:6], ", ") + ", and 2 more",
+	} {
+		if got := namesOf(leafFrom(t, letsEncrypt, names[:n], until, nil)); got != want {
+			t.Errorf("%d names: %q", n, got)
+		}
+	}
+
+	leaf := leafFrom(t, letsEncrypt, []string{name}, until, nil)
+	sum := sha256.Sum256(leaf.Raw)
+	pairs := make([]string, len(sum))
+	for i, b := range sum {
+		pairs[i] = fmt.Sprintf("%02X", b)
+	}
+	if got := fingerprint(leaf.Raw); got != strings.Join(pairs, ":") {
+		t.Errorf("the fingerprint: %q", got)
+	}
+	l := newLab(t)
+	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
+	l.cert = func(*bolt.Tx) Cert { return Cert{Leaf: leaf} }
+	l.serve()
+	holds(t, l.page(token, "/gate"), `<dt>SHA-256</dt><dd class="mono fingerprint">`+strings.Join(pairs, ":<wbr>")+`</dd>`)
+}
+
+// TestTheCardWarnsOnlyWhereItSays: a certificate root put in place warns
+// from thirty days before its end and turns urgent at fourteen; one Borte
+// renews warns once a try fails, urgent at fourteen; any that has ended is
+// urgent.
+func TestTheCardWarnsOnlyWhereItSays(t *testing.T) {
+	leaf := func(left time.Duration) *x509.Certificate {
+		return &x509.Certificate{NotAfter: t0.Add(left), PublicKey: "a key"}
+	}
+	for what, c := range map[string]struct {
+		cert Cert
+		tone string
+		near bool
+	}{
+		"root's, a moment over thirty days":   {Cert{Leaf: leaf(30*day + time.Second)}, "ok", false},
+		"root's, thirty days":                 {Cert{Leaf: leaf(30 * day)}, "warn", true},
+		"root's, a moment over fourteen days": {Cert{Leaf: leaf(14*day + time.Second)}, "warn", true},
+		"root's, fourteen days":               {Cert{Leaf: leaf(14 * day)}, "bad", true},
+		"Borte's, three days, nothing failed": {Cert{Leaf: leaf(3 * day), Ours: true, Orders: "Let's Encrypt"}, "ok", false},
+		"Borte's, failed, fifteen days":       {Cert{Leaf: leaf(15 * day), Ours: true, Orders: "Let's Encrypt", Failed: "no"}, "warn", false},
+		"Borte's, failed, fourteen days":      {Cert{Leaf: leaf(14 * day), Ours: true, Orders: "Let's Encrypt", Failed: "no"}, "bad", true},
+		"root's while Borte orders, ten days": {Cert{Leaf: leaf(10 * day), Orders: "Let's Encrypt"}, "ok", false},
+		"ended this moment":                   {Cert{Leaf: leaf(0), Ours: true, Orders: "Let's Encrypt"}, "bad", false},
+		"ended long ago":                      {Cert{Leaf: leaf(-400 * day)}, "bad", false},
+	} {
+		v := certOf(c.cert, name, t0)
+		if v.Tone != c.tone || v.Near != c.near || v.Expired != (c.cert.Leaf.NotAfter.Compare(t0) <= 0) {
+			t.Errorf("%s: tone %s, near %v, ended %v", what, v.Tone, v.Near, v.Expired)
+		}
+	}
+	if certOf(Cert{Orders: "Let's Encrypt"}, name, t0) != nil {
+		t.Error("a card with no certificate")
+	}
+}

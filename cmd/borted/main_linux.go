@@ -11,6 +11,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -158,13 +159,27 @@ func run(cfg config, log *slog.Logger) error {
 	signal.Notify(reload, syscall.SIGHUP)
 	defer signal.Stop(reload)
 
+	// borte-certd, when borted runs with it: the renewer and root's
+	// certificate requests ask it.
+	var renewer *renew.Renewer
+	var certd *certclient.Client
+	if cfg.Certd != "" {
+		certd = certclient.New(cfg.Certd, certdUID)
+		renewer = newRenewer(cfg, db, certd, certs, log)
+	}
+	// The gate's page asks the renewer only when there is one.
+	var pictures pictured
+	if renewer != nil {
+		pictures = renewer
+	}
 	// The admin listener serves the admin pages and their sessions; the
 	// pages' listener never reads a session.
 	adminPages := pages.AdminRoutes(pages.AdminConfig{Name: cfg.Name, Store: db, Keys: keys, Sessions: sessions,
 		InSet: adminSet.holds, Revoked: adminSet.drop, Ceiling: ceil, Grants: syncer,
-		Enrol: pages.Enrolment{Endpoint: settings.Peer(), DNS: settings.Pages, AllowedIPs: settings.AllowedIPs, Addrs: install.DeviceAddrs(settings.Block)},
-		Gate:  pages.Gate{Block: settings.Block, Installed: settings.Installed},
-		Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages")})
+		Enrol:       pages.Enrolment{Endpoint: settings.Peer(), DNS: settings.Pages, AllowedIPs: settings.AllowedIPs, Addrs: install.DeviceAddrs(settings.Block)},
+		Gate:        pages.Gate{Block: settings.Block, Installed: settings.Installed},
+		Certificate: func(tx *bolt.Tx) pages.Cert { return certCard(tx, certs.certs.Current, pictures) },
+		Peers:       adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages")})
 	handlers := []struct {
 		listener string
 		h        http.Handler
@@ -180,14 +195,6 @@ func run(cfg config, log *slog.Logger) error {
 	// The resolver stops with ctx; before that, its stopping is a failure.
 	go func() { stopped <- dns.ServeUDP(ctx, sockets.UDP[install.DNSDatagram]) }()
 	go func() { stopped <- dns.ServeTCP(ctx, sockets.TCP[install.DNSStream]) }()
-	// borte-certd, when borted runs with it: the renewer and root's
-	// certificate requests ask it.
-	var renewer *renew.Renewer
-	var certd *certclient.Client
-	if cfg.Certd != "" {
-		certd = certclient.New(cfg.Certd, certdUID)
-		renewer = newRenewer(cfg, db, certd, certs, log)
-	}
 	// Root's socket stops with ctx too, after root's certificate requests.
 	rootSide := &root{cfg: cfg, db: db, keys: keys, netd: netd, set: adminSet, sessions: sessions, renewer: renewer, log: log.With("part", "root"), now: time.Now}
 	if certd != nil {
@@ -317,6 +324,9 @@ func newRenewer(cfg config, db *store.Store, certd *certclient.Client, certs *pa
 		},
 		Current: certs.certs.Current,
 		Keep:    certs.keep,
+		Kept: func(leaf *x509.Certificate) error {
+			return db.Update(func(tx *bolt.Tx) error { return renew.Mark(tx, leaf) })
+		},
 		Record: func(r audit.Record) error {
 			return db.Update(func(tx *bolt.Tx) error {
 				_, err := audit.Append(tx, r)

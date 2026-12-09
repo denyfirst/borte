@@ -254,12 +254,16 @@ them.
   checks the files, then stops and disables `borte-certd`, and `borted`
   forgets root's yes. Only then does it put the certificate in place, so
   an uploaded certificate is never replaced behind root's back. `--lets-encrypt`
-  turns `borte-certd` on again. The gate's page then shows its expiry and
-  warns at thirty and fourteen days. Its "Upload one instead" shows this
-  command: the pages never take a private key.
+  turns `borte-certd` on again. The gate's page then shows its end and
+  warns at thirty days, urgently at fourteen. A note under the card shows
+  both commands as root types them: the pages never take a private key.
 - **CAA is offered, not required.** Once `borte-certd` has an account, the
   gate's page shows the `CAA` record that would let only this account issue
   for the pages' name, and only by DNS-01. Adding it is the owner's choice.
+  It is offered only for Let's Encrypt's production service: Borte knows no
+  other CA's `CAA` name, and a record naming a staging account would refuse
+  the trusted certificate. The account must be an HTTPS address at the
+  directory's host that a quoted record carries as it is.
   If the domain's own `CAA` refuses this account, the order fails with that
   reason, and the page shows the record that would allow it.
 
@@ -268,6 +272,27 @@ them.
 The card follows its approved design, with one difference: until Phase 4 it
 names only the pages' name, because the wildcard is a second certificate
 with its own key ([ADR 0006](0006-web-places.md)).
+
+- **It says where the certificate came from.** It names the CA by the
+  issuer's organisation, else its common name, and only when that is short
+  plain text. A certificate is Borte's own only when it is the last one
+  `borted` got from `borte-certd` and put in place: the store keeps that
+  one's SHA-256 alone. Any other is "put in place by root".
+- **It says what comes next.** Borte renews when the CA suggests, and the
+  card gives the day of the next try; an order running, with its step; the
+  last try's failure in plain words, with when Borte tries again; or that
+  root has turned renewals off. What the renewer did shows only while
+  root's yes is kept. `borted` keeps this in memory and learns how the last
+  order ended from `borte-certd` when it starts.
+- **It warns only where something needs a person.** A certificate Borte
+  renews warns once a try fails, urgently at fourteen days. Root's own warns
+  at thirty days, urgently at fourteen. Any certificate that has ended is
+  urgent. The menu marks the gate on every page while the card warns.
+- **Its facts:** the names, the first six and how many more; how Borte
+  proved them, for its own; the key's kind, and for Borte's own that it was
+  made on the server and never sent anywhere; and the SHA-256 fingerprint
+  as browsers show it, so an admin can compare the two.
+- **It has no button yet.** "Renew now" comes next, with its own limits.
 
 ### Tests
 

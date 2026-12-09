@@ -27,6 +27,8 @@ var views = template.Must(template.New("").Funcs(template.FuncMap{
 	"when":  when,
 	"date":  func(t time.Time) string { return t.UTC().Format("2 January 2006") },
 	"dated": func(t time.Time) string { return t.UTC().Format("2 Jan 2006") },
+	// split cuts a fingerprint at its colons, where a line may break.
+	"split": func(s string) []string { return strings.Split(s, ":") },
 }).ParseFS(web.Templates, "templates/*.html"))
 
 // frame is what every page's head needs.
@@ -123,6 +125,9 @@ type shell struct {
 	Ends   int64  // the session ends then, Unix seconds
 	Left   int    // and that many minutes from now
 	Counts counts // how many people and places the menu shows
+	// Gate is "warn" or "bad" when the pages' certificate needs a look,
+	// which the menu marks beside the gate; "" otherwise.
+	Gate string
 }
 
 // counts are kept apart from a page's own lists, which a field of the same
@@ -132,9 +137,22 @@ type counts struct{ People, Devices, Places int }
 // shellFor draws the frame of a page for a signed-in admin.
 func (a *adminPages) shellFor(r *http.Request, tx *bolt.Tx, in signedIn, page, title string) shell {
 	ends := in.Ends()
-	return shell{frame: frame{Title: title, Theme: theme(r), CSRF: in.CSRF()}, Name: a.Name, Page: page,
+	s := shell{frame: frame{Title: title, Theme: theme(r), CSRF: in.CSRF()}, Name: a.Name, Page: page,
 		Me:   adminRow{Name: in.admin.Name, Initials: initials(in.admin.Name), Tint: tint(in.admin.ID), Device: in.admin.Device.String()},
 		Ends: ends.Unix(), Left: int((ends.Sub(a.Now()) + time.Minute - 1) / time.Minute), Counts: counts{People: tx.Bucket(store.People).Stats().KeyN, Devices: tx.Bucket(store.Devices).Stats().KeyN, Places: tx.Bucket(store.Places).Stats().KeyN}}
+	if c := a.certificate(tx); c != nil && c.Tone != "ok" {
+		s.Gate = c.Tone
+	}
+	return s
+}
+
+// certificate draws the certificate card from what borted says, in tx;
+// nil when borted says nothing or the pages have no certificate.
+func (a *adminPages) certificate(tx *bolt.Tx) *certView {
+	if a.Certificate == nil {
+		return nil
+	}
+	return certOf(a.Certificate(tx), a.Name, a.Now())
 }
 
 type gateView struct {
@@ -142,6 +160,7 @@ type gateView struct {
 	Facts  gateFacts
 	Admins []adminRow
 	Out    outView
+	Cert   *certView
 }
 
 // gateFacts are the gate's page's first row, beside the pages' name.
@@ -161,6 +180,7 @@ func (a *adminPages) gate(w http.ResponseWriter, r *http.Request, in signedIn) {
 		var err error
 		all, err = admins.List(tx)
 		v.shell = a.shellFor(r, tx, in, "gate", "The gate")
+		v.Cert = a.certificate(tx)
 		v.Out = outSays(v.Counts.Devices)
 		return err
 	}); err != nil {

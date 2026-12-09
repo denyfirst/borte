@@ -119,6 +119,8 @@ type fakeCertd struct {
 	issue    func(pub crypto.PublicKey) ([][]byte, error)
 	block    chan struct{} // when set, Issue waits for it or ctx
 	started  chan struct{} // when set, Issue says it began
+	then     issuer.Stage  // when set, Issue tells this stage too, before it begins
+	onState  func()        // when set, State calls it first
 }
 
 func (f *fakeCertd) When(_ context.Context, h issuer.Held) (issuer.Renewal, error) {
@@ -130,6 +132,12 @@ func (f *fakeCertd) When(_ context.Context, h issuer.Held) (issuer.Renewal, erro
 
 func (f *fakeCertd) State(context.Context) (certwire.Status, error) {
 	f.mu.Lock()
+	hook := f.onState
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.status, f.stateErr
 }
@@ -138,7 +146,7 @@ func (f *fakeCertd) Issue(ctx context.Context, csr []byte, yes issuer.Yes, stage
 	f.mu.Lock()
 	f.csrs = append(f.csrs, csr)
 	f.yeses = append(f.yeses, yes)
-	issue, block, started := f.issue, f.block, f.started
+	issue, block, started, then := f.issue, f.block, f.started, f.then
 	f.mu.Unlock()
 	req, err := issuer.CheckRequest(csr, gate)
 	if err != nil {
@@ -147,6 +155,9 @@ func (f *fakeCertd) Issue(ctx context.Context, csr []byte, yes issuer.Yes, stage
 	}
 	if stage != nil {
 		stage(issuer.StageRequest)
+		if then != 0 {
+			stage(then)
+		}
 	}
 	if started != nil {
 		started <- struct{}{}

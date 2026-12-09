@@ -7,10 +7,12 @@
 package renew
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -70,6 +72,10 @@ type Renewer struct {
 	// Keep writes the new certificate and its key in borted's directory and
 	// serves it. Until it returns nil, the certificate in use stays.
 	Keep func(chainPEM, keyPEM []byte, cert *tls.Certificate) error
+	// Kept, when not nil, notes a new certificate Keep put in place as the
+	// one Borte got; if it fails, the certificate still serves, and the
+	// gate's page only says less of it.
+	Kept func(leaf *x509.Certificate) error
 	// Record writes a record to the audit log.
 	Record func(audit.Record) error
 	Now    func() time.Time // time.Now when nil
@@ -80,6 +86,43 @@ type Renewer struct {
 	failures  int       // failed orders in a row
 	notBefore time.Time // the loop starts no order before this
 	idle      bool      // the loop has said it waits for root's yes
+	pic       Picture   // what the gate's page shows
+}
+
+// Picture is what borted knows of its orders now, for the gate's page.
+type Picture struct {
+	// Running is the step of the order running, or 0 when none runs.
+	Running issuer.Stage
+	// Last is how the last order ended: borte-certd says at start, and
+	// borted's own orders after. Its time is zero before any.
+	Last Try
+	// Next is when the loop means to order: the time borte-certd suggests
+	// for the certificate in use, or the end of the wait after a failure.
+	// It is zero while the loop has not asked, or orders nothing.
+	Next time.Time
+	// Directory is the CA borte-certd orders from, and Account its account
+	// there, as borte-certd last said; Account is "" while it has none.
+	Directory, Account string
+}
+
+// Try is how an order ended: Err is nil when it gave a certificate.
+type Try struct {
+	At  time.Time
+	Err error
+}
+
+// Picture returns what borted knows of its orders now.
+func (r *Renewer) Picture() Picture {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pic
+}
+
+// saw keeps what borte-certd said of its CA and account.
+func (r *Renewer) saw(st certwire.Status) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pic.Directory, r.pic.Account = st.Directory, st.Account
 }
 
 func (r *Renewer) now() time.Time {
@@ -121,11 +164,19 @@ func (r *Renewer) resume(ctx context.Context) {
 		r.log().Warn("borte-certd did not say how its last order ended", "error", err.Error())
 		return
 	}
-	if last := st.Last; !last.At.IsZero() && !last.Issued() {
-		r.mu.Lock()
-		defer r.mu.Unlock()
+	r.saw(st)
+	last := st.Last
+	if last.At.IsZero() {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pic.Last = Try{At: last.At}
+	if !last.Issued() {
 		r.failures = 1
 		r.notBefore = last.At.Add(issuer.Backoff(1))
+		r.pic.Last.Err = &issuer.Failure{Stage: last.Stage, Reason: last.Reason}
+		r.pic.Next = r.notBefore
 	}
 }
 
@@ -148,6 +199,7 @@ func (r *Renewer) Step(ctx context.Context) time.Duration {
 			r.idle = true
 			r.log().Warn("no certificate is ordered until root says yes to Let's Encrypt's subscriber agreement: sudo borte certificate --lets-encrypt")
 		}
+		r.next(time.Time{})
 		return Every
 	}
 	r.idle = false
@@ -155,9 +207,11 @@ func (r *Renewer) Step(ctx context.Context) time.Duration {
 		ren, err := r.Certd.When(ctx, issuer.HeldOf(cur.Leaf))
 		if err != nil {
 			r.log().Warn("borte-certd did not say when to renew", "error", err.Error())
+			r.next(time.Time{})
 			return Every
 		}
 		if now.Before(ren.At) {
+			r.next(ren.At)
 			return ren.At.Sub(now)
 		}
 	}
@@ -184,9 +238,21 @@ func (r *Renewer) Idle(ctx context.Context, f func() error) error {
 	return f()
 }
 
+// next keeps when the loop means to order, for the gate's page.
+func (r *Renewer) next(t time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pic.Next = t
+}
+
 // Why says in plain words, for root's terminal, why an order ended without
 // a certificate, and when the loop tries again.
 func (r *Renewer) Why(err error) string {
+	return Said(err) + ". Borte tries again on its own in " + inWords(max(r.wait(r.now()), 0)) + "."
+}
+
+// Said says in plain words why an order ended without a certificate.
+func Said(err error) string {
 	why := "borte-certd did not answer; see: journalctl -u borte-certd"
 	var f *issuer.Failure
 	switch {
@@ -201,7 +267,7 @@ func (r *Renewer) Why(err error) string {
 	case errors.Is(err, pages.ErrCertificate):
 		why = "Borte refused the certificate the CA sent: " + refusedWhy(err)
 	}
-	return why + ". Borte tries again on its own in " + inWords(max(r.wait(r.now()), 0)) + "."
+	return why
 }
 
 // wait is how long until the loop may start an order.
@@ -220,6 +286,45 @@ func (r *Renewer) Order(ctx context.Context, yes issuer.Yes, stage func(issuer.S
 		return nil, ErrBusy
 	}
 	defer r.busy.Unlock()
+	r.running(issuer.StageRequest)
+	leaf, err := r.order(ctx, yes, func(s issuer.Stage) {
+		r.running(s)
+		if stage != nil {
+			stage(s)
+		}
+	})
+	r.ended(ctx, err)
+	return leaf, err
+}
+
+// running keeps the step of the order running, for the gate's page.
+func (r *Renewer) running(s issuer.Stage) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pic.Running = s
+}
+
+// ended keeps how an order ended, for the gate's page; one stopped by ctx
+// counts as nothing. It then asks borte-certd about its account again,
+// which the order may have made.
+func (r *Renewer) ended(ctx context.Context, err error) {
+	r.mu.Lock()
+	r.pic.Running = 0
+	stopped := ctx.Err() != nil
+	if err == nil || !stopped {
+		r.pic.Last = Try{At: r.now(), Err: err}
+	}
+	r.mu.Unlock()
+	if stopped {
+		return
+	}
+	if st, err := r.Certd.State(ctx); err == nil {
+		r.saw(st)
+	}
+}
+
+// order is Order's work, while it holds the lock.
+func (r *Renewer) order(ctx context.Context, yes issuer.Yes, stage func(issuer.Stage)) (*x509.Certificate, error) {
 	ca := r.ca(ctx)
 	key, csr, err := Request(r.Name)
 	if err != nil {
@@ -255,6 +360,11 @@ func (r *Renewer) Order(ctx context.Context, yes issuer.Yes, stage func(issuer.S
 		})
 		return nil, fmt.Errorf("%w: %w", ErrKeep, err)
 	}
+	if r.Kept != nil {
+		if err := r.Kept(cert.Leaf); err != nil {
+			r.log().Error("the new certificate serves, but was not noted as the one Borte got", "error", err.Error())
+		}
+	}
 	r.issued()
 	until := cert.Leaf.NotAfter.UTC().Format("2 January 2006, 15:04 UTC")
 	r.record(audit.Done, 0, func(string) []string {
@@ -274,6 +384,7 @@ func (r *Renewer) failed(asked time.Duration) time.Duration {
 	r.failures++
 	wait := max(issuer.Backoff(r.failures), asked)
 	r.notBefore = r.now().Add(wait)
+	r.pic.Next = r.notBefore
 	return wait
 }
 
@@ -284,6 +395,8 @@ func (r *Renewer) issued() {
 	defer r.mu.Unlock()
 	r.failures = 0
 	r.notBefore = r.now().Add(Every)
+	// When the new one is due, borte-certd says when the loop next asks.
+	r.pic.Next = time.Time{}
 }
 
 // record writes the first of say's sentences that the audit log takes. say
@@ -364,6 +477,7 @@ func (r *Renewer) ca(ctx context.Context) string {
 	if err != nil {
 		return "the CA"
 	}
+	r.saw(st)
 	return CAName(st.Directory)
 }
 
@@ -526,4 +640,39 @@ func Withdraw(tx *bolt.Tx, now time.Time) (bool, error) {
 	_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: "certificate", Outcome: audit.Done,
 		Say: "Root is giving the pages a certificate of their own, so Borte orders none until root says yes to the CA's agreement again."})
 	return err == nil, err
+}
+
+// keyLeaf holds the SHA-256 of the last certificate Borte got for the
+// pages, whose key borted made.
+var keyLeaf = []byte("lets-encrypt-leaf")
+
+// Mark keeps leaf as the last certificate Borte got for the pages.
+func Mark(tx *bolt.Tx, leaf *x509.Certificate) error {
+	sum := sha256.Sum256(leaf.Raw)
+	return tx.Bucket(store.Meta).Put(keyLeaf, sum[:])
+}
+
+// Ours reports whether leaf is the last certificate Borte got for the
+// pages: one whose key borted made and never sent anywhere.
+func Ours(tx *bolt.Tx, leaf *x509.Certificate) bool {
+	if leaf == nil {
+		return false
+	}
+	sum := sha256.Sum256(leaf.Raw)
+	return bytes.Equal(tx.Bucket(store.Meta).Get(keyLeaf), sum[:])
+}
+
+// CAA is the value of the CAA record that lets only account, at the CA
+// whose directory is given, issue for the pages' name, and only by
+// DNS-01. It is "" unless that CA is Let's Encrypt itself and the account
+// one of its own that a record can carry: a record naming an account at
+// Let's Encrypt's staging service would stop Let's Encrypt from issuing.
+func CAA(directory, account string) string {
+	d, errD := url.Parse(directory)
+	a, errA := url.Parse(account)
+	if CAName(directory) != "Let's Encrypt" || errD != nil || errA != nil || !issuer.ValidAddress(account) ||
+		a.Host != d.Host || a.RawQuery != "" || strings.ContainsAny(account, "\";\\") {
+		return ""
+	}
+	return `0 issue "letsencrypt.org; validationmethods=dns-01; accounturi=` + account + `"`
 }
