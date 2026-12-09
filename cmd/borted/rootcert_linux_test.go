@@ -100,7 +100,12 @@ func TestRootsCertificateRequestsRunBesideItsOthers(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	// An order that runs when borted stops ends first.
-	c.certd.ended = make(chan error, 1)
+	// The fake is read on borted's side under its lock; the socket that
+	// orders the two is not something the race detector sees.
+	ended := make(chan error, 1)
+	c.certd.mu.Lock()
+	c.certd.ended = ended
+	c.certd.mu.Unlock()
 	order = rootConn(t, path, orderReq)
 	if r := readReply(t, order, orderReq); r.Stage != issuer.StageRequest {
 		t.Fatalf("the second order: %v", r.Stage)
@@ -110,7 +115,7 @@ func TestRootsCertificateRequestsRunBesideItsOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	select {
-	case err := <-c.certd.ended:
+	case err := <-ended:
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("the order ended with %v", err)
 		}
