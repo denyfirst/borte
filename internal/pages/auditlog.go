@@ -53,6 +53,7 @@ var kinds = map[string]kind{
 	"place-add":      {"i-places", "Place"},
 	"place-remove":   {"i-places", "Place"},
 	"audit-download": {"i-download", "Copy"},
+	"certificate":    {"i-lock", "Certificate"},
 }
 
 type auditView struct {

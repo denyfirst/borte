@@ -673,12 +673,14 @@ func TestTheCAAndTheWaitInPlainWords(t *testing.T) {
 		"https://EXAMPLE.org/dir":                                "the CA",
 		"://":                                                    "the CA",
 	} {
-		if got := caName(directory); got != want {
+		if got := CAName(directory); got != want {
 			t.Errorf("%s: %q", directory, got)
 		}
 	}
 	for d, want := range map[time.Duration]string{
 		30 * time.Second:                     "1 minute",
+		time.Hour - time.Millisecond:         "1 hour",
+		48*time.Hour - time.Millisecond:      "2 days",
 		time.Minute + time.Second:            "2 minutes",
 		59 * time.Minute:                     "59 minutes",
 		time.Hour:                            "1 hour",

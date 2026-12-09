@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/pages/pagestest"
+	"github.com/denyfirst/borte/internal/rootwire"
 )
 
 // bortedDir stands in for borted's 0700 directory, held by the test's own
@@ -175,5 +177,46 @@ func TestCertificateIsNeverWrittenThroughALink(t *testing.T) {
 func TestFingerprintIsWrittenAsBrowsersShowIt(t *testing.T) {
 	if got := fingerprint([]byte{0x00, 0xab, 0x7f, 0xff}); got != "00:AB:7F:FF" {
 		t.Fatalf("got %s", got)
+	}
+}
+
+// TestRootsOwnCertificateWaitsUntilNoOrderCanReplaceIt: root's own
+// certificate is given only after borte-certd's socket is off, borte-certd
+// has stopped and borted has forgotten root's yes; then borted reads it.
+// A step that fails stops every step after it.
+func TestRootsOwnCertificateWaitsUntilNoOrderCanReplaceIt(t *testing.T) {
+	steps := []string{
+		"systemctl disable --now borte-certd.socket",
+		"systemctl stop borte-certd.service",
+		"borted certificate-forget",
+		"give",
+		"systemctl reload borted.service",
+	}
+	for failing := -1; failing < len(steps); failing++ {
+		var ran []string
+		step := func(what string) error {
+			ran = append(ran, what)
+			if failing >= 0 && what == steps[failing] {
+				return errors.New("no")
+			}
+			return nil
+		}
+		err := placeOwn(func(args ...string) error {
+			return step("systemctl " + strings.Join(args, " "))
+		}, func(req rootwire.Request) (rootwire.Reply, error) {
+			if err := step("borted " + string(req.Verb)); err != nil {
+				return rootwire.Reply{}, err
+			}
+			return rootwire.Reply{OK: true}, nil
+		}, func() error {
+			return step("give")
+		})
+		want := steps
+		if failing >= 0 {
+			want = steps[:failing+1]
+		}
+		if !slices.Equal(ran, want) || (err == nil) != (failing < 0) {
+			t.Errorf("with step %d failing: ran %q, %v", failing, ran, err)
+		}
 	}
 }

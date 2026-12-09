@@ -8,12 +8,17 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/denyfirst/borte/internal/issuer"
 )
 
 var (
-	key  = bytes.Repeat([]byte{7}, 32)
-	seed = strings.Repeat("A", 32)
-	dev  = netip.MustParseAddr("10.77.0.10")
+	key   = bytes.Repeat([]byte{7}, 32)
+	seed  = strings.Repeat("A", 32)
+	dev   = netip.MustParseAddr("10.77.0.10")
+	terms = "https://letsencrypt.org/documents/LE-SA-v1.5-February-24-2025.pdf"
+	dir   = "https://acme-v02.api.letsencrypt.org/directory"
+	sum   = bytes.Repeat([]byte{9}, 32)
 )
 
 func requests() map[string]Request {
@@ -23,6 +28,9 @@ func requests() map[string]Request {
 		"list":       {Verb: AdminList},
 		"remove":     {Verb: AdminRemove, Name: "Leyla"},
 		"undo":       {Verb: AdminRemove, Name: "Leyla", Revoke: true},
+		"terms":      {Verb: CertTerms},
+		"order":      {Verb: CertOrder, Terms: terms},
+		"forget":     {Verb: CertForget},
 	}
 }
 
@@ -52,14 +60,26 @@ func TestRequestsTravelInTheirOneForm(t *testing.T) {
 func TestARequestOutOfShapeIsRefused(t *testing.T) {
 	add := requests()["add here"]
 	bad := map[string]Request{
-		"no verb":              {Name: "Leyla"},
-		"an unknown verb":      {Verb: "admin-promote", Name: "Leyla"},
-		"list with a name":     {Verb: AdminList, Name: "Leyla"},
-		"list with revoke":     {Verb: AdminList, Revoke: true},
-		"remove with a device": {Verb: AdminRemove, Name: "Leyla", Device: dev},
-		"remove with a key":    {Verb: AdminRemove, Name: "Leyla", Key: key},
-		"remove with a code":   {Verb: AdminRemove, Name: "Leyla", Code: "123456"},
-		"remove with no name":  {Verb: AdminRemove},
+		"no verb":                {Name: "Leyla"},
+		"an unknown verb":        {Verb: "admin-promote", Name: "Leyla"},
+		"list with a name":       {Verb: AdminList, Name: "Leyla"},
+		"list with revoke":       {Verb: AdminList, Revoke: true},
+		"remove with a device":   {Verb: AdminRemove, Name: "Leyla", Device: dev},
+		"remove with a key":      {Verb: AdminRemove, Name: "Leyla", Key: key},
+		"remove with a code":     {Verb: AdminRemove, Name: "Leyla", Code: "123456"},
+		"remove with no name":    {Verb: AdminRemove},
+		"list with terms":        {Verb: AdminList, Terms: terms},
+		"remove with terms":      {Verb: AdminRemove, Name: "Leyla", Terms: terms},
+		"terms with terms":       {Verb: CertTerms, Terms: terms},
+		"terms with a name":      {Verb: CertTerms, Name: "Leyla"},
+		"forget with terms":      {Verb: CertForget, Terms: terms},
+		"forget with revoke":     {Verb: CertForget, Revoke: true},
+		"order with no terms":    {Verb: CertOrder},
+		"order with a name":      {Verb: CertOrder, Terms: terms, Name: "Leyla"},
+		"order with a key":       {Verb: CertOrder, Terms: terms, Key: key},
+		"order, terms no URL":    {Verb: CertOrder, Terms: "yes"},
+		"order, terms two lines": {Verb: CertOrder, Terms: "https://x.test/a\nb"},
+		"order, terms too long":  {Verb: CertOrder, Terms: "https://x.test/" + strings.Repeat("a", 1024)},
 	}
 	for name, change := range map[string]func(*Request){
 		"add with revoke":       func(r *Request) { r.Revoke = true },
@@ -74,6 +94,7 @@ func TestARequestOutOfShapeIsRefused(t *testing.T) {
 		"add with a short seed": func(r *Request) { r.Seed = seed[:31] },
 		"add with no code":      func(r *Request) { r.Code = "" },
 		"add with a long code":  func(r *Request) { r.Code = "1234567" },
+		"add with terms":        func(r *Request) { r.Terms = terms },
 	} {
 		r := add
 		r.Key = bytes.Clone(add.Key)
@@ -118,6 +139,12 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		"revoked":       {reqs["undo"], Reply{OK: true, Device: dev, Fate: Revoked}},
 		"revoked, gone": {reqs["undo"], Reply{OK: true, Device: dev, Fate: WasGone}},
 		"refused":       {reqs["add here"], Reply{Why: "an admin has that name already"}},
+		"the terms":     {reqs["terms"], Reply{OK: true, Terms: terms, Directory: dir}},
+		"a stage":       {reqs["order"], Reply{Stage: issuer.StageRequest}},
+		"the last one":  {reqs["order"], Reply{Stage: issuer.StageFinish}},
+		"ordered":       {reqs["order"], Reply{OK: true, Until: 1_800_000_000, SHA256: sum}},
+		"not ordered":   {reqs["order"], Reply{Why: "at the step \"Checking the DNS token\": no deSEC token was given yet"}},
+		"forgotten":     {reqs["forget"], Reply{OK: true}},
 	}
 	for name, pair := range good {
 		req, r := pair[0].(Request), pair[1].(Reply)
@@ -157,6 +184,27 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		"a refusal with a long reason":   {reqs["remove"], Reply{Why: strings.Repeat("a", MaxWhy+1)}},
 		"done with a reason":             {reqs["remove"], Reply{OK: true, Device: dev, Fate: LeftSet, Why: "and why"}},
 		"a reply to a request not valid": {Request{Verb: "admin-promote"}, Reply{OK: true}},
+		"terms with no directory":        {reqs["terms"], Reply{OK: true, Terms: terms}},
+		"a directory with no terms":      {reqs["terms"], Reply{OK: true, Directory: dir}},
+		"a directory over HTTP":          {reqs["terms"], Reply{OK: true, Terms: terms, Directory: "http://acme-v02.api.letsencrypt.org/directory"}},
+		"terms that are no address":      {reqs["terms"], Reply{OK: true, Terms: "yes", Directory: dir}},
+		"terms with an end date":         {reqs["terms"], Reply{OK: true, Terms: terms, Directory: dir, Until: 1}},
+		"terms in a list":                {reqs["list"], Reply{OK: true, Terms: terms}},
+		"a directory in a removal":       {reqs["remove"], Reply{OK: true, Device: dev, Fate: LeftSet, Directory: dir}},
+		"a stage of a list":              {reqs["list"], Reply{Stage: issuer.StageRequest}},
+		"a stage of the terms":           {reqs["terms"], Reply{Stage: issuer.StageAccount}},
+		"a stage no one knows":           {reqs["order"], Reply{Stage: issuer.StageFinish + 1}},
+		"a stage that is done":           {reqs["order"], Reply{OK: true, Stage: issuer.StageRequest}},
+		"a stage with a reason":          {reqs["order"], Reply{Stage: issuer.StageRequest, Why: "no"}},
+		"a stage with an end date":       {reqs["order"], Reply{Stage: issuer.StageFinish, Until: 1}},
+		"ordered with no fingerprint":    {reqs["order"], Reply{OK: true, Until: 1_800_000_000}},
+		"ordered with a short one":       {reqs["order"], Reply{OK: true, Until: 1_800_000_000, SHA256: sum[:31]}},
+		"ordered with no end":            {reqs["order"], Reply{OK: true, SHA256: sum}},
+		"ordered, ending before 1970":    {reqs["order"], Reply{OK: true, Until: -1, SHA256: sum}},
+		"ordered with the terms":         {reqs["order"], Reply{OK: true, Until: 1_800_000_000, SHA256: sum, Terms: terms}},
+		"an order refused with its end":  {reqs["order"], Reply{Why: "no", Until: 1_800_000_000}},
+		"forgotten with the terms":       {reqs["forget"], Reply{OK: true, Terms: terms}},
+		"forgotten with a fingerprint":   {reqs["forget"], Reply{OK: true, SHA256: sum}},
 	}
 	for name, pair := range bad {
 		req, r := pair[0].(Request), pair[1].(Reply)
@@ -171,6 +219,22 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 	}
 	if _, err := DecodeReply(reqs["list"], []byte(`{"ok":true,"extra":1}`)); !errors.Is(err, ErrMessage) {
 		t.Error("a reply with an unknown field was read")
+	}
+	// A stage is read only for an order, and only as a stage there is.
+	for _, text := range []string{`{"ok":false,"stage":300}`, `{"ok":false,"stage":-1}`, `{"ok":false,"stage":"1"}`, `{"ok":false,"stage":0}`} {
+		if _, err := DecodeReply(reqs["order"], []byte(text)); !errors.Is(err, ErrMessage) {
+			t.Errorf("%s was read", text)
+		}
+	}
+	b, _ = EncodeReply(reqs["order"], Reply{Stage: issuer.StageWrite})
+	if r, err := DecodeReply(reqs["order"], b); err != nil || !r.Staged() || r.Stage != issuer.StageWrite {
+		t.Fatalf("a stage read back as %+v, %v", r, err)
+	}
+	if _, err := DecodeReply(reqs["forget"], b); !errors.Is(err, ErrMessage) {
+		t.Error("a stage was read for a request that orders nothing")
+	}
+	if r := (Reply{OK: true, Until: 1, SHA256: sum}); r.Staged() {
+		t.Error("the final reply says more follow")
 	}
 }
 

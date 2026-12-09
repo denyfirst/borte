@@ -23,6 +23,7 @@ import (
 	"github.com/denyfirst/borte/internal/devices"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/install"
+	"github.com/denyfirst/borte/internal/issuer"
 	"github.com/denyfirst/borte/internal/qrcode"
 	"github.com/denyfirst/borte/internal/rootwire"
 	"github.com/denyfirst/borte/internal/seqpacket"
@@ -39,9 +40,21 @@ const (
 // askRoot asks borted on root's socket.
 func askRoot(req rootwire.Request) (rootwire.Reply, error) { return askRootAt(install.RootSocket, req) }
 
-// askRootAt asks on the socket at path. The socket's maker must be root:
-// systemd made it, so no other user's program stands in for borted.
+// rootSocketUID is the user that must have made borted's root socket:
+// root, as systemd makes it. Only this package's tests change it.
+var rootSocketUID uint32
+
+// askRootAt asks on the socket at path, and waits for borted's one reply.
 func askRootAt(path string, req rootwire.Request) (rootwire.Reply, error) {
+	return askRootFor(path, req, askRootWait, nil, nil)
+}
+
+// askRootFor asks on the socket at path and waits up to wait for the
+// final reply. An order's stages come before it, each told to stage as it
+// begins, in order. A signal on stop closes the connection, which stops
+// borted's work, and returns errStopped. The socket's maker must be root:
+// systemd made it, so no other user's program stands in for borted.
+func askRootFor(path string, req rootwire.Request, wait time.Duration, stop <-chan os.Signal, stage func(issuer.Stage)) (rootwire.Reply, error) {
 	msg, err := rootwire.EncodeRequest(req)
 	if err != nil {
 		return rootwire.Reply{}, err
@@ -55,26 +68,73 @@ func askRootAt(path string, req rootwire.Request) (rootwire.Reply, error) {
 		return rootwire.Reply{}, fmt.Errorf("reaching borted: %w", err)
 	}
 	defer c.Close()
-	if uid, ok := seqpacket.PeerUID(c); !ok || uid != 0 {
+	if uid, ok := seqpacket.PeerUID(c); !ok || uid != rootSocketUID {
 		return rootwire.Reply{}, fmt.Errorf("%s was not made by root, so it is not borted's socket", path)
 	}
-	deadline := time.Now().Add(askRootWait)
+	deadline := time.Now().Add(wait)
 	if err := seqpacket.Write(c, msg, deadline); err != nil {
 		return rootwire.Reply{}, fmt.Errorf("asking borted: %w", err)
 	}
-	data, err := seqpacket.Read(c, rootwire.MaxMessage, deadline)
-	if err != nil {
-		return rootwire.Reply{}, errors.New("borted did not answer. See: journalctl -u borted")
+	notUnderstood := errors.New("borted's answer is not one borte understands: are borte and borted the same version?")
+	readOne := func() (rootwire.Reply, error) {
+		data, err := seqpacket.Read(c, rootwire.MaxMessage, deadline)
+		if err != nil {
+			return rootwire.Reply{}, errors.New("borted did not answer. See: journalctl -u borted")
+		}
+		defer clear(data)
+		r, err := rootwire.DecodeReply(req, data)
+		if err != nil {
+			return rootwire.Reply{}, notUnderstood
+		}
+		return r, nil
 	}
-	defer clear(data)
-	reply, err := rootwire.DecodeReply(req, data)
-	if err != nil {
-		return rootwire.Reply{}, errors.New("borted's answer is not one borte understands: are borte and borted the same version?")
+	type read struct {
+		reply rootwire.Reply
+		err   error
 	}
-	if !reply.OK {
-		return rootwire.Reply{}, errors.New(reply.Why)
+	replies := make(chan read)
+	quit := make(chan struct{})
+	defer close(quit)
+	// The replies are read here, so a stop is heard while borted works.
+	// Stages come only for an order, and each after the one before.
+	go func() {
+		var last issuer.Stage
+		for {
+			r, err := readOne()
+			if err == nil && r.Staged() {
+				if stage == nil || r.Stage <= last {
+					err = notUnderstood
+				}
+				last = r.Stage
+			}
+			select {
+			case replies <- read{r, err}:
+			case <-quit:
+				return
+			}
+			if err != nil || !r.Staged() {
+				return
+			}
+		}
+	}()
+	for {
+		select {
+		case <-stop:
+			_ = c.Close()
+			return rootwire.Reply{}, errStopped
+		case got := <-replies:
+			switch {
+			case got.err != nil:
+				return rootwire.Reply{}, got.err
+			case got.reply.Staged():
+				stage(got.reply.Stage)
+			case !got.reply.OK:
+				return rootwire.Reply{}, errors.New(got.reply.Why)
+			default:
+				return got.reply, nil
+			}
+		}
 	}
-	return reply, nil
 }
 
 // console reads root's typed lines on one reader for the whole command,

@@ -179,18 +179,28 @@ func run(cfg config, log *slog.Logger) error {
 	// The resolver stops with ctx; before that, its stopping is a failure.
 	go func() { stopped <- dns.ServeUDP(ctx, sockets.UDP[install.DNSDatagram]) }()
 	go func() { stopped <- dns.ServeTCP(ctx, sockets.TCP[install.DNSStream]) }()
-	// Root's socket stops with ctx too.
-	rootSide := &root{cfg: cfg, db: db, keys: keys, netd: netd, set: adminSet, sessions: sessions, log: log.With("part", "root"), now: time.Now}
-	go func() { stopped <- rootSide.serve(ctx, sockets.Unix[install.RootListener]) }()
+	// borte-certd, when borted runs with it: the renewer and root's
+	// certificate requests ask it.
+	var renewer *renew.Renewer
+	var certd *certclient.Client
+	if cfg.Certd != "" {
+		certd = certclient.New(cfg.Certd, certdUID)
+		renewer = newRenewer(cfg, db, certd, certs, log)
+	}
+	// Root's socket stops with ctx too, after root's certificate requests.
+	rootSide := &root{cfg: cfg, db: db, keys: keys, netd: netd, set: adminSet, sessions: sessions, renewer: renewer, log: log.With("part", "root"), now: time.Now}
+	if certd != nil {
+		rootSide.certd = certd
+	}
+	bg.Go(func() { stopped <- rootSide.serve(ctx, sockets.Unix[install.RootListener]) })
 	if err := activation.Notify("READY=1"); err != nil {
 		shutdown(servers)
 		return fmt.Errorf("telling systemd it is ready: %w", err)
 	}
 	log.Info("borted is ready", "name", cfg.Name, "admin", cfg.Admin.String(), "pages", cfg.Pages.String(), "places", cfg.Places.String())
 	go adminSet.keep(ctx, netd, peersEvery, log)
-	if cfg.Certd != "" {
-		r := renewer(cfg, db, certs, log)
-		bg.Go(func() { r.Run(ctx) })
+	if renewer != nil {
+		bg.Go(func() { renewer.Run(ctx) })
 	}
 
 	for {
@@ -289,12 +299,12 @@ func (p *pagesCert) keep(chainPEM, keyPEM []byte, cert *tls.Certificate) error {
 	return nil
 }
 
-// renewer keeps the pages' certificate from Let's Encrypt through
+// newRenewer keeps the pages' certificate from Let's Encrypt through
 // borte-certd, under the agreement root said yes to.
-func renewer(cfg config, db *store.Store, certs *pagesCert, log *slog.Logger) *renew.Renewer {
+func newRenewer(cfg config, db *store.Store, certd *certclient.Client, certs *pagesCert, log *slog.Logger) *renew.Renewer {
 	return &renew.Renewer{
 		Name:  cfg.Name,
-		Certd: certclient.New(cfg.Certd, certdUID),
+		Certd: certd,
 		Agreed: func() (string, error) {
 			var terms string
 			err := db.View(func(tx *bolt.Tx) error {

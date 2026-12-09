@@ -231,7 +231,8 @@ func runInstall(c command, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "  Admins' sign-in keys        sealed with a key systemd keeps; this host has no TPM2, so a copy of its whole disk can open them\n")
 	}
 	fmt.Fprintf(stdout, "\nNext:\n")
-	fmt.Fprintf(stdout, "  Give the pages their certificate for %s:\n      borte certificate --chain FILE --key FILE\n", c.pagesName)
+	fmt.Fprintf(stdout, "  Get the pages' certificate for %s from Let's Encrypt:\n      borte certificate --lets-encrypt\n", c.pagesName)
+	fmt.Fprintf(stdout, "    or give them one of your own:\n      borte certificate --chain FILE --key FILE\n")
 	fmt.Fprintf(stdout, "  Add the first admin, with the device they sign in from:\n      borte admin add\n")
 	fmt.Fprintf(stdout, "  Enrol a device in front of you:\n      borte device add\n")
 	return nil
@@ -247,21 +248,30 @@ func sealKey(creds string) (string, error) {
 	if _, err := rand.Read(secret); err != nil {
 		return "", err
 	}
+	return encrypt(creds, seal.Credential, secret, "borted's key")
+}
+
+// encrypt has systemd encrypt secret as the credential name, bound to the
+// TPM2 when the host has one and to no PCR. The secret goes to
+// systemd-creds on its standard input, never in an argument or the
+// environment, which other users can read from /proc. what names it in an
+// error.
+func encrypt(creds, name string, secret []byte, what string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	out := &capped{max: 64 << 10}
 	errOut := &capped{max: 4096}
-	cmd := exec.CommandContext(ctx, creds, "encrypt", "--with-key=auto", "--tpm2-pcrs=", "--name="+seal.Credential, "-", "-") // #nosec G204 -- a root-owned system program found in fixed directories, with fixed arguments.
+	cmd := exec.CommandContext(ctx, creds, "encrypt", "--with-key=auto", "--tpm2-pcrs=", "--name="+name, "-", "-") // #nosec G204 -- a root-owned system program found in fixed directories, with fixed arguments.
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "SYSTEMD_PAGER=", "SYSTEMD_COLORS=0"}
 	cmd.Dir = "/"
 	cmd.Stdin = bytes.NewReader(secret)
 	cmd.Stdout, cmd.Stderr = out, errOut
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("systemd-creds could not seal borted's key: %w\n%s", err, strings.TrimSpace(errOut.String()))
+		return "", fmt.Errorf("systemd-creds could not seal %s: %w\n%s", what, err, strings.TrimSpace(errOut.String()))
 	}
 	text := out.String()
 	if text == "" || !strings.HasSuffix(text, "\n") {
-		return "", errors.New("systemd-creds gave no sealed key")
+		return "", fmt.Errorf("systemd-creds gave nothing for %s", what)
 	}
 	return text, nil
 }

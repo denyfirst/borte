@@ -30,7 +30,8 @@ func TestBorteCertdRunsWithNoCapabilityAndReachesNothingInside(t *testing.T) {
 	u := file(t, files, UnitDir+"/"+CertdUnit).Content
 	for _, line := range []string{
 		"Type=notify", "NotifyAccess=main", "User=borte-certd", "Group=borte-certd",
-		"ExecStart=/usr/local/bin/borte-certd -borted-uid 981 -name borte.example.org -directory https://acme-v02.api.letsencrypt.org/directory" +
+		"Environment=BORTE_CERTD_DIRECTORY=https://acme-v02.api.letsencrypt.org/directory",
+		"ExecStart=/usr/local/bin/borte-certd -borted-uid 981 -name borte.example.org -directory ${BORTE_CERTD_DIRECTORY}" +
 			" -resolver 127.0.0.53:53 -resolver [2001:db8::53]:53 -resolver 127.0.0.53:5353 -state-dir /var/lib/borte-certd",
 		"LoadCredentialEncrypted=borte-certd.desec-token",
 		"CapabilityBoundingSet=", "AmbientCapabilities=", "NoNewPrivileges=yes",
@@ -164,6 +165,29 @@ func TestPlanRefusesABorteCertdThatCouldMisdirect(t *testing.T) {
 		a.Directory = dir
 		if _, err := Plan(a); err != nil {
 			t.Errorf("%s: %v", dir, err)
+		}
+	}
+}
+
+// TestTheStagingDropInSetsOnlyTheCA: the drop-in root's --staging writes
+// sets borte-certd's CA to Let's Encrypt's staging service, and nothing
+// else of its unit. Both directories are ones Plan takes.
+func TestTheStagingDropInSetsOnlyTheCA(t *testing.T) {
+	var lines []string
+	for line := range strings.Lines(Staging()) {
+		if line = strings.TrimSuffix(line, "\n"); line != "" && !strings.HasPrefix(line, "#") {
+			lines = append(lines, line)
+		}
+	}
+	if !slices.Equal(lines, []string{"[Service]", "Environment=BORTE_CERTD_DIRECTORY=https://acme-staging-v02.api.letsencrypt.org/directory"}) {
+		t.Errorf("the drop-in sets %q", lines)
+	}
+	if StagingDropIn != "/etc/systemd/system/borte-certd.service.d/staging.conf" || TokenPath != "/etc/credstore.encrypted/borte-certd.desec-token" {
+		t.Errorf("the drop-in is at %s, the token at %s", StagingDropIn, TokenPath)
+	}
+	for _, d := range []string{LetsEncrypt, LetsEncryptStaging} {
+		if !plainDirectory(d) {
+			t.Errorf("%s is not a directory Plan takes", d)
 		}
 	}
 }

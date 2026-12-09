@@ -7,22 +7,28 @@ import (
 	"net"
 	"time"
 
+	"github.com/denyfirst/borte/internal/issuer"
 	"github.com/denyfirst/borte/internal/rootwire"
 	"github.com/denyfirst/borte/internal/seqpacket"
 )
 
 // rootWait bounds one of root's requests, borte-netd's answers included.
+// Reading the CA's agreement and ordering a certificate take longer, and
+// have bounds of their own.
 const rootWait = 20 * time.Second
 
 // rootUID is the one user root's socket admits. Only this package's tests
 // change it; nothing at run time can.
 var rootUID uint32
 
-// serve answers root's socket until ctx ends: one request and one reply on
-// each connection, one connection at a time, so two of root's commands
-// never change the admins at once. systemd made the socket root's alone;
-// a peer of any other UID is refused all the same.
+// serve answers root's socket until ctx ends: one request on each
+// connection. Requests that change admins are answered one at a time, so
+// two of root's commands never change them at once. Reading the CA's
+// agreement and ordering the certificate run beside them, one at a time,
+// and serve returns only after they end. systemd made the socket root's
+// alone; a peer of any other UID is refused all the same.
 func (r *root) serve(ctx context.Context, ln *net.UnixListener) error {
+	defer r.waitBeside()
 	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
 	defer stop()
 	for {
@@ -38,7 +44,12 @@ func (r *root) serve(ctx context.Context, ln *net.UnixListener) error {
 }
 
 func (r *root) conn(ctx context.Context, c *net.UnixConn) {
-	defer c.Close()
+	handed := false
+	defer func() {
+		if !handed {
+			_ = c.Close()
+		}
+	}()
 	if uid, ok := seqpacket.PeerUID(c); !ok || uid != rootUID {
 		r.log.Warn("root's socket refused a peer", "uid", int64(uid), "credentials_read", ok)
 		return
@@ -50,13 +61,49 @@ func (r *root) conn(ctx context.Context, c *net.UnixConn) {
 	req, err := rootwire.DecodeRequest(data)
 	clear(data)
 	var reply rootwire.Reply
-	if err != nil {
+	switch {
+	case err != nil:
 		reply = refuse("borted did not understand the request: is borte the same version as borted?")
-	} else {
+	case req.Verb == rootwire.CertTerms || req.Verb == rootwire.CertOrder:
+		if handed = r.beside(func() {
+			defer c.Close()
+			r.certificate(ctx, c, req)
+		}); handed {
+			return
+		}
+		reply = refuse("another of root's certificate commands is running; wait for it to end")
+	default:
 		ctx, cancel := context.WithTimeout(ctx, rootWait)
 		reply = r.handle(ctx, req)
 		cancel()
 	}
+	r.send(c, req, reply)
+}
+
+// certificate answers root's request for the CA's agreement, or root's
+// order. Root leaving, or saying anything more, stops it; an order tells
+// root each stage as it begins.
+func (r *root) certificate(ctx context.Context, c *net.UnixConn, req rootwire.Request) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		_, _ = seqpacket.Read(c, 1, time.Time{})
+		cancel()
+	}()
+	var reply rootwire.Reply
+	if req.Verb == rootwire.CertTerms {
+		reply = r.terms(ctx)
+	} else {
+		reply = r.order(ctx, req, func(s issuer.Stage) bool {
+			msg, err := rootwire.EncodeReply(req, rootwire.Reply{Stage: s})
+			return err == nil && seqpacket.Write(c, msg, time.Now().Add(5*time.Second)) == nil
+		})
+	}
+	r.send(c, req, reply)
+}
+
+// send writes the reply to req.
+func (r *root) send(c *net.UnixConn, req rootwire.Request, reply rootwire.Reply) {
 	out, err := rootwire.EncodeReply(req, reply)
 	if err != nil {
 		r.log.Error("borted could not write its reply to root", "verb", string(req.Verb))
