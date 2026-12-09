@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -73,12 +74,19 @@ func (r *root) order(ctx context.Context, req rootwire.Request, tell func(issuer
 	if err != nil {
 		return refuse(certdSilent(err))
 	}
+	// Root said yes to the CA whose agreement root read: if borte-certd
+	// has moved to another since, that yes is not one for it.
+	if st.Directory != req.Directory {
+		return refuse(fmt.Sprintf("borte-certd now orders from %s, not from %s, whose agreement you read. Nothing was kept or ordered; run it again to read its agreement",
+			renew.CAName(st.Directory), renew.CAName(req.Directory)))
+	}
+	yes := issuer.Yes{Directory: req.Directory, Terms: req.Terms}
 	now := r.now()
-	if err := r.db.Update(func(tx *bolt.Tx) error { return renew.SayYes(tx, req.Terms, st.Directory, now) }); err != nil {
+	if err := r.db.Update(func(tx *bolt.Tx) error { return renew.SayYes(tx, yes, now) }); err != nil {
 		r.log.Error("root's yes to the subscriber agreement was not kept", "why", err.Error())
 		return refuse("borted could not keep your yes; nothing was ordered. See: journalctl -u borted")
 	}
-	cert, err := r.renewer.Order(ctx, req.Terms, func(s issuer.Stage) {
+	cert, err := r.renewer.Order(ctx, yes, func(s issuer.Stage) {
 		if !tell(s) {
 			cancel()
 		}

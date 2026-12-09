@@ -40,8 +40,9 @@ const Every = time.Hour
 var (
 	// ErrBusy is an order asked for while another runs.
 	ErrBusy = errors.New("renew: an order is running")
-	// ErrTerms is an agreement that root could not have said yes to.
-	ErrTerms = errors.New("renew: not a subscriber agreement root could have said yes to")
+	// ErrTerms is a yes root could not have given: no CA, or no
+	// agreement that can be shown.
+	ErrTerms = errors.New("renew: not a yes root could have given")
 	// ErrKey is a key for the pages that could not be made.
 	ErrKey = errors.New("renew: no key could be made for the pages")
 	// ErrKeep is a new certificate that passed every check but could not
@@ -52,7 +53,7 @@ var (
 // Certd is what borted asks borte-certd. *certclient.Client is it.
 type Certd interface {
 	When(ctx context.Context, h issuer.Held) (issuer.Renewal, error)
-	Issue(ctx context.Context, csr []byte, terms string, stage func(issuer.Stage)) ([][]byte, error)
+	Issue(ctx context.Context, csr []byte, yes issuer.Yes, stage func(issuer.Stage)) ([][]byte, error)
 	State(ctx context.Context) (certwire.Status, error)
 }
 
@@ -61,9 +62,9 @@ type Renewer struct {
 	// Name is the pages' name, from root's unit.
 	Name  string
 	Certd Certd
-	// Agreed returns the subscriber agreement root said yes to, or "" while
-	// root has said yes to none.
-	Agreed func() (string, error)
+	// Agreed returns what root said yes to: a CA and its subscriber
+	// agreement, or the zero Yes while root has said yes to none.
+	Agreed func() (issuer.Yes, error)
 	// Current returns the certificate the pages serve now, or nil.
 	Current func() *tls.Certificate
 	// Keep writes the new certificate and its key in borted's directory and
@@ -137,12 +138,12 @@ func (r *Renewer) Step(ctx context.Context) time.Duration {
 	if wait := r.wait(now); wait > 0 {
 		return wait
 	}
-	terms, err := r.Agreed()
+	yes, err := r.Agreed()
 	switch {
 	case err != nil:
 		r.log().Error("the subscriber agreement root said yes to cannot be read", "error", err.Error())
 		return Every
-	case terms == "":
+	case yes == (issuer.Yes{}):
 		if !r.idle {
 			r.idle = true
 			r.log().Warn("no certificate is ordered until root says yes to Let's Encrypt's subscriber agreement: sudo borte certificate --lets-encrypt")
@@ -160,7 +161,7 @@ func (r *Renewer) Step(ctx context.Context) time.Duration {
 			return ren.At.Sub(now)
 		}
 	}
-	if _, err := r.Order(ctx, terms, nil); errors.Is(err, ErrBusy) {
+	if _, err := r.Order(ctx, yes, nil); errors.Is(err, ErrBusy) {
 		// Root's order runs; the loop looks again when it may have ended.
 		return time.Minute
 	}
@@ -210,11 +211,11 @@ func (r *Renewer) wait(now time.Time) time.Duration {
 	return r.notBefore.Sub(now)
 }
 
-// Order runs one order under terms, the agreement root said yes to, and
-// keeps its certificate. stage, when not nil, hears each stage as it
-// begins. The certificate in use stays unless the new one passes every
+// Order runs one order under yes, what root said yes to, and keeps its
+// certificate; borte-certd runs it only when it orders from yes's CA.
+// stage, when not nil, hears each stage as it begins. The certificate in use stays unless the new one passes every
 // check and is written. An order stopped by ctx counts as nothing.
-func (r *Renewer) Order(ctx context.Context, terms string, stage func(issuer.Stage)) (*x509.Certificate, error) {
+func (r *Renewer) Order(ctx context.Context, yes issuer.Yes, stage func(issuer.Stage)) (*x509.Certificate, error) {
 	if !r.busy.TryLock() {
 		return nil, ErrBusy
 	}
@@ -227,7 +228,7 @@ func (r *Renewer) Order(ctx context.Context, terms string, stage func(issuer.Sta
 		})
 		return nil, fmt.Errorf("%w: %w", ErrKey, err)
 	}
-	chain, err := r.Certd.Issue(ctx, csr, terms, stage)
+	chain, err := r.Certd.Issue(ctx, csr, yes, stage)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -453,45 +454,56 @@ func Accept(chain [][]byte, key *ecdsa.PrivateKey, name string, now time.Time) (
 	return chainPEM, keyPEM, cert, nil
 }
 
-// keyTerms is where the store's Meta bucket keeps the agreement root said
-// yes to.
-var keyTerms = []byte("lets-encrypt-terms")
+// keyTerms and keyCA are where the store's Meta bucket keeps what root
+// said yes to: the agreement, and the directory of the CA that named it.
+var (
+	keyTerms = []byte("lets-encrypt-terms")
+	keyCA    = []byte("lets-encrypt-directory")
+)
 
-// Agreed reads the subscriber agreement root said yes to: "" when none.
-func Agreed(tx *bolt.Tx) (string, error) {
-	v := tx.Bucket(store.Meta).Get(keyTerms)
-	if v == nil {
-		return "", nil
-	}
-	if !issuer.ValidTerms(string(v)) {
-		return "", ErrTerms
-	}
-	return string(v), nil
-}
-
-// Agree keeps terms as the agreement root said yes to. "" forgets it, and
-// then no order runs. Only root's steps call it.
-func Agree(tx *bolt.Tx, terms string) error {
+// Agreed reads what root said yes to: the zero Yes when nothing.
+func Agreed(tx *bolt.Tx) (issuer.Yes, error) {
 	b := tx.Bucket(store.Meta)
-	if terms == "" {
-		return b.Delete(keyTerms)
+	terms, ca := b.Get(keyTerms), b.Get(keyCA)
+	if terms == nil && ca == nil {
+		return issuer.Yes{}, nil
 	}
-	if !issuer.ValidTerms(terms) {
-		return ErrTerms
+	yes := issuer.Yes{Directory: string(ca), Terms: string(terms)}
+	if !yes.Valid() {
+		return issuer.Yes{}, ErrTerms
 	}
-	return b.Put(keyTerms, []byte(terms))
+	return yes, nil
 }
 
-// SayYes keeps terms as the agreement root said yes to, for the CA whose
-// directory is given, and writes it in the audit log, in one transaction.
-func SayYes(tx *bolt.Tx, terms, directory string, now time.Time) error {
-	if terms == "" {
+// Agree keeps yes as what root said yes to. The zero Yes forgets it, and
+// then no order runs. Only root's steps call it.
+func Agree(tx *bolt.Tx, yes issuer.Yes) error {
+	b := tx.Bucket(store.Meta)
+	if yes == (issuer.Yes{}) {
+		if err := b.Delete(keyTerms); err != nil {
+			return err
+		}
+		return b.Delete(keyCA)
+	}
+	if !yes.Valid() {
 		return ErrTerms
 	}
-	if err := Agree(tx, terms); err != nil {
+	if err := b.Put(keyTerms, []byte(yes.Terms)); err != nil {
 		return err
 	}
-	ca := CAName(directory)
+	return b.Put(keyCA, []byte(yes.Directory))
+}
+
+// SayYes keeps yes as what root said yes to, and writes it in the audit
+// log, in one transaction.
+func SayYes(tx *bolt.Tx, yes issuer.Yes, now time.Time) error {
+	if !yes.Valid() {
+		return ErrTerms
+	}
+	if err := Agree(tx, yes); err != nil {
+		return err
+	}
+	ca, terms := CAName(yes.Directory), yes.Terms
 	_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: "certificate", Outcome: audit.Done, Say: fit([]string{
 		fmt.Sprintf("Root said yes to the subscriber agreement of %s, %s, so Borte gets the pages' certificate from it.", ca, terms),
 		fmt.Sprintf("Root said yes to the subscriber agreement of %s, so Borte gets the pages' certificate from it.", ca),
@@ -505,10 +517,10 @@ func SayYes(tx *bolt.Tx, terms, directory string, now time.Time) error {
 // its own. It reports whether there was one to forget; when there was
 // none, nothing is written.
 func Withdraw(tx *bolt.Tx, now time.Time) (bool, error) {
-	if tx.Bucket(store.Meta).Get(keyTerms) == nil {
+	if b := tx.Bucket(store.Meta); b.Get(keyTerms) == nil && b.Get(keyCA) == nil {
 		return false, nil
 	}
-	if err := Agree(tx, ""); err != nil {
+	if err := Agree(tx, issuer.Yes{}); err != nil {
 		return false, err
 	}
 	_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: "certificate", Outcome: audit.Done,

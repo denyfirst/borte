@@ -38,10 +38,12 @@ var errStopped = errors.New("stopped")
 // subscriber agreement, says yes, and types a deSEC token with no echo.
 // The token goes to systemd-creds alone; borted keeps root's yes and
 // orders at once, and root follows each stage until the pages serve the
-// certificate. Nothing is ordered without root's yes.
+// certificate. Nothing is ordered without root's yes, and until root's
+// order goes to borted, nothing stays changed: leaving before puts
+// borte-certd's CA and socket back as they were.
 //
 // [ADR 0009]: https://github.com/denyfirst/borte/blob/main/docs/adr/0009-borte-certd.md
-func runLetsEncrypt(c command, stdout io.Writer) error {
+func runLetsEncrypt(c command, stdout io.Writer) (err error) {
 	s, err := loadSettings()
 	if err != nil {
 		return err
@@ -59,28 +61,25 @@ func runLetsEncrypt(c command, stdout io.Writer) error {
 	}
 
 	// Which CA borte-certd orders from, and its socket on: a certificate
-	// of root's own turned it off.
+	// of root's own turned it off. Both go back as they were unless root's
+	// order goes to borted.
 	want := install.LetsEncrypt
 	if c.staging {
 		want = install.LetsEncryptStaging
 	}
-	changed, err := chooseCA("/", c.staging)
+	back, err := turnCA("/", c.staging, func(args ...string) error { return run(systemctl, args...) })
 	if err != nil {
-		return fmt.Errorf("choosing the CA: %w", err)
-	}
-	if changed {
-		if err := run(systemctl, "daemon-reload"); err != nil {
-			return err
-		}
-	}
-	if err := run(systemctl, "enable", "--now", install.CertdSocketUnit); err != nil {
 		return err
 	}
-	if changed {
-		if err := run(systemctl, "try-restart", install.CertdUnit); err != nil {
-			return err
+	ordered := false
+	defer func() {
+		if ordered {
+			return
 		}
-	}
+		if e := back(); e != nil {
+			err = fmt.Errorf("%w\nborte-certd's CA and socket could not all be put back as they were: %w", err, e)
+		}
+	}()
 
 	in := newConsole()
 	defer in.close()
@@ -122,7 +121,10 @@ func runLetsEncrypt(c command, stdout io.Writer) error {
 	}
 
 	fmt.Fprintf(stdout, "\nGetting the certificate for %s from %s:\n", s.Name, ca)
-	req := rootwire.Request{Verb: rootwire.CertOrder, Terms: terms.Terms}
+	// borted keeps root's yes as it takes the order, so what root chose
+	// stays from here.
+	ordered = true
+	req := orderOf(terms)
 	done, err := askRootFor(install.RootSocket, req, orderFor, in.stop, func(st issuer.Stage) {
 		fmt.Fprintf(stdout, "  %s…\n", st)
 	})
@@ -142,6 +144,12 @@ func runLetsEncrypt(c command, stdout io.Writer) error {
 	}
 	fmt.Fprintln(stdout, "Borte renews it on its own before it ends, when the CA suggests.")
 	return nil
+}
+
+// orderOf is root's order under the agreement root read: it names the CA
+// that agreement came from, so borted keeps the yes for that CA alone.
+func orderOf(read rootwire.Reply) rootwire.Request {
+	return rootwire.Request{Verb: rootwire.CertOrder, Terms: read.Terms, Directory: read.Directory}
 }
 
 // sayReach tells root what borte-certd reaches, and that it reaches
@@ -178,23 +186,82 @@ func sameCA(w io.Writer, got, want string) error {
 	return nil
 }
 
+// turnCA points borte-certd at the CA root chose, under top, and turns
+// its socket on, so root can read that CA's agreement. back puts both as
+// they were: the staging drop-in as it was, or gone, and the socket off
+// when it was off. When turnCA fails, it has put them back itself.
+func turnCA(top string, staging bool, systemctl func(args ...string) error) (back func() error, err error) {
+	path := filepath.Join(top, filepath.FromSlash(install.StagingDropIn))
+	was, err := os.ReadFile(path) // #nosec G304 -- a fixed path under root's own unit directory.
+	had := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("choosing the CA: %w", err)
+	}
+	on := systemctl("is-enabled", "--quiet", install.CertdSocketUnit) == nil
+	changed, err := chooseCA(top, staging)
+	if err != nil {
+		// install.Write fails after its rename when the directory will not
+		// sync, so the drop-in may have changed all the same. systemd has
+		// not read it yet: putting the file back is enough.
+		if _, e := putDropIn(top, string(was), had); e != nil {
+			err = errors.Join(err, e)
+		}
+		return nil, fmt.Errorf("choosing the CA: %w", err)
+	}
+	back = func() error {
+		var errs []error
+		if !on {
+			errs = append(errs, systemctl("disable", "--now", install.CertdSocketUnit), systemctl("stop", install.CertdUnit))
+		}
+		if changed {
+			_, err := putDropIn(top, string(was), had)
+			errs = append(errs, err, systemctl("daemon-reload"))
+			if on {
+				errs = append(errs, systemctl("try-restart", install.CertdUnit))
+			}
+		}
+		return errors.Join(errs...)
+	}
+	steps := [][]string{{"enable", "--now", install.CertdSocketUnit}}
+	if changed {
+		steps = [][]string{{"daemon-reload"}, {"enable", "--now", install.CertdSocketUnit}, {"try-restart", install.CertdUnit}}
+	}
+	for _, step := range steps {
+		if err := systemctl(step...); err != nil {
+			return nil, errors.Join(err, back())
+		}
+	}
+	return back, nil
+}
+
 // chooseCA writes the staging drop-in under top when staging, and removes
 // it when not. It reports whether that changed anything.
 func chooseCA(top string, staging bool) (bool, error) {
+	return putDropIn(top, install.Staging(), staging)
+}
+
+// putDropIn makes the staging drop-in under top hold content when there,
+// and removes it when not. It reports whether that changed anything. A
+// drop-in root wrote without its last line's end gets one: install.Write
+// writes only whole lines, and systemd reads the two the same.
+func putDropIn(top, content string, there bool) (bool, error) {
+	if there && !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
 	path := filepath.Join(top, filepath.FromSlash(install.StagingDropIn))
 	have, err := os.ReadFile(path) // #nosec G304 -- a fixed path under root's own unit directory.
 	switch {
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return false, err
-	case err != nil && !staging:
+	case err != nil && !there:
 		return false, nil
-	case err == nil && staging && string(have) == install.Staging():
+	case err == nil && there && string(have) == content:
 		return false, nil
-	case !staging:
+	case !there:
 		return true, os.Remove(path)
 	}
 	ids := install.IDs{Users: map[string]uint32{"root": 0}, Groups: map[string]uint32{"root": 0}}
-	return true, install.Write(top, []install.File{{Path: install.StagingDropIn, Owner: "root", Group: "root", Mode: 0o644, Content: install.Staging()}}, ids)
+	return true, install.Write(top, []install.File{{Path: install.StagingDropIn, Owner: "root", Group: "root", Mode: 0o644, Content: content}}, ids)
 }
 
 // takeToken tells root how to make the narrow deSEC token and reads it

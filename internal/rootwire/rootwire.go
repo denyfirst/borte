@@ -57,9 +57,10 @@ const (
 	// CertTerms asks, through borted, for the subscriber agreement the CA
 	// names now, and the directory of the CA borte-certd orders from.
 	CertTerms Verb = "certificate-terms"
-	// CertOrder keeps Terms as the agreement root said yes to, and orders
-	// the pages' certificate at once. Each stage is told as it begins;
-	// the final reply says when the new certificate ends.
+	// CertOrder keeps Terms, the agreement of the CA at Directory, as what
+	// root said yes to, and orders the pages' certificate at once from that
+	// CA alone. Each stage is told as it begins; the final reply says when
+	// the new certificate ends.
 	CertOrder Verb = "certificate-order"
 	// CertForget forgets the agreement root said yes to, once no order
 	// runs, so borted orders none until root says yes again.
@@ -80,6 +81,8 @@ type Request struct {
 	Code   string     `json:"code,omitempty"` // the code the admin's app showed for it
 	Revoke bool       `json:"revoke,omitempty"`
 	Terms  string     `json:"terms,omitempty"` // the subscriber agreement root said yes to
+	// Directory is the CA whose agreement root read and said yes to.
+	Directory string `json:"directory,omitempty"`
 }
 
 // Format keeps a request's secrets out of every log and error text.
@@ -171,6 +174,7 @@ const (
 	fCode
 	fRevoke
 	fTerms
+	fCA
 )
 
 // A reply's fields, besides OK and Why.
@@ -194,7 +198,7 @@ func (r Request) fields() fields {
 		on bool
 		f  fields
 	}{{r.Name != "", fName}, {r.Device.IsValid(), fDevice}, {r.Key != nil, fKey}, {r.PSK, fPSK}, {r.Seed != "", fSeed},
-		{r.Code != "", fCode}, {r.Revoke, fRevoke}, {r.Terms != "", fTerms}} {
+		{r.Code != "", fCode}, {r.Revoke, fRevoke}, {r.Terms != "", fTerms}, {r.Directory != "", fCA}} {
 		if set.on {
 			f |= set.f
 		}
@@ -230,7 +234,7 @@ func (r Request) valid() bool {
 	case AdminRemove:
 		return has&^fRevoke == fName && line(r.Name, MaxName)
 	case CertOrder:
-		return has == fTerms && issuer.ValidTerms(r.Terms)
+		return has == fTerms|fCA && (issuer.Yes{Directory: r.Directory, Terms: r.Terms}).Valid()
 	}
 	return false
 }

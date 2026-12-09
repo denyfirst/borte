@@ -398,7 +398,7 @@ func TestLabIssuesThroughAZoneAtDeSEC(t *testing.T) {
 	for n := range 2 { // the second order finds the account the first made
 		key := newKey(t)
 		var stages []Stage
-		chain, err := i.Issue(ctx, Order{Name: gate, Request: request(t, key, nil), Terms: pebbleTerms}, func(s Stage) { stages = append(stages, s) })
+		chain, err := i.Issue(ctx, Order{Name: gate, Request: request(t, key, nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, func(s Stage) { stages = append(stages, s) })
 		if err != nil {
 			t.Fatalf("order %d: %v (%v)", n+1, err, errors.Unwrap(err))
 		}
@@ -459,7 +459,7 @@ func TestLabIssuesThroughACNAMEIntoAZoneOfItsOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	const name = "gate.company.test"
-	chain, err := l.issuer(&memJournal{}).Issue(ctx, Order{Name: name, Request: requestFor(t, newKey(t), name), Terms: pebbleTerms}, nil)
+	chain, err := l.issuer(&memJournal{}).Issue(ctx, Order{Name: name, Request: requestFor(t, newKey(t), name), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,7 +481,7 @@ func TestLabStopsWhenTheRecordNeverAppears(t *testing.T) {
 	l.setMute(true)
 	i := l.issuer(&memJournal{})
 	i.Patience = 2 * time.Second
-	_, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Terms: pebbleTerms}, nil)
+	_, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
 	asFailure(t, err, StageVisible, ReasonNotVisible)
 	if r := l.desec.Records("borte.test", "_acme-challenge.gate"); r != nil {
 		t.Errorf("the record stayed at deSEC: %q", r)
@@ -490,7 +490,7 @@ func TestLabStopsWhenTheRecordNeverAppears(t *testing.T) {
 
 func TestLabStopsWhenTheCARefusesTheName(t *testing.T) {
 	l := newLab(t, "borte.test")
-	_, err := l.issuer(&memJournal{}).Issue(context.Background(), Order{Name: refusedName, Request: requestFor(t, newKey(t), refusedName), Terms: pebbleTerms}, nil)
+	_, err := l.issuer(&memJournal{}).Issue(context.Background(), Order{Name: refusedName, Request: requestFor(t, newKey(t), refusedName), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
 	asFailure(t, err, StageOrder, ReasonCAName)
 	if c := l.desec.Changes(); len(c) != 0 {
 		t.Errorf("deSEC took %+v", c)
@@ -500,7 +500,7 @@ func TestLabStopsWhenTheCARefusesTheName(t *testing.T) {
 func TestLabRefusesATokenThatCanManageTokens(t *testing.T) {
 	l := newLab(t, "borte.test")
 	l.desec.Power = true
-	_, err := l.issuer(&memJournal{}).Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Terms: pebbleTerms}, nil)
+	_, err := l.issuer(&memJournal{}).Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
 	asFailure(t, err, StageToken, ReasonTokenPower)
 	if c := l.desec.Changes(); len(c) != 0 {
 		t.Errorf("deSEC took %+v", c)
@@ -512,7 +512,7 @@ func TestLabMakesAnAccountOnlyUnderTheTermsRootAgreedTo(t *testing.T) {
 	l := newLab(t, "borte.test")
 	i := l.issuer(&memJournal{})
 	for _, terms := range []string{"https://letsencrypt.test/an-older-agreement.pdf", ""} {
-		_, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Terms: terms}, nil)
+		_, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: terms}}, nil)
 		asFailure(t, err, StageAccount, ReasonCATerms)
 	}
 	if i.Account() != "" {
@@ -532,7 +532,7 @@ func TestLabMakesAnAccountOnlyUnderTheTermsRootAgreedTo(t *testing.T) {
 			t.Errorf("an account was asked for under other terms: %v", p)
 		}
 	}
-	if _, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Terms: pebbleTerms}, nil); err != nil {
+	if _, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil); err != nil {
 		t.Errorf("with the CA's terms: %v", err)
 	}
 	if !ValidAddress(i.Account()) {
@@ -542,7 +542,7 @@ func TestLabMakesAnAccountOnlyUnderTheTermsRootAgreedTo(t *testing.T) {
 
 func TestLabWritesNoRecordWithoutItsNote(t *testing.T) {
 	l := newLab(t, "borte.test")
-	_, err := l.issuer(&memJournal{saveErr: errors.New("disk full")}).Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Terms: pebbleTerms}, nil)
+	_, err := l.issuer(&memJournal{saveErr: errors.New("disk full")}).Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
 	asFailure(t, err, StageWrite, ReasonJournal)
 	if c := l.desec.Changes(); len(c) != 0 {
 		t.Errorf("deSEC took %+v", c)
@@ -553,7 +553,7 @@ func TestLabRenewalFollowsTheCAsWindow(t *testing.T) {
 	ctx := context.Background()
 	l := newLab(t, "borte.test")
 	i := l.issuer(&memJournal{})
-	chain, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Terms: pebbleTerms}, nil)
+	chain, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -754,7 +754,7 @@ func labChild(config string) int {
 	if err != nil {
 		return 2
 	}
-	_, err = i.Issue(context.Background(), Order{Name: gate, Request: csr, Terms: pebbleTerms}, nil)
+	_, err = i.Issue(context.Background(), Order{Name: gate, Request: csr, Yes: Yes{Directory: cfg.Directory, Terms: pebbleTerms}}, nil)
 	fmt.Fprintln(os.Stderr, "the child's order ended:", err)
 	return 1
 }

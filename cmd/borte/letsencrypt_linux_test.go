@@ -26,7 +26,7 @@ import (
 
 const leTerms = "https://letsencrypt.org/documents/LE-SA-v1.6-August-18-2025.pdf"
 
-var orderReq = rootwire.Request{Verb: rootwire.CertOrder, Terms: leTerms}
+var orderReq = rootwire.Request{Verb: rootwire.CertOrder, Terms: leTerms, Directory: install.LetsEncrypt}
 
 // fakeBorted answers one connection on a socket of the test's own with
 // the replies given, then waits for the other end to leave and says so.
@@ -217,6 +217,159 @@ func TestTheCAIsChosenByTheStagingDropInAlone(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(path); string(data) != install.Staging() {
 		t.Fatalf("the drop-in holds %q", data)
+	}
+}
+
+// TestTheOrderNamesTheCARootRead: root's order carries the agreement root
+// read and the CA it came from, in the one form borted takes, so borted
+// keeps the yes for that CA alone.
+func TestTheOrderNamesTheCARootRead(t *testing.T) {
+	for _, ca := range []string{install.LetsEncrypt, install.LetsEncryptStaging, "https://pebble.borte.test/dir"} {
+		req := orderOf(rootwire.Reply{OK: true, Terms: leTerms, Directory: ca})
+		if req.Verb != rootwire.CertOrder || req.Terms != leTerms || req.Directory != ca {
+			t.Errorf("%s: %+v", ca, req)
+		}
+		if _, err := rootwire.EncodeRequest(req); err != nil {
+			t.Errorf("%s: borted would refuse it: %v", ca, err)
+		}
+	}
+}
+
+// TestRootsStepPutsTheCAAndTheSocketBackUnlessItOrders: root's step points
+// borte-certd at the CA root chose and turns its socket on, so root can
+// read that CA's agreement. Leaving before the order puts both back as
+// they were: the staging drop-in's text as it was, or gone, and the
+// socket off when a certificate of root's own had turned it off. A drop-in
+// root wrote without its last line's end gets one, which systemd reads
+// the same.
+func TestRootsStepPutsTheCAAndTheSocketBackUnlessItOrders(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("the drop-in is written as root writes units")
+	}
+	const handMade = "[Service]\nEnvironment=BORTE_CERTD_DIRECTORY=https://ca.example.org/dir\n"
+	const none = "-"
+	const check, on, reload, restart = "is-enabled --quiet borte-certd.socket", "enable --now borte-certd.socket", "daemon-reload", "try-restart borte-certd.service"
+	const off, stop = "disable --now borte-certd.socket", "stop borte-certd.service"
+	for name, c := range map[string]struct {
+		dropIn    string // none when there is none
+		socketOn  bool
+		staging   bool
+		turn, put []string // the steps of turnCA, and of putting back
+	}{
+		"own certificate, then Let's Encrypt":            {none, false, false, []string{check, on}, []string{off, stop}},
+		"own certificate, then the staging service":      {none, false, true, []string{check, reload, on, restart}, []string{off, stop, reload}},
+		"Let's Encrypt, then its staging service":        {none, true, true, []string{check, reload, on, restart}, []string{reload, restart}},
+		"the staging service, then Let's Encrypt":        {install.Staging(), true, false, []string{check, reload, on, restart}, []string{reload, restart}},
+		"the same CA again":                              {none, true, false, []string{check, on}, nil},
+		"the staging service again":                      {install.Staging(), true, true, []string{check, on}, nil},
+		"a drop-in root wrote, then the staging service": {handMade, true, true, []string{check, reload, on, restart}, []string{reload, restart}},
+		"a drop-in root wrote, then Let's Encrypt":       {handMade, true, false, []string{check, reload, on, restart}, []string{reload, restart}},
+		"a drop-in without its last line's end, then the staging service": {strings.TrimSuffix(handMade, "\n"), true, true,
+			[]string{check, reload, on, restart}, []string{reload, restart}},
+		"an empty drop-in, then Let's Encrypt": {"", true, false, []string{check, reload, on, restart}, []string{reload, restart}},
+	} {
+		top := t.TempDir()
+		if err := os.Chmod(top, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(top, filepath.FromSlash(install.StagingDropIn))
+		if c.dropIn != none {
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- a unit directory, as systemd reads it.
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(c.dropIn), 0o644); err != nil { // #nosec G306 -- a unit, as systemd reads it.
+				t.Fatal(err)
+			}
+		}
+		var calls []string
+		systemctl := func(args ...string) error {
+			calls = append(calls, strings.Join(args, " "))
+			if args[0] == "is-enabled" && !c.socketOn {
+				return errors.New("exit status 1")
+			}
+			return nil
+		}
+		back, err := turnCA(top, c.staging, systemctl)
+		if err != nil || !slices.Equal(calls, c.turn) {
+			t.Errorf("%s: turned with %q, %v", name, calls, err)
+			continue
+		}
+		if data, err := os.ReadFile(path); c.staging != (err == nil && string(data) == install.Staging()) {
+			t.Errorf("%s: the drop-in holds %q (%v)", name, data, err)
+		}
+		calls = nil
+		if err := back(); err != nil || !slices.Equal(calls, c.put) {
+			t.Errorf("%s: put back with %q, %v", name, calls, err)
+		}
+		data, err := os.ReadFile(path)
+		if want := strings.TrimSuffix(c.dropIn, "\n") + "\n"; c.dropIn == none && !errors.Is(err, os.ErrNotExist) || c.dropIn != none && string(data) != want {
+			t.Errorf("%s: put back as %q (%v)", name, data, err)
+		}
+	}
+}
+
+// TestAStepThatFailsPutsTheCAAndTheSocketBack: when one of systemd's steps
+// fails, root's step puts everything back before it says so; putting back
+// takes every step it can, and names each that failed.
+func TestAStepThatFailsPutsTheCAAndTheSocketBack(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("the drop-in is written as root writes units")
+	}
+	for _, failing := range []string{"daemon-reload", "enable --now borte-certd.socket", "try-restart borte-certd.service"} {
+		top := t.TempDir()
+		if err := os.Chmod(top, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var calls []string
+		failed := false
+		back, err := turnCA(top, true, func(args ...string) error {
+			step := strings.Join(args, " ")
+			calls = append(calls, step)
+			switch {
+			case args[0] == "is-enabled":
+				return errors.New("exit status 1")
+			case step == failing && !failed:
+				failed = true
+				return errors.New("exit status 1")
+			}
+			return nil
+		})
+		if err == nil || back != nil || !strings.Contains(err.Error(), "exit status 1") {
+			t.Errorf("%s failing: %v", failing, err)
+		}
+		if want := []string{"disable --now borte-certd.socket", "stop borte-certd.service", "daemon-reload"}; !slices.Equal(calls[len(calls)-3:], want) {
+			t.Errorf("%s failing: took %q", failing, calls)
+		}
+		if _, err := os.Stat(filepath.Join(top, filepath.FromSlash(install.StagingDropIn))); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s failing: the drop-in stayed (%v)", failing, err)
+		}
+	}
+	// Putting back goes on past a step that fails.
+	top := t.TempDir()
+	if err := os.Chmod(top, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	putting := false
+	back, err := turnCA(top, true, func(args ...string) error {
+		step := strings.Join(args, " ")
+		calls = append(calls, step)
+		if args[0] == "is-enabled" || putting && args[0] == "stop" {
+			return fmt.Errorf("%s: exit status 5", step)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, putting = nil, true
+	err = back()
+	if err == nil || !strings.Contains(err.Error(), "stop borte-certd.service: exit status 5") ||
+		!slices.Equal(calls, []string{"disable --now borte-certd.socket", "stop borte-certd.service", "daemon-reload"}) {
+		t.Errorf("put back with %q: %v", calls, err)
+	}
+	if _, err := os.Stat(filepath.Join(top, filepath.FromSlash(install.StagingDropIn))); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the drop-in stayed (%v)", err)
 	}
 }
 

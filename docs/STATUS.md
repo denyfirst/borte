@@ -836,13 +836,74 @@ pull request or more:
         the real one does while it removes its record. All 42 are caught.
       - The order of the steps that put root's own certificate in place is
         held by a unit test with systemd and `borted` faked. The VM run
-        with Pebble, part 3's last part, runs them for real.
+        with Pebble ran them for real.
+      - *The VM run with a lab CA done 9 December 2026.* On the VM, a
+        network namespace of its own at TEST-NET addresses holds Pebble
+        2.10.3, a name server for the zone `borte.test` and a fake deSEC
+        that writes into it. The host's resolver sends `borte.test` there,
+        and a drop-in points `borte-certd` at Pebble and the fake deSEC,
+        trusting the lab's CA alone. Root's command ran on a terminal, as
+        root types it. The lab kit is not part of Borte.
+      - With the real units, root's command got a certificate from Pebble
+        in under a second. The pages served it at once, and the SHA-256 a
+        device saw was the one root's terminal showed. A token deSEC
+        refused was said in plain words, and Enter kept a token given
+        before. Ctrl+C while the order waited for the record stopped it,
+        and the fake deSEC saw the record removed. Root's own certificate
+        then turned `borte-certd` off and forgot root's yes. The token was
+        in neither the journal nor anything root's terminal showed.
+      - From `borte-certd`'s own cgroup and user, a probe reached Pebble and
+        the fake deSEC on 443, the zone's name server on 53 and the host's
+        resolver, and nothing else: not Pebble's management port, not port
+        80, not the gate's own addresses, the pages or their DNS, not a host
+        behind the gate and not the VM's own network. `systemd-analyze
+        security` rates `borte-certd` 1.2.
+      - The run found two faults, both fixed in this part:
+        - Root's yes held for an agreement, not for a CA. Let's Encrypt's
+          staging service names the same agreement as Let's Encrypt, so a
+          staging drop-in left behind would have had the next renewal bring
+          a certificate browsers do not trust, under the yes to Let's
+          Encrypt. Now the yes is the CA and its agreement, kept together
+          and carried by every order, and `borte-certd` refuses an order
+          for another CA before anything else
+          (`TestAnOrderRunsOnlyOnTheCARootSaidYesTo`,
+          `TestTheYesKeptIsOnlyOneRootCouldGive`,
+          `TestRootsOrderWithoutAYesKeptOrdersNothing`). `borte-certd`'s
+          wire form is version 2 for it. On the VM, with `borte-certd`
+          moved to another directory, `borted`'s own order was refused at
+          "Checking the request", deSEC was not asked, and root's yes again
+          brought a certificate.
+        - Root's command changed things before root's yes: after a
+          certificate of root's own, typing no left `borte-certd`'s socket
+          on, and `--staging` left its drop-in when root said no or the
+          agreement could not be read. Now nothing stays changed until
+          root's order goes to `borted`
+          (`TestRootsStepPutsTheCAAndTheSocketBackUnlessItOrders`,
+          `TestAStepThatFailsPutsTheCAAndTheSocketBack`). On the VM, no
+          after root's own certificate left the socket off, and `--staging`
+          with an agreement that could not be read left no drop-in.
+      - Of 34 deliberate breaks of the code every platform builds, the
+        first run caught 33. The unseen one took the newest reason out of
+        those `borte-certd`'s wire carries: no test sent that failure
+        across it, and one now does. All 34 are caught.
+      - Of 22 breaks of the Linux-only code, run as root on the VM, 21 are
+        caught. Three first did not build, because they left a value
+        unused, and were rewritten so they do. Reading `install.Write` for
+        them showed a drop-in root wrote without its last line's end could
+        not be put back, since `install.Write` writes only whole lines; it
+        now gets one, and a break of that is caught. The one unseen leaves
+        out putting the drop-in back when choosing the CA failed. That
+        matters only when `install.Write` has renamed its file into place
+        and the directory then will not sync, which no test can bring
+        about; the put-back stays, on the safe side.
+      - All the changed packages' Linux tests pass on the VM as root and as
+        `nobody`.
    4. *The gate's page:* the certificate card from its approved design,
       "Renew now", and the `CAA` record offered.
    5. *Live:* Let's Encrypt's staging service, then production, with the
       owner's test domain, as part of the first test on a live server.
-   - *Next:* part 3's last part: a VM run with Pebble beside the real
-     units, root's steps from end to end with a lab CA.
+   - *Next:* part 4, the gate's page: the certificate card from its
+     approved design, "Renew now", and the `CAA` record offered.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.

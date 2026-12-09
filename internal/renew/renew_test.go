@@ -36,6 +36,9 @@ const (
 	dir   = "https://acme-v02.api.letsencrypt.org/directory"
 )
 
+// yes is root's yes to Let's Encrypt.
+var yes = issuer.Yes{Directory: dir, Terms: terms}
+
 var t0 = time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
 
 // testCA issues as a CA would: a root, an intermediate the root signed,
@@ -112,7 +115,7 @@ type fakeCertd struct {
 	status   certwire.Status
 	stateErr error
 	csrs     [][]byte
-	terms    []string
+	yeses    []issuer.Yes
 	issue    func(pub crypto.PublicKey) ([][]byte, error)
 	block    chan struct{} // when set, Issue waits for it or ctx
 	started  chan struct{} // when set, Issue says it began
@@ -131,10 +134,10 @@ func (f *fakeCertd) State(context.Context) (certwire.Status, error) {
 	return f.status, f.stateErr
 }
 
-func (f *fakeCertd) Issue(ctx context.Context, csr []byte, terms string, stage func(issuer.Stage)) ([][]byte, error) {
+func (f *fakeCertd) Issue(ctx context.Context, csr []byte, yes issuer.Yes, stage func(issuer.Stage)) ([][]byte, error) {
 	f.mu.Lock()
 	f.csrs = append(f.csrs, csr)
-	f.terms = append(f.terms, terms)
+	f.yeses = append(f.yeses, yes)
 	issue, block, started := f.issue, f.block, f.started
 	f.mu.Unlock()
 	req, err := issuer.CheckRequest(csr, gate)
@@ -174,7 +177,7 @@ type world struct {
 
 	mu        sync.Mutex
 	now       time.Time
-	agreed    string
+	agreed    issuer.Yes
 	agreedErr error
 	current   *tls.Certificate
 	kept      [][2][]byte // chain and key, in PEM
@@ -183,11 +186,11 @@ type world struct {
 }
 
 func newWorld(t testing.TB) *world {
-	w := &world{now: t0, agreed: terms}
+	w := &world{now: t0, agreed: yes}
 	w.certd = &fakeCertd{t: t, ca: newCA(t), status: certwire.Status{Directory: dir}}
 	w.r = &Renewer{
 		Name: gate, Certd: w.certd,
-		Agreed: func() (string, error) {
+		Agreed: func() (issuer.Yes, error) {
 			w.mu.Lock()
 			defer w.mu.Unlock()
 			return w.agreed, w.agreedErr
@@ -279,8 +282,8 @@ func TestAnOrderKeepsTheCertificateAndSaysSo(t *testing.T) {
 	if wait := w.r.Step(ctx); wait != Every {
 		t.Fatalf("after a certificate, the loop waits %v", wait)
 	}
-	if len(w.kept) != 1 || w.certd.orders() != 1 || !slices.Equal(w.certd.terms, []string{terms}) {
-		t.Fatalf("kept %d, ordered %d under %q", len(w.kept), w.certd.orders(), w.certd.terms)
+	if len(w.kept) != 1 || w.certd.orders() != 1 || !slices.Equal(w.certd.yeses, []issuer.Yes{yes}) {
+		t.Fatalf("kept %d, ordered %d under %+v", len(w.kept), w.certd.orders(), w.certd.yeses)
 	}
 	chainPEM, keyPEM := w.kept[0][0], w.kept[0][1]
 	cert, err := pages.ParseCertificate(chainPEM, keyPEM, gate, t0)
@@ -378,7 +381,7 @@ func TestAChainBortedWouldNotTakeIsRefused(t *testing.T) {
 	} {
 		w := newWorld(t)
 		w.certd.issue = func(pub crypto.PublicKey) ([][]byte, error) { return issue(w.certd, pub), nil }
-		cert, err := w.r.Order(context.Background(), terms, nil)
+		cert, err := w.r.Order(context.Background(), yes, nil)
 		if err == nil || cert != nil || len(w.kept) != 0 || w.current != nil {
 			t.Errorf("%s: kept (%v)", what, err)
 			continue
@@ -397,7 +400,7 @@ func TestAChainBortedWouldNotTakeIsRefused(t *testing.T) {
 	w.certd.issue = func(pub crypto.PublicKey) ([][]byte, error) {
 		return [][]byte{w.certd.ca.leaf(t, pub, nil), w.certd.ca.inter.Raw, w.certd.ca.root.Raw}, nil
 	}
-	if _, err := w.r.Order(context.Background(), terms, nil); err != nil || len(w.kept) != 1 {
+	if _, err := w.r.Order(context.Background(), yes, nil); err != nil || len(w.kept) != 1 {
 		t.Errorf("a whole chain with its root: %v", err)
 	}
 }
@@ -486,18 +489,18 @@ func TestARestartAfterAFailureStillWaits(t *testing.T) {
 func TestNoOrderWithoutTheAgreement(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
-	w.agreed = ""
+	w.agreed = issuer.Yes{}
 	if wait := w.r.Step(ctx); wait != Every || w.certd.orders() != 0 {
 		t.Errorf("no agreement: waits %v, ordered %d", wait, w.certd.orders())
 	}
 	// An error says nothing was agreed, whatever came with it.
-	w.agreed, w.agreedErr = terms, ErrTerms
+	w.agreed, w.agreedErr = yes, ErrTerms
 	if wait := w.r.Step(ctx); wait != Every || w.certd.orders() != 0 {
 		t.Errorf("an agreement that cannot be read: waits %v, ordered %d", wait, w.certd.orders())
 	}
-	w.agreed, w.agreedErr = terms, nil
-	if w.r.Step(ctx); !slices.Equal(w.certd.terms, []string{terms}) {
-		t.Errorf("ordered under %q", w.certd.terms)
+	w.agreed, w.agreedErr = yes, nil
+	if w.r.Step(ctx); !slices.Equal(w.certd.yeses, []issuer.Yes{yes}) {
+		t.Errorf("ordered under %+v", w.certd.yeses)
 	}
 }
 
@@ -506,11 +509,11 @@ func TestOneOrderAtATime(t *testing.T) {
 	w.certd.block, w.certd.started = make(chan struct{}), make(chan struct{}, 1)
 	done := make(chan error, 1)
 	go func() {
-		_, err := w.r.Order(context.Background(), terms, nil)
+		_, err := w.r.Order(context.Background(), yes, nil)
 		done <- err
 	}()
 	<-w.certd.started
-	if _, err := w.r.Order(context.Background(), terms, nil); !errors.Is(err, ErrBusy) {
+	if _, err := w.r.Order(context.Background(), yes, nil); !errors.Is(err, ErrBusy) {
 		t.Errorf("a second order: %v", err)
 	}
 	if wait := w.r.Step(context.Background()); wait != time.Minute {
@@ -528,7 +531,7 @@ func TestAStoppedOrderCountsAsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		_, err := w.r.Order(ctx, terms, nil)
+		_, err := w.r.Order(ctx, yes, nil)
 		done <- err
 	}()
 	<-w.certd.started
@@ -544,7 +547,7 @@ func TestAStoppedOrderCountsAsNothing(t *testing.T) {
 func TestAKeepThatFailsLeavesTheCertificateInUse(t *testing.T) {
 	w := newWorld(t)
 	w.keepErr = errors.New("no space left on device")
-	if _, err := w.r.Order(context.Background(), terms, nil); err == nil || w.current != nil {
+	if _, err := w.r.Order(context.Background(), yes, nil); err == nil || w.current != nil {
 		t.Fatal("a certificate that was not written is in use")
 	}
 	r := w.last()
@@ -622,14 +625,14 @@ func TestEveryRecordFitsTheAuditLog(t *testing.T) {
 	}
 }
 
-func TestTheAgreementKeptIsOnlyOneRootCouldGive(t *testing.T) {
+func TestTheYesKeptIsOnlyOneRootCouldGive(t *testing.T) {
 	db, err := store.Open(storetest.Dir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	read := func() (string, error) {
-		var got string
+	read := func() (issuer.Yes, error) {
+		var got issuer.Yes
 		err := db.View(func(tx *bolt.Tx) error {
 			var err error
 			got, err = Agreed(tx)
@@ -637,29 +640,65 @@ func TestTheAgreementKeptIsOnlyOneRootCouldGive(t *testing.T) {
 		})
 		return got, err
 	}
-	if got, err := read(); got != "" || err != nil {
-		t.Fatalf("none yet: %q, %v", got, err)
+	// put writes the store's two keys as given; "-" deletes one.
+	put := func(terms, ca string) {
+		_ = db.Update(func(tx *bolt.Tx) error {
+			b := tx.Bucket(store.Meta)
+			for key, v := range map[string]string{string(keyTerms): terms, string(keyCA): ca} {
+				if v == "-" {
+					_ = b.Delete([]byte(key))
+				} else {
+					_ = b.Put([]byte(key), []byte(v))
+				}
+			}
+			return nil
+		})
 	}
-	if err := db.Update(func(tx *bolt.Tx) error { return Agree(tx, terms) }); err != nil {
+	if got, err := read(); got != (issuer.Yes{}) || err != nil {
+		t.Fatalf("none yet: %+v, %v", got, err)
+	}
+	if err := db.Update(func(tx *bolt.Tx) error { return Agree(tx, yes) }); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := read(); got != terms || err != nil {
-		t.Fatalf("read back %q, %v", got, err)
+	if got, err := read(); got != yes || err != nil {
+		t.Fatalf("read back %+v, %v", got, err)
 	}
-	for _, bad := range []string{"https://example.org/a b", "https://example.org/\x1b[2J", "no-scheme", strings.Repeat("h", issuer.MaxTerms+1)} {
+	for what, bad := range map[string]issuer.Yes{
+		"an agreement with a space":   {Directory: dir, Terms: "https://example.org/a b"},
+		"an agreement with an escape": {Directory: dir, Terms: "https://example.org/\x1b[2J"},
+		"an agreement not a URL":      {Directory: dir, Terms: "no-scheme"},
+		"a long agreement":            {Directory: dir, Terms: strings.Repeat("h", issuer.MaxTerms+1)},
+		"the agreement alone":         {Terms: terms},
+		"the CA alone":                {Directory: dir},
+		"a CA by plain HTTP":          {Directory: "http://acme.example.org/dir", Terms: terms},
+		"a long CA":                   {Directory: "https://acme.example.org/" + strings.Repeat("d", issuer.MaxAddress), Terms: terms},
+	} {
 		if err := db.Update(func(tx *bolt.Tx) error { return Agree(tx, bad) }); !errors.Is(err, ErrTerms) {
-			t.Errorf("%q: %v", bad, err)
+			t.Errorf("%s: %v", what, err)
 		}
-		_ = db.Update(func(tx *bolt.Tx) error { return tx.Bucket(store.Meta).Put(keyTerms, []byte(bad)) })
-		if _, err := read(); !errors.Is(err, ErrTerms) {
-			t.Errorf("%q in the store was read: %v", bad, err)
+		if got, err := read(); got != yes || err != nil {
+			t.Errorf("%s: the yes kept became %+v, %v", what, got, err)
 		}
+		put(bad.Terms, bad.Directory)
+		if got, err := read(); !errors.Is(err, ErrTerms) || got != (issuer.Yes{}) {
+			t.Errorf("%s in the store was read: %+v, %v", what, got, err)
+		}
+		put(yes.Terms, yes.Directory)
 	}
-	if err := db.Update(func(tx *bolt.Tx) error { return Agree(tx, "") }); err != nil {
+	// Half a yes in the store is none root gave.
+	put(terms, "-")
+	if _, err := read(); !errors.Is(err, ErrTerms) {
+		t.Errorf("the agreement without its CA was read: %v", err)
+	}
+	put("-", dir)
+	if _, err := read(); !errors.Is(err, ErrTerms) {
+		t.Errorf("the CA without its agreement was read: %v", err)
+	}
+	if err := db.Update(func(tx *bolt.Tx) error { return Agree(tx, issuer.Yes{}) }); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := read(); got != "" || err != nil {
-		t.Errorf("forgotten: %q, %v", got, err)
+	if got, err := read(); got != (issuer.Yes{}) || err != nil {
+		t.Errorf("forgotten: %+v, %v", got, err)
 	}
 }
 

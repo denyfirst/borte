@@ -114,11 +114,11 @@ func TestTheClientTalksToBorteCertd(t *testing.T) {
 		t.Fatalf("Terms: %q, %v", got, err)
 	}
 	var stages []issuer.Stage
-	chain, err := c.Issue(ctx, []byte{0x30, 9}, terms, func(s issuer.Stage) { stages = append(stages, s) })
+	chain, err := c.Issue(ctx, []byte{0x30, 9}, yes, func(s issuer.Stage) { stages = append(stages, s) })
 	if err != nil || len(chain) != 2 || !slices.Equal(stages, []issuer.Stage{issuer.StageRequest, issuer.StageFinish}) {
 		t.Fatalf("Issue: %x, %v, heard %v", chain, err, stages)
 	}
-	if asked := o.taken(); len(asked) != 1 || asked[0].Name != gate || !bytes.Equal(asked[0].Request, []byte{0x30, 9}) || asked[0].Terms != terms {
+	if asked := o.taken(); len(asked) != 1 || asked[0].Name != gate || !bytes.Equal(asked[0].Request, []byte{0x30, 9}) || asked[0].Yes != yes {
 		t.Errorf("borte-certd was asked %+v", asked)
 	}
 	st, err := c.State(ctx)

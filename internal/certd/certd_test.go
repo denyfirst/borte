@@ -27,6 +27,7 @@ const (
 var (
 	t0   = time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
 	csr  = []byte{0x30, 3, 1, 2, 3}
+	yes  = issuer.Yes{Directory: dir, Terms: terms}
 	held = issuer.Held{ID: "aYhba4dGQEHhs3uEe6CuLN4ByNQ.AIdlQyE", NotBefore: t0, NotAfter: t0.Add(45 * 24 * time.Hour)}
 )
 
@@ -274,7 +275,7 @@ func TestIssueSendsEachStageThenTheChain(t *testing.T) {
 	all := []issuer.Stage{issuer.StageRequest, issuer.StageToken, issuer.StageAccount, issuer.StageOrder, issuer.StageFind,
 		issuer.StageWrite, issuer.StageVisible, issuer.StageCheck, issuer.StageRemove, issuer.StageFinish}
 	w.orders.stages, w.orders.chain, w.orders.account = all, [][]byte{{0x30, 1}, {0x30, 2}}, account
-	got := w.ask(t, certwire.Request{Verb: certwire.Issue, CSR: csr, Terms: terms})
+	got := w.ask(t, certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes})
 	if len(got) != len(all)+1 {
 		t.Fatalf("%d answers", len(got))
 	}
@@ -288,8 +289,8 @@ func TestIssueSendsEachStageThenTheChain(t *testing.T) {
 	}
 	// The order is for the pages' name from root's unit, with borted's
 	// request and the terms root agreed to.
-	if want := (issuer.Order{Name: gate, Request: csr, Terms: terms}); len(w.orders.orders) != 1 ||
-		w.orders.orders[0].Name != want.Name || !bytes.Equal(w.orders.orders[0].Request, csr) || w.orders.orders[0].Terms != terms {
+	if want := (issuer.Order{Name: gate, Request: csr, Yes: yes}); len(w.orders.orders) != 1 ||
+		w.orders.orders[0].Name != want.Name || !bytes.Equal(w.orders.orders[0].Request, csr) || w.orders.orders[0].Yes != yes {
 		t.Errorf("ordered %+v", w.orders.orders)
 	}
 	st := w.book.status(dir)
@@ -315,7 +316,7 @@ func TestIssueSendsAFailureAsAStageAndAReasonOnly(t *testing.T) {
 		w := newWorld(t)
 		w.orders.stages = []issuer.Stage{issuer.StageRequest, issuer.StageToken, issuer.StageAccount, issuer.StageOrder}
 		w.orders.err = &issuer.Failure{Stage: issuer.StageOrder, Reason: issuer.ReasonCALimit, Wait: c.wait}
-		got := w.ask(t, certwire.Request{Verb: certwire.Issue, CSR: csr})
+		got := w.ask(t, certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes})
 		end := got[len(got)-1]
 		if end.Kind != certwire.KindFailed || end.Stage != issuer.StageOrder || end.Reason != issuer.ReasonCALimit || end.Wait != c.want {
 			t.Errorf("a wait of %v: %+v", c.wait, end)
@@ -333,7 +334,7 @@ func TestIssueSendsAFailureAsAStageAndAReasonOnly(t *testing.T) {
 	w := newWorld(t)
 	w.orders.stages = []issuer.Stage{issuer.StageRequest, issuer.StageToken}
 	w.orders.err = errors.New("token Tk-secret was refused by deSEC")
-	got := w.ask(t, certwire.Request{Verb: certwire.Issue, CSR: csr})
+	got := w.ask(t, certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes})
 	if end := got[len(got)-1]; end.Kind != certwire.KindFailed || end.Stage != issuer.StageToken || end.Reason != issuer.ReasonStopped {
 		t.Errorf("an error of another kind: %+v", end)
 	}
@@ -345,7 +346,7 @@ func TestIssueSendsAFailureAsAStageAndAReasonOnly(t *testing.T) {
 func TestABusyRefusalLeavesTheBookAlone(t *testing.T) {
 	w := newWorld(t)
 	w.orders.err = errBusy
-	got := w.ask(t, certwire.Request{Verb: certwire.Issue, CSR: csr})
+	got := w.ask(t, certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes})
 	if len(got) != 1 || got[0].Kind != certwire.KindFailed || got[0].Reason != issuer.ReasonBusy {
 		t.Fatalf("answered %+v", got)
 	}
@@ -373,7 +374,7 @@ func TestTheOrderStopsWhenBortedLeavesOrSaysMore(t *testing.T) {
 		w := newWorld(t)
 		w.orders.wait = true
 		w.orders.stages = []issuer.Stage{issuer.StageRequest}
-		c := conn(encode(t, certwire.Request{Verb: certwire.Issue, CSR: csr}))
+		c := conn(encode(t, certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes}))
 		if what == "cannot be told" {
 			act(c)
 		}
@@ -409,7 +410,7 @@ func TestAnOrderEndsWithBorteCertd(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		w.s.serveConn(ctx, conn(encode(t, certwire.Request{Verb: certwire.Issue, CSR: csr})))
+		w.s.serveConn(ctx, conn(encode(t, certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes})))
 	}()
 	for w.book.status(dir).Running == 0 {
 		time.Sleep(time.Millisecond)
@@ -429,7 +430,7 @@ func TestAChainThatCannotTravelIsAFailure(t *testing.T) {
 	w := newWorld(t)
 	w.orders.stages = []issuer.Stage{issuer.StageRequest, issuer.StageFinish}
 	w.orders.chain = [][]byte{make([]byte, certwire.MaxCert+1)}
-	got := w.ask(t, certwire.Request{Verb: certwire.Issue, CSR: csr})
+	got := w.ask(t, certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes})
 	if end := got[len(got)-1]; end.Kind != certwire.KindFailed || end.Stage != issuer.StageFinish || end.Reason != issuer.ReasonCertificate {
 		t.Errorf("answered %+v", end)
 	}
@@ -445,7 +446,7 @@ func TestStateSaysTheRunningStageAndTheLastOutcome(t *testing.T) {
 		t.Fatalf("a new book: %+v", got)
 	}
 	w.orders.wait, w.orders.stages = true, []issuer.Stage{issuer.StageRequest, issuer.StageToken, issuer.StageAccount}
-	c := conn(encode(t, certwire.Request{Verb: certwire.Issue, CSR: csr}))
+	c := conn(encode(t, certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes}))
 	done := make(chan struct{})
 	go func() { defer close(done); w.s.serveConn(context.Background(), c) }()
 	deadline := time.Now().Add(10 * time.Second)
@@ -489,7 +490,9 @@ func TestAnythingMalformedEndsTheConnectionUnanswered(t *testing.T) {
 		"no packet":         {},
 		"a malformed one":   conn([]byte{certwire.Version, 9}),
 		"an answer as one":  conn([]byte{certwire.Version, byte(certwire.KindStage), 1}),
-		"version 2":         conn([]byte{2, byte(certwire.State)}),
+		"another version":   conn([]byte{certwire.Version + 1, byte(certwire.State)}),
+		"version 1":         conn([]byte{1, byte(certwire.State)}),
+		"version 1's order": conn(append([]byte{1, byte(certwire.Issue), 0, byte(len(csr))}, append(csr, append([]byte{0, byte(len(terms))}, terms...)...)...)),
 		"a byte past State": conn([]byte{certwire.Version, byte(certwire.State), 0}),
 	} {
 		w.s.serveConn(context.Background(), c)

@@ -126,6 +126,7 @@ const (
 	ReasonJournal
 	ReasonCANoTerms
 	ReasonNoToken
+	ReasonCAOther
 )
 
 var reasonWords = [...]string{
@@ -151,10 +152,11 @@ var reasonWords = [...]string{
 	ReasonJournal:       "the note of the record written could not be kept",
 	ReasonCANoTerms:     "Let's Encrypt's directory names no subscriber agreement that can be shown",
 	ReasonNoToken:       "no deSEC token was given yet",
+	ReasonCAOther:       "borte-certd orders from another CA than the one root said yes to, so root must say yes again",
 }
 
 // Valid reports whether r is one of the reasons.
-func (r Reason) Valid() bool { return r >= ReasonBusy && r <= ReasonNoToken }
+func (r Reason) Valid() bool { return r >= ReasonBusy && r <= ReasonCAOther }
 
 func (r Reason) String() string {
 	if !r.Valid() {
@@ -282,11 +284,25 @@ type Order struct {
 	// made for it, in DER.
 	Name    string
 	Request []byte
-	// Terms is the subscriber agreement root said yes to, or "" when root
-	// was not asked. An account is made only when the CA's terms are
-	// exactly these; an account that exists needs none.
-	Terms string
+	// Yes is what root said yes to. The order runs only when its
+	// directory is the one this issuer orders from. An account is made
+	// only when the CA's terms are exactly its terms; an account that
+	// exists needs none.
+	Yes Yes
 }
+
+// Yes is what root said yes to: one CA, by its directory, and the
+// subscriber agreement that CA named then. Let's Encrypt's staging service
+// names the same agreement as Let's Encrypt, so the agreement alone does
+// not say which CA root chose.
+type Yes struct {
+	Directory string
+	Terms     string
+}
+
+// Valid reports whether y is one root could have said yes to: a CA's
+// directory and an agreement, each in shape.
+func (y Yes) Valid() bool { return ValidAddress(y.Directory) && ValidTerms(y.Terms) }
 
 // ErrBusy is Recover called while an order runs.
 var ErrBusy = errors.New("issuer: an order is running")
@@ -334,6 +350,9 @@ func (i *Issuer) issue(ctx context.Context, o Order, stage func(Stage)) ([][]byt
 	if err != nil {
 		return nil, fail(StageRequest, ReasonRequest, err)
 	}
+	if i.CA == nil || !ValidAddress(o.Yes.Directory) || o.Yes.Directory != i.CA.DirectoryURL {
+		return nil, fail(StageRequest, ReasonCAOther, nil)
+	}
 	// What an earlier order left behind goes first; what cannot go yet
 	// stays noted, and holds this order up no more than the provider does.
 	_ = i.recover(ctx)
@@ -347,7 +366,7 @@ func (i *Issuer) issue(ctx context.Context, o Order, stage func(Stage)) ([][]byt
 	if err != nil {
 		return nil, caFailure(StageAccount, err)
 	}
-	if err := i.account(ctx, dir, o.Terms); err != nil {
+	if err := i.account(ctx, dir, o.Yes.Terms); err != nil {
 		return nil, err
 	}
 

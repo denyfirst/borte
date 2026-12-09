@@ -29,10 +29,10 @@ func openStore(t *testing.T) *store.Store {
 	return db
 }
 
-// state reads the agreement kept and the audit log, newest first.
-func state(t *testing.T, db *store.Store) (string, []audit.Record) {
+// state reads what root's yes kept and the audit log, newest first.
+func state(t *testing.T, db *store.Store) (issuer.Yes, []audit.Record) {
 	t.Helper()
-	var agreed string
+	var agreed issuer.Yes
 	var records []audit.Record
 	if err := db.View(func(tx *bolt.Tx) error {
 		var err error
@@ -47,45 +47,54 @@ func state(t *testing.T, db *store.Store) (string, []audit.Record) {
 	return agreed, records
 }
 
-// TestRootsYesIsKeptWithItsRecord: root's yes is kept with its record in
-// the audit log, or neither is: an agreement root could not have said yes
-// to leaves both as they were. A long address leaves the record short
-// enough, without it.
+// TestRootsYesIsKeptWithItsRecord: root's yes, a CA and its agreement, is
+// kept with its record in the audit log, or neither is: a yes root could
+// not have given leaves both as they were. A yes to another CA replaces
+// the one kept whole. A long address leaves the record short enough,
+// without it.
 func TestRootsYesIsKeptWithItsRecord(t *testing.T) {
 	db := openStore(t)
-	for _, bad := range []string{"", "yes", "https://example.org/a b", strings.Repeat("h", issuer.MaxTerms+1)} {
-		if err := db.Update(func(tx *bolt.Tx) error { return SayYes(tx, bad, dir, t0) }); !errors.Is(err, ErrTerms) {
-			t.Errorf("%q: %v", bad, err)
+	for what, bad := range map[string]issuer.Yes{
+		"nothing":                   {},
+		"the agreement alone":       {Terms: terms},
+		"the CA alone":              {Directory: dir},
+		"an agreement not a URL":    {Directory: dir, Terms: "yes"},
+		"an agreement with a space": {Directory: dir, Terms: "https://example.org/a b"},
+		"a long agreement":          {Directory: dir, Terms: strings.Repeat("h", issuer.MaxTerms+1)},
+		"a CA by plain HTTP":        {Directory: "http://acme.example.org/dir", Terms: terms},
+		"a CA with an escape":       {Directory: "https://acme.example.org/\x1b[2J", Terms: terms},
+	} {
+		if err := db.Update(func(tx *bolt.Tx) error { return SayYes(tx, bad, t0) }); !errors.Is(err, ErrTerms) {
+			t.Errorf("%s: %v", what, err)
 		}
 	}
-	if agreed, records := state(t, db); agreed != "" || len(records) != 0 {
-		t.Fatalf("a refused yes left %q and %d records", agreed, len(records))
+	if agreed, records := state(t, db); agreed != (issuer.Yes{}) || len(records) != 0 {
+		t.Fatalf("a refused yes left %+v and %d records", agreed, len(records))
 	}
-	if err := db.Update(func(tx *bolt.Tx) error { return SayYes(tx, terms, dir, t0) }); err != nil {
+	if err := db.Update(func(tx *bolt.Tx) error { return SayYes(tx, yes, t0) }); err != nil {
 		t.Fatal(err)
 	}
 	agreed, records := state(t, db)
 	want := "Root said yes to the subscriber agreement of Let's Encrypt, " + terms + ", so Borte gets the pages' certificate from it."
-	if agreed != terms || len(records) != 1 || records[0].Say != want || records[0].Actor != "root" ||
+	if agreed != yes || len(records) != 1 || records[0].Say != want || records[0].Actor != "root" ||
 		records[0].Action != "certificate" || records[0].Outcome != audit.Done || records[0].Time != t0.Unix() {
-		t.Fatalf("kept %q, recorded %+v", agreed, records)
+		t.Fatalf("kept %+v, recorded %+v", agreed, records)
 	}
-	long := "https://letsencrypt.org/" + strings.Repeat("a", 900)
-	if err := db.Update(func(tx *bolt.Tx) error {
-		return SayYes(tx, long, "https://acme-staging-v02.api.letsencrypt.org/directory", t0)
-	}); err != nil {
+	staging := issuer.Yes{Directory: "https://acme-staging-v02.api.letsencrypt.org/directory", Terms: "https://letsencrypt.org/" + strings.Repeat("a", 900)}
+	if err := db.Update(func(tx *bolt.Tx) error { return SayYes(tx, staging, t0) }); err != nil {
 		t.Fatal(err)
 	}
 	agreed, records = state(t, db)
 	want = "Root said yes to the subscriber agreement of Let's Encrypt's staging service, so Borte gets the pages' certificate from it."
-	if agreed != long || records[0].Say != want {
-		t.Fatalf("kept %q, recorded %q", agreed, records[0].Say)
+	if agreed != staging || records[0].Say != want {
+		t.Fatalf("kept %+v, recorded %q", agreed, records[0].Say)
 	}
 }
 
 // TestWithdrawForgetsAndSaysSoOnlyWhenHeld: root's own certificate forgets
-// the agreement, with a record, so no order runs. With none kept, nothing
-// is written; one the store holds out of shape is forgotten all the same.
+// the yes, with a record, so no order runs. With none kept, nothing is
+// written; one the store holds out of shape, or in half, is forgotten all
+// the same.
 func TestWithdrawForgetsAndSaysSoOnlyWhenHeld(t *testing.T) {
 	db := openStore(t)
 	withdraw := func() bool {
@@ -105,23 +114,25 @@ func TestWithdrawForgetsAndSaysSoOnlyWhenHeld(t *testing.T) {
 	if _, records := state(t, db); len(records) != 0 {
 		t.Fatalf("recorded %+v", records)
 	}
-	if err := db.Update(func(tx *bolt.Tx) error { return SayYes(tx, terms, dir, t0) }); err != nil {
+	if err := db.Update(func(tx *bolt.Tx) error { return SayYes(tx, yes, t0) }); err != nil {
 		t.Fatal(err)
 	}
 	if !withdraw() {
-		t.Fatal("the agreement was not forgotten")
+		t.Fatal("the yes was not forgotten")
 	}
 	agreed, records := state(t, db)
-	if agreed != "" || len(records) != 2 || records[0].Actor != "root" || records[0].Action != "certificate" ||
+	if agreed != (issuer.Yes{}) || len(records) != 2 || records[0].Actor != "root" || records[0].Action != "certificate" ||
 		!strings.Contains(records[0].Say, "a certificate of their own, so Borte orders none until root says yes") {
-		t.Fatalf("kept %q, recorded %+v", agreed, records)
+		t.Fatalf("kept %+v, recorded %+v", agreed, records)
 	}
-	_ = db.Update(func(tx *bolt.Tx) error { return tx.Bucket(store.Meta).Put(keyTerms, []byte("no-scheme")) })
-	if !withdraw() {
-		t.Fatal("an agreement out of shape was not forgotten")
-	}
-	if agreed, _ := state(t, db); agreed != "" {
-		t.Fatalf("kept %q", agreed)
+	for what, key := range map[string][]byte{"an agreement out of shape, alone": keyTerms, "a CA alone": keyCA} {
+		_ = db.Update(func(tx *bolt.Tx) error { return tx.Bucket(store.Meta).Put(key, []byte("no-scheme")) })
+		if !withdraw() {
+			t.Fatalf("%s was not forgotten", what)
+		}
+		if agreed, _ := state(t, db); agreed != (issuer.Yes{}) {
+			t.Fatalf("%s: kept %+v", what, agreed)
+		}
 	}
 }
 
@@ -133,7 +144,7 @@ func TestIdleWaitsForTheOrderRunning(t *testing.T) {
 	w.certd.block, w.certd.started = make(chan struct{}), make(chan struct{}, 1)
 	done := make(chan error, 1)
 	go func() {
-		_, err := w.r.Order(context.Background(), terms, nil)
+		_, err := w.r.Order(context.Background(), yes, nil)
 		done <- err
 	}()
 	<-w.certd.started
@@ -158,14 +169,14 @@ func TestIdleWaitsForTheOrderRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-inside
-	if _, err := w.r.Order(context.Background(), terms, nil); !errors.Is(err, ErrBusy) {
+	if _, err := w.r.Order(context.Background(), yes, nil); !errors.Is(err, ErrBusy) {
 		t.Errorf("an order started while the agreement was forgotten: %v", err)
 	}
 	close(release)
 	if err := <-idle; err == nil || err.Error() != "the store said no" {
 		t.Errorf("Idle returned %v", err)
 	}
-	if _, err := w.r.Order(context.Background(), terms, nil); err != nil {
+	if _, err := w.r.Order(context.Background(), yes, nil); err != nil {
 		t.Errorf("after Idle: %v", err)
 	}
 }
@@ -191,7 +202,7 @@ func TestWhyTellsRootInPlainWords(t *testing.T) {
 	w.certd.issue = func(crypto.PublicKey) ([][]byte, error) {
 		return nil, &issuer.Failure{Stage: issuer.StageCheck, Reason: issuer.ReasonCAChallenge}
 	}
-	_, err := w.r.Order(context.Background(), terms, nil)
+	_, err := w.r.Order(context.Background(), yes, nil)
 	if got := w.r.Why(err); got != `at the step "Let's Encrypt is checking the record": Let's Encrypt did not find the challenge record. Borte tries again on its own in 1 hour.` {
 		t.Errorf("after a failed order: %q", got)
 	}
@@ -203,7 +214,7 @@ func TestWhyTellsRootInPlainWords(t *testing.T) {
 	// A certificate that came but could not be written is said so.
 	w.certd.issue, w.keepErr = nil, errors.New("disk full")
 	w.at(2 * time.Hour)
-	_, err = w.r.Order(context.Background(), terms, nil)
+	_, err = w.r.Order(context.Background(), yes, nil)
 	if got := w.r.Why(err); !strings.HasPrefix(got, "the certificate came, but borted could not write it, so the one in use stays. ") {
 		t.Errorf("after a write that failed: %q", got)
 	}

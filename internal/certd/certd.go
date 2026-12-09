@@ -158,7 +158,7 @@ func (s *server) issue(ctx context.Context, conn packetConn, req certwire.Reques
 	defer func() { _ = conn.Close(); <-watched }()
 
 	began, last := false, issuer.Stage(0)
-	chain, err := s.cfg.Orders.Issue(ctx, issuer.Order{Name: s.cfg.Name, Request: req.CSR, Terms: req.Terms}, func(st issuer.Stage) {
+	chain, err := s.cfg.Orders.Issue(ctx, issuer.Order{Name: s.cfg.Name, Request: req.CSR, Yes: req.Yes}, func(st issuer.Stage) {
 		began, last = true, st
 		s.cfg.Book.running(st)
 		if s.send(conn, req.Verb, certwire.Reply{Kind: certwire.KindStage, Stage: st}) != nil {
