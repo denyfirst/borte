@@ -17,7 +17,8 @@ import (
 
 func TestStagesAndReasonsKeepTheirNumbersAndHavePlainWords(t *testing.T) {
 	// The numbers are borte-certd's wire form.
-	if StageRequest != 1 || StageFinish != 10 || ReasonBusy != 1 || ReasonJournal != 20 || ReasonCANoTerms != 21 || ReasonNoToken != 22 || ReasonCAOther != 23 {
+	if StageRequest != 1 || StageFinish != 10 || ReasonBusy != 1 || ReasonJournal != 20 || ReasonCANoTerms != 21 || ReasonNoToken != 22 || ReasonCAOther != 23 ||
+		ReasonTokenWide != 24 || ReasonTokenID != 25 || ReasonTokenUnreadable != 26 {
 		t.Error("a stage or reason changed its number")
 	}
 	for s := StageRequest; s <= StageFinish; s++ {
@@ -25,7 +26,7 @@ func TestStagesAndReasonsKeepTheirNumbersAndHavePlainWords(t *testing.T) {
 			t.Errorf("stage %d: %q", s, w)
 		}
 	}
-	for r := ReasonBusy; r <= ReasonCAOther; r++ {
+	for r := ReasonBusy; r <= ReasonTokenUnreadable; r++ {
 		if w := r.String(); w == "" || w == "an unknown reason" || strings.ContainsAny(w, "\n%") {
 			t.Errorf("reason %d: %q", r, w)
 		}
@@ -35,7 +36,7 @@ func TestStagesAndReasonsKeepTheirNumbersAndHavePlainWords(t *testing.T) {
 			t.Errorf("stage %d is taken", s)
 		}
 	}
-	for _, r := range []Reason{0, ReasonCAOther + 1, 255} {
+	for _, r := range []Reason{0, ReasonTokenUnreadable + 1, 255} {
 		if r.Valid() || r.String() != "an unknown reason" {
 			t.Errorf("reason %d is taken", r)
 		}
@@ -87,6 +88,9 @@ func TestProviderErrorsMapToPlainReasons(t *testing.T) {
 	for err, want := range map[error]Reason{
 		desec.ErrToken:      ReasonToken,
 		desec.ErrTokenPower: ReasonTokenPower,
+		desec.ErrTokenWide:  ReasonTokenWide,
+		desec.ErrTokenID:    ReasonTokenID,
+		ErrTokenUnreadable:  ReasonTokenUnreadable,
 		desec.ErrNoZone:     ReasonNoZone,
 		desec.ErrBusy:       ReasonProviderBusy,
 		desec.ErrDown:       ReasonProvider,

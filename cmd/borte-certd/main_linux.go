@@ -80,7 +80,7 @@ func run(cfg config, log *slog.Logger) error {
 	hc := issuer.HTTPClient(roots)
 	provider, err := tokenProvider(cfg.DeSEC, hc)
 	if err != nil {
-		return err
+		log.Error("the deSEC token kept is not used; orders stop at the token until root gives it again", "error", err.Error())
 	}
 	if _, ok := provider.(issuer.NoToken); ok {
 		log.Info("no deSEC token was given yet; orders stop at the token until root gives one")
@@ -147,23 +147,30 @@ func labRoots(file string) (*x509.CertPool, error) {
 }
 
 // tokenProvider is deSEC with the token systemd hands over, or NoToken
-// when root has given none. A token that cannot be one stops borte-certd:
-// root gave something, and it must hear that it was not taken.
+// when root has given none. A token kept that cannot be read is not used:
+// the provider is Unreadable, and the error says why, for the journal.
+// borte-certd still runs, so root can give the token again, and every
+// order says what stopped it.
 func tokenProvider(api string, hc *http.Client) (issuer.Provider, error) {
 	dir := os.Getenv("CREDENTIALS_DIRECTORY")
 	if dir == "" {
 		return issuer.NoToken{}, nil
 	}
-	raw, err := credential.Read(dir, install.TokenCredential, desec.MaxToken)
+	raw, err := credential.Read(dir, install.TokenCredential, desec.MaxCredential)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return issuer.NoToken{}, nil
 	case err != nil:
-		return nil, fmt.Errorf("the deSEC token: %w", err)
+		return issuer.Unreadable{}, fmt.Errorf("the deSEC token: %w", err)
 	}
-	p, err := desec.NewAt(api, string(raw), hc)
+	id, token, err := desec.FromCredential(raw)
+	clear(raw)
 	if err != nil {
-		return nil, errors.New("the deSEC token holds what a token cannot; give it again with sudo borte certificate --lets-encrypt")
+		return issuer.Unreadable{}, errors.New("the deSEC credential is not a token's ID and the token; give them again with sudo borte certificate --lets-encrypt")
+	}
+	p, err := desec.NewAt(api, id, token, hc)
+	if err != nil {
+		return issuer.Unreadable{}, errors.New("the deSEC credential is not a token's ID and the token; give them again with sudo borte certificate --lets-encrypt")
 	}
 	return p, nil
 }

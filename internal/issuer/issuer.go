@@ -10,6 +10,8 @@
 //  3. the order is placed, with the tlsserver profile when the CA offers it;
 //  4. _acme-challenge.<name> is followed through at most eight CNAMEs, and
 //     the provider says which of the token's zones holds where it leads;
+//     a token whose policies let it write more than that record is
+//     refused there;
 //  5. the value is noted, then written there;
 //  6. every name server of that zone is asked until each answers with it,
 //     for at most ten minutes;
@@ -127,36 +129,42 @@ const (
 	ReasonCANoTerms
 	ReasonNoToken
 	ReasonCAOther
+	ReasonTokenWide
+	ReasonTokenID
+	ReasonTokenUnreadable
 )
 
 var reasonWords = [...]string{
-	ReasonBusy:          "another order is running",
-	ReasonRequest:       "the certificate request is not one for the pages' name",
-	ReasonToken:         "deSEC refused the token: it may be wrong or expired, not allowed from this address, or not allowed to write this record",
-	ReasonTokenPower:    "the token can manage deSEC tokens, so it could give itself any power; make one that can only write the challenge record",
-	ReasonNoZone:        "none of the token's zones at deSEC holds the challenge record",
-	ReasonCNAME:         "the challenge record's name leads through more than eight CNAMEs, in a circle, or to a name that cannot be one",
-	ReasonDNS:           "DNS did not answer: the host's resolvers, or the zone's name servers",
-	ReasonNotVisible:    "the record did not reach every name server of its zone within ten minutes",
-	ReasonProvider:      "deSEC could not be reached, or refused the change",
-	ReasonProviderBusy:  "deSEC asks to wait before the next change",
-	ReasonCAUnreachable: "Let's Encrypt could not be reached, or failed",
-	ReasonCALimit:       "a Let's Encrypt rate limit was reached",
-	ReasonCAName:        "Let's Encrypt will not issue for this name",
-	ReasonCAA:           "the domain's CAA record does not allow this Let's Encrypt account",
-	ReasonCAChallenge:   "Let's Encrypt did not find the challenge record",
-	ReasonCATerms:       "Let's Encrypt's subscriber agreement is not the one root said yes to; root must agree to it again",
-	ReasonCA:            "Let's Encrypt refused the order",
-	ReasonCertificate:   "the certificate Let's Encrypt sent is not one for this request",
-	ReasonStopped:       "the order was stopped",
-	ReasonJournal:       "the note of the record written could not be kept",
-	ReasonCANoTerms:     "Let's Encrypt's directory names no subscriber agreement that can be shown",
-	ReasonNoToken:       "no deSEC token was given yet",
-	ReasonCAOther:       "borte-certd orders from another CA than the one root said yes to, so root must say yes again",
+	ReasonBusy:            "another order is running",
+	ReasonRequest:         "the certificate request is not one for the pages' name",
+	ReasonToken:           "deSEC refused the token: it may be wrong or expired, not allowed from this address, or not allowed to write this record",
+	ReasonTokenPower:      "the token can manage deSEC tokens, so it could give itself any power; make one that can only write the challenge record",
+	ReasonNoZone:          "none of the token's zones at deSEC holds the challenge record",
+	ReasonCNAME:           "the challenge record's name leads through more than eight CNAMEs, in a circle, or to a name that cannot be one",
+	ReasonDNS:             "DNS did not answer: the host's resolvers, or the zone's name servers",
+	ReasonNotVisible:      "the record did not reach every name server of its zone within ten minutes",
+	ReasonProvider:        "deSEC could not be reached, or refused the change",
+	ReasonProviderBusy:    "deSEC asks to wait before the next change",
+	ReasonCAUnreachable:   "Let's Encrypt could not be reached, or failed",
+	ReasonCALimit:         "a Let's Encrypt rate limit was reached",
+	ReasonCAName:          "Let's Encrypt will not issue for this name",
+	ReasonCAA:             "the domain's CAA record does not allow this Let's Encrypt account",
+	ReasonCAChallenge:     "Let's Encrypt did not find the challenge record",
+	ReasonCATerms:         "Let's Encrypt's subscriber agreement is not the one root said yes to; root must agree to it again",
+	ReasonCA:              "Let's Encrypt refused the order",
+	ReasonCertificate:     "the certificate Let's Encrypt sent is not one for this request",
+	ReasonStopped:         "the order was stopped",
+	ReasonJournal:         "the note of the record written could not be kept",
+	ReasonCANoTerms:       "Let's Encrypt's directory names no subscriber agreement that can be shown",
+	ReasonNoToken:         "no deSEC token was given yet",
+	ReasonCAOther:         "borte-certd orders from another CA than the one root said yes to, so root must say yes again",
+	ReasonTokenWide:       "the token's policies let it write more than the challenge record; make one that may write only that record, as Borte's install guide shows",
+	ReasonTokenID:         "the token's ID is not this token's: give the ID deSEC answered when it made the token",
+	ReasonTokenUnreadable: "the token kept cannot be read, so it is not used; give it again with sudo borte certificate --lets-encrypt",
 }
 
 // Valid reports whether r is one of the reasons.
-func (r Reason) Valid() bool { return r >= ReasonBusy && r <= ReasonCAOther }
+func (r Reason) Valid() bool { return r >= ReasonBusy && r <= ReasonTokenUnreadable }
 
 func (r Reason) String() string {
 	if !r.Valid() {
@@ -187,6 +195,9 @@ type Provider interface {
 	Check(ctx context.Context) error
 	// Zone returns the token's zone that holds name.
 	Zone(ctx context.Context, name string) (string, error)
+	// Narrow refuses a token that may write anything but name's TXT
+	// record set in zone.
+	Narrow(ctx context.Context, zone, name string) error
 	// Add adds value to name's TXT records in zone.
 	Add(ctx context.Context, zone, name, value string) error
 	// Remove takes value out of name's TXT records in zone.
@@ -202,18 +213,40 @@ type NoToken struct{}
 
 func (NoToken) Check(context.Context) error                          { return ErrNoToken }
 func (NoToken) Zone(context.Context, string) (string, error)         { return "", ErrNoToken }
+func (NoToken) Narrow(context.Context, string, string) error         { return ErrNoToken }
 func (NoToken) Add(context.Context, string, string, string) error    { return ErrNoToken }
 func (NoToken) Remove(context.Context, string, string, string) error { return ErrNoToken }
+
+// ErrTokenUnreadable is every answer of Unreadable.
+var ErrTokenUnreadable = errors.New("issuer: the DNS token kept cannot be read")
+
+// Unreadable is the provider while the token kept cannot be read: it is
+// not used, and every order stops at the token's check and writes nothing.
+// borte-certd still runs, so root can read the CA's agreement and give the
+// token again.
+type Unreadable struct{}
+
+func (Unreadable) Check(context.Context) error                          { return ErrTokenUnreadable }
+func (Unreadable) Zone(context.Context, string) (string, error)         { return "", ErrTokenUnreadable }
+func (Unreadable) Narrow(context.Context, string, string) error         { return ErrTokenUnreadable }
+func (Unreadable) Add(context.Context, string, string, string) error    { return ErrTokenUnreadable }
+func (Unreadable) Remove(context.Context, string, string, string) error { return ErrTokenUnreadable }
 
 // providerFailure names a provider's error.
 func providerFailure(s Stage, err error) *Failure {
 	switch {
 	case errors.Is(err, ErrNoToken):
 		return fail(s, ReasonNoToken, err)
+	case errors.Is(err, ErrTokenUnreadable):
+		return fail(s, ReasonTokenUnreadable, err)
 	case errors.Is(err, desec.ErrToken):
 		return fail(s, ReasonToken, err)
 	case errors.Is(err, desec.ErrTokenPower):
 		return fail(s, ReasonTokenPower, err)
+	case errors.Is(err, desec.ErrTokenWide):
+		return fail(s, ReasonTokenWide, err)
+	case errors.Is(err, desec.ErrTokenID):
+		return fail(s, ReasonTokenID, err)
 	case errors.Is(err, desec.ErrNoZone):
 		return fail(s, ReasonNoZone, err)
 	case errors.Is(err, desec.ErrBusy):
@@ -487,6 +520,11 @@ func (i *Issuer) authorize(ctx context.Context, name, url string, stage func(Sta
 	}
 	zone, err := i.Provider.Zone(ctx, record)
 	if err != nil {
+		return providerFailure(StageFind, err)
+	}
+	// The token lives on the gate: one that may write more than this
+	// record is refused before anything is written.
+	if err := i.Provider.Narrow(ctx, zone, record); err != nil {
 		return providerFailure(StageFind, err)
 	}
 

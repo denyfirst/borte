@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,28 +47,41 @@ func TestTheTokenComesOnlyFromSystemdsCredential(t *testing.T) {
 	if p, err := tokenProvider(desec.Endpoint, hc); err != nil || p != (issuer.NoToken{}) {
 		t.Errorf("no token given: %T, %v", p, err)
 	}
-	t.Setenv("CREDENTIALS_DIRECTORY", credentials(t, "a1B2c3D4e5F6g7H8i9J0k1L2m3N4", 0o400))
-	if p, err := tokenProvider(desec.Endpoint, hc); err != nil {
-		t.Errorf("a token: %v", err)
-	} else if _, ok := p.(*desec.Client); !ok {
-		t.Errorf("a token gave %T", p)
+	const id, token = "3f2b7c1e-9a4d-4e6b-8c2f-1d5e7a9b0c3d", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4"
+	for what, cred := range map[string]string{
+		"a token":           id + " " + token,
+		"the longest token": id + " " + strings.Repeat("a", desec.MaxToken),
+	} {
+		t.Setenv("CREDENTIALS_DIRECTORY", credentials(t, cred, 0o400))
+		if p, err := tokenProvider(desec.Endpoint, hc); err != nil {
+			t.Errorf("%s: %v", what, err)
+		} else if _, ok := p.(*desec.Client); !ok {
+			t.Errorf("%s gave %T", what, p)
+		}
 	}
 	for what, c := range map[string]struct {
 		token string
 		mode  os.FileMode
 	}{
-		"a newline":          {"a1B2c3D4e5F6g7H8i9J0k1L2m3N4\n", 0o400},
-		"a space":            {"a1B2c3D4e5F6 g7H8i9J0k1L2m3N4", 0o400},
-		"too long":           {string(make([]byte, desec.MaxToken+1)), 0o400},
-		"others may read it": {"a1B2c3D4e5F6g7H8i9J0k1L2m3N4", 0o404},
+		"a token without its ID": {token, 0o400},
+		"an ID without a token":  {id, 0o400},
+		"a newline":              {id + " " + token + "\n", 0o400},
+		"a space in the token":   {id + " a1B2c3D4e5F6 g7H8i9J0k1L2m3N4", 0o400},
+		"an ID in capitals":      {"3F2B7C1E-9A4D-4E6B-8C2F-1D5E7A9B0C3D " + token, 0o400},
+		"too long":               {id + " " + string(make([]byte, desec.MaxToken+1)), 0o400},
+		"others may read it":     {id + " " + token, 0o404},
 	} {
 		t.Setenv("CREDENTIALS_DIRECTORY", credentials(t, c.token, c.mode))
-		if p, err := tokenProvider(desec.Endpoint, hc); err == nil {
-			t.Errorf("%s: taken as %T", what, p)
+		// Not used, and said in the journal; borte-certd runs on, so root
+		// can give it again.
+		if p, err := tokenProvider(desec.Endpoint, hc); err == nil || p != (issuer.Unreadable{}) {
+			t.Errorf("%s: taken as %T, %v", what, p, err)
+		} else if strings.Contains(err.Error(), token) || strings.Contains(err.Error(), id) {
+			t.Errorf("%s: the error holds what was kept: %v", what, err)
 		}
 	}
 	t.Setenv("CREDENTIALS_DIRECTORY", "credentials")
-	if _, err := tokenProvider(desec.Endpoint, hc); err == nil {
+	if p, err := tokenProvider(desec.Endpoint, hc); err == nil || p != (issuer.Unreadable{}) {
 		t.Error("a relative credentials directory was read")
 	}
 }

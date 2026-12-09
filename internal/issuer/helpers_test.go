@@ -130,6 +130,7 @@ type fakeProvider struct {
 	zones     []string
 	values    map[string][]string // name to values
 	checkErr  error
+	narrowErr error
 	removeErr error
 	calls     []string
 }
@@ -150,6 +151,11 @@ func (p *fakeProvider) Zone(_ context.Context, name string) (string, error) {
 		}
 	}
 	return "", errors.New("no zone")
+}
+
+func (p *fakeProvider) Narrow(_ context.Context, zone, name string) error {
+	p.call("narrow " + zone + " " + name)
+	return p.narrowErr
 }
 
 func (p *fakeProvider) Add(_ context.Context, zone, name, v string) error {

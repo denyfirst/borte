@@ -1055,13 +1055,47 @@ pull request or more:
         deSEC narrows that list only for its "override" tokens. Policies
         hold for bulk writes too, which `borte-certd` uses. A token may read
         its own policies, given its `id`.
-   - *Next:* Borte refuses a token that can write more than the challenge
-     record, from the token's own policies. Since the web pages make only
-     such tokens, it is the easy mistake, and the token lives on the gate.
-     The words `borte certificate` shows about the token, which still send
-     the admin to the web pages, change with it.
-     Then part 5's live test, once the owner has the server, the name and
-     the token.
+      - *A token wider than the record is refused, done 10 December
+        2026.* Root gives the token's ID with the token, and they are kept
+        together as one credential. Once the zone is found, before anything
+        is written or noted, `borte-certd` reads the token's own policies:
+        the default must not write, and every policy that writes must name
+        that zone, the record's name and `TXT`. A token without policies,
+        all deSEC's web pages make, is refused, and so is an ID that is not
+        the token's. `borte certificate` now points at the install guide
+        rather than the web pages, and reads the ID with the echo off too,
+        so a token pasted there does not show. Each prompt now shows only
+        once the echo is off: the VM run caught a token sent the instant
+        its prompt appeared showing on the screen, which the old order
+        allowed. A token kept that cannot be read no longer stops
+        `borte-certd`: stopping left root no way back, since root's command
+        reads the CA's agreement through it. It is not used, and every
+        order stops at the token, saying to give it again. Two reasons are
+        new on the wire, so `borted` and `borte-certd` go together.
+        - Tests: `TestNarrowTakesOnlyATokenThatMayWriteTheRecordAlone`
+          (seventeen policy sets), `TestNarrowFollowsTheCNAMERoute`,
+          `TestNarrowRefusesAnIDThatIsNotTheTokens`,
+          `TestNarrowTrustsNoAnswerItCannotRead`,
+          `TestNarrowSendsNothingForANameOutsideTheZone`,
+          `TestTheFakeWritesOnlyWhereThePoliciesLet`,
+          `TestAnIDGoesIntoAPathOnlyAsAUUID`,
+          `TestTheCredentialHoldsTheIDAndTheToken`,
+          `TestLabRefusesATokenThatMayWriteMoreThanTheRecord`,
+          `TestAnOrderWithATokenThatCannotBeReadStopsAtTheToken`,
+          `TestTheTokenComesOnlyFromSystemdsCredential`,
+          `TestATokenTypedForTheIDNeverShows`,
+          `TestTheTokenIsReadWithNoEcho` and
+          `TestOnlyATokenDeSECWouldTakeIsTaken`. The fake deSEC now holds
+          writes to the token's policies, ranked as deSEC ranks them.
+        - Breaks: 40, each caught, the Linux-only ones on the VM.
+        - VM run with the real programs and the lab's deSEC: the old
+          credential not used while `borte-certd` stayed up; a narrow token
+          issued; no policies, a default that writes, the whole zone and
+          another record each refused with nothing written; another ID
+          refused; the token and its ID on no screen and in no journal.
+          The Pebble lab's ten orders, and the Linux tests, pass there.
+   - *Next:* part 5's live test, once the owner has the server, the name
+     and the token.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.

@@ -1,8 +1,8 @@
 // Package desectest is a fake deSEC for tests and for the certificate lab.
 // It keeps TXT record sets for the zones it is given, answers the part of
-// deSEC's API that the desec client uses, as deSEC documents it, and is
-// strict about what it is sent: a request it does not expect fails the
-// test that started it.
+// deSEC's API that the desec client uses, as deSEC documents it and its
+// source does, and is strict about what it is sent: a request it does not
+// expect fails the test that started it.
 package desectest
 
 import (
@@ -26,11 +26,32 @@ type Change struct {
 	Records   []string
 }
 
+// Policy is one of a token's policies for record sets, as deSEC lists
+// them; a nil field matches every value.
+type Policy struct {
+	Domain    *string `json:"domain"`
+	Subname   *string `json:"subname"`
+	Type      *string `json:"type"`
+	PermWrite bool    `json:"perm_write"`
+}
+
+// Narrow returns the policies of a token that may write sub's TXT record
+// set in zone and nothing else: a default policy that may not write, and
+// one for that set that may.
+func Narrow(zone, sub string) []Policy {
+	txt := "TXT"
+	return []Policy{{}, {Domain: &zone, Subname: &sub, Type: &txt, PermWrite: true}}
+}
+
 // Fake is a deSEC account with one token.
 type Fake struct {
 	Token string   // the only token taken
+	ID    string   // the token's ID
 	Zones []string // the account's zones
 	Power bool     // the token may manage tokens
+	// Policies are the token's. Without any, it may write every record
+	// set, as at deSEC; SetPolicies changes them while the fake runs.
+	Policies []Policy
 
 	// Interfere, when set, sees each request first and may answer it
 	// itself, returning true.
@@ -83,6 +104,54 @@ func (f *Fake) Put(zone, sub string, records ...string) {
 	f.sets[[2]string{zone, sub}] = set{ttl: MinimumTTL, records: records}
 }
 
+// SetID gives the token id as its ID, as if another token were asked about.
+func (f *Fake) SetID(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ID = id
+}
+
+// SetPolicies gives the token ps in place of its policies.
+func (f *Fake) SetPolicies(ps []Policy) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Policies = slices.Clone(ps)
+}
+
+// mayWrite reports whether the token may write sub's set of type in zone.
+// As at deSEC, the policy that names the most of the set decides, the
+// zone counting most and the type least, and a token without policies
+// may write every set. f.mu is held.
+func (f *Fake) mayWrite(zone, sub, typ string) bool {
+	if len(f.Policies) == 0 {
+		return true
+	}
+	best, rank := false, -1
+	for _, p := range f.Policies {
+		r := 0
+		for _, m := range []struct {
+			field *string
+			value string
+			worth int
+		}{{p.Domain, zone, 4}, {p.Subname, sub, 2}, {p.Type, typ, 1}} {
+			switch {
+			case m.field == nil:
+			case *m.field == m.value:
+				r += m.worth
+			default:
+				r = -1
+			}
+			if r < 0 {
+				break
+			}
+		}
+		if r > rank {
+			best, rank = p.PermWrite, r
+		}
+	}
+	return best
+}
+
 // Changes returns every change the fake took, in order.
 func (f *Fake) Changes() []Change {
 	f.mu.Lock()
@@ -124,6 +193,22 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(strings.TrimSuffix(path, "/"), "/")
 	switch {
+	case r.Method == http.MethodGet && len(parts) == 5 && parts[0] == "auth" && parts[1] == "tokens" && parts[3] == "policies" && parts[4] == "rrsets":
+		// deSEC shows a token its own policies, and refuses any other ID.
+		f.mu.Lock()
+		own := f.ID
+		f.mu.Unlock()
+		if parts[2] != own {
+			f.answer(w, http.StatusForbidden, map[string]string{"detail": "You do not have permission to perform this action."})
+			return
+		}
+		f.mu.Lock()
+		ps := slices.Clone(f.Policies)
+		f.mu.Unlock()
+		if ps == nil {
+			ps = []Policy{}
+		}
+		f.answer(w, http.StatusOK, ps)
 	case r.Method == http.MethodGet && path == "auth/tokens/":
 		if f.Power {
 			f.answer(w, http.StatusOK, []any{})
@@ -208,6 +293,10 @@ func (f *Fake) patch(w http.ResponseWriter, r *http.Request, zone string) {
 	k := [2]string{zone, *s.Subname}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if !f.mayWrite(zone, *s.Subname, s.Type) {
+		f.answer(w, http.StatusForbidden, map[string]string{"detail": "Insufficient token permissions."})
+		return
+	}
 	old := f.sets[k]
 	ttl := s.TTL
 	if ttl == 0 {

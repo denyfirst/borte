@@ -42,8 +42,9 @@ import (
 const (
 	// pebbleTerms is the subscriber agreement Pebble shows.
 	pebbleTerms = "data:text/plain,Do%20what%20thou%20wilt"
-	// labToken is the fake deSEC's one token.
-	labToken = "labTokenForTheFakeDeSECOnly1"
+	// labToken is the fake deSEC's one token, and labTokenID its ID.
+	labToken   = "labTokenForTheFakeDeSECOnly1"
+	labTokenID = "1ab70ce0-de5e-4c00-8000-00000000000b"
 	// refusedName is a name Pebble's policy refuses.
 	refusedName = "refused.borte.test"
 )
@@ -173,7 +174,11 @@ func newLab(t *testing.T, zones ...string) *lab {
 	l.directory = fmt.Sprintf("https://127.0.0.1:%d/dir", acmePort)
 	l.manage = fmt.Sprintf("https://127.0.0.1:%d", pebbleManage)
 
-	l.desec = desectest.Start(t, &desectest.Fake{Token: labToken, Zones: zones, Changed: l.mirror})
+	// The token may write the challenge record of the lab's first zone
+	// alone: the gate's own name in borte.test, or the CNAME's target in
+	// a zone of its own.
+	policies := desectest.Narrow(zones[0], labChallenge[zones[0]])
+	l.desec = desectest.Start(t, &desectest.Fake{Token: labToken, ID: labTokenID, Zones: zones, Policies: policies, Changed: l.mirror})
 	l.waitReady()
 	return l
 }
@@ -290,7 +295,7 @@ func (l *lab) issuer(j Journal) *Issuer {
 }
 
 func (l *lab) issuerWith(account *ecdsa.PrivateKey, j Journal) *Issuer {
-	p, err := desec.NewAt(l.desec.Endpoint(), labToken, l.desec.Client())
+	p, err := desec.NewAt(l.desec.Endpoint(), labTokenID, labToken, l.desec.Client())
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -507,6 +512,36 @@ func TestLabRefusesATokenThatCanManageTokens(t *testing.T) {
 	}
 }
 
+// TestLabRefusesATokenThatMayWriteMoreThanTheRecord: a token deSEC's web
+// pages made, with no policies, may write every record set; one with a
+// wrong ID cannot be checked. Either stops once the zone is found, before
+// any record is written or noted.
+func TestLabRefusesATokenThatMayWriteMoreThanTheRecord(t *testing.T) {
+	ctx := context.Background()
+	order := func(l *lab) (*memJournal, error) {
+		j := &memJournal{}
+		_, err := l.issuer(j).Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
+		return j, err
+	}
+	l := newLab(t, "borte.test")
+	l.desec.SetPolicies(nil)
+	j, err := order(l)
+	asFailure(t, err, StageFind, ReasonTokenWide)
+	if c := l.desec.Changes(); len(c) != 0 || len(j.recs) != 0 {
+		t.Errorf("deSEC took %+v; noted %v", c, j.recs)
+	}
+	l.desec.SetPolicies(desectest.Narrow("borte.test", "_acme-challenge.www"))
+	_, err = order(l)
+	asFailure(t, err, StageFind, ReasonTokenWide)
+	l.desec.SetPolicies(desectest.Narrow("borte.test", "_acme-challenge.gate"))
+	l.desec.SetID("00000000-0000-4000-8000-000000000000")
+	_, err = order(l)
+	asFailure(t, err, StageFind, ReasonTokenID)
+	if c := l.desec.Changes(); len(c) != 0 {
+		t.Errorf("deSEC took %+v", c)
+	}
+}
+
 func TestLabMakesAnAccountOnlyUnderTheTermsRootAgreedTo(t *testing.T) {
 	ctx := context.Background()
 	l := newLab(t, "borte.test")
@@ -712,6 +747,9 @@ func TestLabRemovesTheRecordACrashLeft(t *testing.T) {
 }
 
 // labChild runs one order that the test kills before it ends.
+// labChallenge is where the challenge record lives in each lab zone.
+var labChallenge = map[string]string{"borte.test": "_acme-challenge.gate", "acme-zone.test": "gate"}
+
 func labChild(config string) int {
 	b, err := os.ReadFile(config) // #nosec G304 -- the test's own file.
 	if err != nil {
@@ -725,7 +763,7 @@ func labChild(config string) int {
 	roots.AppendCertsFromPEM(cfg.Roots)
 	desecRoots := x509.NewCertPool()
 	desecRoots.AppendCertsFromPEM(cfg.DeSECRoot)
-	p, err := desec.NewAt(cfg.Endpoint, labToken, HTTPClient(desecRoots))
+	p, err := desec.NewAt(cfg.Endpoint, labTokenID, labToken, HTTPClient(desecRoots))
 	if err != nil {
 		return 2
 	}
