@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
+	"time"
 
 	bolt "go.etcd.io/bbolt"
 
@@ -14,6 +16,42 @@ import (
 // pictured is what the gate's page asks of borted's renewer.
 type pictured interface {
 	Picture() renew.Picture
+	AskFrom(got time.Time) renew.Later
+}
+
+// renewAsker is borted's renewer as an admin's Renew now asks it.
+type renewAsker interface {
+	Ask(ctx context.Context, got time.Time, record func() error) (<-chan struct{}, error)
+}
+
+// gotOf is when the certificate in use began, when it is the one Borte
+// got last, and zero otherwise.
+func gotOf(tx *bolt.Tx, current func() *tls.Certificate) time.Time {
+	if cur := current(); cur != nil && cur.Leaf != nil && renew.Ours(tx, cur.Leaf) {
+		return cur.Leaf.NotBefore
+	}
+	return time.Time{}
+}
+
+// renewNow is an admin's Renew now: an order on ctx, borted's own, so it
+// does not end with the request, once record has kept who asked. It says
+// why not in the pages' words.
+func renewNow(ctx context.Context, view func(func(*bolt.Tx) error) error, current func() *tls.Certificate, r renewAsker, record func() error) error {
+	var got time.Time
+	if err := view(func(tx *bolt.Tx) error { got = gotOf(tx, current); return nil }); err != nil {
+		return err
+	}
+	_, err := r.Ask(ctx, got, record)
+	var later *renew.Later
+	switch {
+	case errors.Is(err, renew.ErrBusy):
+		return pages.ErrRenewRunning
+	case errors.Is(err, renew.ErrNoYes):
+		return pages.ErrRenewOff
+	case errors.As(err, &later):
+		return &pages.RenewLater{At: later.At, Week: later.Week}
+	}
+	return err
 }
 
 // certCard is what the gate's page says of the pages' certificate: the one
@@ -46,6 +84,13 @@ func certCard(tx *bolt.Tx, current func() *tls.Certificate, renewer pictured) pa
 		c.CAARefused = errors.As(err, &f) && f.Reason == issuer.ReasonCAA
 	}
 	c.Next = p.Next
+	// The certificate this card shows, so both say the same.
+	var got time.Time
+	if c.Ours {
+		got = c.Leaf.NotBefore
+	}
+	l := renewer.AskFrom(got)
+	c.Renew, c.RenewFrom, c.RenewWeek = true, l.At, l.Week
 	// The record names the account borte-certd has at the CA root chose,
 	// and none while it orders from another.
 	if p.Directory == yes.Directory {

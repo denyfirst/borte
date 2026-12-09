@@ -63,6 +63,7 @@ var suite = map[string]access{
 	"POST /api/devices/end":               change,
 	"POST /api/places":                    change,
 	"POST /api/places/remove":             change,
+	"POST /api/certificate/renew":         change,
 }
 
 // served is a route as the suite calls it.
@@ -133,6 +134,9 @@ type exitWorld struct {
 func newExitWorld(l *lab) exitWorld {
 	l.t.Helper()
 	e := exitWorld{world: newWorld(l)}
+	// borted takes every Renew now, once its record is kept.
+	l.renew = func(record func() error) error { return record() }
+	l.serve()
 	e.kamal, e.kamalCSRF = l.signIn("Kamal", kamalAt)
 	// Each code works once, so the changes that ask for one get a new one.
 	l.now = l.now.Add(factor.Step * time.Second)
@@ -156,7 +160,7 @@ func (e exitWorld) valid(l *lab, path string) string {
 	switch path {
 	case "/api/sign-in", "/api/fresh", "/api/everyone-out":
 		return js(t, map[string]any{"code": l.code("Leyla Aliyeva")})
-	case "/api/sign-out":
+	case "/api/sign-out", "/api/certificate/renew":
 		return `{}`
 	case "/api/people":
 		return js(t, map[string]any{"name": "Nigar", "email": "nigar@example.org", "until": "", "groups": []string{e.eng.ID}})

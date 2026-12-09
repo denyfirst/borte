@@ -6,10 +6,16 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 	"unicode"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/audit"
 )
 
 // Cert is what borted says of the pages' certificate, for the gate's page
@@ -36,7 +42,31 @@ type Cert struct {
 	// CAARefused is true when the last order failed because the domain's
 	// CAA record does not allow Borte's account.
 	CAARefused bool
+	// Renew is true when an admin may ask Borte to renew now: root's yes
+	// is kept and borted runs with borte-certd. RenewFrom is when that may
+	// start, zero or past when it may now; RenewWeek says the wait is the
+	// week after Borte's last certificate, not the minutes after a try.
+	Renew     bool
+	RenewFrom time.Time
+	RenewWeek bool
 }
+
+// Why borted did not start an admin's Renew now, besides RenewLater.
+var (
+	// ErrRenewRunning is an order already running.
+	ErrRenewRunning = errors.New("pages: an order is running")
+	// ErrRenewOff is no yes kept, or no borte-certd: Borte orders nothing.
+	ErrRenewOff = errors.New("pages: Borte orders no certificate")
+)
+
+// RenewLater is a Renew now asked for before it may start, at At. Week is
+// as Cert's RenewWeek.
+type RenewLater struct {
+	At   time.Time
+	Week bool
+}
+
+func (l *RenewLater) Error() string { return "pages: Renew now waits until " + clock(l.At) }
 
 // The days before a certificate ends when the gate's page warns: a
 // certificate root put in place at the first, and at the second also one
@@ -59,6 +89,9 @@ type certView struct {
 	Key     string
 	SHA256  string
 	Name    string // the pages' name
+	// RenewOpen shows Renew now; RenewLater shows it off until RenewFrom.
+	// Neither while an order runs.
+	RenewOpen, RenewLater bool
 }
 
 // certOf draws the card for c at now, for the pages named name; nil when
@@ -82,7 +115,57 @@ func certOf(c Cert, name string, now time.Time) *certView {
 	case own && left <= warnDays*24*time.Hour:
 		v.Tone, v.Near = "warn", true
 	}
+	if c.Renew && c.Running == "" {
+		v.RenewLater = now.Before(c.RenewFrom)
+		v.RenewOpen = !v.RenewLater
+	}
 	return v
+}
+
+// The words Renew now's refusals say.
+const (
+	sayRenewRunning = "Borte is getting a new certificate already. The card follows it."
+	sayRenewOff     = "Borte does not renew this certificate. Root turns renewals on with: sudo borte certificate --lets-encrypt"
+)
+
+// renewNow asks borted to renew the pages' certificate now. The audit log
+// says who asked before the order starts; it says how the order ended once
+// it has.
+func (a *adminPages) renewNow(w http.ResponseWriter, r *http.Request, in signedIn) {
+	if _, ok := object(r); !ok {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	if a.RenewNow == nil {
+		answer(w, http.StatusConflict, reply{Say: sayRenewOff})
+		return
+	}
+	now := a.Now()
+	err := a.RenewNow(func() error {
+		return a.Store.Update(func(tx *bolt.Tx) error {
+			_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: "certificate-renew",
+				Outcome: audit.Done, Say: in.admin.Name + " asked Borte to renew the pages' certificate now."})
+			return err
+		})
+	})
+	var later *RenewLater
+	switch {
+	case err == nil:
+		answer(w, http.StatusOK, reply{})
+	case errors.Is(err, ErrRenewRunning):
+		answer(w, http.StatusConflict, reply{Say: sayRenewRunning})
+	case errors.Is(err, ErrRenewOff):
+		answer(w, http.StatusConflict, reply{Say: sayRenewOff})
+	case errors.As(err, &later) && later.Week:
+		answer(w, http.StatusConflict, reply{Say: "Borte got its last certificate less than a week ago, so Renew now waits until " + clock(later.At) +
+			". That keeps Let's Encrypt's weekly limit clear.", Until: later.At.Unix()})
+	case errors.As(err, &later):
+		answer(w, http.StatusConflict, reply{Say: "The last try was less than fifteen minutes ago, so Renew now waits until " + clock(later.At) +
+			". That keeps Let's Encrypt's limit on failed checks clear.", Until: later.At.Unix()})
+	default:
+		a.Log.Error("asking for a renewal", "why", err.Error())
+		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
+	}
 }
 
 // endsIn says how long a certificate has left, in whole days.

@@ -953,9 +953,76 @@ pull request or more:
         names no day for the next try, because the loop asks `borte-certd`
         at its next step. It still says Borte renews it when the CA
         suggests, which holds. Part 4b looks at this with "Renew now".
+      - *Renew now done 9 December 2026* (part 4b), in `internal/renew`,
+        `internal/pages`, `borted` and the pages' script. ADR 0009 says its
+        limits.
+      - Any signed-in admin may press it, with no fresh code. It orders
+        under root's yes only while one is kept and no order runs, fifteen
+        minutes after the last try and a week after the last certificate
+        Borte got, ending on a whole minute, the time the card names. That
+        last one counts from the certificate in use when it is Borte's,
+        from `borte-certd`'s last order when `borted` starts, and from any
+        certificate the CA gave since, even one `borted` could not keep.
+        Root's own order is not held to these
+        (`TestRenewNowKeepsLetsEncryptsLimitsClear`).
+      - Its audit record is written before the order starts, while no other
+        can start, and a refusal records nothing. The order runs in
+        `borted`, not in the request, and `borted` stops only once it has
+        ended (`TestRenewNowStartsAnOrderOnlyOnceRecorded`,
+        `TestRenewNowRunsOnBortedsOwnContext`,
+        `TestRenewNowIsRecordedBeforeBorteOrders`,
+        `TestRenewNowReachesTheRenewer`).
+      - The card shows the button only while no order runs. Until it may
+        start, the button is off, says why and from when, and turns on by
+        itself then. While an order runs, the page asks again every two
+        seconds and loads anew when the step changes or the order ends; the
+        script writes no HTML of its own
+        (`TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext`,
+        `TestThePagesNeedNoInlineStyleOrScriptAndNoHTMLSink`).
+      - After a new certificate, the card names the next try at two thirds
+        of its life until the loop asks `borte-certd`, which closes the
+        hour seen in part 4a (`TestThePictureSaysHowOrdersEnded`).
+      - The audit page now names every action `borted` records; Renew now's
+        had no word of its own at first
+        (`TestEveryActionBorteRecordsHasItsWord`). `issuer.MayRenewNow`,
+        an older ten-minute rule nothing called, is gone.
+      - Renew now asked once `borted` has begun to stop is refused before
+        anything is written, so `borted` never stops with one of its orders
+        about to start; a refusal leaves nothing for it to wait for
+        (`TestRenewNowRunsOnBortedsOwnContext`).
+      - Of 46 deliberate breaks, the first run caught all 46. Eight more were
+        caught too: the refusal while `borted` stops, the whole minute, and
+        the next try left out while an order runs. The pages' script has no tests of its own beyond the
+        sinks it may not use, so it was checked in a browser: the order
+        followed step by step, both waits, a refusal's words, a session
+        that ended, and a phone's width.
+      - On the VM, with `borted` from this branch, the Pebble lab and the
+        requests an admin's page sends from her device:
+        - Borte's own certificate from earlier that day: the button off
+          until a week after it began, said so, and Renew now refused with
+          the same time.
+        - Root's order stopped with Ctrl+C, then `borted` restarted: the
+          card waited fifteen minutes after that try, and Renew now was
+          refused until then.
+        - Fifteen minutes on, Renew now started the order in `borted`, the
+          card showed it running with no button, and a second press was
+          refused. The admin's record came before Borte's record of the new
+          certificate, which the device then saw; the week began again.
+        - Root's own certificate: no button, and Renew now said renewals
+          are off. Root's `--lets-encrypt` then got a certificate seven
+          seconds after the last, as root's order is not held to the week.
+        - The token was not in the journal, and the changed packages'
+          Linux tests pass as root and as `nobody`. Once, with the final
+          build just installed, the pages' tests failed as `nobody` in
+          shuffled order; 23 runs after it passed, and that run's output
+          was not kept, so the cause is not known.
+      - Seen there: while an order ran after a failed try, the card still
+        said when Borte would try again. It now leaves that out while an
+        order runs.
    5. *Live:* Let's Encrypt's staging service, then production, with the
       owner's test domain, as part of the first test on a live server.
-   - *Next:* part 4b, "Renew now" on the gate's page, with its limits.
+   - *Next:* part 5, live, which needs the owner's test domain and deSEC
+     token, together with the first test on a live server.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.

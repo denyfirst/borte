@@ -121,6 +121,7 @@ type fakeCertd struct {
 	started  chan struct{} // when set, Issue says it began
 	then     issuer.Stage  // when set, Issue tells this stage too, before it begins
 	onState  func()        // when set, State calls it first
+	stopping func()        // when set, Issue calls it once ctx has ended, before it returns
 }
 
 func (f *fakeCertd) When(_ context.Context, h issuer.Held) (issuer.Renewal, error) {
@@ -146,7 +147,7 @@ func (f *fakeCertd) Issue(ctx context.Context, csr []byte, yes issuer.Yes, stage
 	f.mu.Lock()
 	f.csrs = append(f.csrs, csr)
 	f.yeses = append(f.yeses, yes)
-	issue, block, started, then := f.issue, f.block, f.started, f.then
+	issue, block, started, then, stopping := f.issue, f.block, f.started, f.then, f.stopping
 	f.mu.Unlock()
 	req, err := issuer.CheckRequest(csr, gate)
 	if err != nil {
@@ -166,6 +167,9 @@ func (f *fakeCertd) Issue(ctx context.Context, csr []byte, yes issuer.Yes, stage
 		select {
 		case <-block:
 		case <-ctx.Done():
+			if stopping != nil {
+				stopping()
+			}
 			return nil, ctx.Err()
 		}
 	}

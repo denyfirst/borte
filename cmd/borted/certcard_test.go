@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -24,6 +25,9 @@ import (
 type picture renew.Picture
 
 func (p picture) Picture() renew.Picture { return renew.Picture(p) }
+
+// AskFrom says back when the certificate in use began, as borted gave it.
+func (p picture) AskFrom(got time.Time) renew.Later { return renew.Later{At: got, Week: !got.IsZero()} }
 
 // TestTheCardSaysWhatBortedKnows: the gate's page hears what root said yes
 // to, whether the certificate in use is the one Borte got, and how the
@@ -64,7 +68,7 @@ func TestTheCardSaysWhatBortedKnows(t *testing.T) {
 	failed := picture{Last: renew.Try{At: at, Err: caa}, Next: next, Running: issuer.StageWrite, Directory: leDir, Account: acct}
 
 	// No yes kept: root's own certificate, whatever the renewer last did.
-	if c := card(inUse, failed); c.Leaf != leaf || c.Ours || c.Orders != "" || c.Failed != "" || c.Running != "" || !c.Next.IsZero() || c.CAA != "" {
+	if c := card(inUse, failed); c.Leaf != leaf || c.Ours || c.Orders != "" || c.Failed != "" || c.Running != "" || !c.Next.IsZero() || c.CAA != "" || c.Renew {
 		t.Errorf("with no yes: %+v", c)
 	}
 	if c := card(func() *tls.Certificate { return nil }, failed); c.Leaf != nil || c.Ours {
@@ -73,8 +77,15 @@ func TestTheCardSaysWhatBortedKnows(t *testing.T) {
 
 	// Root's yes, and the certificate Borte got.
 	keep(func(tx *bolt.Tx) error { return renew.Agree(tx, leYes) })
+	// Renew now counts the week from a certificate Borte got, not root's.
+	if c := card(inUse, failed); c.Ours || !c.Renew || !c.RenewFrom.IsZero() || c.RenewWeek {
+		t.Errorf("root's certificate under a yes: %+v", c)
+	}
 	keep(func(tx *bolt.Tx) error { return renew.Mark(tx, leaf) })
 	c := card(inUse, failed)
+	if !c.Renew || !c.RenewFrom.Equal(leaf.NotBefore) || !c.RenewWeek {
+		t.Errorf("Renew now after the certificate Borte got: %+v", c)
+	}
 	if !c.Ours || c.Orders != "Let's Encrypt" || c.Failed != renew.Said(caa) || !c.FailedAt.Equal(at) || !c.CAARefused ||
 		c.Running != issuer.StageWrite.String() || !c.Next.Equal(next) || c.CAA != renew.CAA(leDir, acct) || c.CAA == "" {
 		t.Errorf("after a try the CAA record refused: %+v", c)
@@ -116,7 +127,7 @@ func TestTheCardSaysWhatBortedKnows(t *testing.T) {
 	keep(func(tx *bolt.Tx) error { return renew.Agree(tx, leYes) })
 
 	// With no renewer, borted says it cannot order.
-	if c := card(inUse, nil); c.Failed != noCertd || !c.FailedAt.IsZero() || c.Orders != "Let's Encrypt" {
+	if c := card(inUse, nil); c.Failed != noCertd || !c.FailedAt.IsZero() || c.Orders != "Let's Encrypt" || c.Renew {
 		t.Errorf("with no borte-certd: %+v", c)
 	}
 
@@ -126,5 +137,98 @@ func TestTheCardSaysWhatBortedKnows(t *testing.T) {
 	})
 	if c := card(inUse, failed); c.Orders != "" || c.Failed != "" {
 		t.Errorf("with a yes that cannot be read: %+v", c)
+	}
+}
+
+// asking is the renewer as Renew now sees it.
+type asking struct {
+	ctx      context.Context
+	got      time.Time
+	err      error
+	recorded bool
+}
+
+func (a *asking) Ask(ctx context.Context, got time.Time, record func() error) (<-chan struct{}, error) {
+	a.ctx, a.got = ctx, got
+	if a.err != nil {
+		return nil, a.err
+	}
+	a.recorded = record() == nil
+	return nil, nil
+}
+
+// TestRenewNowReachesTheRenewer: borted asks the renewer on its own
+// context, with the start of the certificate in use when it is the one
+// Borte got, and says the renewer's refusals in the pages' words.
+func TestRenewNowReachesTheRenewer(t *testing.T) {
+	db, err := store.Open(storetest.Dir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	began := time.Unix(1_800_000_000, 0)
+	der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"gate.example.org"},
+		NotBefore: began, NotAfter: began.Add(90 * 24 * time.Hour)}, &x509.Certificate{SerialNumber: big.NewInt(1)}, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inUse := func() *tls.Certificate { return &tls.Certificate{Leaf: leaf} }
+	type ours struct{}
+	ctx := context.WithValue(context.Background(), ours{}, "borted")
+	record := func() error { return nil }
+
+	a := &asking{}
+	if err := renewNow(ctx, db.View, inUse, a, record); err != nil || !a.recorded || a.ctx != ctx || !a.got.IsZero() {
+		t.Errorf("root's certificate: %v, %+v", err, a)
+	}
+	if err := db.Update(func(tx *bolt.Tx) error { return renew.Mark(tx, leaf) }); err != nil {
+		t.Fatal(err)
+	}
+	a = &asking{}
+	if err := renewNow(ctx, db.View, inUse, a, record); err != nil || !a.recorded || !a.got.Equal(began) {
+		t.Errorf("the certificate Borte got: %v, %+v", err, a)
+	}
+	a = &asking{}
+	if err := renewNow(ctx, db.View, func() *tls.Certificate { return nil }, a, record); err != nil || !a.got.IsZero() {
+		t.Errorf("no certificate: %v, %+v", err, a)
+	}
+
+	at := began.Add(7 * 24 * time.Hour)
+	other := errors.New("borte-certd: connection refused")
+	for _, c := range []struct {
+		err  error
+		want func(error) bool
+	}{
+		{renew.ErrBusy, func(err error) bool { return err == pages.ErrRenewRunning }},
+		{renew.ErrNoYes, func(err error) bool { return err == pages.ErrRenewOff }},
+		{&renew.Later{At: at, Week: true}, func(err error) bool {
+			l, ok := err.(*pages.RenewLater)
+			return ok && l.At.Equal(at) && l.Week
+		}},
+		{&renew.Later{At: at}, func(err error) bool {
+			l, ok := err.(*pages.RenewLater)
+			return ok && l.At.Equal(at) && !l.Week
+		}},
+		{other, func(err error) bool { return err == other }},
+	} {
+		a := &asking{err: c.err}
+		if err := renewNow(ctx, db.View, inUse, a, record); !c.want(err) || a.recorded {
+			t.Errorf("%v: %v", c.err, err)
+		}
+	}
+
+	// A store that cannot be read asks nothing.
+	_ = db.Close()
+	a = &asking{}
+	if err := renewNow(ctx, db.View, inUse, a, record); err == nil || a.ctx != nil {
+		t.Errorf("with the store closed: %v, %+v", err, a)
 	}
 }
