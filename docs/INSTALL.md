@@ -1,0 +1,209 @@
+# Installing Borte
+
+Borte is not released yet. Install it to try it, on a server with nothing
+sensitive behind it.
+
+## What you need
+
+- **A Linux server with systemd,** reached from the internet at a fixed
+  address or name. Borte is tested on Ubuntu 24.04 on x86-64. It needs the
+  kernel's WireGuard module, which Ubuntu has.
+- **One UDP port open to the internet,** 51820 unless you choose another.
+  Open nothing else for Borte at your provider's firewall. How you reach the
+  server's shell is yours to keep narrow, for example your provider's
+  console, or SSH allowed only from your own address.
+- **A computer with Go 1.27.4** to build Borte.
+- **A name for the pages,** in a domain you control, such as
+  `gate.example.org`. Devices find it through Borte inside the tunnel, so it
+  needs no address record on the internet.
+- **For a certificate browsers trust,** a free account at
+  [deSEC](https://desec.io) with a zone of yours there. Borte gets the
+  certificate from Let's Encrypt and proves the name with one DNS record
+  that it writes at deSEC.
+- **For the first admin,** a phone or computer with the WireGuard app and an
+  authenticator app.
+
+## 1. Build it
+
+On the computer with Go:
+
+```sh
+git clone https://github.com/denyfirst/borte
+cd borte
+for p in borte borte-netd borted borte-lookup borte-certd; do
+  GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o out/$p ./cmd/$p
+done
+```
+
+For an ARM server, use `GOARCH=arm64`. Copy the five programs in `out` to
+the server, then put them in place as root:
+
+```sh
+sudo install -m 0755 -o root -g root borte borte-netd borted borte-lookup borte-certd /usr/local/bin/
+```
+
+## 2. Install the gate
+
+```sh
+sudo borte install --endpoint SERVER --name gate.example.org \
+  --allow "10.20.0.0/16 tcp 22,443"
+```
+
+- `SERVER` is the address or name devices reach the server at.
+- `--name` is the pages' name.
+- Each `--allow` is a network and the ports on it that devices may ever
+  reach: the ceiling. Admins choose places inside it on the pages; nothing
+  outside it can be reached, whatever the pages say. Give one `--allow` for
+  each network, for example `--allow "10.20.0.0/16 udp 53"` too.
+- `--port` changes the UDP port, and `--block` the devices' addresses,
+  which Borte otherwise picks clear of every network the server is on.
+
+It ends with what it set up and the next steps. Keep that text.
+
+## 3. The pages' certificate
+
+### From Let's Encrypt
+
+1. **Point the challenge record at deSEC,** if the name's zone is not at
+   deSEC. At your DNS host, add this record once, pointing at a name in
+   your zone at deSEC:
+
+   ```
+   _acme-challenge.gate.example.org.  CNAME  _acme-challenge.gate.your-zone.dedyn.io.
+   ```
+
+   When the name's zone is at deSEC, skip this step.
+2. **Allow Let's Encrypt in a CAA record,** if the domain has one, at the
+   name or at any domain above it. Add these at the name:
+
+   ```
+   gate.example.org.  CAA  0 issue "letsencrypt.org; validationmethods=dns-01"
+   gate.example.org.  CAA  0 issuewild ";"
+   ```
+
+   The records closest to the name are the only ones a CA reads, so the
+   second keeps any CA from giving a wildcard under it. Once Borte has its
+   certificate, the gate's page offers a narrower `issue` record that names
+   Borte's own Let's Encrypt account; put that in the first one's place.
+3. **Make a deSEC token** that can write that one record and nothing else.
+   deSEC's web pages make only tokens that can write every record, so make
+   this one through deSEC's API, from your own computer rather than the
+   server:
+
+   1. On deSEC's token page, make a helper token with "Can manage tokens"
+      on. It can do anything in your account, so it never goes on the
+      server, and you delete it at the end.
+   2. Make Borte's token with the helper. `auto_policy` gives it a default
+      policy that may not write, from its first moment. `allowed_subnets`
+      lets it work only from the server: give each address the server
+      reaches the internet from, or leave the line out.
+
+      ```sh
+      read -rs -p 'Helper token: ' helper; echo
+      curl -sS --fail-with-body https://desec.io/api/v1/auth/tokens/ \
+        -H "Authorization: Token $helper" -H 'Content-Type: application/json' \
+        -d '{"name": "borte gate.example.org", "auto_policy": true,
+             "allowed_subnets": ["203.0.113.7/32", "2001:db8::7/128"]}'
+      ```
+
+      Its answer holds the new token's `id` and, this once, the token
+      itself, `token`.
+   3. Let the token write the challenge record, with its `id` in place of
+      `ID`:
+
+      ```sh
+      curl -sS --fail-with-body https://desec.io/api/v1/auth/tokens/ID/policies/rrsets/ \
+        -H "Authorization: Token $helper" -H 'Content-Type: application/json' \
+        -d '{"domain": "example.org", "subname": "_acme-challenge.gate",
+             "type": "TXT", "perm_write": true}'
+      ```
+
+      `domain` is your zone at deSEC, and `subname` the record's name
+      inside it. With the CNAME route, that is the name the CNAME points
+      to: `your-zone.dedyn.io` and `_acme-challenge.gate`.
+   4. Delete the helper token on deSEC's token page.
+
+   On Windows, steps 2 and 3 in PowerShell:
+
+   ```powershell
+   $helper = [Net.NetworkCredential]::new('', (Read-Host 'Helper token' -AsSecureString)).Password
+   $h = @{ Authorization = "Token $helper" }
+   $t = Invoke-RestMethod -Method Post -Uri https://desec.io/api/v1/auth/tokens/ -Headers $h -ContentType application/json -Body '{"name": "borte gate.example.org", "auto_policy": true, "allowed_subnets": ["203.0.113.7/32", "2001:db8::7/128"]}'
+   Invoke-RestMethod -Method Post -Uri "https://desec.io/api/v1/auth/tokens/$($t.id)/policies/rrsets/" -Headers $h -ContentType application/json -Body '{"domain": "example.org", "subname": "_acme-challenge.gate", "type": "TXT", "perm_write": true}'
+   $t.token
+   ```
+4. **Try the DNS step** with Let's Encrypt's staging service:
+
+   ```sh
+   sudo borte certificate --lets-encrypt --staging
+   ```
+
+   Read Let's Encrypt's subscriber agreement and type `yes`, then type the
+   token. It is not shown as you type, and from the server it goes to deSEC
+   alone. Browsers do not trust a staging certificate.
+5. **Get the real one:**
+
+   ```sh
+   sudo borte certificate --lets-encrypt
+   ```
+
+   Say yes to the agreement again, and press Enter to keep the token. Borte
+   renews the certificate on its own, when Let's Encrypt suggests.
+
+### Your own
+
+```sh
+sudo borte certificate --chain FILE --key FILE
+```
+
+`--chain` is the certificate for the pages' name, followed by the ones
+that vouch for it, in PEM; `--key` is its private key, in PEM. Borte then
+gets none from Let's Encrypt, so it never replaces yours. Put a new one in
+place before it ends.
+
+## 4. The first admin
+
+```sh
+sudo borte admin add --name "Your Name"
+```
+
+1. Your authenticator app scans the sign-in key shown, and you type the
+   code it shows.
+2. The WireGuard app scans the device's QR code. It is shown once.
+3. Write down the recovery codes. They are shown once, and a code works
+   once.
+
+Turn the tunnel on in the WireGuard app.
+
+## 5. Open the pages
+
+With the tunnel on, open `https://gate.example.org` and sign in with the
+code from your authenticator app. The gate's page shows the certificate
+and when Borte renews it.
+
+## 6. Devices
+
+Add people, places and devices on the pages. A device can also be enrolled
+in front of you, or by the public key its owner sends:
+
+```sh
+sudo borte device add
+sudo borte device add --public-key KEY
+```
+
+## What the internet sees
+
+Only the UDP port. To see what listens on the server:
+
+```sh
+sudo ss -lntup
+```
+
+The UDP port is the kernel's WireGuard, listed with no program. `borted`
+listens on the tunnel's addresses alone, for the pages and for names.
+Anything else listed, such as `sshd`, is the server's own and yours to
+keep from the internet.
+
+## Removing it
+
+Borte has no command to remove it yet. On a test server, delete the server.

@@ -1021,8 +1021,47 @@ pull request or more:
         order runs.
    5. *Live:* Let's Encrypt's staging service, then production, with the
       owner's test domain, as part of the first test on a live server.
-   - *Next:* part 5, live, which needs the owner's test domain and deSEC
-     token, together with the first test on a live server.
+      - *The install guide done 9 December 2026:* `docs/INSTALL.md`, which
+        the live test follows as any user would. There was none before.
+        It was checked from scratch on the VM: a fresh clone built as it
+        says, Borte removed and installed with its commands, the
+        certificate with Pebble and the fake deSEC standing in for Let's
+        Encrypt and deSEC, the first admin, and the pages opened from the
+        phone's namespace by the name Borte's DNS gave. From the internet
+        side the pages did not answer, and only the WireGuard port listened
+        outside the tunnel.
+      - *The plan for the live test.* The owner brings what only the owner
+        has: a new server with a public address (Ubuntu 24.04), the
+        provider's firewall passing only the WireGuard port and SSH from
+        the owner's own address; a name under `denyfirst.dev`, whose zone
+        is at deSEC, with its own `CAA` records allowing Let's Encrypt by
+        `dns-01` and no wildcard, since the domain's own record names
+        another account; a
+        deSEC token made as the guide says, typed by the owner on the
+        server alone; and a phone with the WireGuard and authenticator
+        apps.
+      - It checks: the guide followed word for word; Let's Encrypt's
+        staging service, then production; the phone's browser trusting the
+        pages; the narrower `CAA` record the gate's page offers, then put in
+        place; Renew now waiting its week; the token in no log; and from
+        another network, the server answering on the WireGuard port alone.
+      - *Read in deSEC's source, 9 December 2026,* since its docs leave
+        these out. deSEC's web pages make only tokens that can write every
+        record: policies exist only in its API. So the guide makes the
+        token through the API, from the admin's own computer, with a
+        helper token deleted at the end; `auto_policy` gives the token a
+        default policy that may not write from its first moment. A token
+        restricted by policy may still list its zone with `owns_qname`:
+        deSEC narrows that list only for its "override" tokens. Policies
+        hold for bulk writes too, which `borte-certd` uses. A token may read
+        its own policies, given its `id`.
+   - *Next:* Borte refuses a token that can write more than the challenge
+     record, from the token's own policies. Since the web pages make only
+     such tokens, it is the easy mistake, and the token lives on the gate.
+     The words `borte certificate` shows about the token, which still send
+     the admin to the web pages, change with it.
+     Then part 5's live test, once the owner has the server, the name and
+     the token.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.
