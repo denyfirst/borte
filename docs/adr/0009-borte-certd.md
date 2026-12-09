@@ -76,10 +76,13 @@ Some facts as of 6 December 2026 shape the answer:
   wildcard from `borte-proxy`, over a socket of the proxy's own.
 - **`borted` keeps a certificate only after its own checks.** It applies
   the same checks as for an uploaded certificate: the pages' name and
-  nothing else, its own key, a whole chain, and in date. Only then does it
-  write the certificate and key to its own directory and use them. The
-  certificate in use stays until a new one passes. Each issue, and each
-  failure, is written to the audit log in plain words.
+  nothing else, its own key, a whole chain, and in date. A whole chain also
+  means each certificate was signed by the one after it. Only then does it
+  write the key and then the certificate to its own directory and use them.
+  If `borted` stops between the two, the files do not match at its next
+  start, so it has no certificate and orders one at once. The certificate
+  in use stays until a new one passes. Each issue, each failure and each
+  refusal is written to the audit log in plain words.
 - **`borte-certd` holds the ACME account key.** It makes the key itself
   (ECDSA P-256) and keeps it in its own directory, readable by it alone. A
   key file that holds anything else stops it, and is never replaced: the
@@ -110,6 +113,11 @@ Some facts as of 6 December 2026 shape the answer:
   it asks when the certificate in use should be renewed. When that time
   comes, it makes a key and a request and asks for a certificate.
   `borte-certd` never pushes anything into `borted`.
+- **`borted` starts at most one order an hour.** After a failure it waits as
+  the next section says, and a failure from before it restarted still
+  counts, so restarting it never hurries an order.
+- **`borted` keeps the agreement root said yes to,** in its own store. Only
+  root's socket sets it. Until it is set, no order runs.
 
 ### One order, step by step
 

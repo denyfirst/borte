@@ -711,11 +711,43 @@ pull request or more:
         white space. A second run of 108 missed two in the lab, the
         account's address and a CA that names no agreement; each now has a
         unit test, and all 108 are caught.
+      - *Part 2 done 8 December 2026,* in `internal/certclient`,
+        `internal/renew` and `borted`. `borted` asks `borte-certd` only when
+        root's unit names its socket; part 3 writes that unit.
+      - Each order makes a new key in `borted`, and only a request for the
+        pages' name leaves it
+        (`TestTheRequestAsksForThePagesNameAloneWithANewKey`).
+      - `borted` keeps what comes back only after the checks an uploaded
+        certificate passes, and only when each certificate of the chain
+        signed the one before it (`TestAChainBortedWouldNotTakeIsRefused`).
+        The key is written first. A key left without its chain is refused
+        at the next start, and `borted` then orders a certificate at once
+        (`TestARenewedCertificateIsKeptAndReadBackAtStart`).
+      - It renews at the time `borte-certd` gives and starts at most one
+        order an hour. After failures it waits an hour, doubling to a day,
+        and a failure from before a restart still counts
+        (`TestFailuresWaitAnHourDoublingToADay`,
+        `TestARestartAfterAFailureStillWaits`).
+      - No order runs until root says yes to the agreement. `borted` keeps
+        that yes in its store, and in part 3 only root's socket sets it
+        (`TestNoOrderWithoutTheAgreement`).
+      - Each new certificate, failure and refusal is in the audit log in
+        plain words. Every sentence fits the log, even for the longest name
+        (`TestEveryRecordFitsTheAuditLog`).
+      - Of 57 deliberate breaks, the first run caught 50. Four did not
+        build and were rewritten so they do. Of the three unseen, one
+        changed nothing the code does and was dropped; the other two were
+        cases the tests lacked, which they now hold: an agreement read with
+        an error beside it, and the plain sentence kept for a certificate
+        that holds a control character. All 56 are caught. The Linux-only
+        parts, the client's check of who made the socket and the files
+        `borted` writes, were not broken here; their tests run in CI.
    4. *The gate's page:* the certificate card from its approved design,
       "Renew now", and the `CAA` record offered.
    5. *Live:* Let's Encrypt's staging service, then production, with the
       owner's test domain, as part of the first test on a live server.
-   - *Next:* part 3's second part, `borted`'s side.
+   - *Next:* part 3's third part: the units and both fences, root's steps,
+     and a VM run with Pebble.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.

@@ -26,6 +26,7 @@ type config struct {
 	Netd     string       // borte-netd's main socket
 	Lookup   string       // borte-lookup's socket
 	Root     string       // root's socket, which systemd passes; it must be at this path
+	Certd    string       // borte-certd's socket, or "" when the pages' certificate is not from Let's Encrypt
 }
 
 // names is what the resolver answers for the gate itself.
@@ -51,6 +52,7 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&c.Netd, "netd", install.MainSocket, "borte-netd's main socket")
 	fs.StringVar(&c.Lookup, "lookup", install.LookupSocket, "borte-lookup's socket")
 	fs.StringVar(&c.Root, "root", install.RootSocket, "root's socket, which systemd passes")
+	fs.StringVar(&c.Certd, "certd", "", "borte-certd's socket, when the pages' certificate comes from Let's Encrypt")
 	if err := fs.Parse(args); err != nil {
 		return config{}, errUsage
 	}
@@ -84,6 +86,14 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	}
 	if c.Lookup == c.Netd || c.Root == c.Netd || c.Root == c.Lookup {
 		return config{}, fmt.Errorf("%w: -lookup, -netd and -root are three sockets", errUsage)
+	}
+	if c.Certd != "" {
+		if !path.IsAbs(c.Certd) || path.Clean(c.Certd) != c.Certd {
+			return config{}, fmt.Errorf("%w: -certd must be an absolute, clean path", errUsage)
+		}
+		if c.Certd == c.Netd || c.Certd == c.Lookup || c.Certd == c.Root {
+			return config{}, fmt.Errorf("%w: -certd is a socket of its own", errUsage)
+		}
 	}
 	return c, nil
 }
