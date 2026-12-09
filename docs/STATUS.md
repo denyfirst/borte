@@ -1021,8 +1021,34 @@ pull request or more:
         order runs.
    5. *Live:* Let's Encrypt's staging service, then production, with the
       owner's test domain, as part of the first test on a live server.
-   - *Next:* part 5, live, which needs the owner's test domain and deSEC
-     token, together with the first test on a live server.
+      - *The install guide done 9 December 2026:* `docs/INSTALL.md`, which
+        the live test follows as any user would. There was none before.
+        It was checked from scratch on the VM: a fresh clone built as it
+        says, Borte removed and installed with its commands, the
+        certificate with Pebble and the fake deSEC standing in for Let's
+        Encrypt and deSEC, the first admin, and the pages opened from the
+        phone's namespace by the name Borte's DNS gave. From the internet
+        side the pages did not answer, and only the WireGuard port listened
+        outside the tunnel.
+      - *The plan for the live test.* The owner brings what only the owner
+        has: a new server with a public address (Ubuntu 24.04), the
+        provider's firewall passing only the WireGuard port and SSH from
+        the owner's own address; a name under `denyfirst.dev`, whose zone
+        is at deSEC, with its own `CAA` records allowing Let's Encrypt by
+        `dns-01` and no wildcard, since the domain's own record names
+        another account; a
+        deSEC token made as the guide says, typed by the owner on the
+        server alone; and a phone with the WireGuard and authenticator
+        apps.
+      - It checks: the guide followed word for word; Let's Encrypt's
+        staging service, then production; the phone's browser trusting the
+        pages; the narrower `CAA` record the gate's page offers, then put in
+        place; Renew now waiting its week; a token restricted by policy
+        finding its zone with `owns_qname`, which deSEC does not document;
+        the token in no log; and from another network, the server
+        answering on the WireGuard port alone.
+   - *Next:* part 5's live test, once the owner has the server, the name
+     and the token.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.

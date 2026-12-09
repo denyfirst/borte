@@ -26,7 +26,8 @@ and Linux; there is no client of ours to install.
 
 ## Status
 
-Planning. Nothing here is ready to install. The design is in
+Not released yet. [docs/INSTALL.md](docs/INSTALL.md) installs it to try it, on a
+server with nothing sensitive behind it. The design is in
 [docs/PRODUCT-PLAN.md](docs/PRODUCT-PLAN.md), what it defends against in
 [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md), the rules every change keeps in
 [docs/SECURITY-INVARIANTS.md](docs/SECURITY-INVARIANTS.md), and where the work
