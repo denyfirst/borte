@@ -1012,7 +1012,10 @@ pull request or more:
           are off. Root's `--lets-encrypt` then got a certificate seven
           seconds after the last, as root's order is not held to the week.
         - The token was not in the journal, and the changed packages'
-          Linux tests pass as root and as `nobody`.
+          Linux tests pass as root and as `nobody`. Once, with the final
+          build just installed, the pages' tests failed as `nobody` in
+          shuffled order; 23 runs after it passed, and that run's output
+          was not kept, so the cause is not known.
       - Seen there: while an order ran after a failed try, the card still
         said when Borte would try again. It now leaves that out while an
         order runs.
