@@ -1043,12 +1043,25 @@ pull request or more:
       - It checks: the guide followed word for word; Let's Encrypt's
         staging service, then production; the phone's browser trusting the
         pages; the narrower `CAA` record the gate's page offers, then put in
-        place; Renew now waiting its week; a token restricted by policy
-        finding its zone with `owns_qname`, which deSEC does not document;
-        the token in no log; and from another network, the server
-        answering on the WireGuard port alone.
-   - *Next:* part 5's live test, once the owner has the server, the name
-     and the token.
+        place; Renew now waiting its week; the token in no log; and from
+        another network, the server answering on the WireGuard port alone.
+      - *Read in deSEC's source, 9 December 2026,* since its docs leave
+        these out. deSEC's web pages make only tokens that can write every
+        record: policies exist only in its API. So the guide makes the
+        token through the API, from the admin's own computer, with a
+        helper token deleted at the end; `auto_policy` gives the token a
+        default policy that may not write from its first moment. A token
+        restricted by policy may still list its zone with `owns_qname`:
+        deSEC narrows that list only for its "override" tokens. Policies
+        hold for bulk writes too, which `borte-certd` uses. A token may read
+        its own policies, given its `id`.
+   - *Next:* Borte refuses a token that can write more than the challenge
+     record, from the token's own policies. Since the web pages make only
+     such tokens, it is the easy mistake, and the token lives on the gate.
+     The words `borte certificate` shows about the token, which still send
+     the admin to the web pages, change with it.
+     Then part 5's live test, once the owner has the server, the name and
+     the token.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.

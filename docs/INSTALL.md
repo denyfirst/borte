@@ -86,11 +86,52 @@ It ends with what it set up and the next steps. Keep that text.
    certificate, the gate's page offers a narrower `issue` record that names
    Borte's own Let's Encrypt account; put that in the first one's place.
 3. **Make a deSEC token** that can write that one record and nothing else.
-   In deSEC's token management, make a token, give it the default policy,
-   which may not write, and one more policy for the record's name and type
-   `TXT`, which may. Leave "can manage tokens" off. You may also limit it to
-   the server's own address. The record's name is
-   `_acme-challenge.gate.example.org`, or the name the CNAME points to.
+   deSEC's web pages make only tokens that can write every record, so make
+   this one through deSEC's API, from your own computer rather than the
+   server:
+
+   1. On deSEC's token page, make a helper token with "Can manage tokens"
+      on. It can do anything in your account, so it never goes on the
+      server, and you delete it at the end.
+   2. Make Borte's token with the helper. `auto_policy` gives it a default
+      policy that may not write, from its first moment. `allowed_subnets`
+      lets it work only from the server: give each address the server
+      reaches the internet from, or leave the line out.
+
+      ```sh
+      read -rs -p 'Helper token: ' helper; echo
+      curl -sS --fail-with-body https://desec.io/api/v1/auth/tokens/ \
+        -H "Authorization: Token $helper" -H 'Content-Type: application/json' \
+        -d '{"name": "borte gate.example.org", "auto_policy": true,
+             "allowed_subnets": ["203.0.113.7/32", "2001:db8::7/128"]}'
+      ```
+
+      Its answer holds the new token's `id` and, this once, the token
+      itself, `token`.
+   3. Let the token write the challenge record, with its `id` in place of
+      `ID`:
+
+      ```sh
+      curl -sS --fail-with-body https://desec.io/api/v1/auth/tokens/ID/policies/rrsets/ \
+        -H "Authorization: Token $helper" -H 'Content-Type: application/json' \
+        -d '{"domain": "example.org", "subname": "_acme-challenge.gate",
+             "type": "TXT", "perm_write": true}'
+      ```
+
+      `domain` is your zone at deSEC, and `subname` the record's name
+      inside it. With the CNAME route, that is the name the CNAME points
+      to: `your-zone.dedyn.io` and `_acme-challenge.gate`.
+   4. Delete the helper token on deSEC's token page.
+
+   On Windows, steps 2 and 3 in PowerShell:
+
+   ```powershell
+   $helper = [Net.NetworkCredential]::new('', (Read-Host 'Helper token' -AsSecureString)).Password
+   $h = @{ Authorization = "Token $helper" }
+   $t = Invoke-RestMethod -Method Post -Uri https://desec.io/api/v1/auth/tokens/ -Headers $h -ContentType application/json -Body '{"name": "borte gate.example.org", "auto_policy": true, "allowed_subnets": ["203.0.113.7/32", "2001:db8::7/128"]}'
+   Invoke-RestMethod -Method Post -Uri "https://desec.io/api/v1/auth/tokens/$($t.id)/policies/rrsets/" -Headers $h -ContentType application/json -Body '{"domain": "example.org", "subname": "_acme-challenge.gate", "type": "TXT", "perm_write": true}'
+   $t.token
+   ```
 4. **Try the DNS step** with Let's Encrypt's staging service:
 
    ```sh
