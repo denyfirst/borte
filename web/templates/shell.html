@@ -10,7 +10,7 @@
         <li><a href="/devices" data-tip="Devices"{{if eq .Page "devices"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>Devices<span class="count">{{.Counts.Devices}}</span></a></li>
         <li><a href="/places" data-tip="Places"{{if eq .Page "places"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg>Places<span class="count">{{.Counts.Places}}</span></a></li>
         <li><a href="/audit" data-tip="Audit log"{{if eq .Page "audit"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-audit"/></svg>Audit log</a></li>
-        <li><a href="/gate" data-tip="The gate"{{if eq .Page "gate"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg>The gate</a></li>
+        <li><a href="/gate" data-tip="The gate"{{if eq .Page "gate"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg>The gate{{if .Gate}}<span class="nav-mark {{.Gate}}" title="The certificate needs a look"><span class="visually-hidden">: the certificate needs a look</span></span>{{end}}</a></li>
       </ul>
       <div class="rail-foot">
         <div class="me">

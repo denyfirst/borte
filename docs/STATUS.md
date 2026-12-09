@@ -899,11 +899,63 @@ pull request or more:
       - All the changed packages' Linux tests pass on the VM as root and as
         `nobody`.
    4. *The gate's page:* the certificate card from its approved design,
-      "Renew now", and the `CAA` record offered.
+      "Renew now", and the `CAA` record offered. It comes in two parts: 4a,
+      the card, and 4b, "Renew now".
+      - *The card done 9 December 2026* (part 4a), in `internal/pages`,
+        `internal/renew` and `borted`. ADR 0009 now says what it shows.
+      - It says where the certificate came from: the CA by the issuer's
+        own name when that is short plain text, and "put in place by
+        root" unless it is Borte's own. Whatever a certificate, its CA or
+        `borted` says reaches the page as text
+        (`TestTheCertificateCardEscapesWhatItShows`).
+      - A certificate is Borte's own only when it is the last one `borted`
+        got and put in place. The store keeps its SHA-256 alone, noted only
+        once it serves, and a note that fails leaves it serving
+        (`TestOursIsTheLastCertificateBorteGot`,
+        `TestKeptNotesOnlyACertificateInPlace`).
+      - It says what comes next: the day of the next try, an order running
+        with its step, or the last try's failure with when Borte tries
+        again. `borted` keeps this in memory and learns how the last order
+        ended from `borte-certd` when it starts; an order `borted` stopped
+        counts as none (`TestThePictureSaysHowOrdersEnded`,
+        `TestThePictureFollowsTheOrderRunning`). None of it shows unless
+        root's yes is kept (`TestTheCardSaysWhatBortedKnows`).
+      - It warns only where a person is needed: once a try fails, or when
+        root's own certificate has thirty days or less; urgently at
+        fourteen days when the certificate is root's or a try failed, and
+        once it has ended. The menu marks the gate on every page while it
+        warns (`TestTheCardWarnsOnlyWhereItSays`,
+        `TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext`).
+      - The `CAA` record is offered only for Let's Encrypt's production
+        service, while root's yes names it, and only for an account a
+        quoted record carries as it is
+        (`TestCAAOnlyNamesAnAccountAtLetsEncryptItself`).
+      - Of 71 deliberate breaks, the first run caught 65. Five did not
+        build and were rewritten so they do; one of those changed nothing,
+        because `renew.Agreed` gives no yes with its error, and was dropped.
+        The one unseen offered a `CAA` record for `borte-certd`'s account
+        while root's yes named another CA; a test now holds it. All 70 are
+        caught.
+      - On the VM, with `borted` from this branch and the Pebble lab, the
+        card was read as an admin's device gets it:
+        - root's own lab certificate, three days from its end: "put in
+          place by root", urgent, and the gate marked in the menu on the
+          People page;
+        - root's `--lets-encrypt` with a token the fake deSEC refused: the
+          card said the try had failed, at which step and why, and when
+          Borte tries again, beside root's certificate;
+        - with the right token: Borte's own certificate from Pebble, its
+          key made on the server, no warning and no mark, and the SHA-256
+          on the card was the one a device saw.
+        - The token was not in the journal, and the changed packages'
+          Linux tests pass as root and as `nobody`.
+      - Seen there: for up to an hour after a new certificate, the card
+        names no day for the next try, because the loop asks `borte-certd`
+        at its next step. It still says Borte renews it when the CA
+        suggests, which holds. Part 4b looks at this with "Renew now".
    5. *Live:* Let's Encrypt's staging service, then production, with the
       owner's test domain, as part of the first test on a live server.
-   - *Next:* part 4, the gate's page: the certificate card from its
-     approved design, "Renew now", and the `CAA` record offered.
+   - *Next:* part 4b, "Renew now" on the gate's page, with its limits.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.

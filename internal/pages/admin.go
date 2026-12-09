@@ -58,6 +58,10 @@ type AdminConfig struct {
 	// Gate is what the gate's page says of the gate itself, from the same
 	// settings.
 	Gate Gate
+	// Certificate is what borted says of the pages' certificate, read in
+	// the page's transaction. The gate's page shows it, and the menu marks
+	// the gate when it needs a look. Nil shows no certificate.
+	Certificate func(tx *bolt.Tx) Cert
 	// Grants keeps borte-netd's grants as the store says. Each change to
 	// people, groups, places or devices syncs them once it is kept.
 	Grants *grants.Syncer
