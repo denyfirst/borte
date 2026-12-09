@@ -1,6 +1,8 @@
 // Package rootwire is the message form of borted's root socket ([ADR 0007]):
-// root's command line asks, borted answers, one request and one reply on
-// each connection.
+// root's command line asks, borted answers, one request on each
+// connection. Each verb has one reply, but an order for the pages'
+// certificate is answered with each stage as it begins, then one final
+// reply ([ADR 0009]).
 //
 // systemd makes the socket root's alone and borted admits UID 0 alone, so
 // the messages are JSON, but decoded strictly: an unknown field, anything
@@ -9,10 +11,12 @@
 // secrets (a sign-in key, a preshared key, recovery codes) and never print.
 //
 // [ADR 0007]: https://github.com/denyfirst/borte/blob/main/docs/adr/0007-admin-pages-and-sign-in.md
+// [ADR 0009]: https://github.com/denyfirst/borte/blob/main/docs/adr/0009-borte-certd.md
 package rootwire
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +24,8 @@ import (
 	"net/netip"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/denyfirst/borte/internal/issuer"
 )
 
 // MaxMessage bounds a message both ways.
@@ -48,6 +54,16 @@ const (
 	// AdminRemove removes an admin: their device leaves the admin-device
 	// set, or with Revoke is revoked. The reply says what became of it.
 	AdminRemove Verb = "admin-remove"
+	// CertTerms asks, through borted, for the subscriber agreement the CA
+	// names now, and the directory of the CA borte-certd orders from.
+	CertTerms Verb = "certificate-terms"
+	// CertOrder keeps Terms as the agreement root said yes to, and orders
+	// the pages' certificate at once. Each stage is told as it begins;
+	// the final reply says when the new certificate ends.
+	CertOrder Verb = "certificate-order"
+	// CertForget forgets the agreement root said yes to, once no order
+	// runs, so borted orders none until root says yes again.
+	CertForget Verb = "certificate-forget"
 )
 
 // ErrMessage is returned for a message that is not one this package writes.
@@ -63,6 +79,7 @@ type Request struct {
 	Seed   string     `json:"seed,omitempty"` // the sign-in key's text
 	Code   string     `json:"code,omitempty"` // the code the admin's app showed for it
 	Revoke bool       `json:"revoke,omitempty"`
+	Terms  string     `json:"terms,omitempty"` // the subscriber agreement root said yes to
 }
 
 // Format keeps a request's secrets out of every log and error text.
@@ -78,7 +95,21 @@ type Reply struct {
 	Device    netip.Addr `json:"device,omitzero"`
 	Fate      Fate       `json:"fate,omitempty"` // what became of a removed admin's device
 	Admins    []Admin    `json:"admins,omitempty"`
+	// Terms is the subscriber agreement the CA names now, and Directory
+	// the CA's directory borte-certd orders from (CertTerms).
+	Terms     string `json:"terms,omitempty"`
+	Directory string `json:"directory,omitempty"`
+	// Stage is a stage of root's order as it begins. A reply that holds it
+	// holds nothing else, and more replies follow (CertOrder).
+	Stage issuer.Stage `json:"stage,omitempty"`
+	// Until is when the new certificate ends, in Unix seconds, and SHA256
+	// its fingerprint (CertOrder).
+	Until  int64  `json:"until,omitempty"`
+	SHA256 []byte `json:"sha256,omitempty"`
 }
+
+// Staged reports whether r tells a stage of an order, so more follow.
+func (r Reply) Staged() bool { return r.Stage != 0 }
 
 // Fate is what became of a removed admin's device: its address with the
 // public key it had when the admin was added.
@@ -127,29 +158,103 @@ func line(s string, max int) bool {
 
 func device(a netip.Addr) bool { return a.IsValid() && a.Zone() == "" && !a.Is4In6() }
 
+// fields is a set of a message's fields, by whether each is set.
+type fields uint16
+
+// A request's fields.
+const (
+	fName fields = 1 << iota
+	fDevice
+	fKey
+	fPSK
+	fSeed
+	fCode
+	fRevoke
+	fTerms
+)
+
+// A reply's fields, besides OK and Why.
+const (
+	fServerKey fields = 1 << iota
+	fReplyPSK
+	fRecovery
+	fReplyDevice
+	fFate
+	fAdmins
+	fReplyTerms
+	fDirectory
+	fStage
+	fUntil
+	fSHA256
+)
+
+func (r Request) fields() fields {
+	var f fields
+	for _, set := range []struct {
+		on bool
+		f  fields
+	}{{r.Name != "", fName}, {r.Device.IsValid(), fDevice}, {r.Key != nil, fKey}, {r.PSK, fPSK}, {r.Seed != "", fSeed},
+		{r.Code != "", fCode}, {r.Revoke, fRevoke}, {r.Terms != "", fTerms}} {
+		if set.on {
+			f |= set.f
+		}
+	}
+	return f
+}
+
+func (r Reply) fields() fields {
+	var f fields
+	for _, set := range []struct {
+		on bool
+		f  fields
+	}{{r.ServerKey != nil, fServerKey}, {r.PSK != nil, fReplyPSK}, {r.Recovery != nil, fRecovery}, {r.Device.IsValid(), fReplyDevice},
+		{r.Fate != "", fFate}, {r.Admins != nil, fAdmins}, {r.Terms != "", fReplyTerms}, {r.Directory != "", fDirectory},
+		{r.Stage != 0, fStage}, {r.Until != 0, fUntil}, {r.SHA256 != nil, fSHA256}} {
+		if set.on {
+			f |= set.f
+		}
+	}
+	return f
+}
+
+// valid holds a request to its verb's one form: the fields the verb uses,
+// each in shape, and no other.
 func (r Request) valid() bool {
+	has := r.fields()
 	switch r.Verb {
 	case AdminAdd:
-		return line(r.Name, MaxName) && device(r.Device) && len(r.Key) == keySize && len(r.Seed) == seedText && len(r.Code) == codeSize && !r.Revoke
-	case AdminList:
-		return r.Name == "" && !r.Device.IsValid() && r.Key == nil && !r.PSK && r.Seed == "" && r.Code == "" && !r.Revoke
+		return has&^fPSK == fName|fDevice|fKey|fSeed|fCode &&
+			line(r.Name, MaxName) && device(r.Device) && len(r.Key) == keySize && len(r.Seed) == seedText && len(r.Code) == codeSize
+	case AdminList, CertTerms, CertForget:
+		return has == 0
 	case AdminRemove:
-		return line(r.Name, MaxName) && !r.Device.IsValid() && r.Key == nil && !r.PSK && r.Seed == "" && r.Code == ""
+		return has&^fRevoke == fName && line(r.Name, MaxName)
+	case CertOrder:
+		return has == fTerms && issuer.ValidTerms(r.Terms)
 	}
 	return false
 }
 
+// valid holds a reply to the one form of its request's verb. A refusal
+// says why and holds nothing else; a stage of an order holds the stage
+// alone.
 func (r Reply) valid(req Request) bool {
-	if !r.OK {
-		return line(r.Why, MaxWhy) && r.ServerKey == nil && r.PSK == nil && r.Recovery == nil && !r.Device.IsValid() && r.Fate == "" && r.Admins == nil
-	}
-	if r.Why != "" || (req.Verb != AdminRemove && r.Fate != "") {
+	has := r.fields()
+	switch {
+	case r.Stage != 0:
+		return req.Verb == CertOrder && !r.OK && r.Why == "" && has == fStage && r.Stage.Valid()
+	case !r.OK:
+		return line(r.Why, MaxWhy) && has == 0
+	case r.Why != "":
 		return false
 	}
 	switch req.Verb {
 	case AdminAdd:
-		if len(r.ServerKey) != keySize || (req.PSK != (len(r.PSK) == keySize)) || (!req.PSK && r.PSK != nil) ||
-			len(r.Recovery) != recovery || r.Device.IsValid() || r.Admins != nil {
+		want := fServerKey | fRecovery
+		if req.PSK {
+			want |= fReplyPSK
+		}
+		if has != want || len(r.ServerKey) != keySize || (req.PSK && len(r.PSK) != keySize) || len(r.Recovery) != recovery {
 			return false
 		}
 		for _, c := range r.Recovery {
@@ -159,7 +264,7 @@ func (r Reply) valid(req Request) bool {
 		}
 		return true
 	case AdminList:
-		if r.ServerKey != nil || r.PSK != nil || r.Recovery != nil || r.Device.IsValid() || len(r.Admins) > MaxAdmins {
+		if has&^fAdmins != 0 || len(r.Admins) > MaxAdmins {
 			return false
 		}
 		for _, a := range r.Admins {
@@ -169,7 +274,13 @@ func (r Reply) valid(req Request) bool {
 		}
 		return true
 	case AdminRemove:
-		return device(r.Device) && r.Fate.fits(req.Revoke) && r.ServerKey == nil && r.PSK == nil && r.Recovery == nil && r.Admins == nil
+		return has == fReplyDevice|fFate && device(r.Device) && r.Fate.fits(req.Revoke)
+	case CertTerms:
+		return has == fReplyTerms|fDirectory && issuer.ValidTerms(r.Terms) && issuer.ValidAddress(r.Directory)
+	case CertOrder:
+		return has == fUntil|fSHA256 && r.Until > 0 && len(r.SHA256) == sha256.Size
+	case CertForget:
+		return has == 0
 	}
 	return false
 }

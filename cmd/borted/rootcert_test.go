@@ -1,0 +1,445 @@
+package main
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"errors"
+	"log/slog"
+	"math/big"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/certwire"
+	"github.com/denyfirst/borte/internal/issuer"
+	"github.com/denyfirst/borte/internal/renew"
+	"github.com/denyfirst/borte/internal/rootwire"
+)
+
+const (
+	leTerms = "https://letsencrypt.org/documents/LE-SA-v1.6-August-18-2025.pdf"
+	leDir   = "https://acme-v02.api.letsencrypt.org/directory"
+)
+
+// certdFake answers as borte-certd would: the CA's agreement, its state,
+// and orders it issues from a CA of its own, telling every stage.
+type certdFake struct {
+	mu       sync.Mutex
+	terms    string
+	termsErr error
+	status   certwire.Status
+	stateErr error
+	fail     error         // an order fails with it, after its first stage
+	block    chan struct{} // when set, an order waits for it or its end
+	started  chan struct{} // when set, an order says it began
+	ended    chan error    // when set, an order says how it ended
+	linger   time.Duration // how long a stopped order takes to end
+	orders   []string      // the agreement each order carried
+	caKey    *ecdsa.PrivateKey
+	ca       *x509.Certificate
+}
+
+func newCertdFake(t *testing.T) *certdFake {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Borte test CA"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(48 * time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &certdFake{terms: leTerms, status: certwire.Status{Directory: leDir}, caKey: key, ca: ca}
+}
+
+func (f *certdFake) Terms(context.Context) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.terms, f.termsErr
+}
+
+func (f *certdFake) State(context.Context) (certwire.Status, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.status, f.stateErr
+}
+
+func (f *certdFake) When(context.Context, issuer.Held) (issuer.Renewal, error) {
+	return issuer.Renewal{}, errors.New("not asked in these tests")
+}
+
+func (f *certdFake) Issue(ctx context.Context, csr []byte, terms string, stage func(issuer.Stage)) (chain [][]byte, err error) {
+	f.mu.Lock()
+	f.orders = append(f.orders, terms)
+	fail, block, started, ended, linger := f.fail, f.block, f.started, f.ended, f.linger
+	f.mu.Unlock()
+	if ended != nil {
+		defer func() { ended <- err }()
+	}
+	if stage == nil {
+		stage = func(issuer.Stage) {}
+	}
+	stage(issuer.StageRequest)
+	if started != nil {
+		started <- struct{}{}
+	}
+	if block != nil {
+		select {
+		case <-block:
+		case <-ctx.Done():
+			time.Sleep(linger)
+			return nil, ctx.Err()
+		}
+	}
+	if fail != nil {
+		return nil, fail
+	}
+	for _, s := range []issuer.Stage{issuer.StageToken, issuer.StageAccount, issuer.StageOrder, issuer.StageCheck, issuer.StageFinish} {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		stage(s)
+	}
+	req, err := x509.ParseCertificateRequest(csr)
+	if err != nil {
+		return nil, err
+	}
+	leaf, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
+		SerialNumber: big.NewInt(2), DNSNames: req.DNSNames,
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}, f.ca, req.PublicKey, f.caKey)
+	if err != nil {
+		return nil, err
+	}
+	return [][]byte{leaf, f.ca.Raw}, nil
+}
+
+// certRoot is root's side with borte-certd faked, and the renewer that
+// keeps what it issues in memory.
+type certRoot struct {
+	*root
+	certd *certdFake
+	mu    sync.Mutex
+	kept  *tls.Certificate
+}
+
+func newCertRoot(t *testing.T) *certRoot {
+	t.Helper()
+	r, _ := newRoot(t)
+	c := &certRoot{root: r, certd: newCertdFake(t)}
+	r.certd = c.certd
+	r.renewer = &renew.Renewer{
+		Name: r.cfg.Name, Certd: c.certd,
+		Agreed: func() (string, error) {
+			var terms string
+			err := r.db.View(func(tx *bolt.Tx) error {
+				var err error
+				terms, err = renew.Agreed(tx)
+				return err
+			})
+			return terms, err
+		},
+		Current: func() *tls.Certificate {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			return c.kept
+		},
+		Keep: func(_, _ []byte, cert *tls.Certificate) error {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.kept = cert
+			return nil
+		},
+		Record: func(rec audit.Record) error {
+			return r.db.Update(func(tx *bolt.Tx) error {
+				_, err := audit.Append(tx, rec)
+				return err
+			})
+		},
+		Now: time.Now,
+		Log: slog.New(slog.DiscardHandler),
+	}
+	return c
+}
+
+func (c *certRoot) agreed(t *testing.T) string {
+	t.Helper()
+	var terms string
+	if err := c.db.View(func(tx *bolt.Tx) error {
+		var err error
+		terms, err = renew.Agreed(tx)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return terms
+}
+
+// stages collects what root is told while an order runs.
+type stages struct {
+	mu   sync.Mutex
+	told []issuer.Stage
+	deaf bool // root can no longer hear
+}
+
+func (s *stages) tell(st issuer.Stage) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.told = append(s.told, st)
+	return !s.deaf
+}
+
+var orderReq = rootwire.Request{Verb: rootwire.CertOrder, Terms: leTerms}
+
+// TestRootReadsTheCAsAgreementThroughBorted: root reads the agreement the
+// CA names now and which CA it is from borte-certd, through borted, and
+// hears in plain words when borte-certd cannot say.
+func TestRootReadsTheCAsAgreementThroughBorted(t *testing.T) {
+	c := newCertRoot(t)
+	ctx := context.Background()
+	got := c.terms(ctx)
+	if !got.OK || got.Terms != leTerms || got.Directory != leDir {
+		t.Fatalf("read ok %v, %q, %q", got.OK, got.Terms, got.Directory)
+	}
+	if _, err := rootwire.EncodeReply(rootwire.Request{Verb: rootwire.CertTerms}, got); err != nil {
+		t.Errorf("the reply cannot be sent: %v", err)
+	}
+	c.certd.termsErr = &issuer.Failure{Stage: issuer.StageAccount, Reason: issuer.ReasonCAUnreachable}
+	if got := c.terms(ctx); got.OK || got.Why != "Let's Encrypt could not be reached, or failed" {
+		t.Errorf("the CA unreachable: ok %v, %q", got.OK, got.Why)
+	}
+	c.certd.termsErr = errors.New("dial unixpacket /run/borte-certd/certd.sock: connection refused")
+	if got := c.terms(ctx); got.OK || got.Why != "borte-certd did not answer; see: journalctl -u borte-certd" {
+		t.Errorf("borte-certd silent: ok %v, %q", got.OK, got.Why)
+	}
+	c.certd.termsErr, c.certd.stateErr = nil, errors.New("timeout")
+	if got := c.terms(ctx); got.OK || got.Terms != "" {
+		t.Errorf("no state: ok %v, %q", got.OK, got.Why)
+	}
+	c.root.certd = nil
+	if got := c.terms(ctx); got.OK || got.Why != noCertd {
+		t.Errorf("without borte-certd: ok %v, %q", got.OK, got.Why)
+	}
+	if records := c.audit(t); len(records) != 0 {
+		t.Errorf("reading the agreement wrote %+v", records)
+	}
+}
+
+// TestRootsOrderKeepsTheYesAndTellsEachStage: root's order keeps root's
+// yes with its record, tells each stage in order as it begins, and ends
+// with when the new certificate ends and its fingerprint, once the pages
+// serve it.
+func TestRootsOrderKeepsTheYesAndTellsEachStage(t *testing.T) {
+	c := newCertRoot(t)
+	var s stages
+	got := c.order(context.Background(), orderReq, s.tell)
+	if !got.OK || c.kept == nil {
+		t.Fatalf("ordered: ok %v, %q", got.OK, got.Why)
+	}
+	sum := sha256.Sum256(c.kept.Leaf.Raw)
+	if got.Until != c.kept.Leaf.NotAfter.Unix() || !slices.Equal(got.SHA256, sum[:]) {
+		t.Errorf("said until %d, %x for a certificate until %v", got.Until, got.SHA256, c.kept.Leaf.NotAfter)
+	}
+	if _, err := rootwire.EncodeReply(orderReq, got); err != nil {
+		t.Errorf("the reply cannot be sent: %v", err)
+	}
+	want := []issuer.Stage{issuer.StageRequest, issuer.StageToken, issuer.StageAccount, issuer.StageOrder, issuer.StageCheck, issuer.StageFinish}
+	if !slices.Equal(s.told, want) {
+		t.Errorf("told %v", s.told)
+	}
+	if terms := c.agreed(t); terms != leTerms || !slices.Equal(c.certd.orders, []string{leTerms}) {
+		t.Errorf("kept %q, ordered under %q", terms, c.certd.orders)
+	}
+	records := c.audit(t)
+	if len(records) != 2 || records[1].Actor != "root" || !strings.HasPrefix(records[1].Say, "Root said yes to the subscriber agreement of Let's Encrypt") ||
+		records[0].Actor != "Borte" || records[0].Outcome != audit.Done {
+		t.Errorf("recorded %+v", records)
+	}
+}
+
+// TestRootsOrderThatFailsSaysWhyAndKeepsTheYes: an order that fails tells
+// root the step and the reason in plain words, and when Borte tries again;
+// root's yes stays, so it does.
+func TestRootsOrderThatFailsSaysWhyAndKeepsTheYes(t *testing.T) {
+	c := newCertRoot(t)
+	c.certd.fail = &issuer.Failure{Stage: issuer.StageToken, Reason: issuer.ReasonNoToken}
+	var s stages
+	got := c.order(context.Background(), orderReq, s.tell)
+	if got.OK || got.Why != `at the step "Checking the DNS token": no deSEC token was given yet. Borte tries again on its own in 1 hour.` {
+		t.Fatalf("failed: ok %v, %q", got.OK, got.Why)
+	}
+	if _, err := rootwire.EncodeReply(orderReq, got); err != nil {
+		t.Errorf("the reply cannot be sent: %v", err)
+	}
+	if c.kept != nil || c.agreed(t) != leTerms {
+		t.Errorf("kept %v, agreed %q", c.kept, c.agreed(t))
+	}
+}
+
+// TestRootsOrderWithoutAYesKeptOrdersNothing: an order is refused before
+// anything when borted runs without borte-certd, when borte-certd does
+// not answer, or when the yes cannot be kept.
+func TestRootsOrderWithoutAYesKeptOrdersNothing(t *testing.T) {
+	never := func(issuer.Stage) bool { t.Error("a stage was told"); return true }
+	c := newCertRoot(t)
+	c.certd.stateErr = errors.New("timeout")
+	if got := c.order(context.Background(), orderReq, never); got.OK || got.Why != "borte-certd did not answer; see: journalctl -u borte-certd" {
+		t.Errorf("borte-certd silent: ok %v, %q", got.OK, got.Why)
+	}
+	c.certd.stateErr = nil
+	if got := c.order(context.Background(), rootwire.Request{Verb: rootwire.CertOrder, Terms: "no-scheme"}, never); got.OK ||
+		!strings.HasPrefix(got.Why, "borted could not keep your yes; nothing was ordered") {
+		t.Errorf("a yes not kept: ok %v, %q", got.OK, got.Why)
+	}
+	c.renewer = nil
+	if got := c.order(context.Background(), orderReq, never); got.OK || got.Why != noCertd {
+		t.Errorf("without borte-certd: ok %v, %q", got.OK, got.Why)
+	}
+	if c.agreed(t) != "" || len(c.certd.orders) != 0 || len(c.audit(t)) != 0 {
+		t.Errorf("agreed %q, ordered %v, recorded %v", c.agreed(t), c.certd.orders, c.audit(t))
+	}
+}
+
+// TestRootLeavingStopsTheOrder: when root can no longer hear a stage, the
+// order stops, and counts as nothing.
+func TestRootLeavingStopsTheOrder(t *testing.T) {
+	c := newCertRoot(t)
+	c.certd.block, c.certd.ended = make(chan struct{}), make(chan error, 1)
+	s := stages{deaf: true}
+	got := c.order(context.Background(), orderReq, s.tell)
+	if got.OK || !strings.HasPrefix(got.Why, "the order was stopped") {
+		t.Fatalf("stopped: ok %v, %q", got.OK, got.Why)
+	}
+	if err := <-c.certd.ended; !errors.Is(err, context.Canceled) {
+		t.Errorf("borte-certd's order ended with %v", err)
+	}
+	if c.kept != nil || len(s.told) != 1 {
+		t.Errorf("kept %v, told %v", c.kept, s.told)
+	}
+	for _, rec := range c.audit(t) {
+		if rec.Actor == "Borte" {
+			t.Errorf("a stopped order was recorded: %+v", rec)
+		}
+	}
+}
+
+// TestRootsOrderWhileOneRuns: while Borte's own order runs, root's is
+// refused, and root's yes is kept for the next.
+func TestRootsOrderWhileOneRuns(t *testing.T) {
+	c := newCertRoot(t)
+	c.certd.block, c.certd.started = make(chan struct{}), make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.renewer.Order(context.Background(), leTerms, nil)
+		done <- err
+	}()
+	<-c.certd.started
+	var s stages
+	if got := c.order(context.Background(), orderReq, s.tell); got.OK || !strings.HasPrefix(got.Why, "Borte is ordering the certificate already") {
+		t.Errorf("during an order: ok %v, %q", got.OK, got.Why)
+	}
+	close(c.certd.block)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if c.agreed(t) != leTerms || len(s.told) != 0 {
+		t.Errorf("agreed %q, told %v", c.agreed(t), s.told)
+	}
+}
+
+// TestRootsOwnCertificateForgetsTheYes: root giving the pages a
+// certificate of its own forgets the yes once no order runs, so none
+// replaces it; while one does not end, nothing changes.
+func TestRootsOwnCertificateForgetsTheYes(t *testing.T) {
+	c := newCertRoot(t)
+	var s stages
+	if got := c.order(context.Background(), orderReq, s.tell); !got.OK {
+		t.Fatal(got.Why)
+	}
+	c.certd.block, c.certd.started = make(chan struct{}), make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.renewer.Order(context.Background(), leTerms, nil)
+		done <- err
+	}()
+	<-c.certd.started
+	short, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if got := c.handle(short, rootwire.Request{Verb: rootwire.CertForget}); got.OK || !strings.HasPrefix(got.Why, "an order is still running") {
+		t.Errorf("during an order: ok %v, %q", got.OK, got.Why)
+	}
+	if c.agreed(t) != leTerms {
+		t.Fatal("the yes was forgotten while an order ran")
+	}
+	forgot := make(chan rootwire.Reply, 1)
+	go func() { forgot <- c.handle(context.Background(), rootwire.Request{Verb: rootwire.CertForget}) }()
+	close(c.certd.block)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := <-forgot; !got.OK {
+		t.Fatalf("after the order: ok %v, %q", got.OK, got.Why)
+	}
+	if c.agreed(t) != "" {
+		t.Fatal("the yes was kept")
+	}
+	if r := c.audit(t)[0]; r.Actor != "root" || !strings.Contains(r.Say, "a certificate of their own") {
+		t.Errorf("recorded %+v", r)
+	}
+	// With nothing to forget, or without borte-certd, it is done all the
+	// same, and nothing more is written.
+	n := len(c.audit(t))
+	c.renewer = nil
+	if got := c.handle(context.Background(), rootwire.Request{Verb: rootwire.CertForget}); !got.OK || len(c.audit(t)) != n {
+		t.Errorf("nothing to forget: %q, %d records", got.Why, len(c.audit(t)))
+	}
+}
+
+// TestRootsCertificateRequestsRunOneAtATime: root's agreement and order
+// run beside root's other requests, one at a time, and borted waits for
+// the one that runs before it stops.
+func TestRootsCertificateRequestsRunOneAtATime(t *testing.T) {
+	r, _ := newRoot(t)
+	release, ran := make(chan struct{}), make(chan struct{})
+	if !r.beside(func() { close(ran); <-release }) {
+		t.Fatal("the first request did not start")
+	}
+	<-ran
+	if r.beside(func() { t.Error("a second request ran beside the first") }) {
+		t.Fatal("a second request started")
+	}
+	waited := make(chan struct{})
+	go func() { r.waitBeside(); close(waited) }()
+	select {
+	case <-waited:
+		t.Fatal("borted stopped waiting while a request ran")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	<-waited
+	again := make(chan struct{})
+	if !r.beside(func() { close(again) }) {
+		t.Fatal("no request starts after the first ended")
+	}
+	<-again
+	r.waitBeside()
+}

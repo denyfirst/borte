@@ -114,9 +114,12 @@ const (
 
 // TokenCredential is the name under which systemd hands borte-certd the
 // DNS token root gave, decrypted for it alone. systemd finds it by this
-// name in /etc/credstore.encrypted; until root gives one there is no such
-// file, and borte-certd starts without a token.
-const TokenCredential = "borte-certd.desec-token"
+// name at TokenPath; until root gives one there is no such file, and
+// borte-certd starts without a token.
+const (
+	TokenCredential = "borte-certd.desec-token"
+	TokenPath       = "/etc/credstore.encrypted/" + TokenCredential
+)
 
 // borte-certd's units. Only its socket is enabled: borte-certd runs when
 // borted or root first asks, and contacts nothing until then.
@@ -126,8 +129,20 @@ const (
 )
 
 // LetsEncrypt is Let's Encrypt's ACME directory, the CA every installation
-// orders from.
-const LetsEncrypt = "https://acme-v02.api.letsencrypt.org/directory"
+// orders from. LetsEncryptStaging is its staging service, whose
+// certificates no browser trusts: root chooses it to try the DNS step
+// without using up a production limit.
+const (
+	LetsEncrypt        = "https://acme-v02.api.letsencrypt.org/directory"
+	LetsEncryptStaging = "https://acme-staging-v02.api.letsencrypt.org/directory"
+)
+
+// borte-certd takes the CA's directory from this variable, which its unit
+// sets. A drop-in at StagingDropIn sets it again, to the staging service.
+const (
+	DirectoryVariable = "BORTE_CERTD_DIRECTORY"
+	StagingDropIn     = UnitDir + "/" + CertdUnit + ".d/staging.conf"
+)
 
 // borted's root socket: systemd makes it at RootSocket, root's alone, and
 // passes it by this name. Root's command line asks borted over it.
@@ -633,12 +648,13 @@ WantedBy=sockets.target
 // internet, and systemd fences it apart from borte-netd: it may reach no
 // network inside, no address of the tunnel and none of the ceiling's, but
 // the host's resolvers. The DNS token is loaded by name, so a gate with
-// none yet starts it all the same.
+// none yet starts it all the same. The CA's directory is a variable of the
+// unit, so the staging drop-in can set it again.
 func certdUnit(a Answers) string {
 	args := []string{a.Certd,
 		"-borted-uid", strconv.FormatUint(uint64(a.BortedUID), 10),
 		"-name", a.Name,
-		"-directory", a.Directory,
+		"-directory", "${" + DirectoryVariable + "}",
 	}
 	var allow []string
 	for _, u := range a.Upstreams {
@@ -659,6 +675,7 @@ Type=notify
 NotifyAccess=main
 User=borte-certd
 Group=borte-certd
+Environment=` + DirectoryVariable + `=` + a.Directory + `
 ExecStart=` + strings.Join(args, " ") + `
 LoadCredentialEncrypted=` + TokenCredential + `
 CapabilityBoundingSet=
@@ -695,6 +712,19 @@ SystemCallFilter=~@privileged @resources
 SystemCallErrorNumber=EPERM
 Restart=on-failure
 RestartSec=2
+`
+}
+
+// Staging is the drop-in at StagingDropIn that has borte-certd order from
+// Let's Encrypt's staging service. Root's command writes it for --staging
+// and removes it otherwise.
+func Staging() string {
+	return `# Written by: borte certificate --lets-encrypt --staging
+# borte-certd orders from Let's Encrypt's staging service, whose
+# certificates no browser trusts. The command without --staging removes
+# this file, and borte-certd orders from Let's Encrypt again.
+[Service]
+Environment=` + DirectoryVariable + `=` + LetsEncryptStaging + `
 `
 }
 

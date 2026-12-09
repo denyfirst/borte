@@ -196,23 +196,47 @@ them.
 
 ### Root's steps
 
-- **Install.** `borte install` takes the pages' name, as today. It then
-  finds where `_acme-challenge.<name>` lives:
-  - if the zone is at deSEC, it prints how to make the narrow token;
-  - otherwise it prints the CNAME route.
-- **Root says yes first.** Install shows what the gate will contact and the
-  Let's Encrypt subscriber agreement, and root types yes. Then it takes the
-  token and follows the first certificate stage by stage, until the pages
-  serve it.
+- **Install.** `borte install` takes the pages' name, as today, and ends by
+  naming the next step: `borte certificate --lets-encrypt`, or a
+  certificate of root's own.
+- **`sudo borte certificate --lets-encrypt` gets the certificate.** It runs
+  in root's terminal only:
+  1. It shows what `borte-certd` will reach, and nothing inside.
+  2. It reads the CA's subscriber agreement through `borted`, which asks
+     `borte-certd`, and shows it with the CA's name. Root types yes.
+  3. It prints both routes for the challenge record: the narrow deSEC
+     token, and the `CNAME` for a zone elsewhere. It does not look the zone
+     up: that would be a DNS query from root's terminal that tells nothing
+     the two short texts do not.
+  4. Root types the deSEC token with the terminal's echo off. It never
+     travels on the command line or in the environment: `systemd-creds`
+     reads it on standard input and encrypts it for `borte-certd`'s
+     credential by name, which no other unit can then load. With a token
+     kept before, Enter keeps it.
+  5. `borted` keeps root's yes, with its record in the audit log, and
+     orders at once. Root's terminal shows each stage as it begins, then
+     when the certificate ends and its SHA-256 fingerprint.
+- **Root's requests go through `borted`'s root socket,** as `borte admin`
+  does. `borte-certd` still admits only `borted`'s user. Reading the
+  agreement and ordering run beside root's other requests, one at a time.
+- **Ctrl+C stops the order,** and `borte-certd` removes the challenge
+  record it wrote. Root's yes stays, so Borte tries again on its own; the
+  command says when, and how to stop that.
 - **If the first certificate fails,** the gate stays installed and says why.
   `sudo borte certificate --lets-encrypt` tries again, also with a new token.
 - **`--staging` gets a test certificate.** It comes from Let's Encrypt's
   staging service, so the DNS step can be tried without using up any
   production limit. Browsers do not trust what it gives, and the command
-  says so.
-- **`borte certificate --chain FILE --key FILE` stays as it is.** It now
-  also stops and disables `borte-certd`, so an uploaded certificate is never
-  replaced behind root's back. The gate's page then shows its expiry and
+  says so. The CA's directory is a variable of `borte-certd`'s unit, and
+  `--staging` writes a drop-in that sets that variable alone. The command
+  without `--staging` removes the drop-in. `borte-certd` is restarted only
+  when this changes anything, and the command stops if `borte-certd` still
+  orders from the other of Let's Encrypt's two services.
+- **`borte certificate --chain FILE --key FILE` stays as it is.** It first
+  checks the files, then stops and disables `borte-certd`, and `borted`
+  forgets root's yes. Only then does it put the certificate in place, so
+  an uploaded certificate is never replaced behind root's back. `--lets-encrypt`
+  turns `borte-certd` on again. The gate's page then shows its expiry and
   warns at thirty and fourteen days. Its "Upload one instead" shows this
   command: the pages never take a private key.
 - **CAA is offered, not required.** Once `borte-certd` has an account, the

@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -31,7 +32,9 @@ func unitValues(t *testing.T, files []install.File, unit, key string) []string {
 // TestTheInstallersUnitsAreOnesBorteCertdTakes: the command line the
 // installer writes is one borte-certd accepts as it is, with borted's UID,
 // the pages' name, Let's Encrypt and the resolvers in their order, and its
-// socket is the one borte-certd asks systemd for and borted dials.
+// socket is the one borte-certd asks systemd for and borted dials. With
+// the staging drop-in, only the CA changes, to Let's Encrypt's staging
+// service.
 func TestTheInstallersUnitsAreOnesBorteCertdTakes(t *testing.T) {
 	a := install.Answers{
 		Endpoint: "gate.example.com", Name: "borte.example.org", Port: 51820,
@@ -56,13 +59,60 @@ func TestTheInstallersUnitsAreOnesBorteCertdTakes(t *testing.T) {
 	if args[0] != a.Certd {
 		t.Fatalf("the unit runs %s", args[0])
 	}
-	cfg, err := parseConfig(args[1:], io.Discard)
-	if err != nil {
-		t.Fatalf("borte-certd refuses the installer's command line: %v", err)
+	// systemd puts each ${NAME} of the command line as one word: the unit's
+	// value, or the staging drop-in's, which is read after the unit.
+	env := map[string]string{}
+	setFrom := func(lines []string) {
+		for _, e := range lines {
+			k, v, ok := strings.Cut(e, "=")
+			if !ok {
+				t.Fatalf("Environment=%s", e)
+			}
+			env[k] = v
+		}
 	}
+	run := func() config {
+		t.Helper()
+		given := slices.Clone(args[1:])
+		for i, w := range given {
+			if name, ok := strings.CutPrefix(w, "${"); ok {
+				v, set := env[strings.TrimSuffix(name, "}")]
+				if !set || !strings.HasSuffix(name, "}") {
+					t.Fatalf("%s is not set", w)
+				}
+				given[i] = v
+			}
+		}
+		cfg, err := parseConfig(given, io.Discard)
+		if err != nil {
+			t.Fatalf("borte-certd refuses the installer's command line: %v", err)
+		}
+		return cfg
+	}
+	setFrom(unitValues(t, files, install.CertdUnit, "Environment"))
+	cfg := run()
 	if cfg.BortedUID != a.BortedUID || cfg.Name != a.Name || cfg.Directory != a.Directory || !slices.Equal(cfg.Resolvers, a.Upstreams) ||
 		cfg.StateDir != install.CertdDir || cfg.LabRoots != "" {
 		t.Fatalf("borte-certd would run with %+v", cfg)
+	}
+	// systemd takes Environment= from the drop-in's [Service] section alone.
+	var staging []string
+	section := ""
+	for line := range strings.Lines(install.Staging()) {
+		line = strings.TrimSuffix(line, "\n")
+		if strings.HasPrefix(line, "[") {
+			section = line
+		}
+		if v, ok := strings.CutPrefix(line, "Environment="); ok && section == "[Service]" {
+			staging = append(staging, v)
+		}
+	}
+	setFrom(staging)
+	staged := run()
+	want := cfg
+	want.Directory = install.LetsEncryptStaging
+	if !reflect.DeepEqual(staged, want) {
+		t.Fatalf("with the staging drop-in, borte-certd would run with %+v", staged)
 	}
 	for key, want := range map[string]string{
 		"ListenSequentialPacket": install.CertdSocket,

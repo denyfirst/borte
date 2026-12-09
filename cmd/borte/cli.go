@@ -26,10 +26,17 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
       gate.example.org. Each --allow is a network and ports devices may
       ever reach (the ceiling).
 
+  borte certificate --lets-encrypt [--staging]
+      Gets the pages' certificate from Let's Encrypt, and keeps it renewed.
+      You read Let's Encrypt's subscriber agreement and say yes here, then
+      type a deSEC token that can write only the challenge record. With
+      --staging, the certificate comes from Let's Encrypt's staging service,
+      to try the DNS step: browsers do not trust it.
   borte certificate --chain FILE --key FILE
-      Gives the pages their certificate. --chain is the certificate for the
-      pages' name followed by the ones that vouch for it, in PEM; --key is
-      its private key, in PEM.
+      Gives the pages a certificate of your own. --chain is the certificate
+      for the pages' name followed by the ones that vouch for it, in PEM;
+      --key is its private key, in PEM. Borte then gets none from Let's
+      Encrypt, so it never replaces yours.
 
   borte device add
       Enrols a device in front of you: its QR code is shown once, here.
@@ -83,7 +90,9 @@ type command struct {
 	certd     string
 
 	// certificate
-	chain, key string
+	chain, key  string
+	letsEncrypt bool
+	staging     bool
 
 	// device add --public-key
 	publicKey [32]byte
@@ -227,21 +236,33 @@ func parseInstall(args []string) (command, error) {
 	return c, nil
 }
 
-// parseCertificate reads the two files' paths; what is in them is checked
-// when they are read.
+// parseCertificate reads where the certificate comes from: Let's Encrypt,
+// or the two files' paths, whose contents are checked when they are read.
+// The DNS token is never taken here: it is typed, with no echo.
 func parseCertificate(args []string) (command, error) {
 	c := command{name: cmdCertificate}
 	fs := flag.NewFlagSet("borte certificate", flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // the usage text above is ours
 	fs.StringVar(&c.chain, "chain", "", "the certificate for the pages' name and its chain, in PEM")
 	fs.StringVar(&c.key, "key", "", "the certificate's private key, in PEM")
+	fs.BoolVar(&c.letsEncrypt, "lets-encrypt", false, "get the certificate from Let's Encrypt, and keep it renewed")
+	fs.BoolVar(&c.staging, "staging", false, "from Let's Encrypt's staging service, whose certificates browsers do not trust")
 	if err := fs.Parse(args); err != nil {
 		return command{}, flagError(err)
 	}
 	if fs.NArg() != 0 {
 		return command{}, fmt.Errorf("%w: unexpected argument %q", errUsage, fs.Arg(0))
 	}
-	if c.chain == "" || c.key == "" {
+	switch {
+	case c.letsEncrypt && (c.chain != "" || c.key != ""):
+		return command{}, fmt.Errorf("%w: --lets-encrypt gets a certificate from Let's Encrypt, and --chain with --key gives one of your own: choose one", errUsage)
+	case c.staging && !c.letsEncrypt:
+		return command{}, fmt.Errorf("%w: --staging goes with --lets-encrypt", errUsage)
+	case c.letsEncrypt:
+		return c, nil
+	case c.chain == "" && c.key == "":
+		return command{}, fmt.Errorf("%w: give --lets-encrypt, or --chain and --key for a certificate of your own", errUsage)
+	case c.chain == "" || c.key == "":
 		return command{}, fmt.Errorf("%w: both --chain and --key are needed", errUsage)
 	}
 	if c.chain == c.key {

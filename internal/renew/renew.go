@@ -42,6 +42,11 @@ var (
 	ErrBusy = errors.New("renew: an order is running")
 	// ErrTerms is an agreement that root could not have said yes to.
 	ErrTerms = errors.New("renew: not a subscriber agreement root could have said yes to")
+	// ErrKey is a key for the pages that could not be made.
+	ErrKey = errors.New("renew: no key could be made for the pages")
+	// ErrKeep is a new certificate that passed every check but could not
+	// be written; the one in use stays.
+	ErrKeep = errors.New("renew: the new certificate could not be written")
 )
 
 // Certd is what borted asks borte-certd. *certclient.Client is it.
@@ -162,6 +167,42 @@ func (r *Renewer) Step(ctx context.Context) time.Duration {
 	return r.wait(r.now())
 }
 
+// Idle waits until no order runs, then runs f while none can start. It
+// gives up with ErrBusy when ctx ends first.
+func (r *Renewer) Idle(ctx context.Context, f func() error) error {
+	for !r.busy.TryLock() {
+		t := time.NewTimer(50 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ErrBusy
+		case <-t.C:
+		}
+	}
+	defer r.busy.Unlock()
+	return f()
+}
+
+// Why says in plain words, for root's terminal, why an order ended without
+// a certificate, and when the loop tries again.
+func (r *Renewer) Why(err error) string {
+	why := "borte-certd did not answer; see: journalctl -u borte-certd"
+	var f *issuer.Failure
+	switch {
+	case errors.As(err, &f):
+		why = fmt.Sprintf("at the step \"%s\": %s", f.Stage, f.Reason)
+	case errors.Is(err, certwire.ErrMalformed):
+		why = "borte-certd answered in a form Borte does not take"
+	case errors.Is(err, ErrKey):
+		why = "borted could not make a key for the pages"
+	case errors.Is(err, ErrKeep):
+		why = "the certificate came, but borted could not write it, so the one in use stays"
+	case errors.Is(err, pages.ErrCertificate):
+		why = "Borte refused the certificate the CA sent: " + refusedWhy(err)
+	}
+	return why + ". Borte tries again on its own in " + inWords(max(r.wait(r.now()), 0)) + "."
+}
+
 // wait is how long until the loop may start an order.
 func (r *Renewer) wait(now time.Time) time.Duration {
 	r.mu.Lock()
@@ -184,7 +225,7 @@ func (r *Renewer) Order(ctx context.Context, terms string, stage func(issuer.Sta
 		r.record(audit.Failed, r.failed(0), func(wait string) []string {
 			return []string{fmt.Sprintf("Borte could not make a key for %s. It tries again in %s.", r.Name, wait)}
 		})
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrKey, err)
 	}
 	chain, err := r.Certd.Issue(ctx, csr, terms, stage)
 	if err != nil {
@@ -211,7 +252,7 @@ func (r *Renewer) Order(ctx context.Context, terms string, stage func(issuer.Sta
 				fmt.Sprintf("Borte got a new certificate for the pages, but could not write it, so the one in use stays. It tries again in %s.", wait),
 			}
 		})
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrKeep, err)
 	}
 	r.issued()
 	until := cert.Leaf.NotAfter.UTC().Format("2 January 2006, 15:04 UTC")
@@ -297,12 +338,18 @@ func couldNot(name, ca string, err error, wait string) []string {
 	}
 }
 
-// refused says why borted did not keep what borte-certd sent.
-func refused(name, ca string, err error, wait string) []string {
+// refusedWhy says why borted did not keep what borte-certd sent.
+func refusedWhy(err error) string {
 	why := strings.TrimPrefix(err.Error(), pages.ErrCertificate.Error()+": ")
 	if !shown(why, 200) {
 		why = "it is not one for this gate's name and key, or not valid now"
 	}
+	return why
+}
+
+// refused says why borted did not keep what borte-certd sent.
+func refused(name, ca string, err error, wait string) []string {
+	why := refusedWhy(err)
 	return []string{
 		fmt.Sprintf("Borte refused the certificate %s sent for %s: %s. The one in use stays; Borte tries again in %s.", ca, name, why, wait),
 		fmt.Sprintf("Borte refused the new certificate for the pages: %s. The one in use stays; Borte tries again in %s.", why, wait),
@@ -316,13 +363,13 @@ func (r *Renewer) ca(ctx context.Context) string {
 	if err != nil {
 		return "the CA"
 	}
-	return caName(st.Directory)
+	return CAName(st.Directory)
 }
 
-// caName names the CA whose directory is given: Let's Encrypt and its
+// CAName names the CA whose directory is given: Let's Encrypt and its
 // staging service by name, any other by its host, when that is short and
 // plain.
-func caName(directory string) string {
+func CAName(directory string) string {
 	u, err := url.Parse(directory)
 	if err != nil {
 		return "the CA"
@@ -339,13 +386,14 @@ func caName(directory string) string {
 	return "the CA at " + u.Host
 }
 
-// inWords says a wait in whole minutes, hours or days, rounded up.
+// inWords says a wait in whole minutes, hours or days, rounded up: a
+// wait a moment short of an hour is an hour, not 60 minutes.
 func inWords(d time.Duration) string {
-	switch {
-	case d < time.Hour:
-		return count(max(1, ceil(d, time.Minute)), "minute")
-	case d < 48*time.Hour:
-		return count(ceil(d, time.Hour), "hour")
+	if m := ceil(d, time.Minute); m < 60 {
+		return count(max(1, m), "minute")
+	}
+	if h := ceil(d, time.Hour); h < 48 {
+		return count(h, "hour")
 	}
 	return count(ceil(d, 24*time.Hour), "day")
 }
@@ -432,4 +480,38 @@ func Agree(tx *bolt.Tx, terms string) error {
 		return ErrTerms
 	}
 	return b.Put(keyTerms, []byte(terms))
+}
+
+// SayYes keeps terms as the agreement root said yes to, for the CA whose
+// directory is given, and writes it in the audit log, in one transaction.
+func SayYes(tx *bolt.Tx, terms, directory string, now time.Time) error {
+	if terms == "" {
+		return ErrTerms
+	}
+	if err := Agree(tx, terms); err != nil {
+		return err
+	}
+	ca := CAName(directory)
+	_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: "certificate", Outcome: audit.Done, Say: fit([]string{
+		fmt.Sprintf("Root said yes to the subscriber agreement of %s, %s, so Borte gets the pages' certificate from it.", ca, terms),
+		fmt.Sprintf("Root said yes to the subscriber agreement of %s, so Borte gets the pages' certificate from it.", ca),
+		"Root said yes to the CA's subscriber agreement, so Borte gets the pages' certificate from it.",
+	})})
+	return err
+}
+
+// Withdraw forgets the agreement root said yes to, and writes it in the
+// audit log, in one transaction: root is giving the pages a certificate of
+// its own. It reports whether there was one to forget; when there was
+// none, nothing is written.
+func Withdraw(tx *bolt.Tx, now time.Time) (bool, error) {
+	if tx.Bucket(store.Meta).Get(keyTerms) == nil {
+		return false, nil
+	}
+	if err := Agree(tx, ""); err != nil {
+		return false, err
+	}
+	_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: "certificate", Outcome: audit.Done,
+		Say: "Root is giving the pages a certificate of their own, so Borte orders none until root says yes to the CA's agreement again."})
+	return err == nil, err
 }

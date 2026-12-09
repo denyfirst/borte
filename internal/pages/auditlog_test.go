@@ -566,3 +566,17 @@ func TestAuditLogWords(t *testing.T) {
 		}
 	}
 }
+
+// TestCertificateRecordsHaveTheirOwnWord: the records of the pages'
+// certificate, root's yes to the CA's agreement and Borte's orders, show
+// as Certificate, and a failed order as a failure.
+func TestCertificateRecordsHaveTheirOwnWord(t *testing.T) {
+	r := audit.Record{Seq: 1, Time: 1, Actor: "root", Action: "certificate", Outcome: audit.Done, Say: "Root said yes."}
+	if e := eventOf(r, 0); e.Word != "Certificate" || e.Icon != "i-lock" {
+		t.Errorf("root's yes shows as %q, %q", e.Word, e.Icon)
+	}
+	r.Actor, r.Outcome = "Borte", audit.Failed
+	if e := eventOf(r, 0); e.Word != "Failed" || e.Badge != "warn" {
+		t.Errorf("a failed order shows as %q, %q", e.Word, e.Badge)
+	}
+}

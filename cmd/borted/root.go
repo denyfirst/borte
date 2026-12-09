@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -15,6 +17,7 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/renew"
 	"github.com/denyfirst/borte/internal/rootwire"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/session"
@@ -22,8 +25,10 @@ import (
 )
 
 // root answers root's requests on its socket ([ADR 0007]): adding, listing
-// and removing admins. Root's terminal is the only way to add the first
-// admin, and the way back in when every admin is lost.
+// and removing admins, and the pages' certificate from Let's Encrypt
+// ([ADR 0009]). Root's terminal is the only way to add the first admin,
+// and the way back in when every admin is lost. It is also the only place
+// root says yes to the CA's subscriber agreement, or takes the yes back.
 //
 // An admin is added only with a code from their app that proves it scanned
 // the sign-in key. Everything that can be checked is checked before
@@ -32,6 +37,7 @@ import (
 // record in one transaction.
 //
 // [ADR 0007]: https://github.com/denyfirst/borte/blob/main/docs/adr/0007-admin-pages-and-sign-in.md
+// [ADR 0009]: https://github.com/denyfirst/borte/blob/main/docs/adr/0009-borte-certd.md
 type root struct {
 	cfg  config
 	db   *store.Store
@@ -40,11 +46,36 @@ type root struct {
 	set  *adminDevices
 	// sessions are the admin pages' sessions; removing an admin ends theirs.
 	sessions *session.Store
-	log      *slog.Logger
-	now      func() time.Time
+	// certd and renewer get the pages' certificate; both are nil when
+	// borted runs without borte-certd.
+	certd   certAsker
+	renewer *renew.Renewer
+	log     *slog.Logger
+	now     func() time.Time
+
+	// certBusy is held while root's terms or order runs beside root's
+	// other requests; long holds those requests, so serve ends after them.
+	certBusy atomic.Bool
+	long     sync.WaitGroup
 }
 
 func refuse(why string) rootwire.Reply { return rootwire.Reply{Why: why} }
+
+// beside starts f beside root's other requests, when no other of root's
+// certificate requests runs. It reports whether f was started.
+func (r *root) beside(f func()) bool {
+	if !r.certBusy.CompareAndSwap(false, true) {
+		return false
+	}
+	r.long.Go(func() {
+		defer r.certBusy.Store(false)
+		f()
+	})
+	return true
+}
+
+// waitBeside waits until what beside started has ended.
+func (r *root) waitBeside() { r.long.Wait() }
 
 // handle answers one request.
 func (r *root) handle(ctx context.Context, req rootwire.Request) rootwire.Reply {
@@ -55,6 +86,8 @@ func (r *root) handle(ctx context.Context, req rootwire.Request) rootwire.Reply 
 		return r.list(ctx)
 	case rootwire.AdminRemove:
 		return r.remove(ctx, req)
+	case rootwire.CertForget:
+		return r.forget(ctx)
 	}
 	return refuse("borted does not know that request")
 }

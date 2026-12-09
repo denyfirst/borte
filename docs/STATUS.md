@@ -782,13 +782,67 @@ pull request or more:
       - Of 28 breaks of the output chain, run as root on the VM, 27 were
         caught. The one unseen was HTTPS over UDP, as QUIC sends it, which
         the kernel test now tries; all 28 are caught.
+      - *Root's steps done 9 December 2026,* in `cmd/borte`, `borted`,
+        `internal/rootwire`, `internal/renew` and `internal/install`.
+        `sudo borte certificate --lets-encrypt` gets the pages' certificate;
+        ADR 0009 now says how each step works.
+      - Root's yes, the agreement and the order travel on root's socket in
+        their one form each, and an order's stages reach root's terminal
+        once each, in order, and for an order alone
+        (`TestRequestsTravelInTheirOneForm`,
+        `TestRepliesTravelInTheirVerbsOneForm`,
+        `TestRootRefusesStagesOutOfPlace`).
+      - `borted` keeps root's yes with its record in the audit log, or
+        orders nothing (`TestRootsYesIsKeptWithItsRecord`,
+        `TestRootsOrderWithoutAYesKeptOrdersNothing`). Root leaving or
+        pressing Ctrl+C stops the order, and the yes stays
+        (`TestRootLeavingStopsTheOrder`, `TestCtrlCStopsTheOrder`). One
+        certificate request runs at a time, beside root's requests about
+        admins, and `borted` stops only after it
+        (`TestRootsCertificateRequestsRunBesideItsOthers`).
+      - Root types the DNS token with the echo off, and the echo is on
+        again whatever happens (`TestTheTokenIsReadWithNoEcho`). The token
+        reaches `systemd-creds` on standard input alone, never as an
+        argument or in the environment, and is encrypted under
+        `borte-certd`'s credential name
+        (`TestTheSecretReachesSystemdCredsOnStandardInputAlone`). On the
+        VM, systemd 255 gave a credential encrypted this way to a unit
+        that loads it by that name, and refused it under another name.
+      - `--staging` changes only the CA, through a drop-in that sets the
+        directory variable of `borte-certd`'s unit
+        (`TestTheStagingDropInSetsOnlyTheCA`,
+        `TestTheCAIsChosenByTheStagingDropInAlone`).
+      - Root's own certificate is put in place only after `borte-certd` is
+        off and stopped and `borted` has forgotten root's yes, so no order
+        replaces it (`TestRootsOwnCertificateWaitsUntilNoOrderCanReplaceIt`,
+        `TestRootsOwnCertificateForgetsTheYes`).
+      - Root's command does not look up where the challenge record's zone
+        lives, as ADR 0009 first said; it prints both routes. That lookup
+        would be a DNS query from root's terminal that tells nothing the
+        two short texts do not.
+      - Of 74 deliberate breaks of the code every platform builds, the
+        first run caught 61. Eleven did not build and were rewritten so
+        they do; two of those changed nothing the code does, because a
+        check beside them refuses the same reply, and were dropped. The two
+        unseen were cases the tests lacked, which they now hold: a
+        certificate that came but could not be written, said in plain
+        words, and a staging drop-in without its `[Service]` section. All
+        72 are caught.
+      - Of 42 breaks of the Linux-only code, run as root on the VM, the
+        first run caught 39. Two did not build and were rewritten so they
+        do. The one unseen was `borted` not waiting for a running order
+        before it stops: the fake `borte-certd` ended a stopped order at
+        once, so `borted` was never caught out. It now takes a moment, as
+        the real one does while it removes its record. All 42 are caught.
+      - The order of the steps that put root's own certificate in place is
+        held by a unit test with systemd and `borted` faked. The VM run
+        with Pebble, part 3's last part, runs them for real.
    4. *The gate's page:* the certificate card from its approved design,
       "Renew now", and the `CAA` record offered.
    5. *Live:* Let's Encrypt's staging service, then production, with the
       owner's test domain, as part of the first test on a live server.
-   - *Next:* part 3's second part of three: root's steps, the DNS token
-     kept by systemd's credentials and the agreement, and
-     `borte certificate --lets-encrypt`.
+   - *Next:* part 3's last part: a VM run with Pebble beside the real
+     units, root's steps from end to end with a lab CA.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.

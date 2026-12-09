@@ -168,6 +168,42 @@ func TestCertificateTakesTwoFiles(t *testing.T) {
 	}
 }
 
+// TestLetsEncryptTakesNoTokenOnTheCommandLine: --lets-encrypt, with or
+// without --staging, takes nothing else: the token is typed with no echo,
+// since others can read a command line from /proc. Mixed with a
+// certificate of root's own, or --staging alone, it is refused, and says
+// why.
+func TestLetsEncryptTakesNoTokenOnTheCommandLine(t *testing.T) {
+	for _, staging := range []bool{false, true} {
+		args := []string{"certificate", "--lets-encrypt"}
+		if staging {
+			args = append(args, "--staging")
+		}
+		c, err := parse(args)
+		if err != nil || c.name != cmdCertificate || !c.letsEncrypt || c.staging != staging || c.chain != "" || c.key != "" {
+			t.Fatalf("%v: parsed %+v, %v", args, c, err)
+		}
+	}
+	for name, want := range map[string]struct {
+		args []string
+		says string
+	}{
+		"a token as a flag":     {[]string{"certificate", "--lets-encrypt", "--token", "abc"}, "flag provided but not defined: -token"},
+		"a token as an arg":     {[]string{"certificate", "--lets-encrypt", "c5mHxOzA2Dl1Kp4RrPBaHmVSgFZy"}, "unexpected argument"},
+		"with a chain":          {[]string{"certificate", "--lets-encrypt", "--chain", "gate.pem"}, "choose one"},
+		"with a key":            {[]string{"certificate", "--lets-encrypt", "--key", "gate.key"}, "choose one"},
+		"with both files":       {[]string{"certificate", "--chain", "gate.pem", "--key", "gate.key", "--lets-encrypt"}, "choose one"},
+		"staging alone":         {[]string{"certificate", "--staging"}, "--staging goes with --lets-encrypt"},
+		"staging with files":    {[]string{"certificate", "--staging", "--chain", "gate.pem", "--key", "gate.key"}, "--staging goes with --lets-encrypt"},
+		"lets-encrypt as false": {[]string{"certificate", "--lets-encrypt=false", "--staging"}, "--staging goes with --lets-encrypt"},
+		"nothing":               {[]string{"certificate"}, "give --lets-encrypt, or --chain and --key"},
+	} {
+		if _, err := parse(want.args); !errors.Is(err, errUsage) || !strings.Contains(err.Error(), want.says) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestAdminCommandsTakeOneCheckedName(t *testing.T) {
 	key := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))
 	for name, want := range map[string]struct {
