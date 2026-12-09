@@ -2,9 +2,11 @@
 // (https://desec.io), the one DNS provider `borte-certd` speaks to
 // ([ADR 0009]).
 //
-// The token is expected to write one record set and nothing else, and a
-// token that can manage tokens is refused, since it could give itself any
-// other power. The client adds and removes only its own value in a TXT
+// The token must write one record set and nothing else. A token that can
+// manage tokens is refused, since it could give itself any other power, and
+// so is one whose own policies let it write anything but the challenge
+// record: deSEC lets a token read its policies, given the token's ID. The
+// client adds and removes only its own value in a TXT
 // record set, so another value there stays. It follows no redirect, sends
 // the token only in the Authorization header and only over HTTPS, reads at
 // most a bounded answer, and never puts the token, or anything deSEC sent,
@@ -36,6 +38,11 @@ const Endpoint = "https://desec.io/api/v1/"
 const (
 	// MaxToken is the longest token taken. deSEC's are 28 characters.
 	MaxToken = 128
+	// idLen is the length of a token's ID, a UUID as deSEC writes it.
+	idLen = 36
+	// MaxCredential is the longest credential taken: an ID, a space and a
+	// token.
+	MaxCredential = idLen + 1 + MaxToken
 	// maxAnswer bounds every answer read.
 	maxAnswer = 1 << 20
 	// maxValue is the longest TXT value written. An ACME DNS-01 value is
@@ -57,6 +64,12 @@ var (
 	ErrToken = errors.New("desec: the token was refused")
 	// ErrTokenPower is a token that can manage deSEC tokens.
 	ErrTokenPower = errors.New("desec: the token can manage tokens")
+	// ErrTokenWide is a token whose policies let it write more than the
+	// challenge record.
+	ErrTokenWide = errors.New("desec: the token may write more than the challenge record")
+	// ErrTokenID is an ID that is not the token's own: deSEC shows a token
+	// only its own policies.
+	ErrTokenID = errors.New("desec: the ID is not the token's")
 	// ErrNoZone is a name that none of the token's zones holds.
 	ErrNoZone = errors.New("desec: no zone of the token holds the name")
 	// ErrBusy is deSEC asking to wait longer than the client does.
@@ -76,25 +89,65 @@ var (
 type Client struct {
 	endpoint *url.URL
 	http     *http.Client
+	id       string
 	token    string
 	sleep    func(context.Context, time.Duration) error
 }
 
-// New returns a client of deSEC's API with token, sending through hc,
-// whose redirects it never follows.
-func New(token string, hc *http.Client) (*Client, error) { return NewAt(Endpoint, token, hc) }
+// New returns a client of deSEC's API with the token whose ID is id,
+// sending through hc, whose redirects it never follows.
+func New(id, token string, hc *http.Client) (*Client, error) { return NewAt(Endpoint, id, token, hc) }
 
 // NewAt returns a client of the API at endpoint, an HTTPS address ending in
 // a slash; tests and the lab use it for a fake deSEC.
-func NewAt(endpoint, token string, hc *http.Client) (*Client, error) {
+func NewAt(endpoint, id, token string, hc *http.Client) (*Client, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
-		!strings.HasSuffix(u.Path, "/") || !ValidToken(token) || hc == nil {
+		!strings.HasSuffix(u.Path, "/") || !ValidID(id) || !ValidToken(token) || hc == nil {
 		return nil, ErrInput
 	}
 	own := *hc
 	own.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{endpoint: u, http: &own, token: token, sleep: sleep}, nil
+	return &Client{endpoint: u, http: &own, id: id, token: token, sleep: sleep}, nil
+}
+
+// ValidID reports whether id is a token's ID as deSEC writes it: a UUID in
+// lower-case hex, so it goes into a path as it is.
+func ValidID(id string) bool {
+	if len(id) != idLen {
+		return false
+	}
+	for i := range len(id) {
+		switch c := id[i]; i {
+		case 8, 13, 18, 23:
+			if c != '-' {
+				return false
+			}
+		default:
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Credential is what borte-certd keeps of a token: its ID, a space, and the
+// token. The token holds no space, so the two part again where they met.
+func Credential(id, token string) ([]byte, error) {
+	if !ValidID(id) || !ValidToken(token) {
+		return nil, ErrInput
+	}
+	return []byte(id + " " + token), nil
+}
+
+// FromCredential returns a credential's ID and token.
+func FromCredential(b []byte) (id, token string, err error) {
+	id, token, ok := strings.Cut(string(b), " ")
+	if !ok || !ValidID(id) || !ValidToken(token) {
+		return "", "", ErrInput
+	}
+	return id, token, nil
 }
 
 // ValidToken reports whether token can be sent: 1 to MaxToken printable
@@ -173,6 +226,71 @@ func (c *Client) Zone(ctx context.Context, name string) (string, error) {
 		}
 	}
 	return "", ErrAnswer
+}
+
+// policy is one of a token's policies for record sets, as deSEC lists
+// them. A field left null matches every value.
+type policy struct {
+	Domain    *string `json:"domain"`
+	Subname   *string `json:"subname"`
+	Type      *string `json:"type"`
+	PermWrite *bool   `json:"perm_write"`
+}
+
+// Narrow refuses a token that may write anything but name's TXT record set
+// in zone. The token's default policy, which every set no other policy
+// names falls to, must not write, and every policy that writes must be the
+// one for that set. A token without one is refused as deSEC refuses it
+// later: it may not write the record.
+func (c *Client) Narrow(ctx context.Context, zone, name string) error {
+	if !hostname.ValidRecord(zone) || !hostname.ValidRecord(name) {
+		return ErrInput
+	}
+	sub, ok := hostname.Under(name, zone)
+	if !ok {
+		return ErrInput
+	}
+	var got []policy
+	status, err := c.do(ctx, http.MethodGet, "auth/tokens/"+c.id+"/policies/rrsets/", nil, &got)
+	switch {
+	case err != nil:
+		return err
+	case status == http.StatusForbidden || status == http.StatusNotFound:
+		return ErrTokenID
+	case status != http.StatusOK:
+		return c.failure(status)
+	}
+	defaults, writes := 0, 0
+	for _, p := range got {
+		if p.PermWrite == nil {
+			return ErrAnswer
+		}
+		if p.Domain == nil && p.Subname == nil && p.Type == nil {
+			defaults++
+			if *p.PermWrite {
+				return ErrTokenWide
+			}
+			continue
+		}
+		if !*p.PermWrite {
+			continue
+		}
+		if p.Domain == nil || p.Subname == nil || p.Type == nil || *p.Domain != zone || *p.Subname != sub || *p.Type != "TXT" {
+			return ErrTokenWide
+		}
+		writes++
+	}
+	switch {
+	case defaults == 0:
+		// deSEC takes no other policy before the default one: a token
+		// without it has none, and may write every record set.
+		return ErrTokenWide
+	case defaults > 1:
+		return ErrAnswer
+	case writes == 0:
+		return ErrToken
+	}
+	return nil
 }
 
 // rrset is a TXT record set as deSEC writes and reads it.

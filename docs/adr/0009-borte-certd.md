@@ -60,11 +60,22 @@ Some facts as of 6 December 2026 shape the answer:
   given.
 - **`borte-certd` refuses a token that can manage deSEC tokens.** Such a
   token could give itself any other power.
+- **`borte-certd` refuses a token whose policies let it write more than
+  the challenge record.** deSEC's web pages make only tokens without
+  policies, which may write every record set, so that token is the easy
+  mistake; policies are made through deSEC's API. A token may read its own
+  policies, given its ID, so root gives the ID with the token, and they are
+  kept together. Once the zone is found, before anything is written, the
+  token's default policy must not write, and every policy that writes must
+  name that zone, the record's name and `TXT`. (Added 9 December 2026,
+  from deSEC's source; its docs show policies only in the API.)
 - **Until root gives a token, `borte-certd` runs without one.** It can then
   read the CA's subscriber agreement for root, and every order stops at the
-  token's check and says that no token was given. A token file that holds
-  anything a token cannot stops `borte-certd`, so root hears it was not
-  taken.
+  token's check and says that no token was given. A token kept that
+  cannot be read is not used: `borte-certd` runs on and says so in its
+  journal, and every order stops at the token's check, saying to give it
+  again. (Changed 9 December 2026: stopping `borte-certd` left root no way
+  back, since root's command reads the CA's agreement through it.)
 
 ### The pages' key stays in `borted`
 
@@ -222,11 +233,13 @@ them.
      token, and the `CNAME` for a zone elsewhere. It does not look the zone
      up: that would be a DNS query from root's terminal that tells nothing
      the two short texts do not.
-  4. Root types the deSEC token with the terminal's echo off. It never
-     travels on the command line or in the environment: `systemd-creds`
-     reads it on standard input and encrypts it for `borte-certd`'s
-     credential by name, which no other unit can then load. With a token
-     kept before, Enter keeps it.
+  4. Root types the token's ID, then the deSEC token, each with the
+     terminal's echo off: the ID is no secret, but a token typed at its
+     prompt by mistake must not show. Each prompt shows only once the echo
+     is off, so a token pasted the moment it appears does not show either. Neither travels on the command line
+     or in the environment: `systemd-creds` reads them on standard input
+     and encrypts them for `borte-certd`'s credential by name, which no
+     other unit can then load. With a token kept before, Enter keeps it.
   5. `borted` keeps root's yes, with its record in the audit log, and
      orders at once. Root's terminal shows each stage as it begins, then
      when the certificate ends and its SHA-256 fingerprint. If

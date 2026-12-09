@@ -16,13 +16,16 @@ import (
 
 const token = "k2c8Xq0pRZl1N4vWj7sTyE9hBfMd"
 
+// id is the token's ID.
+const id = "3f2b7c1e-9a4d-4e6b-8c2f-1d5e7a9b0c3d"
+
 // value is an ACME DNS-01 value: 43 characters of base64url.
 const value = "LoqXcYV8q5ONbJQxbmR7SCTNo3tiAXDfowyjxAjEuX0"
 
 func newFake(t *testing.T, zones ...string) (*desectest.Fake, *Client) {
 	t.Helper()
-	f := desectest.Start(t, &desectest.Fake{Token: token, Zones: zones})
-	c, err := NewAt(f.Endpoint(), token, f.Client())
+	f := desectest.Start(t, &desectest.Fake{Token: token, ID: id, Zones: zones})
+	c, err := NewAt(f.Endpoint(), id, token, f.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +43,7 @@ func TestCheckRefusesATokenThatCanManageTokens(t *testing.T) {
 	if err := c.Check(ctx); !errors.Is(err, ErrTokenPower) {
 		t.Errorf("a token that can manage tokens: %v", err)
 	}
-	wrong, err := NewAt(f.Endpoint(), token+"x", f.Client())
+	wrong, err := NewAt(f.Endpoint(), id, token+"x", f.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,19 +189,19 @@ func TestNewTakesOnlyHTTPSAndATokenThatFitsItsHeader(t *testing.T) {
 		"https:///api/v1/",
 		"desec.io/api/v1/",
 	} {
-		if _, err := NewAt(e, token, hc); !errors.Is(err, ErrInput) {
+		if _, err := NewAt(e, id, token, hc); !errors.Is(err, ErrInput) {
 			t.Errorf("NewAt(%q) took it", e)
 		}
 	}
 	for _, tok := range []string{"", "a b", "a\r\nX-Evil: 1", "ä", strings.Repeat("a", MaxToken+1), "\x7f"} {
-		if _, err := New(tok, hc); !errors.Is(err, ErrInput) {
+		if _, err := New(id, tok, hc); !errors.Is(err, ErrInput) {
 			t.Errorf("New(%q) took it", tok)
 		}
 	}
-	if _, err := New(token, nil); !errors.Is(err, ErrInput) {
+	if _, err := New(id, token, nil); !errors.Is(err, ErrInput) {
 		t.Error("New took no HTTP client")
 	}
-	c, err := New(token, hc)
+	c, err := New(id, token, hc)
 	if err != nil || c.endpoint.String() != Endpoint {
 		t.Errorf("New: %v, %v", c, err)
 	}

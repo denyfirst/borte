@@ -177,6 +177,27 @@ func TestAnOrderWithoutATokenStopsAtTheToken(t *testing.T) {
 	}
 }
 
+// TestAnOrderWithATokenThatCannotBeReadStopsAtTheToken: a token kept that
+// borte-certd cannot read is not used, and every order stops at the token
+// with words that say to give it again; nothing is asked or written.
+func TestAnOrderWithATokenThatCannotBeReadStopsAtTheToken(t *testing.T) {
+	d := &fakeDNS{}
+	j := &memJournal{}
+	i := &Issuer{CA: testClient(), Journal: j, Provider: Unreadable{}, DNS: d}
+	var stages []Stage
+	_, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, func(s Stage) { stages = append(stages, s) })
+	if !isFailure(err, StageToken, ReasonTokenUnreadable) || !slices.Equal(stages, []Stage{StageRequest, StageToken}) || d.asked != 0 {
+		t.Errorf("%v after %v, DNS asked %d times", err, stages, d.asked)
+	}
+	if w := ReasonTokenUnreadable.String(); !strings.Contains(w, "sudo borte certificate --lets-encrypt") {
+		t.Errorf("the words do not say how to give it again: %q", w)
+	}
+	j.recs = []Record{{Zone: "borte.test", Name: "_acme-challenge." + gate, Value: strings.Repeat("v", 43)}}
+	if err := i.Recover(context.Background()); !errors.Is(err, ErrTokenUnreadable) || len(j.recs) != 1 {
+		t.Errorf("recover: %v, %v", err, j.recs)
+	}
+}
+
 func TestOnlyAnHTTPSAccountAddressIsKept(t *testing.T) {
 	i := &Issuer{}
 	for _, uri := range []string{"", "http://acme.test/acct/1", "https://acme.test/acct/\x1b[2J", "https://u@acme.test/acct/1"} {

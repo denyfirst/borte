@@ -107,7 +107,9 @@ It ends with what it set up and the next steps. Keep that text.
       ```
 
       Its answer holds the new token's `id` and, this once, the token
-      itself, `token`.
+      itself, `token`. Borte needs both: it reads the token's policies
+      with its ID, and refuses a token that may write more than the
+      challenge record.
    3. Let the token write the challenge record, with its `id` in place of
       `ID`:
 
@@ -130,7 +132,7 @@ It ends with what it set up and the next steps. Keep that text.
    $h = @{ Authorization = "Token $helper" }
    $t = Invoke-RestMethod -Method Post -Uri https://desec.io/api/v1/auth/tokens/ -Headers $h -ContentType application/json -Body '{"name": "borte gate.example.org", "auto_policy": true, "allowed_subnets": ["203.0.113.7/32", "2001:db8::7/128"]}'
    Invoke-RestMethod -Method Post -Uri "https://desec.io/api/v1/auth/tokens/$($t.id)/policies/rrsets/" -Headers $h -ContentType application/json -Body '{"domain": "example.org", "subname": "_acme-challenge.gate", "type": "TXT", "perm_write": true}'
-   $t.token
+   $t.id; $t.token
    ```
 4. **Try the DNS step** with Let's Encrypt's staging service:
 
@@ -138,9 +140,10 @@ It ends with what it set up and the next steps. Keep that text.
    sudo borte certificate --lets-encrypt --staging
    ```
 
-   Read Let's Encrypt's subscriber agreement and type `yes`, then type the
-   token. It is not shown as you type, and from the server it goes to deSEC
-   alone. Browsers do not trust a staging certificate.
+   Read Let's Encrypt's subscriber agreement and type `yes`, then the
+   token's ID and the token. Neither is shown as you type, and from the
+   server they go to deSEC alone. Browsers do not trust a staging
+   certificate.
 5. **Get the real one:**
 
    ```sh

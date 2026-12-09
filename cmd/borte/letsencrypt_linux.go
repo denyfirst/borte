@@ -264,46 +264,75 @@ func putDropIn(top, content string, there bool) (bool, error) {
 	return true, install.Write(top, []install.File{{Path: install.StagingDropIn, Owner: "root", Group: "root", Mode: 0o644, Content: content}}, ids)
 }
 
-// takeToken tells root how to make the narrow deSEC token and reads it
-// with the terminal's echo off. With a token kept already, Enter keeps it,
-// and takeToken returns nil.
+// tokenGuide is where Borte's install guide shows how to make the token.
+const tokenGuide = "https://github.com/denyfirst/borte/blob/main/docs/INSTALL.md#3-the-pages-certificate"
+
+// takeToken tells root how to make the narrow deSEC token, then reads the
+// token's ID and, with the terminal's echo off, the token, and returns them
+// as the credential borte-certd keeps. With one kept already, Enter keeps
+// it, and takeToken returns nil.
 func takeToken(w io.Writer, in *console, name string, kept bool) ([]byte, error) {
 	fmt.Fprintf(w, "\nborte-certd proves the name with one DNS record, which it writes at deSEC and removes again:\n\n")
 	fmt.Fprintf(w, "  _acme-challenge.%s  TXT\n\n", name)
-	fmt.Fprintf(w, "Make a deSEC token that can write that record and nothing else. In deSEC's token\n")
-	fmt.Fprintf(w, "management, give it the default policy, which may not write, and one more for that\n")
-	fmt.Fprintf(w, "name and type TXT, which may; leave \"can manage tokens\" off. You may also limit it\n")
-	fmt.Fprintf(w, "to this gate's own address.\n\n")
+	fmt.Fprintf(w, "Make a deSEC token that may write that record and nothing else: borte-certd reads the\n")
+	fmt.Fprintf(w, "token's policies, and refuses one that may write more. deSEC's web pages cannot limit\n")
+	fmt.Fprintf(w, "a token, so make it through deSEC's API, as Borte's install guide shows:\n\n")
+	fmt.Fprintf(w, "  %s\n\n", tokenGuide)
 	fmt.Fprintf(w, "Is the name's zone not at deSEC? Add this record there once, and make the token for\n")
 	fmt.Fprintf(w, "the name it points to, in a zone of yours at deSEC:\n\n")
 	fmt.Fprintf(w, "  _acme-challenge.%s  CNAME  a name in your zone at deSEC\n\n", name)
+	id, err := takeID(w, in, kept)
+	if err != nil || id == "" {
+		return nil, err
+	}
 	for range codeTries {
-		if kept {
-			fmt.Fprint(w, "A token was given before. Type a new one, or press Enter to keep it (not shown as you type): ")
-		} else {
-			fmt.Fprint(w, "deSEC token (not shown as you type): ")
-		}
-		line, got, err := secretLine(in, typeFor)
+		line, got, err := secretLine(in, w, "The token (not shown as you type): ", typeFor)
 		if err != nil {
 			return nil, err
 		}
 		if got != waitScanned {
 			return nil, stopped(got)
 		}
-		switch {
-		case line == "" && kept:
-			return nil, nil
-		case desec.ValidToken(line):
-			return []byte(line), nil
+		if desec.ValidToken(line) {
+			return desec.Credential(id, line)
 		}
 		fmt.Fprintln(w, "That is not a deSEC token: one is a line of letters and digits, with no spaces.")
 	}
 	return nil, errors.New("no token was taken: nothing changed")
 }
 
-// secretLine reads one line with the terminal's echo off, and turns it
-// back on whatever happens. Lines and Ctrl+C still work.
-func secretLine(in *console, d time.Duration) (string, waited, error) {
+// takeID reads the token's ID. The ID is no secret, but the terminal's
+// echo is off for it too: a token typed there by mistake must not show.
+// With a token kept already, Enter keeps it, and takeID returns "".
+func takeID(w io.Writer, in *console, kept bool) (string, error) {
+	for range codeTries {
+		prompt := "The token's ID, from deSEC's answer that made it (not shown as you type): "
+		if kept {
+			prompt = "A token was given before. Type a new one's ID, or press Enter to keep it (not shown as you type): "
+		}
+		line, got, err := secretLine(in, w, prompt, typeFor)
+		if err != nil {
+			return "", err
+		}
+		if got != waitScanned {
+			return "", stopped(got)
+		}
+		line = strings.ToLower(strings.TrimSpace(line))
+		switch {
+		case line == "" && kept:
+			return "", nil
+		case desec.ValidID(line):
+			return line, nil
+		}
+		fmt.Fprintln(w, "That is not a token's ID: deSEC writes one as five groups of letters and digits, 8, 4, 4, 4 and 12 long, with dashes between.")
+	}
+	return "", errors.New("no token was taken: nothing changed")
+}
+
+// secretLine shows prompt once the terminal's echo is off, so nothing typed
+// or pasted the moment it appears can show, reads one line, and turns the
+// echo back on whatever happens. Lines and Ctrl+C still work.
+func secretLine(in *console, w io.Writer, prompt string, d time.Duration) (string, waited, error) {
 	fd := int(os.Stdin.Fd()) // #nosec G115 -- a file descriptor fits in int.
 	was, err := unix.IoctlGetTermios(fd, unix.TCGETS)
 	if err != nil {
@@ -316,12 +345,14 @@ func secretLine(in *console, d time.Duration) (string, waited, error) {
 		return "", waitCancelled, errors.New("the terminal's echo cannot be turned off, so the token is not read")
 	}
 	defer func() { _ = unix.IoctlSetTermios(fd, unix.TCSETS, was) }()
-	line, w := in.line(d)
-	return line, w, nil
+	fmt.Fprint(w, prompt)
+	line, got := in.line(d)
+	return line, got, nil
 }
 
-// keepToken has systemd encrypt the token for borte-certd alone, and keeps
-// it where borte-certd's unit loads it by name.
+// keepToken has systemd encrypt the token's credential, its ID and the
+// token, for borte-certd alone, and keeps it where borte-certd's unit loads
+// it by name.
 func keepToken(creds string, token []byte) error {
 	sealed, err := encrypt(creds, install.TokenCredential, token, "the deSEC token")
 	if err != nil {

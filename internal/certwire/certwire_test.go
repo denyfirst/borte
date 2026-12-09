@@ -197,7 +197,7 @@ func TestEncodeRefusesWhatItCannotWriteBack(t *testing.T) {
 		"a chain with a status":        {Issue, Reply{Kind: KindChain, Chain: [][]byte{{1}}, Status: Status{Directory: dir}}},
 		"a failure, no stage":          {Issue, Reply{Kind: KindFailed, Reason: 1}},
 		"a failure, no reason":         {Issue, Reply{Kind: KindFailed, Stage: 1}},
-		"a failure, an unknown reason": {Issue, Reply{Kind: KindFailed, Stage: 1, Reason: issuer.ReasonCAOther + 1}},
+		"a failure, an unknown reason": {Issue, Reply{Kind: KindFailed, Stage: 1, Reason: issuer.ReasonTokenUnreadable + 1}},
 		"a failure, a wait too long":   {Issue, Reply{Kind: KindFailed, Stage: 1, Reason: 1, Wait: MaxWait + time.Second}},
 		"a failure, a part second":     {Issue, Reply{Kind: KindFailed, Stage: 1, Reason: 1, Wait: 1500 * time.Millisecond}},
 		"a failure, a wait below 0":    {Issue, Reply{Kind: KindFailed, Stage: 1, Reason: 1, Wait: -time.Second}},
