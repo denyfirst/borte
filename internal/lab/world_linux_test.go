@@ -345,7 +345,7 @@ func build(t *testing.T, o options) *world {
 	var wg *wireguard.Device
 	err := w.gate.in(func() (err error) {
 		fw, err = firewall.New(firewall.Config{Interface: "wg0", Block: block, Pages: pages, Admin: admin, Places: places,
-			ProxyUID: 981, ForwardOnlyTunnel: o.forwardOnlyTunnel}, time.Now)
+			ProxyUID: 981, CertdUID: 983, ForwardOnlyTunnel: o.forwardOnlyTunnel}, time.Now)
 		if err != nil {
 			return err
 		}

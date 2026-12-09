@@ -4,18 +4,21 @@ import (
 	"bytes"
 	"errors"
 	"net/netip"
+	"slices"
 	"testing"
 
 	"github.com/denyfirst/borte/internal/ceiling"
 )
 
 var good = Config{
-	Interface: "wg0",
-	Block:     netip.MustParsePrefix("10.77.0.0/24"),
-	Pages:     netip.MustParseAddr("10.77.0.1"),
-	Admin:     netip.MustParseAddr("10.77.0.2"),
-	Places:    netip.MustParseAddr("10.77.0.3"),
-	ProxyUID:  981,
+	Interface:      "wg0",
+	Block:          netip.MustParsePrefix("10.77.0.0/24"),
+	Pages:          netip.MustParseAddr("10.77.0.1"),
+	Admin:          netip.MustParseAddr("10.77.0.2"),
+	Places:         netip.MustParseAddr("10.77.0.3"),
+	ProxyUID:       981,
+	CertdUID:       983,
+	CertdResolvers: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53"), netip.MustParseAddrPort("[2001:db8::53]:53")},
 }
 
 func TestFirewallConfigRefusesWhatCouldMisdirectARule(t *testing.T) {
@@ -23,18 +26,29 @@ func TestFirewallConfigRefusesWhatCouldMisdirectARule(t *testing.T) {
 		t.Fatalf("a sound configuration: %v", err)
 	}
 	for name, mutate := range map[string]func(*Config){
-		"no interface":           func(c *Config) { c.Interface = "" },
-		"an interface too long":  func(c *Config) { c.Interface = "wg0123456789abcd" },
-		"a space in the name":    func(c *Config) { c.Interface = "wg 0" },
-		"a slash in the name":    func(c *Config) { c.Interface = "wg/0" },
-		"a NUL in the name":      func(c *Config) { c.Interface = "wg\x000" },
-		"root as the proxy":      func(c *Config) { c.ProxyUID = 0 },
-		"no block":               func(c *Config) { c.Block = netip.Prefix{} },
-		"host bits in the block": func(c *Config) { c.Block = netip.PrefixFrom(netip.MustParseAddr("10.77.0.5"), 24) },
-		"pages outside":          func(c *Config) { c.Pages = netip.MustParseAddr("10.78.0.1") },
-		"places on the first":    func(c *Config) { c.Places = netip.MustParseAddr("10.77.0.0") },
-		"one address twice":      func(c *Config) { c.Admin = c.Pages },
-		"no admin address":       func(c *Config) { c.Admin = netip.Addr{} },
+		"no interface":             func(c *Config) { c.Interface = "" },
+		"an interface too long":    func(c *Config) { c.Interface = "wg0123456789abcd" },
+		"a space in the name":      func(c *Config) { c.Interface = "wg 0" },
+		"a slash in the name":      func(c *Config) { c.Interface = "wg/0" },
+		"a NUL in the name":        func(c *Config) { c.Interface = "wg\x000" },
+		"root as the proxy":        func(c *Config) { c.ProxyUID = 0 },
+		"no block":                 func(c *Config) { c.Block = netip.Prefix{} },
+		"host bits in the block":   func(c *Config) { c.Block = netip.PrefixFrom(netip.MustParseAddr("10.77.0.5"), 24) },
+		"pages outside":            func(c *Config) { c.Pages = netip.MustParseAddr("10.78.0.1") },
+		"places on the first":      func(c *Config) { c.Places = netip.MustParseAddr("10.77.0.0") },
+		"one address twice":        func(c *Config) { c.Admin = c.Pages },
+		"no admin address":         func(c *Config) { c.Admin = netip.Addr{} },
+		"root as borte-certd":      func(c *Config) { c.CertdUID = 0 },
+		"borte-certd as the proxy": func(c *Config) { c.CertdUID = c.ProxyUID },
+		"four resolvers": func(c *Config) {
+			c.CertdResolvers = append(slices.Clone(c.CertdResolvers), netip.MustParseAddrPort("192.0.2.1:53"), netip.MustParseAddrPort("192.0.2.2:53"))
+		},
+		"a resolver twice":       func(c *Config) { c.CertdResolvers = []netip.AddrPort{c.CertdResolvers[0], c.CertdResolvers[0]} },
+		"a resolver on port 0":   func(c *Config) { c.CertdResolvers = []netip.AddrPort{netip.MustParseAddrPort("192.0.2.1:0")} },
+		"every address resolves": func(c *Config) { c.CertdResolvers = []netip.AddrPort{netip.MustParseAddrPort("0.0.0.0:53")} },
+		"a mapped resolver":      func(c *Config) { c.CertdResolvers = []netip.AddrPort{netip.MustParseAddrPort("[::ffff:192.0.2.1]:53")} },
+		"a multicast resolver":   func(c *Config) { c.CertdResolvers = []netip.AddrPort{netip.MustParseAddrPort("224.0.0.251:5353")} },
+		"no resolver address":    func(c *Config) { c.CertdResolvers = []netip.AddrPort{{}} },
 	} {
 		c := good
 		mutate(&c)

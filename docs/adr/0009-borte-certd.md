@@ -53,7 +53,8 @@ Some facts as of 6 December 2026 shape the answer:
   other users can read those from `/proc`.
 - **It is kept as a systemd encrypted credential.** It is bound to the TPM2
   when the host has one, as the sealing key is. Only `borte-certd`'s unit
-  loads it.
+  loads it, by name from `/etc/credstore.encrypted`: systemd starts a unit
+  whose credential by name is missing, but not one whose file path is.
 - **It never leaves `borte-certd`.** It never appears in a log, the audit
   log, a page, an answer or an error. Root replaces it the same way it was
   given.
@@ -163,17 +164,31 @@ HTTPS and DNS on the internet and nothing inside:
 - **systemd:**
   - Its own user, with no capability.
   - Address families `AF_UNIX`, `AF_INET` and `AF_INET6`.
-  - `IPAddressDeny` for loopback, link-local, multicast and private
-    addresses, shared-address space, unique local addresses, the tunnel's
-    block and the ceiling's networks.
+  - `IPAddressDeny` for every network that is not the public internet:
+    loopback, link-local, multicast and reserved, private addresses,
+    shared-address space, unique local addresses and the rest. It also
+    denies the tunnel's block and the ceiling's networks. Each IPv4 network
+    is denied in its NAT64 form too, since a NAT64 gateway would reach it.
   - `IPAddressAllow` only for the host's resolvers, read at install as for
     `borte-lookup`.
 - **`borte-netd`'s output chain:**
-  - From `borte-certd`'s UID, only TCP 443 and DNS on UDP or TCP 53 leave.
-  - Nothing goes to an address of the gateway itself, except the host's
-    resolvers when they live on the host.
+  - From `borte-certd`'s UID, DNS to the host's resolvers leaves first,
+    wherever they live, even on the host.
+  - Then nothing goes to an address of the gateway itself, to a network
+    inside, or to the tunnel's block, an IPv4 block in its NAT64 form too.
+  - Then only TCP 443 and DNS on UDP or TCP 53 leave. Every packet of
+    its own connections goes to one of those ports or to a resolver's,
+    so it needs no rule for replies.
   - Everything else is dropped, as the chain already does for
     `borte-proxy`.
+- **Both fences take one list of what is inside,** so neither can drift
+  from the other. Each alone keeps `borte-certd` from the gateway and from
+  every network inside; systemd's also keeps it from the ceiling's
+  networks, which `borte-netd`'s chain does not know.
+- **`borte-certd` runs only when asked.** Only its socket is enabled, and
+  it starts only once `borte-netd` is ready, so the output chain is in
+  place first. `borted`'s unit never pulls it in, so whether it runs stays
+  root's choice.
 
 It contacts the Let's Encrypt API, the deSEC API, the authoritative servers
 of the zone it writes in, and the host's resolvers. The gate's page lists

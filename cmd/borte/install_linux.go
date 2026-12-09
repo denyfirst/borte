@@ -44,6 +44,9 @@ func runInstall(c command, stdout io.Writer) error {
 	if err := install.RootOnly(c.lookup); err != nil {
 		return fmt.Errorf("borte-lookup at %s: %w. Install it with: install -m 0755 -o root -g root borte-lookup /usr/local/bin/", c.lookup, err)
 	}
+	if err := install.RootOnly(c.certd); err != nil {
+		return fmt.Errorf("borte-certd at %s: %w. Install it with: install -m 0755 -o root -g root borte-certd /usr/local/bin/", c.certd, err)
+	}
 	if exe, err := os.Executable(); err != nil {
 		return err
 	} else if err := install.RootOnly(exe); err != nil {
@@ -136,9 +139,9 @@ func runInstall(c command, stdout io.Writer) error {
 
 	files, err := install.Plan(install.Answers{
 		Endpoint: c.endpoint, Name: c.pagesName, Port: c.port, Ceiling: c.allow, Block: block,
-		BortedUID: ids.Users["borted"], ProxyUID: ids.Users["borte-proxy"],
+		BortedUID: ids.Users["borted"], ProxyUID: ids.Users["borte-proxy"], CertdUID: ids.Users["borte-certd"],
 		Binary: c.netd, Borted: c.borted, Kill: kill, Sysctl: sysctl, ForwardOnlyTunnel: onlyTunnel,
-		Lookup: c.lookup, Upstreams: upstreams, Installed: time.Now(),
+		Lookup: c.lookup, Certd: c.certd, Directory: install.LetsEncrypt, Upstreams: upstreams, Installed: time.Now(),
 	})
 	if err != nil {
 		return err

@@ -6,30 +6,51 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"slices"
 	"strconv"
+
+	"github.com/denyfirst/borte/internal/lookup"
 )
 
 // config is borte-netd's whole configuration. It comes from the command
 // line in the root-owned systemd unit that the installer writes, never from
 // anything borted can change. The ceiling comes from /etc/borte/ceiling.
 type config struct {
-	Interface   string
-	ListenPort  int
-	MTU         int
-	Block       netip.Prefix
-	Pages       netip.Addr
-	Admin       netip.Addr
-	Places      netip.Addr
-	StateDir    string
-	BortedUID   uint32
-	ProxyUID    uint32
-	SweepPeriod int // seconds
+	Interface  string
+	ListenPort int
+	MTU        int
+	Block      netip.Prefix
+	Pages      netip.Addr
+	Admin      netip.Addr
+	Places     netip.Addr
+	StateDir   string
+	BortedUID  uint32
+	ProxyUID   uint32
+	CertdUID   uint32
+	// CertdResolvers are the host's resolvers, which borte-certd may ask
+	// wherever they live; its other traffic goes to the internet alone.
+	CertdResolvers resolvers
+	SweepPeriod    int // seconds
 	// ForwardOnlyTunnel: the host forwarded nothing before Borte, so the
 	// firewall drops forwarding that does not involve the tunnel.
 	ForwardOnlyTunnel bool
 }
 
 var errUsage = errors.New("usage")
+
+// resolvers collects every -certd-resolver flag.
+type resolvers []netip.AddrPort
+
+func (r *resolvers) String() string { return fmt.Sprint(*r) }
+
+func (r *resolvers) Set(s string) error {
+	a, err := netip.ParseAddrPort(s)
+	if err != nil || !lookup.ValidUpstream(a) || slices.Contains(*r, a) || len(*r) == lookup.MaxUpstreams {
+		return errors.New("must be a resolver's address and port, such as 127.0.0.53:53, named once")
+	}
+	*r = append(*r, a)
+	return nil
+}
 
 // parseConfig reads the flags. Every flag is required except the
 // interface, MTU and sweep period, which have Borte's defaults; anything
@@ -38,7 +59,7 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	fs := flag.NewFlagSet("borte-netd", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	c := config{}
-	var block, pages, admin, places, borted, proxy string
+	var block, pages, admin, places, borted, proxy, certd string
 	fs.StringVar(&c.Interface, "interface", "wg0", "the WireGuard interface")
 	fs.IntVar(&c.ListenPort, "port", 0, "the one UDP port the internet sees")
 	fs.IntVar(&c.MTU, "mtu", 1420, "the tunnel's MTU")
@@ -49,6 +70,8 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&c.StateDir, "state-dir", "/var/lib/borte-netd", "borte-netd's own directory: the server key and the state")
 	fs.StringVar(&borted, "borted-uid", "", "borted's UID, the only peer of the main socket")
 	fs.StringVar(&proxy, "proxy-uid", "", "borte-proxy's UID, the only peer of the question socket")
+	fs.StringVar(&certd, "certd-uid", "", "borte-certd's UID, which may reach only HTTPS and DNS on the internet")
+	fs.Var(&c.CertdResolvers, "certd-resolver", fmt.Sprintf("a resolver borte-certd may ask wherever it lives; up to %d", lookup.MaxUpstreams))
 	fs.IntVar(&c.SweepPeriod, "sweep", 1, "seconds between sweeps of what has expired")
 	fs.BoolVar(&c.ForwardOnlyTunnel, "forward-only-tunnel", false, "drop forwarded packets that neither come from nor go to the tunnel")
 	if err := fs.Parse(args); err != nil {
@@ -74,15 +97,15 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 		name string
 		text string
 		to   *uint32
-	}{{"borted-uid", borted, &c.BortedUID}, {"proxy-uid", proxy, &c.ProxyUID}} {
+	}{{"borted-uid", borted, &c.BortedUID}, {"proxy-uid", proxy, &c.ProxyUID}, {"certd-uid", certd, &c.CertdUID}} {
 		n, err := strconv.ParseUint(u.text, 10, 32)
 		if err != nil || n == 0 || strconv.FormatUint(n, 10) != u.text {
 			return config{}, fmt.Errorf("%w: -%s must be a UID other than root", errUsage, u.name)
 		}
 		*u.to = uint32(n) // #nosec G115 -- ParseUint with bit size 32 bounds n.
 	}
-	if c.BortedUID == c.ProxyUID {
-		return config{}, fmt.Errorf("%w: borted and borte-proxy must be different users", errUsage)
+	if c.BortedUID == c.ProxyUID || c.CertdUID == c.BortedUID || c.CertdUID == c.ProxyUID {
+		return config{}, fmt.Errorf("%w: borted, borte-proxy and borte-certd must be three users", errUsage)
 	}
 	if c.SweepPeriod < 1 || c.SweepPeriod > 60 {
 		return config{}, fmt.Errorf("%w: -sweep must be 1 to 60 seconds", errUsage)

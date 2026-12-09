@@ -45,6 +45,7 @@ func TestTheInstallersUnitsAreOnesBortedTakes(t *testing.T) {
 			Block: netip.MustParsePrefix(block), BortedUID: 981, ProxyUID: 982,
 			Binary: "/usr/local/bin/borte-netd", Borted: "/usr/local/bin/borted", Kill: "/usr/bin/kill", Sysctl: "/usr/sbin/sysctl",
 			Lookup: "/usr/local/bin/borte-lookup", Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")},
+			Certd: "/usr/local/bin/borte-certd", CertdUID: 983, Directory: install.LetsEncrypt,
 			Installed: time.Date(2026, 11, 30, 9, 41, 7, 0, time.UTC),
 		}
 		files, err := install.Plan(a)
@@ -65,7 +66,8 @@ func TestTheInstallersUnitsAreOnesBortedTakes(t *testing.T) {
 		}
 		pagesAddr, admin, places := install.Gateway(a.Block)
 		if cfg.Name != a.Name || cfg.Admin != admin || cfg.Pages != pagesAddr || cfg.Places != places || cfg.Block != a.Block ||
-			cfg.StateDir != install.BortedDir || cfg.Netd != install.MainSocket || cfg.Lookup != install.LookupSocket || cfg.Root != install.RootSocket {
+			cfg.StateDir != install.BortedDir || cfg.Netd != install.MainSocket || cfg.Lookup != install.LookupSocket || cfg.Root != install.RootSocket ||
+			cfg.Certd != install.CertdSocket {
 			t.Fatalf("%s: borted would run with %+v", block, cfg)
 		}
 		for _, l := range []struct {

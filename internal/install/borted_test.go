@@ -31,7 +31,8 @@ func TestBortedRunsWithNoPrivilegeInASandbox(t *testing.T) {
 	for _, line := range []string{
 		"Type=notify", "NotifyAccess=main", "User=borted", "Group=borted",
 		"ExecStart=/usr/local/bin/borted -name borte.example.org -admin 10.77.0.2 -pages 10.77.0.1 -places 10.77.0.3 -block 10.77.0.0/24" +
-			" -state-dir /var/lib/borted -netd /run/borte-netd/main.sock -lookup /run/borte-lookup/lookup.sock -root /run/borted/root.sock",
+			" -state-dir /var/lib/borted -netd /run/borte-netd/main.sock -lookup /run/borte-lookup/lookup.sock -root /run/borted/root.sock -certd /run/borte-certd/certd.sock",
+		"After=borted-admin.socket borted-pages.socket borted-dns-udp.socket borted-dns-tcp.socket borted-root.socket borte-netd-main.socket borte-netd.service borte-lookup.socket borte-certd.socket",
 		"ExecReload=/usr/bin/kill -HUP $MAINPID",
 		"CapabilityBoundingSet=", "AmbientCapabilities=", "NoNewPrivileges=yes",
 		"StateDirectory=borted", "StateDirectoryMode=0700", "UMask=0077",
@@ -55,13 +56,21 @@ func TestBortedRunsWithNoPrivilegeInASandbox(t *testing.T) {
 		}
 	}
 	for _, never := range []string{"CAP_", "User=root", "DynamicUser", "AF_INET", "AF_NETLINK", "IPAddressAllow",
-		"ExecStartPre", "PermissionsStartOnly", "ReadWritePaths", "-ceiling", "Sockets="} {
+		"ExecStartPre", "PermissionsStartOnly", "ReadWritePaths", "-ceiling", "Sockets=", "borte-certd.service"} {
 		if strings.Contains(u, never) {
 			t.Errorf("borted's unit holds %q", never)
 		}
 	}
 	if len(unitLines(u, "ExecStart")) != 1 || len(unitLines(u, "ExecReload")) != 1 || len(unitLines(u, "User")) != 1 {
 		t.Fatalf("borted's unit runs more than its one command:\n%s", u)
+	}
+	// borted never starts borte-certd: whether it runs is root's choice.
+	for _, key := range []string{"Wants", "Requires", "Requisite", "BindsTo", "Upholds", "PartOf"} {
+		for _, v := range unitLines(u, key) {
+			if strings.Contains(v, "certd") {
+				t.Errorf("borted's unit pulls borte-certd in: %s=%s", key, v)
+			}
+		}
 	}
 	// borted and borte-netd are two users: borte-netd admits borted's UID
 	// alone, so neither unit may run as the other.

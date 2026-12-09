@@ -39,7 +39,7 @@ func TestTheInstallersUnitsAreOnesBorteLookupTakes(t *testing.T) {
 			Ports: []ceiling.PortRange{{First: 22, Last: 22}}}},
 		Block: netip.MustParsePrefix("10.77.0.0/24"), BortedUID: 981, ProxyUID: 982,
 		Binary: "/usr/local/bin/borte-netd", Borted: "/usr/local/bin/borted", Kill: "/usr/bin/kill", Sysctl: "/usr/sbin/sysctl",
-		Lookup: "/usr/local/bin/borte-lookup",
+		Lookup: "/usr/local/bin/borte-lookup", Certd: "/usr/local/bin/borte-certd", CertdUID: 983, Directory: install.LetsEncrypt,
 		Upstreams: []netip.AddrPort{netip.MustParseAddrPort("[2001:db8::53]:53"), netip.MustParseAddrPort("127.0.0.53:53"),
 			netip.MustParseAddrPort("192.0.2.53:5353")},
 		Installed: time.Date(2026, 11, 30, 9, 41, 7, 0, time.UTC),

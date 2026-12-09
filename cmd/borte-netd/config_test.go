@@ -4,12 +4,14 @@ import (
 	"errors"
 	"io"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 )
 
 var goodArgs = []string{"-port", "51820", "-block", "10.77.0.0/24", "-pages", "10.77.0.1", "-admin", "10.77.0.2",
-	"-places", "10.77.0.3", "-borted-uid", "981", "-proxy-uid", "982"}
+	"-places", "10.77.0.3", "-certd-uid", "983", "-certd-resolver", "127.0.0.53:53", "-certd-resolver", "[2001:db8::53]:53",
+	"-borted-uid", "981", "-proxy-uid", "982"}
 
 func TestNetdConfigTakesOnlyWhatRootMeant(t *testing.T) {
 	c, err := parseConfig(goodArgs, io.Discard)
@@ -18,7 +20,8 @@ func TestNetdConfigTakesOnlyWhatRootMeant(t *testing.T) {
 	}
 	if c.Interface != "wg0" || c.MTU != 1420 || c.SweepPeriod != 1 || c.StateDir != "/var/lib/borte-netd" ||
 		c.Block != netip.MustParsePrefix("10.77.0.0/24") || c.BortedUID != 981 || c.ProxyUID != 982 || c.ListenPort != 51820 ||
-		c.ForwardOnlyTunnel {
+		c.ForwardOnlyTunnel || c.CertdUID != 983 ||
+		!slices.Equal(c.CertdResolvers, resolvers{netip.MustParseAddrPort("127.0.0.53:53"), netip.MustParseAddrPort("[2001:db8::53]:53")}) {
 		t.Fatalf("parsed %+v", c)
 	}
 	if c, err := parseConfig(append(append([]string(nil), goodArgs...), "-forward-only-tunnel"), io.Discard); err != nil || !c.ForwardOnlyTunnel {
@@ -31,6 +34,18 @@ func TestNetdConfigTakesOnlyWhatRootMeant(t *testing.T) {
 				out[i+1] = value
 			}
 		}
+		return out
+	}
+	without := func(flag string) []string {
+		i := slices.Index(goodArgs, flag)
+		return slices.Delete(slices.Clone(goodArgs), i, i+2)
+	}
+	more := func(args ...string) []string { return append(slices.Clone(goodArgs), args...) }
+	// first changes the first resolver alone, so the second cannot be the
+	// reason one is refused.
+	first := func(value string) []string {
+		out := slices.Clone(goodArgs)
+		out[slices.Index(out, "-certd-resolver")+1] = value
 		return out
 	}
 	for name, args := range map[string][]string{
@@ -49,6 +64,19 @@ func TestNetdConfigTakesOnlyWhatRootMeant(t *testing.T) {
 		"an unknown flag":        append(append([]string(nil), goodArgs...), "-ceiling", "/tmp/c"),
 		"a stray argument":       append(append([]string(nil), goodArgs...), "extra"),
 		"no borted UID":          goodArgs[:len(goodArgs)-4],
+		"borte-certd as root":    replace("-certd-uid", "0"),
+		"borte-certd as borted":  replace("-certd-uid", "981"),
+		"borte-certd as proxy":   replace("-certd-uid", "982"),
+		"no borte-certd UID":     without("-certd-uid"),
+		"a resolver twice":       more("-certd-resolver", "127.0.0.53:53"),
+		"four resolvers":         more("-certd-resolver", "192.0.2.1:53", "-certd-resolver", "192.0.2.2:53"),
+		"a resolver on port 0":   first("192.0.2.1:0"),
+		"a resolver, no port":    first("192.0.2.1"),
+		"every address resolves": first("0.0.0.0:53"),
+		"a mapped resolver":      first("[::ffff:192.0.2.1]:53"),
+		"a zoned resolver":       first("[fe80::1%eth0]:53"),
+		"a resolver by name":     first("dns.example:53"),
+		"a multicast resolver":   first("[ff02::1]:53"),
 	} {
 		if _, err := parseConfig(args, io.Discard); !errors.Is(err, errUsage) {
 			t.Errorf("%s: %v, want refused", name, err)

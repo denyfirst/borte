@@ -678,8 +678,9 @@ pull request or more:
       1. `borte-certd` and its socket.
       2. `borted`'s side: the key, the request, the checks, the audit, and
          when to renew.
-      3. The units and both fences, `borte install` and
-         `borte certificate --lets-encrypt`, and a VM run with Pebble.
+      3. The rest, in three parts of its own, one at a time: the units and
+         both fences; root's steps, `borte certificate --lets-encrypt` with
+         the DNS token and the agreement; and a VM run with Pebble.
       - *Part 1 done 7 December 2026,* in `cmd/borte-certd`,
         `internal/certd` and `internal/certwire`. No unit runs it yet; part
         3 does.
@@ -742,12 +743,52 @@ pull request or more:
         that holds a control character. All 56 are caught. The Linux-only
         parts, the client's check of who made the socket and the files
         `borted` writes, were not broken here; their tests run in CI.
+      - *The units and both fences done 9 December 2026,* in
+        `internal/install`, `internal/firewall`, `internal/inside` and
+        `borte-netd`. `borte install` now writes `borte-certd`'s socket and
+        unit; nothing asks it for a certificate until root's steps.
+      - `borte-certd` runs as a user of its own with no capability, and
+        systemd denies it every network inside, the tunnel's block and the
+        ceiling's networks, each IPv4 one in its NAT64 form too, but the
+        host's resolvers
+        (`TestBorteCertdRunsWithNoCapabilityAndReachesNothingInside`). The
+        installer's command line is one `borte-certd` takes as it is
+        (`TestTheInstallersUnitsAreOnesBorteCertdTakes`).
+      - Only its socket is enabled, root's and open to `borted`'s group
+        alone, and `borted`'s unit never pulls `borte-certd` in
+        (`TestBorteCertdsSocketIsBortedsAlone`,
+        `TestBortedRunsWithNoPrivilegeInASandbox`).
+      - `borte-netd`'s output chain lets `borte-certd`'s UID send DNS to
+        its resolvers wherever they live, then nothing to the gateway, a
+        network inside or the tunnel's block, then only TCP 443 and DNS on
+        port 53. A kernel test sends from its UID to 39 addresses and ports
+        and counts what leaves
+        (`TestKernelLetsBorteCertdReachOnlyHTTPSAndDNSOnTheInternet`, CI).
+        It needs no rule for replies, so it has none.
+      - Both fences take one list of what is inside, with each IPv4 network
+        again in its NAT64 form (`TestEveryNetworkInsideIsListed`,
+        `TestEachIPv4NetworkComesAgainThroughNAT64`).
+      - On the VM, systemd 255 starts a unit whose encrypted credential is
+        missing, and the service then finds no file: so `borte-certd` starts
+        without a token until root gives one, as part 1 expects.
+      - Of 91 deliberate breaks of the list, the checks, the units and the
+        command line, the first run caught 82. Five did not build and were
+        rewritten so they do. The four unseen were cases the tests lacked,
+        which they now hold. A bad resolver flag was refused only because
+        the test changed both resolvers, so the check against one named
+        twice hid the check of each. And `borte install` was not held to
+        saying that `--certd` names another program's file. All 91 are
+        caught.
+      - Of 28 breaks of the output chain, run as root on the VM, 27 were
+        caught. The one unseen was HTTPS over UDP, as QUIC sends it, which
+        the kernel test now tries; all 28 are caught.
    4. *The gate's page:* the certificate card from its approved design,
       "Renew now", and the `CAA` record offered.
    5. *Live:* Let's Encrypt's staging service, then production, with the
       owner's test domain, as part of the first test on a live server.
-   - *Next:* part 3's third part: the units and both fences, root's steps,
-     and a VM run with Pebble.
+   - *Next:* part 3's second part of three: root's steps, the DNS token
+     kept by systemd's credentials and the agreement, and
+     `borte certificate --lets-encrypt`.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.
