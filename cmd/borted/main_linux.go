@@ -34,6 +34,7 @@ import (
 	"github.com/denyfirst/borte/internal/credential"
 	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/install"
+	"github.com/denyfirst/borte/internal/issuer"
 	"github.com/denyfirst/borte/internal/logsafe"
 	"github.com/denyfirst/borte/internal/lookup"
 	"github.com/denyfirst/borte/internal/netclient"
@@ -305,14 +306,14 @@ func newRenewer(cfg config, db *store.Store, certd *certclient.Client, certs *pa
 	return &renew.Renewer{
 		Name:  cfg.Name,
 		Certd: certd,
-		Agreed: func() (string, error) {
-			var terms string
+		Agreed: func() (issuer.Yes, error) {
+			var yes issuer.Yes
 			err := db.View(func(tx *bolt.Tx) error {
 				var err error
-				terms, err = renew.Agreed(tx)
+				yes, err = renew.Agreed(tx)
 				return err
 			})
-			return terms, err
+			return yes, err
 		},
 		Current: certs.certs.Current,
 		Keep:    certs.keep,

@@ -17,9 +17,20 @@ import (
 	"time"
 
 	"github.com/denyfirst/borte/internal/hostname"
+	"golang.org/x/crypto/acme"
 )
 
 const gate = "gate.borte.test"
+
+// elsewhere is a CA's directory no test reaches: an order on it gets past the
+// request, and asks the CA nothing before the account.
+const elsewhere = "https://ca.borte.test/dir"
+
+// onTestCA is a yes to elsewhere.
+var onTestCA = Yes{Directory: elsewhere, Terms: "https://ca.borte.test/terms.pdf"}
+
+// testClient is a CA client for elsewhere.
+func testClient() *acme.Client { return &acme.Client{DirectoryURL: elsewhere} }
 
 // value is an ACME DNS-01 value.
 const value = "LoqXcYV8q5ONbJQxbmR7SCTNo3tiAXDfowyjxAjEuX0"

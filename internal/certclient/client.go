@@ -74,15 +74,15 @@ func (c *Client) Terms(ctx context.Context) (string, error) {
 	return out, err
 }
 
-// Issue runs an order for csr, a certificate request in DER, under terms,
-// the subscriber agreement root said yes to. stage, when not nil, hears
+// Issue runs an order for csr, a certificate request in DER, under yes,
+// what root said yes to: the CA and its agreement. stage, when not nil, hears
 // each stage as it begins, in order. It returns the certificates, leaf
 // first, or the order's failure as an *issuer.Failure. Leaving ctx stops
 // the order: borte-certd stops one when borted leaves.
-func (c *Client) Issue(ctx context.Context, csr []byte, terms string, stage func(issuer.Stage)) ([][]byte, error) {
+func (c *Client) Issue(ctx context.Context, csr []byte, yes issuer.Yes, stage func(issuer.Stage)) ([][]byte, error) {
 	var chain [][]byte
 	var last issuer.Stage
-	err := c.ask(ctx, certwire.Request{Verb: certwire.Issue, CSR: csr, Terms: terms}, orderTimeout, func(r certwire.Reply) (bool, error) {
+	err := c.ask(ctx, certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes}, orderTimeout, func(r certwire.Reply) (bool, error) {
 		switch r.Kind {
 		case certwire.KindStage:
 			// Each stage begins once, in order, so at most ten come.

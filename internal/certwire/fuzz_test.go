@@ -32,8 +32,8 @@ func FuzzDecodeCertRequest(f *testing.F) {
 				t.Fatalf("took %+v", r.Held)
 			}
 		case Issue:
-			if len(r.CSR) == 0 || len(r.CSR) > issuer.MaxRequest || r.Terms != "" && !issuer.ValidTerms(r.Terms) {
-				t.Fatalf("took a request of %d bytes and terms %q", len(r.CSR), r.Terms)
+			if len(r.CSR) == 0 || len(r.CSR) > issuer.MaxRequest || !r.Yes.Valid() {
+				t.Fatalf("took a request of %d bytes and the yes %+v", len(r.CSR), r.Yes)
 			}
 		}
 	})

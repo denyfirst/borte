@@ -92,7 +92,7 @@ func exchange(t *testing.T, c *net.UnixConn, r certwire.Request) ([]certwire.Rep
 func TestServeAnswersBortedAndNoOneElse(t *testing.T) {
 	uid := me(t)
 	o := &fakeOrders{stages: []issuer.Stage{issuer.StageRequest, issuer.StageFinish}, chain: [][]byte{{0x30, 1}}}
-	got, err := exchange(t, dial(t, listen(t, uid, o)), certwire.Request{Verb: certwire.Issue, CSR: csr})
+	got, err := exchange(t, dial(t, listen(t, uid, o)), certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes})
 	if err != nil || len(got) != 3 || got[2].Kind != certwire.KindChain {
 		t.Fatalf("borted's order: %+v, %v", got, err)
 	}
@@ -124,7 +124,7 @@ func TestServeHoldsOnlyAFewConnections(t *testing.T) {
 	path := listen(t, uid, o)
 	// One order waits; the others hold their slots with nothing sent.
 	first := dial(t, path)
-	b, _ := certwire.Encode(certwire.Request{Verb: certwire.Issue, CSR: csr})
+	b, _ := certwire.Encode(certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes})
 	if err := seqpacket.Write(first, b, time.Now().Add(5*time.Second)); err != nil {
 		t.Fatal(err)
 	}

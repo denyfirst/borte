@@ -164,9 +164,9 @@ func isFailure(err error, s Stage, r Reason) bool {
 func TestAnOrderWithoutATokenStopsAtTheToken(t *testing.T) {
 	d := &fakeDNS{}
 	j := &memJournal{}
-	i := &Issuer{Journal: j, Provider: NoToken{}, DNS: d}
+	i := &Issuer{CA: testClient(), Journal: j, Provider: NoToken{}, DNS: d}
 	var stages []Stage
-	_, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil)}, func(s Stage) { stages = append(stages, s) })
+	_, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, func(s Stage) { stages = append(stages, s) })
 	if !isFailure(err, StageToken, ReasonNoToken) || !slices.Equal(stages, []Stage{StageRequest, StageToken}) || d.asked != 0 {
 		t.Errorf("%v after %v, DNS asked %d times", err, stages, d.asked)
 	}
@@ -220,7 +220,7 @@ func TestNoAccountIsMadeWhenTheCANamesNoTerms(t *testing.T) {
 	defer srv.Close()
 	i := &Issuer{CA: &acme.Client{Key: newKey(t), DirectoryURL: srv.URL + "/dir", HTTPClient: srv.Client()},
 		Provider: &fakeProvider{}, DNS: &fakeDNS{}, Journal: &memJournal{}}
-	_, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil)}, nil)
+	_, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: srv.URL + "/dir"}}, nil)
 	if !isFailure(err, StageAccount, ReasonCATerms) {
 		t.Errorf("ended %v", err)
 	}

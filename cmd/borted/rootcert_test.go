@@ -32,6 +32,9 @@ const (
 	leDir   = "https://acme-v02.api.letsencrypt.org/directory"
 )
 
+// leYes is root's yes to Let's Encrypt.
+var leYes = issuer.Yes{Directory: leDir, Terms: leTerms}
+
 // certdFake answers as borte-certd would: the CA's agreement, its state,
 // and orders it issues from a CA of its own, telling every stage.
 type certdFake struct {
@@ -45,7 +48,7 @@ type certdFake struct {
 	started  chan struct{} // when set, an order says it began
 	ended    chan error    // when set, an order says how it ended
 	linger   time.Duration // how long a stopped order takes to end
-	orders   []string      // the agreement each order carried
+	orders   []issuer.Yes  // the yes each order carried
 	caKey    *ecdsa.PrivateKey
 	ca       *x509.Certificate
 }
@@ -86,9 +89,9 @@ func (f *certdFake) When(context.Context, issuer.Held) (issuer.Renewal, error) {
 	return issuer.Renewal{}, errors.New("not asked in these tests")
 }
 
-func (f *certdFake) Issue(ctx context.Context, csr []byte, terms string, stage func(issuer.Stage)) (chain [][]byte, err error) {
+func (f *certdFake) Issue(ctx context.Context, csr []byte, yes issuer.Yes, stage func(issuer.Stage)) (chain [][]byte, err error) {
 	f.mu.Lock()
-	f.orders = append(f.orders, terms)
+	f.orders = append(f.orders, yes)
 	fail, block, started, ended, linger := f.fail, f.block, f.started, f.ended, f.linger
 	f.mu.Unlock()
 	if ended != nil {
@@ -149,14 +152,14 @@ func newCertRoot(t *testing.T) *certRoot {
 	r.certd = c.certd
 	r.renewer = &renew.Renewer{
 		Name: r.cfg.Name, Certd: c.certd,
-		Agreed: func() (string, error) {
-			var terms string
+		Agreed: func() (issuer.Yes, error) {
+			var yes issuer.Yes
 			err := r.db.View(func(tx *bolt.Tx) error {
 				var err error
-				terms, err = renew.Agreed(tx)
+				yes, err = renew.Agreed(tx)
 				return err
 			})
-			return terms, err
+			return yes, err
 		},
 		Current: func() *tls.Certificate {
 			c.mu.Lock()
@@ -181,17 +184,17 @@ func newCertRoot(t *testing.T) *certRoot {
 	return c
 }
 
-func (c *certRoot) agreed(t *testing.T) string {
+func (c *certRoot) agreed(t *testing.T) issuer.Yes {
 	t.Helper()
-	var terms string
+	var yes issuer.Yes
 	if err := c.db.View(func(tx *bolt.Tx) error {
 		var err error
-		terms, err = renew.Agreed(tx)
+		yes, err = renew.Agreed(tx)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return terms
+	return yes
 }
 
 // stages collects what root is told while an order runs.
@@ -208,7 +211,7 @@ func (s *stages) tell(st issuer.Stage) bool {
 	return !s.deaf
 }
 
-var orderReq = rootwire.Request{Verb: rootwire.CertOrder, Terms: leTerms}
+var orderReq = rootwire.Request{Verb: rootwire.CertOrder, Terms: leTerms, Directory: leDir}
 
 // TestRootReadsTheCAsAgreementThroughBorted: root reads the agreement the
 // CA names now and which CA it is from borte-certd, through borted, and
@@ -266,8 +269,8 @@ func TestRootsOrderKeepsTheYesAndTellsEachStage(t *testing.T) {
 	if !slices.Equal(s.told, want) {
 		t.Errorf("told %v", s.told)
 	}
-	if terms := c.agreed(t); terms != leTerms || !slices.Equal(c.certd.orders, []string{leTerms}) {
-		t.Errorf("kept %q, ordered under %q", terms, c.certd.orders)
+	if yes := c.agreed(t); yes != leYes || !slices.Equal(c.certd.orders, []issuer.Yes{leYes}) {
+		t.Errorf("kept %+v, ordered under %+v", yes, c.certd.orders)
 	}
 	records := c.audit(t)
 	if len(records) != 2 || records[1].Actor != "root" || !strings.HasPrefix(records[1].Say, "Root said yes to the subscriber agreement of Let's Encrypt") ||
@@ -290,14 +293,15 @@ func TestRootsOrderThatFailsSaysWhyAndKeepsTheYes(t *testing.T) {
 	if _, err := rootwire.EncodeReply(orderReq, got); err != nil {
 		t.Errorf("the reply cannot be sent: %v", err)
 	}
-	if c.kept != nil || c.agreed(t) != leTerms {
-		t.Errorf("kept %v, agreed %q", c.kept, c.agreed(t))
+	if c.kept != nil || c.agreed(t) != leYes {
+		t.Errorf("kept %v, agreed %+v", c.kept, c.agreed(t))
 	}
 }
 
 // TestRootsOrderWithoutAYesKeptOrdersNothing: an order is refused before
 // anything when borted runs without borte-certd, when borte-certd does
-// not answer, or when the yes cannot be kept.
+// not answer, when it orders from another CA than the one whose agreement
+// root read, or when the yes cannot be kept.
 func TestRootsOrderWithoutAYesKeptOrdersNothing(t *testing.T) {
 	never := func(issuer.Stage) bool { t.Error("a stage was told"); return true }
 	c := newCertRoot(t)
@@ -306,7 +310,23 @@ func TestRootsOrderWithoutAYesKeptOrdersNothing(t *testing.T) {
 		t.Errorf("borte-certd silent: ok %v, %q", got.OK, got.Why)
 	}
 	c.certd.stateErr = nil
-	if got := c.order(context.Background(), rootwire.Request{Verb: rootwire.CertOrder, Terms: "no-scheme"}, never); got.OK ||
+	// borte-certd moved to Let's Encrypt's staging service after root read
+	// Let's Encrypt's agreement, which the staging service names too.
+	c.certd.mu.Lock()
+	c.certd.status.Directory = "https://acme-staging-v02.api.letsencrypt.org/directory"
+	c.certd.mu.Unlock()
+	got := c.order(context.Background(), orderReq, never)
+	if got.OK || got.Why != "borte-certd now orders from Let's Encrypt's staging service, not from Let's Encrypt, whose agreement you read. "+
+		"Nothing was kept or ordered; run it again to read its agreement" {
+		t.Errorf("another CA: ok %v, %q", got.OK, got.Why)
+	}
+	if _, err := rootwire.EncodeReply(orderReq, got); err != nil {
+		t.Errorf("the refusal cannot be sent: %v", err)
+	}
+	c.certd.mu.Lock()
+	c.certd.status.Directory = leDir
+	c.certd.mu.Unlock()
+	if got := c.order(context.Background(), rootwire.Request{Verb: rootwire.CertOrder, Terms: "no-scheme", Directory: leDir}, never); got.OK ||
 		!strings.HasPrefix(got.Why, "borted could not keep your yes; nothing was ordered") {
 		t.Errorf("a yes not kept: ok %v, %q", got.OK, got.Why)
 	}
@@ -314,8 +334,8 @@ func TestRootsOrderWithoutAYesKeptOrdersNothing(t *testing.T) {
 	if got := c.order(context.Background(), orderReq, never); got.OK || got.Why != noCertd {
 		t.Errorf("without borte-certd: ok %v, %q", got.OK, got.Why)
 	}
-	if c.agreed(t) != "" || len(c.certd.orders) != 0 || len(c.audit(t)) != 0 {
-		t.Errorf("agreed %q, ordered %v, recorded %v", c.agreed(t), c.certd.orders, c.audit(t))
+	if c.agreed(t) != (issuer.Yes{}) || len(c.certd.orders) != 0 || len(c.audit(t)) != 0 {
+		t.Errorf("agreed %+v, ordered %v, recorded %v", c.agreed(t), c.certd.orders, c.audit(t))
 	}
 }
 
@@ -349,7 +369,7 @@ func TestRootsOrderWhileOneRuns(t *testing.T) {
 	c.certd.block, c.certd.started = make(chan struct{}), make(chan struct{}, 1)
 	done := make(chan error, 1)
 	go func() {
-		_, err := c.renewer.Order(context.Background(), leTerms, nil)
+		_, err := c.renewer.Order(context.Background(), leYes, nil)
 		done <- err
 	}()
 	<-c.certd.started
@@ -361,7 +381,7 @@ func TestRootsOrderWhileOneRuns(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if c.agreed(t) != leTerms || len(s.told) != 0 {
+	if c.agreed(t) != leYes || len(s.told) != 0 {
 		t.Errorf("agreed %q, told %v", c.agreed(t), s.told)
 	}
 }
@@ -378,7 +398,7 @@ func TestRootsOwnCertificateForgetsTheYes(t *testing.T) {
 	c.certd.block, c.certd.started = make(chan struct{}), make(chan struct{}, 1)
 	done := make(chan error, 1)
 	go func() {
-		_, err := c.renewer.Order(context.Background(), leTerms, nil)
+		_, err := c.renewer.Order(context.Background(), leYes, nil)
 		done <- err
 	}()
 	<-c.certd.started
@@ -387,7 +407,7 @@ func TestRootsOwnCertificateForgetsTheYes(t *testing.T) {
 	if got := c.handle(short, rootwire.Request{Verb: rootwire.CertForget}); got.OK || !strings.HasPrefix(got.Why, "an order is still running") {
 		t.Errorf("during an order: ok %v, %q", got.OK, got.Why)
 	}
-	if c.agreed(t) != leTerms {
+	if c.agreed(t) != leYes {
 		t.Fatal("the yes was forgotten while an order ran")
 	}
 	forgot := make(chan rootwire.Reply, 1)
@@ -399,7 +419,7 @@ func TestRootsOwnCertificateForgetsTheYes(t *testing.T) {
 	if got := <-forgot; !got.OK {
 		t.Fatalf("after the order: ok %v, %q", got.OK, got.Why)
 	}
-	if c.agreed(t) != "" {
+	if c.agreed(t) != (issuer.Yes{}) {
 		t.Fatal("the yes was kept")
 	}
 	if r := c.audit(t)[0]; r.Actor != "root" || !strings.Contains(r.Say, "a certificate of their own") {

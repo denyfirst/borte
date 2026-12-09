@@ -29,7 +29,7 @@ func requests() map[string]Request {
 		"remove":     {Verb: AdminRemove, Name: "Leyla"},
 		"undo":       {Verb: AdminRemove, Name: "Leyla", Revoke: true},
 		"terms":      {Verb: CertTerms},
-		"order":      {Verb: CertOrder, Terms: terms},
+		"order":      {Verb: CertOrder, Terms: terms, Directory: dir},
 		"forget":     {Verb: CertForget},
 	}
 }
@@ -74,12 +74,21 @@ func TestARequestOutOfShapeIsRefused(t *testing.T) {
 		"terms with a name":      {Verb: CertTerms, Name: "Leyla"},
 		"forget with terms":      {Verb: CertForget, Terms: terms},
 		"forget with revoke":     {Verb: CertForget, Revoke: true},
-		"order with no terms":    {Verb: CertOrder},
-		"order with a name":      {Verb: CertOrder, Terms: terms, Name: "Leyla"},
-		"order with a key":       {Verb: CertOrder, Terms: terms, Key: key},
-		"order, terms no URL":    {Verb: CertOrder, Terms: "yes"},
-		"order, terms two lines": {Verb: CertOrder, Terms: "https://x.test/a\nb"},
-		"order, terms too long":  {Verb: CertOrder, Terms: "https://x.test/" + strings.Repeat("a", 1024)},
+		"order with no terms":    {Verb: CertOrder, Directory: dir},
+		"order with no CA":       {Verb: CertOrder, Terms: terms},
+		"order with neither":     {Verb: CertOrder},
+		"order with a name":      {Verb: CertOrder, Terms: terms, Directory: dir, Name: "Leyla"},
+		"order with a key":       {Verb: CertOrder, Terms: terms, Directory: dir, Key: key},
+		"order, terms no URL":    {Verb: CertOrder, Terms: "yes", Directory: dir},
+		"order, terms two lines": {Verb: CertOrder, Terms: "https://x.test/a\nb", Directory: dir},
+		"order, terms too long":  {Verb: CertOrder, Terms: "https://x.test/" + strings.Repeat("a", 1024), Directory: dir},
+		"order, CA over HTTP":    {Verb: CertOrder, Terms: terms, Directory: "http://acme-v02.api.letsencrypt.org/directory"},
+		"order, CA with a user":  {Verb: CertOrder, Terms: terms, Directory: "https://u@acme-v02.api.letsencrypt.org/directory"},
+		"order, CA two lines":    {Verb: CertOrder, Terms: terms, Directory: "https://x.test/a\nb"},
+		"order, CA too long":     {Verb: CertOrder, Terms: terms, Directory: "https://x.test/" + strings.Repeat("a", 512)},
+		"terms with a CA":        {Verb: CertTerms, Directory: dir},
+		"forget with a CA":       {Verb: CertForget, Directory: dir},
+		"list with a CA":         {Verb: AdminList, Directory: dir},
 	}
 	for name, change := range map[string]func(*Request){
 		"add with revoke":       func(r *Request) { r.Revoke = true },
@@ -95,6 +104,7 @@ func TestARequestOutOfShapeIsRefused(t *testing.T) {
 		"add with no code":      func(r *Request) { r.Code = "" },
 		"add with a long code":  func(r *Request) { r.Code = "1234567" },
 		"add with terms":        func(r *Request) { r.Terms = terms },
+		"add with a CA":         func(r *Request) { r.Directory = dir },
 	} {
 		r := add
 		r.Key = bytes.Clone(add.Key)

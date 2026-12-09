@@ -19,6 +19,7 @@ var (
 	held  = issuer.Held{ID: "AQ.AQ", NotBefore: t0, NotAfter: t0.Add(45 * 24 * time.Hour)}
 	terms = "https://letsencrypt.org/documents/LE-SA-v1.6-August-18-2025.pdf"
 	dir   = "https://acme-v02.api.letsencrypt.org/directory"
+	yes   = issuer.Yes{Directory: dir, Terms: terms}
 )
 
 // fakeConn answers with the messages it holds, one per read, and then
@@ -134,14 +135,14 @@ func TestEachVerbSendsItsOneFormAndTakesItsAnswer(t *testing.T) {
 		reply(t, certwire.Issue, certwire.Reply{Kind: certwire.KindChain, Chain: chain}),
 	)
 	var stages []issuer.Stage
-	got, err := client(c).Issue(ctx, []byte{0x30, 9}, terms, func(s issuer.Stage) { stages = append(stages, s) })
+	got, err := client(c).Issue(ctx, []byte{0x30, 9}, yes, func(s issuer.Stage) { stages = append(stages, s) })
 	if err != nil || !slices.EqualFunc(got, chain, bytes.Equal) {
 		t.Fatalf("Issue: %x, %v", got, err)
 	}
 	if !slices.Equal(stages, []issuer.Stage{issuer.StageRequest, issuer.StageToken, issuer.StageFinish}) {
 		t.Errorf("heard %v", stages)
 	}
-	if !bytes.Equal(c.written[0], request(t, certwire.Request{Verb: certwire.Issue, CSR: []byte{0x30, 9}, Terms: terms})) || !c.isClosed() {
+	if !bytes.Equal(c.written[0], request(t, certwire.Request{Verb: certwire.Issue, CSR: []byte{0x30, 9}, Yes: yes})) || !c.isClosed() {
 		t.Errorf("Issue wrote %x", c.written)
 	}
 }
@@ -152,7 +153,7 @@ func TestAFailureComesBackAsTheIssuersOwn(t *testing.T) {
 		reply(t, certwire.Issue, certwire.Reply{Kind: certwire.KindStage, Stage: issuer.StageRequest}),
 		reply(t, certwire.Issue, certwire.Reply{Kind: certwire.KindFailed, Stage: issuer.StageCheck, Reason: issuer.ReasonCALimit, Wait: 3 * time.Hour}),
 	)
-	chain, err := client(c).Issue(ctx, []byte{0x30}, terms, nil)
+	chain, err := client(c).Issue(ctx, []byte{0x30}, yes, nil)
 	var f *issuer.Failure
 	if !errors.As(err, &f) || chain != nil || f.Stage != issuer.StageCheck || f.Reason != issuer.ReasonCALimit || f.Wait != 3*time.Hour {
 		t.Fatalf("got %x, %v", chain, err)
@@ -175,7 +176,7 @@ func TestIssueTakesStagesOnlyOnceAndInOrder(t *testing.T) {
 	} {
 		c := newConn(answers...)
 		var heard int
-		chain, err := client(c).Issue(context.Background(), []byte{0x30}, terms, func(issuer.Stage) { heard++ })
+		chain, err := client(c).Issue(context.Background(), []byte{0x30}, yes, func(issuer.Stage) { heard++ })
 		if !errors.Is(err, certwire.ErrMalformed) || chain != nil || !c.isClosed() {
 			t.Errorf("%s: %x, %v", what, chain, err)
 		}
@@ -195,7 +196,7 @@ func TestAnAnswerOfAnotherVerbOrFormEndsTheRequest(t *testing.T) {
 			_, err := c.State(ctx)
 			return err
 		},
-		"Issue answered with terms": func(c *Client) error { _, err := c.Issue(ctx, []byte{0x30}, terms, nil); return err },
+		"Issue answered with terms": func(c *Client) error { _, err := c.Issue(ctx, []byte{0x30}, yes, nil); return err },
 	} {
 		answer := termsAnswer
 		if what == "State answered with when" {
@@ -207,7 +208,7 @@ func TestAnAnswerOfAnotherVerbOrFormEndsTheRequest(t *testing.T) {
 		}
 	}
 	for what, answer := range map[string][]byte{
-		"another version": append([]byte{2}, termsAnswer[1:]...),
+		"another version": append([]byte{certwire.Version + 1}, termsAnswer[1:]...),
 		"nothing":         {},
 		"a byte more":     append(slices.Clone(termsAnswer), 0),
 	} {
@@ -218,7 +219,7 @@ func TestAnAnswerOfAnotherVerbOrFormEndsTheRequest(t *testing.T) {
 	}
 	// A request the protocol cannot carry is never sent.
 	c := newConn()
-	if _, err := client(c).Issue(ctx, nil, terms, nil); !errors.Is(err, certwire.ErrMalformed) || len(c.written) != 0 {
+	if _, err := client(c).Issue(ctx, nil, yes, nil); !errors.Is(err, certwire.ErrMalformed) || len(c.written) != 0 {
 		t.Errorf("an empty request: %v, wrote %x", err, c.written)
 	}
 }
@@ -229,7 +230,7 @@ func TestLeavingStopsTheOrder(t *testing.T) {
 	heard := make(chan issuer.Stage, 1)
 	done := make(chan error, 1)
 	go func() {
-		_, err := client(c).Issue(ctx, []byte{0x30}, terms, func(s issuer.Stage) { heard <- s })
+		_, err := client(c).Issue(ctx, []byte{0x30}, yes, func(s issuer.Stage) { heard <- s })
 		done <- err
 	}()
 	<-heard

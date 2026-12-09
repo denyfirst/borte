@@ -101,8 +101,10 @@ Some facts as of 6 December 2026 shape the answer:
   - the state: the CA, the account, the order running, and how the last
     one ended (the next check is `borted`'s own);
   - the subscriber agreement the CA names now, for root to read before
-    saying yes. An order carries the agreement root said yes to, and an
-    account is made only under exactly that one.
+    saying yes. An order carries root's yes: the CA's directory and the
+    agreement it named. `borte-certd` runs the order only when that is the
+    CA it orders from, and makes an account only under exactly that
+    agreement.
 - **The wire form is strict.** Each verb has one binary form, and anything
   else ends the connection, as with `borte-netd`. A connection carries one
   request and its answer. An order stops when `borted` leaves, says anything
@@ -117,8 +119,11 @@ Some facts as of 6 December 2026 shape the answer:
 - **`borted` starts at most one order an hour.** After a failure it waits as
   the next section says, and a failure from before it restarted still
   counts, so restarting it never hurries an order.
-- **`borted` keeps the agreement root said yes to,** in its own store. Only
-  root's socket sets it. Until it is set, no order runs.
+- **`borted` keeps root's yes,** the CA and its agreement, in its own
+  store. Only root's socket sets it. Until it is set, no order runs. The
+  CA is kept with the agreement because Let's Encrypt's staging service
+  names the same agreement as Let's Encrypt: the agreement alone does not
+  say which CA root chose.
 
 ### One order, step by step
 
@@ -215,7 +220,17 @@ them.
      kept before, Enter keeps it.
   5. `borted` keeps root's yes, with its record in the audit log, and
      orders at once. Root's terminal shows each stage as it begins, then
-     when the certificate ends and its SHA-256 fingerprint.
+     when the certificate ends and its SHA-256 fingerprint. If
+     `borte-certd` has moved to another CA since root read the agreement,
+     `borted` keeps nothing and orders nothing.
+- **Until root's order goes to `borted`, nothing stays changed.** The
+  command points `borte-certd` at the CA root chose and turns its socket
+  on, so root can read that CA's agreement. Typing anything but yes,
+  Ctrl+C, an agreement that cannot be read, or a step that fails puts both
+  back as they were: the drop-in with its text as it was, or gone, and the
+  socket off again when a certificate of root's own had turned it off. A
+  drop-in root wrote without its last line's end gets one, which systemd
+  reads the same.
 - **Root's requests go through `borted`'s root socket,** as `borte admin`
   does. `borte-certd` still admits only `borted`'s user. Reading the
   agreement and ordering run beside root's other requests, one at a time.
@@ -231,7 +246,10 @@ them.
   `--staging` writes a drop-in that sets that variable alone. The command
   without `--staging` removes the drop-in. `borte-certd` is restarted only
   when this changes anything, and the command stops if `borte-certd` still
-  orders from the other of Let's Encrypt's two services.
+  orders from the other of Let's Encrypt's two services. A yes holds for
+  one CA: when `borte-certd` orders from another, by a drop-in written by
+  hand or any other way, it refuses `borted`'s orders until root says yes
+  again, so a test certificate never replaces a trusted one on its own.
 - **`borte certificate --chain FILE --key FILE` stays as it is.** It first
   checks the files, then stops and disables `borte-certd`, and `borted`
   forgets root's yes. Only then does it put the certificate in place, so
@@ -267,8 +285,11 @@ with its own key ([ADR 0006](0006-web-places.md)).
   - a record that never appears;
   - the CA refusing;
   - a crash between writing and deleting the record.
-- **The VM** runs Pebble beside the real units. It proves the fence:
-  `borte-certd` reaches no internal address and no port but 443 and 53.
+- **The VM** runs Pebble beside the real units, with a lab name server and
+  a fake deSEC, at TEST-NET addresses in a network namespace of their own.
+  It proves the fence: `borte-certd` reaches no internal address and no
+  port but 443 and 53. It also runs root's steps from end to end with that
+  lab CA, through a terminal as root types.
 - **The live test** uses the owner's test domain. It runs against Let's
   Encrypt's staging service, then production, as part of the first test on
   a live server.

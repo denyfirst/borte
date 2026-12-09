@@ -12,8 +12,9 @@
 // The answers:
 //
 //   - When gets one Renew.
-//   - Issue gets a Stage as each stage of the order begins, in order, and
-//     then either the Chain or Failed.
+//   - Issue carries root's yes, the CA's directory and its agreement. It
+//     gets a Stage as each stage of the order begins, in order, and then
+//     either the Chain or Failed.
 //   - State gets one Status.
 //   - Terms gets the CA's Terms, or Failed.
 //
@@ -33,7 +34,7 @@ import (
 )
 
 // Version is the protocol version every message starts with.
-const Version = 1
+const Version = 2
 
 // Bounds.
 const (
@@ -65,10 +66,10 @@ type Request struct {
 	Verb Verb
 	// Held is the certificate in use (When).
 	Held issuer.Held
-	// CSR is borted's certificate request in DER, and Terms the
-	// subscriber agreement root said yes to, or "" (Issue).
-	CSR   []byte
-	Terms string
+	// CSR is borted's certificate request in DER, and Yes what root said
+	// yes to: the CA, by its directory, and its agreement (Issue).
+	CSR []byte
+	Yes issuer.Yes
 }
 
 // Kind names an answer.
@@ -153,14 +154,14 @@ func Encode(r Request) ([]byte, error) {
 	switch r.Verb {
 	case When:
 		b, ok = putHeld(b, r.Held)
-		ok = ok && r.CSR == nil && r.Terms == ""
+		ok = ok && r.CSR == nil && r.Yes == (issuer.Yes{})
 	case Issue:
-		ok = len(r.CSR) > 0 && len(r.CSR) <= issuer.MaxRequest && (r.Terms == "" || issuer.ValidTerms(r.Terms)) &&
-			r.Held == (issuer.Held{})
+		ok = len(r.CSR) > 0 && len(r.CSR) <= issuer.MaxRequest && r.Yes.Valid() && r.Held == (issuer.Held{})
 		b = putBytes(b, r.CSR)
-		b = putBytes(b, []byte(r.Terms))
+		b = putBytes(b, []byte(r.Yes.Directory))
+		b = putBytes(b, []byte(r.Yes.Terms))
 	case State, Terms:
-		ok = r.Held == (issuer.Held{}) && r.CSR == nil && r.Terms == ""
+		ok = r.Held == (issuer.Held{}) && r.CSR == nil && r.Yes == (issuer.Yes{})
 	}
 	if !ok || len(b) > MaxMessage {
 		return nil, ErrMalformed
@@ -180,8 +181,9 @@ func Decode(data []byte) (Request, error) {
 		r.Held = in.held()
 	case Issue:
 		r.CSR = in.bytes()
-		r.Terms = string(in.bytes())
-		if len(r.CSR) == 0 || len(r.CSR) > issuer.MaxRequest || (r.Terms != "" && !issuer.ValidTerms(r.Terms)) {
+		r.Yes.Directory = string(in.bytes())
+		r.Yes.Terms = string(in.bytes())
+		if len(r.CSR) == 0 || len(r.CSR) > issuer.MaxRequest || !r.Yes.Valid() {
 			in.bad = true
 		}
 	case State, Terms:

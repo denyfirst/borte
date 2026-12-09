@@ -17,7 +17,7 @@ import (
 
 func TestStagesAndReasonsKeepTheirNumbersAndHavePlainWords(t *testing.T) {
 	// The numbers are borte-certd's wire form.
-	if StageRequest != 1 || StageFinish != 10 || ReasonBusy != 1 || ReasonJournal != 20 || ReasonCANoTerms != 21 || ReasonNoToken != 22 {
+	if StageRequest != 1 || StageFinish != 10 || ReasonBusy != 1 || ReasonJournal != 20 || ReasonCANoTerms != 21 || ReasonNoToken != 22 || ReasonCAOther != 23 {
 		t.Error("a stage or reason changed its number")
 	}
 	for s := StageRequest; s <= StageFinish; s++ {
@@ -25,7 +25,7 @@ func TestStagesAndReasonsKeepTheirNumbersAndHavePlainWords(t *testing.T) {
 			t.Errorf("stage %d: %q", s, w)
 		}
 	}
-	for r := ReasonBusy; r <= ReasonNoToken; r++ {
+	for r := ReasonBusy; r <= ReasonCAOther; r++ {
 		if w := r.String(); w == "" || w == "an unknown reason" || strings.ContainsAny(w, "\n%") {
 			t.Errorf("reason %d: %q", r, w)
 		}
@@ -35,7 +35,7 @@ func TestStagesAndReasonsKeepTheirNumbersAndHavePlainWords(t *testing.T) {
 			t.Errorf("stage %d is taken", s)
 		}
 	}
-	for _, r := range []Reason{0, ReasonNoToken + 1, 255} {
+	for _, r := range []Reason{0, ReasonCAOther + 1, 255} {
 		if r.Valid() || r.String() != "an unknown reason" {
 			t.Errorf("reason %d is taken", r)
 		}
@@ -115,7 +115,7 @@ func TestOneOrderRunsAtATime(t *testing.T) {
 func TestARefusedRequestOrdersNothing(t *testing.T) {
 	p := &fakeProvider{}
 	// No CA client at all: asking it anything would panic.
-	i := &Issuer{Journal: &memJournal{}, Provider: p, DNS: &fakeDNS{}}
+	i := &Issuer{CA: testClient(), Journal: &memJournal{}, Provider: p, DNS: &fakeDNS{}}
 	var stages []Stage
 	csr := request(t, newKey(t), func(r *x509.CertificateRequest) { r.DNSNames = []string{"other.borte.test"} })
 	var f *Failure
@@ -128,11 +128,52 @@ func TestARefusedRequestOrdersNothing(t *testing.T) {
 	}
 }
 
+func TestAnOrderRunsOnlyOnTheCARootSaidYesTo(t *testing.T) {
+	// Let's Encrypt's staging service names the same agreement as Let's
+	// Encrypt: a yes to one is no yes to the other.
+	const le = "https://acme-v02.api.letsencrypt.org/directory"
+	const staging = "https://acme-staging-v02.api.letsencrypt.org/directory"
+	const terms = "https://letsencrypt.org/documents/LE-SA-v1.5-February-24-2025.pdf"
+	for name, c := range map[string]struct {
+		ca  *acme.Client
+		yes Yes
+		ok  bool
+	}{
+		"a yes to Let's Encrypt, on Let's Encrypt":                    {&acme.Client{DirectoryURL: le}, Yes{Directory: le, Terms: terms}, true},
+		"a yes to Let's Encrypt, on its staging service":              {&acme.Client{DirectoryURL: staging}, Yes{Directory: le, Terms: terms}, false},
+		"a yes to the staging service, on Let's Encrypt":              {&acme.Client{DirectoryURL: le}, Yes{Directory: staging, Terms: terms}, false},
+		"a yes to another directory on the same host":                 {&acme.Client{DirectoryURL: le}, Yes{Directory: le + "/", Terms: terms}, false},
+		"the agreement alone":                                         {&acme.Client{DirectoryURL: le}, Yes{Terms: terms}, false},
+		"no yes":                                                      {&acme.Client{DirectoryURL: le}, Yes{}, false},
+		"a yes, and no CA client":                                     {nil, Yes{Directory: le, Terms: terms}, false},
+		"a yes to an empty directory, and a client without directory": {&acme.Client{}, Yes{Terms: terms}, false},
+	} {
+		// The provider stops an order that goes on, so no test reaches a CA.
+		p, d := &fakeProvider{checkErr: desec.ErrTokenPower}, &fakeDNS{}
+		left := Record{Zone: "borte.test", Name: "_acme-challenge." + gate, Value: value}
+		j := &memJournal{recs: []Record{left}}
+		i := &Issuer{CA: c.ca, Journal: j, Provider: p, DNS: d}
+		var stages []Stage
+		_, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: c.yes}, func(s Stage) { stages = append(stages, s) })
+		if c.ok {
+			if !isFailure(err, StageToken, ReasonTokenPower) || !slices.Equal(stages, []Stage{StageRequest, StageToken}) {
+				t.Errorf("%s: %v after %v", name, err, stages)
+			}
+			continue
+		}
+		// Refused before anything: not even what an earlier order left goes.
+		recs, _ := j.Load()
+		if !isFailure(err, StageRequest, ReasonCAOther) || !slices.Equal(stages, []Stage{StageRequest}) || len(p.Calls()) != 0 || d.asked != 0 || len(recs) != 1 {
+			t.Errorf("%s: %v after %v, provider %v, DNS asked %d, notes %v", name, err, stages, p.Calls(), d.asked, recs)
+		}
+	}
+}
+
 func TestATokenWithTooMuchPowerOrdersNothing(t *testing.T) {
 	p := &fakeProvider{checkErr: desec.ErrTokenPower}
-	i := &Issuer{Journal: &memJournal{}, Provider: p, DNS: &fakeDNS{}}
+	i := &Issuer{CA: testClient(), Journal: &memJournal{}, Provider: p, DNS: &fakeDNS{}}
 	var f *Failure
-	if _, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil)}, nil); !errors.As(err, &f) ||
+	if _, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, nil); !errors.As(err, &f) ||
 		f.Stage != StageToken || f.Reason != ReasonTokenPower {
 		t.Errorf("a token that manages tokens: %v", err)
 	}
@@ -145,8 +186,8 @@ func TestAnOrderFirstRemovesWhatAnEarlierOrderLeft(t *testing.T) {
 	left := Record{Zone: "borte.test", Name: "_acme-challenge." + gate, Value: value}
 	j := &memJournal{recs: []Record{left}}
 	p := &fakeProvider{checkErr: desec.ErrTokenPower}
-	i := &Issuer{Journal: j, Provider: p, DNS: &fakeDNS{}}
-	if _, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil)}, nil); err == nil {
+	i := &Issuer{CA: testClient(), Journal: j, Provider: p, DNS: &fakeDNS{}}
+	if _, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, nil); err == nil {
 		t.Fatal("a token with too much power ordered")
 	}
 	if !slices.Equal(p.Calls(), []string{"remove _acme-challenge." + gate, "check"}) {
@@ -159,16 +200,16 @@ func TestAnOrderFirstRemovesWhatAnEarlierOrderLeft(t *testing.T) {
 
 func TestAnOrderWhoseContextEndedSaysItWasStopped(t *testing.T) {
 	p := &fakeProvider{checkErr: desec.ErrDown}
-	i := &Issuer{Journal: &memJournal{}, Provider: p, DNS: &fakeDNS{}}
+	i := &Issuer{CA: testClient(), Journal: &memJournal{}, Provider: p, DNS: &fakeDNS{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var f *Failure
-	if _, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil)}, nil); !errors.As(err, &f) ||
+	if _, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, nil); !errors.As(err, &f) ||
 		f.Stage != StageToken || f.Reason != ReasonStopped {
 		t.Errorf("a stopped order: %v", err)
 	}
 	// Without the context ending, the same failure is the provider's.
-	if _, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil)}, nil); !errors.As(err, &f) ||
+	if _, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, nil); !errors.As(err, &f) ||
 		f.Reason != ReasonProvider {
 		t.Errorf("the provider out of reach: %v", err)
 	}
