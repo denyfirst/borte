@@ -36,6 +36,13 @@ func (o *orders) Issue(_ context.Context, order issuer.Order, stage func(issuer.
 	return [][]byte{{0x30, 1}, {0x30, 2}}, nil
 }
 
+// taken returns the orders asked so far.
+func (o *orders) taken() []issuer.Order {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return slices.Clone(o.asked)
+}
+
 func (o *orders) Renewal(context.Context, issuer.Held) issuer.Renewal {
 	return issuer.Renewal{At: t0.Add(30 * 24 * time.Hour), Ask: t0.Add(time.Hour)}
 }
@@ -111,8 +118,8 @@ func TestTheClientTalksToBorteCertd(t *testing.T) {
 	if err != nil || len(chain) != 2 || !slices.Equal(stages, []issuer.Stage{issuer.StageRequest, issuer.StageFinish}) {
 		t.Fatalf("Issue: %x, %v, heard %v", chain, err, stages)
 	}
-	if len(o.asked) != 1 || o.asked[0].Name != gate || !bytes.Equal(o.asked[0].Request, []byte{0x30, 9}) || o.asked[0].Terms != terms {
-		t.Errorf("borte-certd was asked %+v", o.asked)
+	if asked := o.taken(); len(asked) != 1 || asked[0].Name != gate || !bytes.Equal(asked[0].Request, []byte{0x30, 9}) || asked[0].Terms != terms {
+		t.Errorf("borte-certd was asked %+v", asked)
 	}
 	st, err := c.State(ctx)
 	if err != nil || st.Directory != dir || !st.Last.Issued() {

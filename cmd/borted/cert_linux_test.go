@@ -15,7 +15,11 @@ import (
 )
 
 func TestARenewedCertificateIsKeptAndReadBackAtStart(t *testing.T) {
+	// borted's directory is its own alone, as systemd makes it.
 	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	owner := uint32(os.Geteuid()) // #nosec G115 -- a Linux UID fits in uint32.
 	cfg := config{Name: "gate.example.org", StateDir: dir}
 	holder := func() *pagesCert {
