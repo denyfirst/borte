@@ -169,8 +169,10 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	// The gate's page asks the renewer only when there is one.
 	var pictures pictured
+	var renewing func(record func() error) error
 	if renewer != nil {
 		pictures = renewer
+		renewing = func(record func() error) error { return renewNow(ctx, db.View, certs.certs.Current, renewer, record) }
 	}
 	// The admin listener serves the admin pages and their sessions; the
 	// pages' listener never reads a session.
@@ -179,6 +181,7 @@ func run(cfg config, log *slog.Logger) error {
 		Enrol:       pages.Enrolment{Endpoint: settings.Peer(), DNS: settings.Pages, AllowedIPs: settings.AllowedIPs, Addrs: install.DeviceAddrs(settings.Block)},
 		Gate:        pages.Gate{Block: settings.Block, Installed: settings.Installed},
 		Certificate: func(tx *bolt.Tx) pages.Cert { return certCard(tx, certs.certs.Current, pictures) },
+		RenewNow:    renewing,
 		Peers:       adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages")})
 	handlers := []struct {
 		listener string

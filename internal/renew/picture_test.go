@@ -79,10 +79,14 @@ func TestThePictureSaysHowOrdersEnded(t *testing.T) {
 		return [][]byte{w.certd.ca.leaf(t, pub, nil), w.certd.ca.inter.Raw}, nil
 	}
 	w.certd.mu.Unlock()
-	if _, err := w.r.Order(ctx, yes, nil); err != nil {
+	leaf, err := w.r.Order(ctx, yes, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if p := w.r.Picture(); p.Last.Err != nil || !p.Last.At.Equal(t0.Add(2*time.Hour)) || !p.Next.IsZero() || p.Account != acct {
+	// Until the loop asks borte-certd, the next order is said as it would
+	// be without the CA's word: two thirds into the new certificate's life.
+	third := leaf.NotAfter.Sub(leaf.NotBefore) / 3
+	if p := w.r.Picture(); p.Last.Err != nil || !p.Last.At.Equal(t0.Add(2*time.Hour)) || !p.Next.Equal(leaf.NotBefore.Add(2*third)) || p.Account != acct {
 		t.Errorf("after a certificate: %+v", p)
 	}
 

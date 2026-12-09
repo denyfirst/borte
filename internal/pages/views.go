@@ -23,13 +23,23 @@ import (
 // views are the admin pages, parsed once from the templates in the binary.
 // html/template escapes every value for where it stands.
 var views = template.Must(template.New("").Funcs(template.FuncMap{
-	"iso":   func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
-	"when":  when,
-	"date":  func(t time.Time) string { return t.UTC().Format("2 January 2006") },
-	"dated": func(t time.Time) string { return t.UTC().Format("2 Jan 2006") },
+	"iso":     func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
+	"when":    when,
+	"date":    func(t time.Time) string { return t.UTC().Format("2 January 2006") },
+	"dated":   func(t time.Time) string { return t.UTC().Format("2 Jan 2006") },
+	"hhmm":    func(t time.Time) string { return t.UTC().Format("15:04 UTC") },
+	"version": version,
 	// split cuts a fingerprint at its colons, where a line may break.
 	"split": func(s string) []string { return strings.Split(s, ":") },
 }).ParseFS(web.Templates, "templates/*.html"))
+
+// version marks the step of an order running with a number, which the page
+// compares as it stands, with nothing escaped.
+func version(step string) uint32 {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(step))
+	return h.Sum32()
+}
 
 // frame is what every page's head needs.
 type frame struct {

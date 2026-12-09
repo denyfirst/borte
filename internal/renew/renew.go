@@ -39,6 +39,15 @@ import (
 // and the least time between two orders the loop starts.
 const Every = time.Hour
 
+// An admin's Renew now waits TrySpacing after the last try and GotSpacing
+// after the last certificate Borte got. They keep clear Let's Encrypt's
+// limits of five failed checks an hour and five certificates a week for
+// one name. Root's own order is not held to them.
+const (
+	TrySpacing = 15 * time.Minute
+	GotSpacing = 7 * 24 * time.Hour
+)
+
 var (
 	// ErrBusy is an order asked for while another runs.
 	ErrBusy = errors.New("renew: an order is running")
@@ -50,7 +59,24 @@ var (
 	// ErrKeep is a new certificate that passed every check but could not
 	// be written; the one in use stays.
 	ErrKeep = errors.New("renew: the new certificate could not be written")
+	// ErrNoYes is a renewal asked for while root has said yes to no CA's
+	// agreement, or one that cannot be read.
+	ErrNoYes = errors.New("renew: root has said yes to no CA's agreement")
+	// ErrStopping is a renewal asked for once borted's loop has ended.
+	ErrStopping = errors.New("renew: borted is stopping")
 )
+
+// Later is an admin's Renew now asked for too soon: it may start at At.
+// Week says the wait is the week after the last certificate Borte got,
+// not the fifteen minutes after the last try.
+type Later struct {
+	At   time.Time
+	Week bool
+}
+
+func (l *Later) Error() string {
+	return "renew: too soon, until " + l.At.UTC().Format(time.RFC3339)
+}
 
 // Certd is what borted asks borte-certd. *certclient.Client is it.
 type Certd interface {
@@ -81,11 +107,14 @@ type Renewer struct {
 	Now    func() time.Time // time.Now when nil
 	Log    *slog.Logger     // nil discards
 
-	busy      sync.Mutex // held while an order runs
+	busy      sync.Mutex     // held while an order runs
+	asked     sync.WaitGroup // admins' orders, which Run waits for
 	mu        sync.Mutex
 	failures  int       // failed orders in a row
 	notBefore time.Time // the loop starts no order before this
 	idle      bool      // the loop has said it waits for root's yes
+	stopped   bool      // Run has ended, so no admin's order may start
+	got       time.Time // when borte-certd last gave a certificate, as far as borted knows
 	pic       Picture   // what the gate's page shows
 }
 
@@ -142,6 +171,14 @@ func (r *Renewer) log() *slog.Logger {
 // Run renews until ctx ends. It asks when to renew at once, then when that
 // is due, and at least every hour.
 func (r *Renewer) Run(ctx context.Context) {
+	// An admin's order runs on ctx too, so it ends with it. Once the loop
+	// ends, none starts.
+	defer func() {
+		r.mu.Lock()
+		r.stopped = true
+		r.mu.Unlock()
+		r.asked.Wait()
+	}()
 	r.resume(ctx)
 	for {
 		t := time.NewTimer(min(max(r.Step(ctx), time.Second), Every))
@@ -172,7 +209,9 @@ func (r *Renewer) resume(ctx context.Context) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.pic.Last = Try{At: last.At}
-	if !last.Issued() {
+	if last.Issued() {
+		r.got = last.At
+	} else {
 		r.failures = 1
 		r.notBefore = last.At.Add(issuer.Backoff(1))
 		r.pic.Last.Err = &issuer.Failure{Stage: last.Stage, Reason: last.Reason}
@@ -286,6 +325,11 @@ func (r *Renewer) Order(ctx context.Context, yes issuer.Yes, stage func(issuer.S
 		return nil, ErrBusy
 	}
 	defer r.busy.Unlock()
+	return r.run(ctx, yes, stage)
+}
+
+// run is an order, while it holds the lock.
+func (r *Renewer) run(ctx context.Context, yes issuer.Yes, stage func(issuer.Stage)) (*x509.Certificate, error) {
 	r.running(issuer.StageRequest)
 	leaf, err := r.order(ctx, yes, func(s issuer.Stage) {
 		r.running(s)
@@ -295,6 +339,77 @@ func (r *Renewer) Order(ctx context.Context, yes issuer.Yes, stage func(issuer.S
 	})
 	r.ended(ctx, err)
 	return leaf, err
+}
+
+// AskFrom is when an admin's Renew now may start: TrySpacing after the
+// last try, and GotSpacing after the last certificate Borte got. got is
+// when the certificate in use began, when it is Borte's own, and zero
+// otherwise; borted also counts one that came but was never put in place.
+// The wait ends on a whole minute, the time the gate's page names.
+func (r *Renewer) AskFrom(got time.Time) Later {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var l Later
+	if !r.pic.Last.At.IsZero() {
+		l.At = r.pic.Last.At.Add(TrySpacing)
+	}
+	if r.got.After(got) {
+		got = r.got
+	}
+	if week := got.Add(GotSpacing); !got.IsZero() && week.After(l.At) {
+		l = Later{At: week, Week: true}
+	}
+	if m := l.At.Truncate(time.Minute); m.Before(l.At) {
+		l.At = m.Add(time.Minute)
+	}
+	return l
+}
+
+// Ask is an admin's Renew now: an order under root's yes, unless none is
+// kept, one runs, or it is too soon (see AskFrom). record keeps who asked
+// first, and nothing starts without it. The order runs on ctx, borted's
+// own, and ends as any other; done closes when it has.
+func (r *Renewer) Ask(ctx context.Context, got time.Time, record func() error) (done <-chan struct{}, err error) {
+	if !r.busy.TryLock() {
+		return nil, ErrBusy
+	}
+	// Counted before anything is written, so Run never ends with an order
+	// of ours about to start.
+	r.mu.Lock()
+	stopped := r.stopped
+	if !stopped {
+		r.asked.Add(1)
+	}
+	r.mu.Unlock()
+	if stopped {
+		r.busy.Unlock()
+		return nil, ErrStopping
+	}
+	yes, err := r.Agreed()
+	switch {
+	case err != nil || yes == (issuer.Yes{}):
+		err = ErrNoYes
+	default:
+		if l := r.AskFrom(got); r.now().Before(l.At) {
+			err = &l
+		} else {
+			err = record()
+		}
+	}
+	if err != nil {
+		r.asked.Done()
+		r.busy.Unlock()
+		return nil, err
+	}
+	r.running(issuer.StageRequest)
+	ended := make(chan struct{})
+	go func() {
+		defer r.asked.Done()
+		defer close(ended)
+		defer r.busy.Unlock()
+		_, _ = r.run(ctx, yes, nil)
+	}()
+	return ended, nil
 }
 
 // running keeps the step of the order running, for the gate's page.
@@ -346,6 +461,11 @@ func (r *Renewer) order(ctx context.Context, yes issuer.Yes, stage func(issuer.S
 		r.record(audit.Failed, r.failed(asked), func(wait string) []string { return couldNot(r.Name, ca, err, wait) })
 		return nil, err
 	}
+	// The CA has given a certificate, so it counts toward its weekly limit
+	// whether or not borted keeps it.
+	r.mu.Lock()
+	r.got = r.now()
+	r.mu.Unlock()
 	chainPEM, keyPEM, cert, err := Accept(chain, key, r.Name, r.now())
 	if err != nil {
 		r.record(audit.Refused, r.failed(0), func(wait string) []string { return refused(r.Name, ca, err, wait) })
@@ -365,7 +485,7 @@ func (r *Renewer) order(ctx context.Context, yes issuer.Yes, stage func(issuer.S
 			r.log().Error("the new certificate serves, but was not noted as the one Borte got", "error", err.Error())
 		}
 	}
-	r.issued()
+	r.issued(cert.Leaf)
 	until := cert.Leaf.NotAfter.UTC().Format("2 January 2006, 15:04 UTC")
 	r.record(audit.Done, 0, func(string) []string {
 		return []string{
@@ -390,13 +510,14 @@ func (r *Renewer) failed(asked time.Duration) time.Duration {
 
 // issued ends a run of failures. The loop's next order waits an hour, so
 // it never starts two orders within one.
-func (r *Renewer) issued() {
+func (r *Renewer) issued(leaf *x509.Certificate) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.failures = 0
 	r.notBefore = r.now().Add(Every)
-	// When the new one is due, borte-certd says when the loop next asks.
-	r.pic.Next = time.Time{}
+	// Until the loop asks borte-certd when the new one is due, the gate's
+	// page says when it would be without the CA's word.
+	r.pic.Next = issuer.HeldOf(leaf).TwoThirds()
 }
 
 // record writes the first of say's sentences that the audit log takes. say

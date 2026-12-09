@@ -565,7 +565,7 @@ func TestLabRenewalFollowsTheCAsWindow(t *testing.T) {
 	// asks again in six hours.
 	now := time.Now()
 	r := i.Renewal(ctx, HeldOf(leaf))
-	mid := HeldOf(leaf).twoThirds()
+	mid := HeldOf(leaf).TwoThirds()
 	if !r.FromCA || r.At.Before(mid.Add(-25*time.Hour)) || r.At.After(mid.Add(25*time.Hour)) {
 		t.Errorf("renewal %+v, two thirds at %v", r, mid)
 	}

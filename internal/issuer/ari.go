@@ -161,8 +161,8 @@ func HeldOf(leaf *x509.Certificate) Held {
 	return Held{ID: id, NotBefore: leaf.NotBefore, NotAfter: leaf.NotAfter}
 }
 
-// twoThirds is two thirds into the certificate's life.
-func (h Held) twoThirds() time.Time {
+// TwoThirds is two thirds into the certificate's life.
+func (h Held) TwoThirds() time.Time {
 	life := h.NotAfter.Sub(h.NotBefore)
 	return h.NotBefore.Add(life / 3 * 2)
 }
@@ -175,7 +175,7 @@ func (i *Issuer) Renewal(ctx context.Context, h Held) Renewal {
 	if !now.Before(h.NotAfter) || !h.NotBefore.Before(h.NotAfter) {
 		return Renewal{At: now, Ask: now.Add(AskAfterOutage)}
 	}
-	fallback := Renewal{At: h.twoThirds(), Ask: now.Add(AskAfterError)}
+	fallback := Renewal{At: h.TwoThirds(), Ask: now.Add(AskAfterError)}
 	id := h.ID
 	if !ValidCertID(id) {
 		return fallback

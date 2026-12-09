@@ -247,6 +247,55 @@
     setInterval(tick, 15000);
   }
 
+  // While an order for the certificate runs, the page fetches the gate's
+  // page again every two seconds, as text alone, and loads it anew once the
+  // order's step changes or the order ends.
+  const running = document.querySelector("[data-running]");
+  if (running) {
+    const look = async () => {
+      let text;
+      try {
+        const res = await fetch("/gate", { credentials: "same-origin", cache: "no-store", redirect: "error" });
+        if (!res.ok) throw new Error(String(res.status));
+        text = await res.text();
+      } catch {
+        setTimeout(look, 5000);
+        return;
+      }
+      if (/\sdata-running="(\d+)"/.exec(text)?.[1] !== running.dataset.running) {
+        location.reload();
+        return;
+      }
+      setTimeout(look, 2000);
+    };
+    setTimeout(look, 2000);
+  }
+
+  // Renew now. Once Borte has started the order, or says why it may not
+  // start at all, the page loads anew to show it. Asked too soon, it says
+  // until when and loads anew then. A button off until a time loads the
+  // page anew at that time; a clock ahead of Borte's waits a while rather
+  // than asking every second.
+  const renew = document.querySelector("[data-renew]");
+  if (renew) {
+    const said = document.querySelector("[data-renew-say]");
+    const at = (t) => setTimeout(() => location.reload(), t > Date.now() ? t - Date.now() + 1000 : 15000);
+    if (renew.dataset.from) at(Number(renew.dataset.from) * 1000);
+    renew.addEventListener("click", async () => {
+      renew.disabled = true;
+      const r = await ask("/api/certificate/renew");
+      if (moveOn(r)) return;
+      if (r.status === 200 || (r.status === 409 && !r.until)) {
+        location.reload();
+        return;
+      }
+      said.querySelector("span").textContent = r.say || "Borte could not do that. Try again.";
+      said.hidden = false;
+      if (r.until) at(r.until * 1000);
+      else renew.disabled = false;
+    });
+  }
+
   for (const b of document.querySelectorAll("[data-sign-out]")) {
     b.addEventListener("click", async () => {
       b.disabled = true;

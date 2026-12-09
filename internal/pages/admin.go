@@ -62,6 +62,10 @@ type AdminConfig struct {
 	// the page's transaction. The gate's page shows it, and the menu marks
 	// the gate when it needs a look. Nil shows no certificate.
 	Certificate func(tx *bolt.Tx) Cert
+	// RenewNow, when not nil, starts an order for the pages' certificate now,
+	// once record has kept who asked, or says why not: ErrRenewRunning,
+	// ErrRenewOff, a *RenewLater, or record's error.
+	RenewNow func(record func() error) error
 	// Grants keeps borte-netd's grants as the store says. Each change to
 	// people, groups, places or devices syncs them once it is kept.
 	Grants *grants.Syncer
@@ -160,6 +164,7 @@ func (a *adminPages) routes() []route {
 		a.change("POST /api/devices/end", a.endDevice),
 		a.change("POST /api/places", a.addPlace),
 		a.change("POST /api/places/remove", a.removePlace),
+		a.change("POST /api/certificate/renew", a.renewNow),
 	}
 	for path, as := range assets {
 		rs = append(rs, opened("GET "+path, as.ServeHTTP))

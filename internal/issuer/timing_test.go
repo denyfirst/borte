@@ -20,26 +20,6 @@ func TestBackoffDoublesFromAnHourToADay(t *testing.T) {
 	}
 }
 
-func TestRenewNowWaitsTenMinutesAfterTheLastTryAndForAnOrderRunning(t *testing.T) {
-	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
-	for _, c := range []struct {
-		running bool
-		last    time.Time
-		ok      bool
-	}{
-		{false, time.Time{}, true},
-		{false, now.Add(-RenewNowGap), true},
-		{false, now.Add(-RenewNowGap + time.Second), false},
-		{false, now.Add(time.Hour), false}, // a clock set back
-		{true, time.Time{}, false},
-		{true, now.Add(-time.Hour), false},
-	} {
-		if got := MayRenewNow(c.running, c.last, now); got != c.ok {
-			t.Errorf("MayRenewNow(%v, %v) = %v", c.running, c.last, got)
-		}
-	}
-}
-
 func TestHTTPClientTakesNoProxyNoRedirectAndTLS13Only(t *testing.T) {
 	// Go never sends a request for a loopback address through a proxy, so
 	// a proxy is ruled out by the client's own fields.

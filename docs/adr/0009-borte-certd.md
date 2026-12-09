@@ -154,8 +154,17 @@ Only one order runs at a time.
 - **After a failure, Borte waits before trying again:** one hour, doubling
   to a day. That stays well inside Let's Encrypt's limit of five failed
   checks an hour.
-- **"Renew now" on the gate's page has limits.** It works only when no order
-  is running and the last try was at least ten minutes before.
+- **"Renew now" on the gate's page has limits.** Any signed-in admin may
+  press it, and the audit log says who did, before the order starts. It
+  starts one only while root's yes is kept and no order runs, at least
+  fifteen minutes after the last try and a week after the last certificate
+  Borte got. That keeps Let's Encrypt's limits clear: five failed checks an
+  hour, and five certificates a week for one name. Root's own order is not
+  held to them.
+- **"Renew now" asks for no fresh code.** It changes only the certificate,
+  from the CA root said yes to, for the pages' name, with a key `borted`
+  makes. Its limits bound what a stolen session could make of it: one
+  certificate a week and four failed checks an hour.
 - **A failed renewal shows on the gate's page and in the menu at once.** The
   warning turns urgent when fourteen days are left. Notices by mail or
   Telegram come with Phase 5.
@@ -292,7 +301,15 @@ with its own key ([ADR 0006](0006-web-places.md)).
   proved them, for its own; the key's kind, and for Borte's own that it was
   made on the server and never sent anywhere; and the SHA-256 fingerprint
   as browsers show it, so an admin can compare the two.
-- **It has no button yet.** "Renew now" comes next, with its own limits.
+- **"Renew now" sits beside the card** while Borte renews. When it may not
+  start yet, the card says from when, to a whole minute, and the button
+  turns on by itself then. The order runs in `borted` itself, not in the
+  page's request, so leaving the page does not stop it. While an order
+  runs, the page asks again every two seconds, and loads anew when the
+  order's step changes or it ends.
+- **After a new certificate,** until the loop next asks `borte-certd`, the
+  next try is said as it would be without the CA's word: two thirds into
+  the certificate's life.
 
 ### Tests
 

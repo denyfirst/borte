@@ -87,6 +87,8 @@ type lab struct {
 	revoked []string
 	// cert is what borted says of the pages' certificate; nil says nothing.
 	cert func(*bolt.Tx) Cert
+	// renew is borted's Renew now; nil offers none.
+	renew func(record func() error) error
 }
 
 // fakeNetd answers every request with one status and records each, as
@@ -176,7 +178,7 @@ func (l *lab) serve() {
 			}
 		},
 		Ceiling: l.ceiling, Grants: l.syncer, Peers: func() []netwire.PeerInfo { return l.peers },
-		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, Now: now, Log: l.log}))
+		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, Now: now, Log: l.log}))
 }
 
 func (l *lab) add(who string, at netip.Addr, n byte) {

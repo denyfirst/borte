@@ -54,13 +54,14 @@
               <h3>{{if .Expired}}Ended on{{else}}Valid until{{end}} <time datetime="{{iso .Until}}" data-local="date">{{date .Until}}</time></h3>
               <p class="cert-say">From {{.From}}{{if not .Ours}}, put in place by root{{end}}.
 {{- if .Orders}}{{if .Ours}} Borte renews it on its own when {{.Orders}} suggests{{if and (not .Failed) (not .Running) (not .Next.IsZero)}}; the next try is around <time datetime="{{iso .Next}}" data-local="date">{{date .Next}}</time>{{end}}.{{else}} Borte is getting one from {{.Orders}} to take its place.{{end}}
-{{- else}}{{if .Ours}} Root has turned Borte's renewals off, so Borte does not renew it.{{else}} Borte does not renew it.{{end}}{{if not (or .Expired .Near)}} This page warns thirty days before it ends.{{end}}{{end}}</p>
+{{- else}}{{if .Ours}} Root has turned Borte's renewals off, so Borte does not renew it.{{else}} Borte does not renew it.{{end}}{{if not (or .Expired .Near)}} This page warns thirty days before it ends.{{end}}{{end}}
+{{- if .RenewLater}}<span id="renew-later"> Renew now opens {{if .RenewWeek}}on <time datetime="{{iso .RenewFrom}}" data-local="date">{{date .RenewFrom}}</time>, a week after Borte's last certificate, which keeps Let's Encrypt's weekly limit clear{{else}}at <time datetime="{{iso .RenewFrom}}" data-local="clock">{{hhmm .RenewFrom}}</time>, fifteen minutes after the last try{{end}}.</span>{{end}}</p>
 {{- if .Running}}
-              <div class="banner" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><p>Borte is getting a new certificate now, at the step “{{.Running}}”.</p></div>
+              <div class="banner" role="status" data-running="{{version .Running}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><p>Borte is getting a new certificate now, at the step “{{.Running}}”.</p></div>
 {{- end}}
 {{- if .Failed}}
               <div class="banner {{.Tone}}" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>{{if .FailedAt.IsZero}}Borte cannot renew it: {{.Failed}}.{{else}}The last try, <time datetime="{{iso .FailedAt}}" data-local>{{when .FailedAt}}</time>, failed: {{.Failed}}.{{end}}
-{{- if not .Next.IsZero}} Borte tries again around <time datetime="{{iso .Next}}" data-local>{{when .Next}}</time>.{{end}}
+{{- if and (not .Next.IsZero) (not .Running)}} Borte tries again around <time datetime="{{iso .Next}}" data-local>{{when .Next}}</time>.{{end}}
 {{- if .Expired}} The certificate has ended, so browsers refuse these pages.{{else if .Near}} The certificate ends {{.Ends}}.{{end}}
 {{- if and .CAARefused .CAA}} The CAA record below would allow Borte's account.{{end}}</p></div>
 {{- else if .Expired}}
@@ -68,6 +69,7 @@
 {{- else if .Near}}
               <div class="banner {{.Tone}}" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>It ends {{.Ends}}, and Borte does not renew a certificate root put in place.</p></div>
 {{- end}}
+              <p class="check bad" data-renew-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
               <dl class="cert-facts">
                 <dt>Names</dt><dd class="mono">{{.Names}}</dd>
 {{- if .Ours}}
@@ -80,6 +82,11 @@
 {{- end}}
               </dl>
             </div>
+{{- if or .RenewOpen .RenewLater}}
+            <div class="actions">
+              <button class="btn secondary small" type="button" data-renew{{if .RenewLater}} data-from="{{.RenewFrom.Unix}}" aria-describedby="renew-later" disabled{{end}}>Renew now</button>
+            </div>
+{{- end}}
             <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span>
 {{- if .Orders}}To use a certificate of your own instead, root runs <code>sudo borte certificate --chain FILE --key FILE</code> on the server, and Borte stops renewing.
 {{- else}}To let Borte get one from Let's Encrypt and renew it, root runs <code>sudo borte certificate --lets-encrypt</code> on the server. A new one of root's own goes in with <code>sudo borte certificate --chain FILE --key FILE</code>.{{end}} These pages never take a private key.</span></p>
