@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/inside"
 	"github.com/denyfirst/borte/internal/netd"
 )
 
@@ -146,6 +147,28 @@ func (f *Firewall) install() error {
 	rule(out, skuid(f.cfg.ProxyUID), nfproto(unix.NFPROTO_IPV4), l4(tcp), backendKey4(), f.lookup(setBackends4, reg32), v(accept))
 	rule(out, skuid(f.cfg.ProxyUID), nfproto(unix.NFPROTO_IPV6), l4(tcp), backendKey6(), f.lookup(setBackends6, reg32), v(accept))
 	rule(out, skuid(f.cfg.ProxyUID), v(drop))
+	// borte-certd reaches HTTPS and DNS on the internet, and nothing inside.
+	// Its resolvers come first: the host's own may live on the gateway
+	// itself, as systemd-resolved's stub does, or inside.
+	certd := func() []expr.Any { return skuid(f.cfg.CertdUID) }
+	for _, r := range f.cfg.CertdResolvers {
+		rule(out, certd(), destIn(netip.PrefixFrom(r.Addr(), r.Addr().BitLen())), l4(udp), dport(r.Port()), v(accept))
+		rule(out, certd(), destIn(netip.PrefixFrom(r.Addr(), r.Addr().BitLen())), l4(tcp), dport(r.Port()), v(accept))
+	}
+	rule(out, certd(), localDest(), v(drop)) // the gateway's own addresses, every one of them
+	for _, p := range inside.Networks() {
+		rule(out, certd(), destIn(p), v(drop))
+	}
+	rule(out, certd(), f.family(), f.inBlock(false), v(drop)) // devices
+	if f.v4() {
+		rule(out, certd(), destIn(inside.NAT64(f.cfg.Block)), v(drop)) // devices, through a NAT64 gateway
+	}
+	// No rule for replies: every packet of its own connections goes to
+	// port 443 or 53, or to a resolver's port, and so leaves by these.
+	rule(out, certd(), l4(tcp), dport(443), v(accept))
+	rule(out, certd(), l4(udp), dport(53), v(accept))
+	rule(out, certd(), l4(tcp), dport(53), v(accept))
+	rule(out, certd(), v(drop))
 
 	post := chain("postrouting", nftables.ChainHookPostrouting, nftables.ChainPriorityNATSource, nftables.ChainTypeNAT)
 	rule(post, oif(wg, false), f.family(), f.inBlock(true), v(&expr.Masq{}))
@@ -233,6 +256,21 @@ func (f *Firewall) inBlock(source bool) []expr.Any {
 	return append(f.loadAddr(source, reg1),
 		&expr.Bitwise{SourceRegister: reg1, DestRegister: reg1, Len: uint32(len(mask)), Mask: mask, Xor: make([]byte, len(mask))}, // #nosec G115 -- 4 or 16.
 		cmp(expr.CmpOpEq, reg1, b.Addr().AsSlice()))
+}
+
+// destIn matches a destination inside p, in p's own family only, so an
+// address of the other family is never read as this one.
+func destIn(p netip.Prefix) []expr.Any {
+	family, offset := byte(unix.NFPROTO_IPV4), uint32(16)
+	if p.Addr().Is6() {
+		family, offset = unix.NFPROTO_IPV6, 24
+	}
+	mask := prefixMask(p)
+	size := uint32(len(mask)) // #nosec G115 -- 4 or 16.
+	return append(nfproto(family),
+		&expr.Payload{DestRegister: reg1, Base: expr.PayloadBaseNetworkHeader, Offset: offset, Len: size},
+		&expr.Bitwise{SourceRegister: reg1, DestRegister: reg1, Len: size, Mask: mask, Xor: make([]byte, size)},
+		cmp(expr.CmpOpEq, reg1, p.Masked().Addr().AsSlice()))
 }
 
 // grantKey loads source . l4proto . destination . destination port into

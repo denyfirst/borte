@@ -21,6 +21,11 @@
 //	             connection both ways; anything else from it: drop
 //	             borte-proxy's UID: any address of the gateway itself: drop;
 //	             a backend in @backends4 or @backends6: accept; else: drop
+//	             borte-certd's UID: DNS to its resolvers: accept; any address
+//	             of the gateway itself, any network inside (package inside)
+//	             and the tunnel block (an IPv4 one in its NAT64 form too):
+//	             drop; TCP 443 and DNS on UDP or TCP 53: accept;
+//	             anything else: drop, with no rule for replies
 //	postrouting: from the tunnel to elsewhere: masquerade
 //
 // Set elements carry the end of their grant, their unlock window or their
@@ -33,8 +38,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
+	"slices"
 
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/lookup"
 )
 
 // Config is what the table is built from.
@@ -45,6 +52,10 @@ type Config struct {
 	Admin     netip.Addr   // the admin page, for @admins only
 	Places    netip.Addr   // borte-proxy's web places
 	ProxyUID  uint32       // borte-proxy's UID, held by the output chain
+	CertdUID  uint32       // borte-certd's UID, held by the output chain to the internet
+	// CertdResolvers are the host's resolvers, which borte-certd may ask
+	// even where they live on the gateway itself or inside.
+	CertdResolvers []netip.AddrPort
 	// ForwardOnlyTunnel drops every forwarded packet that neither comes from
 	// nor goes to the tunnel. The installer sets it when the host forwarded
 	// nothing before Borte, so turning forwarding on for devices does not
@@ -70,8 +81,14 @@ var ErrConfig = errors.New("invalid firewall configuration")
 func (c Config) check() error {
 	b := c.Block
 	if c.Interface == "" || len(c.Interface) >= maxIfnameSize || c.ProxyUID == 0 ||
+		c.CertdUID == 0 || c.CertdUID == c.ProxyUID || len(c.CertdResolvers) > lookup.MaxUpstreams ||
 		!b.IsValid() || b.Masked() != b || b.Addr().Is4In6() {
 		return ErrConfig
+	}
+	for i, r := range c.CertdResolvers {
+		if !lookup.ValidUpstream(r) || slices.Contains(c.CertdResolvers[:i], r) {
+			return ErrConfig
+		}
 	}
 	for _, r := range c.Interface {
 		if r <= ' ' || r > '~' || r == '/' {

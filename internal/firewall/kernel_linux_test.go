@@ -3,9 +3,12 @@
 package firewall
 
 import (
+	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -241,4 +244,194 @@ func TestKernelForwardsOnlyTunnelTrafficWhenAsked(t *testing.T) {
 	if iface, _, _ := names(openLast); !iface {
 		t.Fatal("without ForwardOnlyTunnel the chain still ends in a drop of everything")
 	}
+}
+
+// TestKernelLetsBorteCertdReachOnlyHTTPSAndDNSOnTheInternet sends from
+// borte-certd's UID, as its sockets are made, to every kind of address: on
+// the internet only TCP 443 and DNS leave, and nothing reaches the gateway
+// itself, a network inside or the tunnel's block, except its resolvers' DNS.
+// The block here is public, so its own rule is what drops it. Root's
+// sockets meet none of this, so the drops are borte-certd's alone.
+func TestKernelLetsBorteCertdReachOnlyHTTPSAndDNSOnTheInternet(t *testing.T) {
+	kernel(t)
+	ip, err := exec.LookPath("ip")
+	if err != nil {
+		t.Fatalf("the test makes its internet with ip: %v", err)
+	}
+	for _, args := range [][]string{
+		{"link", "set", "lo", "up"},
+		{"link", "add", "inet0", "type", "dummy"},
+		{"address", "add", "192.0.2.1/24", "dev", "inet0"},
+		{"-6", "address", "add", "2001:db8:1::1/64", "dev", "inet0", "nodad"},
+		{"link", "set", "inet0", "up"},
+		{"route", "add", "default", "dev", "inet0"},
+		{"-6", "route", "add", "default", "dev", "inet0"},
+	} {
+		if out, err := exec.Command(ip, args...).CombinedOutput(); err != nil { // #nosec G204 -- fixed arguments, in the test's own namespace.
+			t.Fatalf("ip %v: %v: %s", args, err, out)
+		}
+	}
+	t.Cleanup(func() { _ = exec.Command(ip, "link", "del", "inet0").Run() }) // #nosec G204 -- fixed arguments.
+
+	cfg := good
+	cfg.Block = netip.MustParsePrefix("198.51.100.0/24")
+	cfg.Pages, cfg.Admin, cfg.Places = netip.MustParseAddr("198.51.100.1"), netip.MustParseAddr("198.51.100.2"), netip.MustParseAddr("198.51.100.3")
+	cfg.CertdResolvers = []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53"), netip.MustParseAddrPort("10.0.0.2:5353"),
+		netip.MustParseAddrPort("[fd00::53]:53")}
+	f, err := New(cfg, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	listing(t)
+	certd, root := cfg.CertdUID, uint32(0)
+	past := pastBortesChain(t, certd, root)
+
+	for _, c := range []struct {
+		to   string
+		tcp  bool
+		pass bool
+	}{
+		{"203.0.113.9:443", true, true},
+		{"203.0.113.9:53", false, true},
+		{"203.0.113.9:53", true, true},
+		{"[2606:4700::1111]:443", true, true},
+		{"[2606:4700::1111]:53", false, true},
+		{"127.0.0.53:53", false, true}, // its resolver on the gateway itself
+		{"127.0.0.53:53", true, true},
+		{"10.0.0.2:5353", false, true}, // its resolver inside, on a port of its own
+		{"10.0.0.2:5353", true, true},
+		{"[fd00::53]:53", false, true},
+		{"[fd00::53]:53", true, true},
+		{"203.0.113.9:443", false, false}, // HTTPS over UDP, as QUIC sends it
+		{"[2606:4700::1111]:443", false, false},
+		{"203.0.113.9:80", true, false},
+		{"203.0.113.9:22", true, false},
+		{"203.0.113.9:5353", false, false},
+		{"203.0.113.9:123", false, false},
+		{"[2606:4700::1111]:80", true, false},
+		{"127.0.0.53:443", true, false},
+		{"127.0.0.1:53", false, false},
+		{"192.0.2.1:443", true, false}, // the gateway's own address
+		{"10.0.0.2:443", true, false},  // its resolver, but not DNS
+		{"10.0.0.2:53", false, false},
+		{"[fd00::53]:443", true, false},
+		{"[fd00::53]:5353", false, false},
+		{"10.0.0.3:53", false, false},
+		{"172.16.5.5:443", true, false},
+		{"192.168.1.1:443", true, false},
+		{"100.64.0.1:443", true, false},
+		{"169.254.169.254:443", true, false},
+		{"198.51.100.7:443", true, false}, // a device
+		{"198.51.100.7:53", false, false},
+		{"[64:ff9b::c633:6407]:443", true, false}, // the device through NAT64
+		{"0.0.0.0:443", true, false},
+		{"[::1]:443", true, false},
+		{"[fd00:ec2::254]:443", true, false},
+		{"[64:ff9b::a00:1]:443", true, false}, // 10.0.0.1 through NAT64
+		{"[64:ff9b::a9fe:a9fe]:53", false, false},
+		{"[::ffff:10.0.0.1]:443", true, false},
+	} {
+		before := past(certd)
+		err := send(t, int(certd), c.to, c.tcp)
+		gone := past(certd) > before
+		switch {
+		case c.pass && !gone:
+			t.Errorf("borte-certd to %s (TCP %v): held (%v); it must leave", c.to, c.tcp, err)
+		case !c.pass && gone:
+			t.Errorf("borte-certd to %s (TCP %v): it left; it must be dropped", c.to, c.tcp)
+		case !c.pass && !c.tcp && !errors.Is(err, unix.EPERM):
+			t.Errorf("borte-certd to %s: %v; a dropped datagram says EPERM", c.to, err)
+		}
+		before = past(root)
+		_ = send(t, int(root), c.to, c.tcp)
+		if past(root) == before {
+			t.Errorf("root to %s (TCP %v) was held; only borte-certd is", c.to, c.tcp)
+		}
+	}
+}
+
+// pastBortesChain adds a table of the test's own whose output chain runs
+// after Borte's and counts, per UID, the packets Borte's chain let through:
+// a dropped one never reaches it. A SYN is counted as connect sends it,
+// whether or not anything answers. It returns a reader of one UID's count.
+func pastBortesChain(t *testing.T, uids ...uint32) func(uid uint32) uint64 {
+	t.Helper()
+	conn, err := nftables.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := conn.AddTable(&nftables.Table{Name: "borte_test_past", Family: nftables.TableFamilyINet})
+	policy := nftables.ChainPolicyAccept
+	chain := conn.AddChain(&nftables.Chain{Name: "output", Table: table, Hooknum: nftables.ChainHookOutput,
+		Priority: nftables.ChainPriorityRef(100), Type: nftables.ChainTypeFilter, Policy: &policy})
+	for _, uid := range uids {
+		conn.AddRule(&nftables.Rule{Table: table, Chain: chain, Exprs: append(skuid(uid), &expr.Counter{})})
+	}
+	if err := conn.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.DelTable(table); _ = conn.Flush() })
+	return func(uid uint32) uint64 {
+		t.Helper()
+		rules, err := conn.GetRules(table, chain)
+		if err != nil || len(rules) != len(uids) {
+			t.Fatalf("the test's own chain: %d rules, %v", len(rules), err)
+		}
+		for _, e := range rules[slices.Index(uids, uid)].Exprs {
+			if c, ok := e.(*expr.Counter); ok {
+				return c.Packets
+			}
+		}
+		t.Fatal("the test's own rule has no counter")
+		return 0
+	}
+}
+
+// send makes a socket as uid, on a thread of its own, and sends one UDP
+// datagram or starts one TCP connection to to. It returns what the kernel
+// said: EPERM for a datagram the output chain dropped. A connection under
+// way says the same whether its SYN left or not.
+func send(t *testing.T, uid int, to string, tcp bool) error {
+	t.Helper()
+	ap, err := netip.ParseAddrPort(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errc := make(chan error, 1)
+	go func() {
+		// The thread is never unlocked, so it ends with this goroutine and
+		// its file-system UID with it.
+		runtime.LockOSThread()
+		if err := unix.Setfsuid(uid); err != nil {
+			errc <- err
+			return
+		}
+		if now, _ := unix.SetfsuidRetUid(-1); now != uid {
+			errc <- fmt.Errorf("the thread's file-system UID is %d, not %d", now, uid)
+			return
+		}
+		family, sa := unix.AF_INET6, unix.Sockaddr(nil)
+		if ap.Addr().Is4() {
+			family, sa = unix.AF_INET, &unix.SockaddrInet4{Port: int(ap.Port()), Addr: ap.Addr().As4()}
+		} else {
+			sa = &unix.SockaddrInet6{Port: int(ap.Port()), Addr: ap.Addr().As16()}
+		}
+		kind := unix.SOCK_DGRAM
+		if tcp {
+			kind = unix.SOCK_STREAM
+		}
+		fd, err := unix.Socket(family, kind|unix.SOCK_NONBLOCK|unix.SOCK_CLOEXEC, 0)
+		if err != nil {
+			errc <- err
+			return
+		}
+		defer unix.Close(fd)
+		if tcp {
+			errc <- unix.Connect(fd, sa)
+			return
+		}
+		errc <- unix.Sendto(fd, []byte("borte"), 0, sa)
+	}()
+	return <-errc
 }

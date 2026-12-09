@@ -18,7 +18,7 @@ func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
 	}
 	if c.name != cmdInstall || c.endpoint != "gate.example.com" || c.port != 51820 || len(c.allow) != 2 ||
 		c.block.IsValid() || c.netd != "/usr/local/bin/borte-netd" || c.pagesName != "borte.example.org" || c.borted != "/usr/local/bin/borted" ||
-		c.lookup != "/usr/local/bin/borte-lookup" {
+		c.lookup != "/usr/local/bin/borte-lookup" || c.certd != "/usr/local/bin/borte-certd" {
 		t.Fatalf("parsed %+v", c)
 	}
 	with := func(extra ...string) []string { return append(append([]string(nil), good...), extra...) }
@@ -45,6 +45,11 @@ func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
 		"a borte-lookup with a flag":   with("--lookup", "/usr/local/bin/borte-lookup -upstream 10.20.0.1:53"),
 		"borte-lookup as borted":       with("--lookup", "/usr/local/bin/borted"),
 		"borte-lookup as borte-netd":   with("--lookup", "/usr/local/bin/borte-netd"),
+		"a relative borte-certd":       with("--certd", "borte-certd"),
+		"a borte-certd with a flag":    with("--certd", "/usr/local/bin/borte-certd -lab-roots /tmp/r.pem"),
+		"borte-certd as borted":        with("--certd", "/usr/local/bin/borted"),
+		"borte-certd as borte-netd":    with("--certd", "/usr/local/bin/borte-netd"),
+		"borte-certd as borte-lookup":  with("--certd", "/usr/local/bin/borte-lookup"),
 		"a block inside the ceiling":   with("--block", "10.20.5.0/24"),
 		"a block on link-local":        with("--block", "169.254.1.0/24"),
 		"a block with host bits":       with("--block", "10.99.0.1/24"),
@@ -116,6 +121,7 @@ func TestInstallSaysWhichAnswerIsWrong(t *testing.T) {
 		"--name":     with("--name", "Borte.example.org"),
 		"--borted":   with("--borted", "borted"),
 		"--lookup":   with("--lookup", "borte-lookup"),
+		"--certd":    with("--certd", "borte-certd"),
 	} {
 		_, err := parse(args)
 		if err == nil || !strings.Contains(err.Error(), flag) || strings.Contains(err.Error(), "line 2") ||
@@ -126,6 +132,11 @@ func TestInstallSaysWhichAnswerIsWrong(t *testing.T) {
 	// One file for both programs is said as such.
 	if _, err := parse(with("--borted", "/usr/local/bin/borte-netd")); err == nil || !strings.Contains(err.Error(), "--borted and --netd are two programs") {
 		t.Errorf("borted as borte-netd: %v", err)
+	}
+	for _, other := range []string{"/usr/local/bin/borte-netd", "/usr/local/bin/borted", "/usr/local/bin/borte-lookup"} {
+		if _, err := parse(with("--certd", other)); err == nil || !strings.Contains(err.Error(), "--certd, --lookup, --borted and --netd are four programs") {
+			t.Errorf("borte-certd as %s: %v", other, err)
+		}
 	}
 	// No --name at all says what the name is for.
 	_, err := parse([]string{"install", "--endpoint", "gate.example.com", "--allow", "10.20.0.0/16 tcp 22"})

@@ -1,0 +1,79 @@
+package main
+
+import (
+	"io"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/install"
+)
+
+// unitValues returns the values of a unit's key= lines.
+func unitValues(t *testing.T, files []install.File, unit, key string) []string {
+	t.Helper()
+	i := slices.IndexFunc(files, func(f install.File) bool { return f.Path == install.UnitDir+"/"+unit })
+	if i < 0 {
+		t.Fatalf("the installation has no %s", unit)
+	}
+	var out []string
+	for line := range strings.Lines(files[i].Content) {
+		if v, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), key+"="); ok {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// TestTheInstallersUnitsAreOnesBorteCertdTakes: the command line the
+// installer writes is one borte-certd accepts as it is, with borted's UID,
+// the pages' name, Let's Encrypt and the resolvers in their order, and its
+// socket is the one borte-certd asks systemd for and borted dials.
+func TestTheInstallersUnitsAreOnesBorteCertdTakes(t *testing.T) {
+	a := install.Answers{
+		Endpoint: "gate.example.com", Name: "borte.example.org", Port: 51820,
+		Ceiling: []ceiling.Rule{{Network: netip.MustParsePrefix("10.20.0.0/16"), Proto: ceiling.TCP,
+			Ports: []ceiling.PortRange{{First: 22, Last: 22}}}},
+		Block: netip.MustParsePrefix("10.77.0.0/24"), BortedUID: 981, ProxyUID: 982, CertdUID: 983,
+		Binary: "/usr/local/bin/borte-netd", Borted: "/usr/local/bin/borted", Kill: "/usr/bin/kill", Sysctl: "/usr/sbin/sysctl",
+		Lookup: "/usr/local/bin/borte-lookup", Certd: "/usr/local/bin/borte-certd", Directory: install.LetsEncrypt,
+		Upstreams: []netip.AddrPort{netip.MustParseAddrPort("[2001:db8::53]:53"), netip.MustParseAddrPort("127.0.0.53:53"),
+			netip.MustParseAddrPort("192.0.2.53:5353")},
+		Installed: time.Date(2026, 12, 9, 9, 41, 7, 0, time.UTC),
+	}
+	files, err := install.Plan(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := unitValues(t, files, install.CertdUnit, "ExecStart")
+	if len(exec) != 1 {
+		t.Fatalf("%d ExecStart lines", len(exec))
+	}
+	args := strings.Fields(exec[0])
+	if args[0] != a.Certd {
+		t.Fatalf("the unit runs %s", args[0])
+	}
+	cfg, err := parseConfig(args[1:], io.Discard)
+	if err != nil {
+		t.Fatalf("borte-certd refuses the installer's command line: %v", err)
+	}
+	if cfg.BortedUID != a.BortedUID || cfg.Name != a.Name || cfg.Directory != a.Directory || !slices.Equal(cfg.Resolvers, a.Upstreams) ||
+		cfg.StateDir != install.CertdDir || cfg.LabRoots != "" {
+		t.Fatalf("borte-certd would run with %+v", cfg)
+	}
+	for key, want := range map[string]string{
+		"ListenSequentialPacket": install.CertdSocket,
+		"FileDescriptorName":     install.CertdListener,
+		"Service":                install.CertdUnit,
+	} {
+		if got := unitValues(t, files, install.CertdSocketUnit, key); !slices.Equal(got, []string{want}) {
+			t.Errorf("the socket's %s is %v; want %s", key, got, want)
+		}
+	}
+	if got := unitValues(t, files, install.CertdUnit, "LoadCredentialEncrypted"); !slices.Equal(got, []string{install.TokenCredential}) {
+		t.Errorf("the token is loaded as %v; borte-certd reads %s", got, install.TokenCredential)
+	}
+}

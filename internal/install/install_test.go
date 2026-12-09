@@ -32,6 +32,9 @@ func answers() Answers {
 		Kill:      "/usr/bin/kill",
 		Sysctl:    "/usr/sbin/sysctl",
 		Lookup:    "/usr/local/bin/borte-lookup",
+		Certd:     "/usr/local/bin/borte-certd",
+		CertdUID:  983,
+		Directory: LetsEncrypt,
 		Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")},
 		// Not in UTC, and past the second: the settings keep it in UTC, to the second.
 		Installed: time.Date(2026, 11, 30, 9, 41, 7, 500, time.FixedZone("AZT", 4*60*60)),
@@ -71,6 +74,8 @@ func TestPlanWritesExactlyTheseFiles(t *testing.T) {
 		UnitDir + "/borted-root.socket":         {"root", "root", 0o644},
 		UnitDir + "/borte-lookup.socket":        {"root", "root", 0o644},
 		UnitDir + "/borte-lookup.service":       {"root", "root", 0o644},
+		UnitDir + "/borte-certd.socket":         {"root", "root", 0o644},
+		UnitDir + "/borte-certd.service":        {"root", "root", 0o644},
 		UnitDir + "/borted.service":             {"root", "root", 0o644},
 	}
 	if len(files) != len(want) {
@@ -104,7 +109,7 @@ func TestPlanWritesExactlyTheseFiles(t *testing.T) {
 
 	// Each socket belongs to one group.
 	for path, group := range map[string]string{UnitDir + "/borte-netd-main.socket": "borted", UnitDir + "/borte-netd-question.socket": "borte-proxy",
-		UnitDir + "/borte-lookup.socket": "borted"} {
+		UnitDir + "/borte-lookup.socket": "borted", UnitDir + "/borte-certd.socket": "borted"} {
 		u := file(t, files, path).Content
 		if !strings.Contains(u, "SocketGroup="+group+"\n") || !strings.Contains(u, "SocketMode=0660\n") || !strings.Contains(u, "SocketUser=root\n") {
 			t.Errorf("%s:\n%s", path, u)
@@ -167,7 +172,7 @@ func TestBorteNetdRunsWithOneCapabilityInASandbox(t *testing.T) {
 		"ProtectKernelModules=yes", "RestrictSUIDSGID=yes", "MemoryDenyWriteExecute=yes",
 		"RestrictAddressFamilies=AF_UNIX AF_NETLINK", "IPAddressDeny=any", "SystemCallFilter=@system-service", "SystemCallFilter=~@privileged @resources",
 		"ProtectProc=invisible", "ProcSubset=pid", "PrivateIPC=yes",
-		"ExecStart=/usr/local/bin/borte-netd -port 51820 -block 10.77.0.0/24 -pages 10.77.0.1 -admin 10.77.0.2 -places 10.77.0.3 -borted-uid 981 -proxy-uid 982 -state-dir /var/lib/borte-netd",
+		"ExecStart=/usr/local/bin/borte-netd -port 51820 -block 10.77.0.0/24 -pages 10.77.0.1 -admin 10.77.0.2 -places 10.77.0.3 -borted-uid 981 -proxy-uid 982 -certd-uid 983 -certd-resolver 127.0.0.53:53 -state-dir /var/lib/borte-netd",
 	} {
 		if !strings.Contains(u, "\n"+line+"\n") {
 			t.Errorf("the service lacks %q", line)

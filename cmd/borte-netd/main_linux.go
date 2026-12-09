@@ -50,7 +50,8 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	gateway := []netip.Addr{cfg.Pages, cfg.Admin, cfg.Places}
 	fw, err := firewall.New(firewall.Config{Interface: cfg.Interface, Block: cfg.Block, Pages: cfg.Pages, Admin: cfg.Admin,
-		Places: cfg.Places, ProxyUID: cfg.ProxyUID, ForwardOnlyTunnel: cfg.ForwardOnlyTunnel}, time.Now)
+		Places: cfg.Places, ProxyUID: cfg.ProxyUID, CertdUID: cfg.CertdUID, CertdResolvers: cfg.CertdResolvers,
+		ForwardOnlyTunnel: cfg.ForwardOnlyTunnel}, time.Now)
 	if err != nil {
 		return fmt.Errorf("the firewall: %w", err)
 	}

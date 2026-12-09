@@ -18,8 +18,9 @@ import (
 )
 
 // Users are Borte's system users, created from the sysusers file before
-// anything else is written: borte-netd, borted and borte-proxy.
-var Users = []string{"borte-netd", "borted", "borte-proxy"}
+// anything else is written: borte-netd, borted, borte-proxy and
+// borte-certd.
+var Users = []string{"borte-netd", "borted", "borte-proxy", "borte-certd"}
 
 // SysusersFile is the plan's first file, which has to be in place, and its
 // users created, before the rest of the plan can name their UIDs.
