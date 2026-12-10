@@ -144,6 +144,11 @@ It ends with what it set up and the next steps. Keep that text.
    token's ID and the token. Neither is shown as you type, and from the
    server they go to deSEC alone. Browsers do not trust a staging
    certificate.
+
+   An order takes several minutes. deSEC's name servers are copies in
+   many places, and Borte sees only the nearest; Let's Encrypt looks from
+   several places. So once Borte sees the record, it waits five minutes
+   more before Let's Encrypt checks.
 5. **Get the real one:**
 
    ```sh

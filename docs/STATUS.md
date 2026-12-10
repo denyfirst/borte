@@ -1151,8 +1151,29 @@ pull request or more:
           another record each refused with nothing written; another ID
           refused; the token and its ID on no screen and in no journal.
           The Pebble lab's ten orders, and the Linux tests, pass there.
-   - *Next:* part 5's live test, once the owner has the server, the name
-     and the token.
+      - *The first live order, 10 December 2026,* on a new Debian 13
+        server, with the name under `denyfirst.dev`, its own `CAA` records
+        and a token made as the guide says. `borte install` worked on
+        Debian unchanged, taking the host's resolvers straight from
+        `/etc/resolv.conf`. The staging order then failed at "Let's
+        Encrypt is checking the record". `borte-certd` had seen the record
+        on both of deSEC's name servers and told Let's Encrypt at once.
+        Borte does not see Let's Encrypt's own words, but the cause fits.
+        deSEC's name servers are anycast, so `borte-certd` sees only the
+        copy nearest the server. deSEC's users measure up to about three
+        minutes before some copies have a change, and deSEC gives no sign
+        that all have it. Let's Encrypt looks from five places, and every
+        order writes a new value, so a retry meets the same race.
+        - The fix: once every name server answers, `borte-certd` waits five
+          minutes more before telling the CA. That also outlasts the five
+          minutes for which deSEC's zones let a resolver keep an earlier
+          try's "no such name". The step now says it takes a few minutes.
+        - Tests: `TestTheCAIsToldOnlyOnceTheCopiesOutOfSightHadTimeToCatchUp`
+          and `TestLabIssuesThroughAZoneAtDeSEC`.
+        - Breaks: 7, each caught.
+        - The next live order shows whether this was all.
+   - *Next:* part 5's live test goes on: the staging order again, then
+     production, the first admin and the phone.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.

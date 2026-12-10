@@ -144,7 +144,12 @@ Some facts as of 6 December 2026 shape the answer:
 2. **Order from Let's Encrypt.** Use the `tlsserver` profile when the CA
    offers it, else its default.
 3. **Write the `TXT` record at deSEC.** Then wait until every authoritative
-   server of that zone answers with it, for at most ten minutes.
+   server of that zone answers with it, for at most ten minutes, and five
+   minutes more. deSEC's servers are anycast, so `borte-certd` sees only
+   the nearest copy of each, while Let's Encrypt looks from several places;
+   deSEC gives no sign that every copy has the record. Without the five
+   minutes, the first order on a live server failed this way
+   (`TestTheCAIsToldOnlyOnceTheCopiesOutOfSightHadTimeToCatchUp`).
 4. **Tell Let's Encrypt to check.** Wait for the order, then finalise it
    with `borted`'s request.
 5. **Delete the record.** Always, also after a failure. On its next start,

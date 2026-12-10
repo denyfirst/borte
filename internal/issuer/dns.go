@@ -290,16 +290,26 @@ func follow(ctx context.Context, d DNS, name string) (string, error) {
 	return "", fail(StageFind, ReasonCNAME, nil)
 }
 
-// visible waits until every name server of zone answers name's TXT with
-// value, at one of its addresses at least.
-func (i *Issuer) visible(ctx context.Context, zone, name, value string) error {
-	patience, poll := i.Patience, i.Poll
+// timing gives Patience, Poll and Settle, or their defaults.
+func (i *Issuer) timing() (patience, poll, settle time.Duration) {
+	patience, poll, settle = i.Patience, i.Poll, i.Settle
 	if patience <= 0 {
 		patience = DefaultPatience
 	}
 	if poll <= 0 {
 		poll = DefaultPoll
 	}
+	if settle <= 0 {
+		settle = DefaultSettle
+	}
+	return patience, poll, settle
+}
+
+// visible waits until every name server of zone answers name's TXT with
+// value, at one of its addresses at least, and then Settle more, for the
+// copies of them this host cannot see (DefaultSettle says why).
+func (i *Issuer) visible(ctx context.Context, zone, name, value string) error {
+	patience, poll, settle := i.timing()
 	wait, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
 	waiting, err := i.DNS.Servers(wait, zone)
@@ -314,7 +324,7 @@ func (i *Issuer) visible(ctx context.Context, zone, name, value string) error {
 			})
 		})
 		if len(waiting) == 0 {
-			return nil
+			break
 		}
 		t := time.NewTimer(poll)
 		select {
@@ -323,5 +333,14 @@ func (i *Issuer) visible(ctx context.Context, zone, name, value string) error {
 			return fail(StageVisible, ReasonNotVisible, wait.Err())
 		case <-t.C:
 		}
+	}
+	// The order's own end still stops it here: Issue says it was stopped.
+	t := time.NewTimer(settle)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return fail(StageVisible, ReasonNotVisible, ctx.Err())
+	case <-t.C:
+		return nil
 	}
 }
