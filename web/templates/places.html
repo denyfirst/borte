@@ -7,19 +7,16 @@
     <main class="page">
       <div class="page-inner">
         <div class="page-head">
-          <div>
-            <h1>Places</h1>
-            <p class="lede">The services behind the door, each with a name people know. A place can only be where the ceiling allows.</p>
-          </div>
+          <h1>Places</h1>
         </div>
-        <section class="card ceiling" aria-label="The ceiling">
-          <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>
-          <div>
-            <h2>The ceiling, set by root at install</h2>
-            <p class="muted">No place, group or admin can go past it. Only root can change it, on the server itself.</p>
-            <div class="ceiling-rules">
+        <section class="card ceiling" aria-labelledby="ceiling-title">
+          <span class="tile"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg></span>
+          <div class="ceiling-text">
+            <h2 id="ceiling-title">Ceiling</h2>
+            <p class="faint">Set by root at install. No place goes past it.</p>
+          </div>
+          <div class="ceiling-rules">
 {{- range .Ceiling}}<span class="rule">{{.}}</span>{{else}}<span class="muted">Root allowed nothing, so no place can be added yet.</span>{{end -}}
-            </div>
           </div>
         </section>
         <div class="places-layout section">
@@ -27,11 +24,11 @@
 {{- range .List}}
             <article class="card place-card">
               <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span><div class="cell-text"><h3>{{.Name}}</h3><span class="cell-sub">{{.Kind}}</span></div></div>
-              <div class="how"><span class="how-mode">Direct</span><span class="how-where">{{.Where}}</span></div>
+              <p class="how-where">{{.Where}}</p>
 {{- with .Outside}}
               <p class="check bad"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span>{{.}}</span></p>
 {{- end}}
-              <div class="place-card-foot"><span class="faint">No group opens it yet</span><button class="icon-btn" type="button" data-remove="{{.ID}}" data-name="{{.Name}}" aria-label="Remove {{.Name}}" title="Remove"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-close"/></svg></button></div>
+              <div class="place-card-foot"><div class="chips">{{range .Groups}}<span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>{{.}}</span>{{else}}<span class="chip none">No group yet</span>{{end}}</div><button class="icon-btn" type="button" data-remove="{{.ID}}" data-name="{{.Name}}" aria-label="Remove {{.Name}}" title="Remove"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-close"/></svg></button></div>
             </article>
 {{- else}}
             <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>No places yet. Add the first one: a name people know, and where it is.</span></p>

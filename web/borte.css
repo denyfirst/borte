@@ -247,12 +247,17 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 
 /* ── Small parts ────────────────────────────────────────────────────────── */
 .chip {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 24px; padding: 0 10px;
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 26px; padding: 0 10px;
   font-size: 0.78rem; font-weight: 560; color: var(--ink-soft);
   background: var(--paper-sunk); border: 1px solid var(--rule); border-radius: 999px;
   white-space: nowrap;
 }
+.chip:has(> .icon) { padding-left: 8px; }
+.chip > .icon { width: 14px; height: 14px; color: var(--ink-faint); }
+/* Nothing there: an outline with no fill, so an empty cell still has a shape. */
+.chip.none { color: var(--ink-faint); background: transparent; border-style: dashed; border-color: var(--edge); }
+.chip.rest { font-variant-numeric: tabular-nums; cursor: default; }
 .until {
   display: inline-flex; align-items: center; gap: 6px;
   height: 24px; padding: 0 10px;
@@ -260,6 +265,7 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
   background: var(--tool-wash); border: 1px solid var(--tool-line); border-radius: 999px;
   white-space: nowrap;
 }
+.until > .icon { width: 13px; height: 13px; margin-left: -2px; }
 .until.no-end { color: var(--ink-soft); background: transparent; border-color: var(--edge); }
 .until.ended { color: var(--warn); background: var(--warn-wash); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
 .state { display: inline-flex; align-items: center; gap: 7px; font-size: 0.84rem; color: var(--ink-soft); }
@@ -342,11 +348,14 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .topbar { display: none; }
 .page { min-width: 0; padding: var(--s6) var(--s7) var(--s8); }
 .page-inner { max-width: 1120px; }
-.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s5); margin-bottom: var(--s5); }
+/* A page's head is its title and its actions; what the page holds says the rest. */
+.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4) var(--s5); min-height: 42px; margin-bottom: var(--s5); }
+.page-head > .actions { flex-wrap: nowrap; }
 .lede { margin-top: var(--s2); max-width: var(--measure); font-size: 1rem; color: var(--ink-soft); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .section { margin-top: var(--s6); }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s3); }
+h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(--ink-faint); }
 
 /* A note across the page: something waiting for the admin, or the chain. */
 .banner {
@@ -375,6 +384,8 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .tabs a:hover { color: var(--ink); background: var(--paper-sunk); }
 .tabs a[aria-current="true"] { color: var(--ink); background: var(--card); box-shadow: inset 0 0 0 1px var(--edge); }
 .tabs .count { font-size: 0.76rem; color: var(--ink-faint); }
+.tabs .icon { width: 15px; height: 15px; }
+.tabs .state { gap: 0; }
 
 /* ── Who can reach what ─────────────────────────────────────────────────── */
 .reach {
@@ -468,21 +479,33 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .label { display: none; }
 .people { --cols: minmax(220px, 1.4fr) minmax(0, 1.4fr) minmax(0, 1fr) 150px 40px; }
-.devices { --cols: minmax(0, 2.4fr) minmax(0, 1fr) 150px 96px; }
-.device-say { font-size: 0.86rem; color: var(--ink-soft); }
-.device-say strong { font-weight: 600; color: var(--ink); }
-.kind { display: grid; place-items: center; flex: none; width: 36px; height: 36px; color: var(--ink-soft); background: var(--paper-sunk); border-radius: 10px; }
+.devices { --cols: minmax(0, 1.25fr) minmax(0, 1.6fr) minmax(0, 1fr) 116px 112px; }
+/* A device's state as a mark, how long ago, where from, and whether it is an admin's. */
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 3px; font-size: 0.8rem; color: var(--ink-soft); }
+.meta .state { font-size: inherit; }
+.meta .addr { font-family: var(--mono); font-size: 0.76rem; font-weight: 600; color: var(--ink); }
+.meta .when { color: var(--ink-faint); }
+.meta .from { font-family: var(--mono); font-size: 0.74rem; color: var(--ink-faint); }
+.row-act { justify-self: end; }
+.here { display: inline-flex; align-items: center; gap: 6px; font-size: 0.84rem; font-weight: 600; color: var(--tool); white-space: nowrap; }
+.kind { position: relative; display: grid; place-items: center; flex: none; width: 36px; height: 36px; color: var(--ink-soft); background: var(--paper-sunk); border-radius: 10px; }
+/* An admin's device: its tile in Borte blue, with the shield the Admin tab shows. */
+.kind.admin { color: var(--tool); background: var(--tool-wash); }
+.kind-mark {
+  position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center;
+  width: 18px; height: 18px; color: var(--card); background: var(--tool);
+  border-radius: 50%; box-shadow: 0 0 0 2px var(--card);
+}
+.kind-mark .icon { width: 11px; height: 11px; stroke-width: 2.4; }
 .until-edit { display: inline-flex; padding: 0; font: inherit; color: inherit; background: none; border: 0; border-radius: 999px; cursor: pointer; }
 .until-edit:hover .until { border-color: var(--tool); }
 .until-edit:hover .until.no-end { color: var(--ink); }
 .row-say { grid-column: 1 / -1; margin: 0; }
 
 .groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4); }
-.group { position: relative; padding: var(--s4) var(--s5); transition: border-color 0.15s ease, background 0.15s ease; }
-.group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); margin-bottom: var(--s3); }
+.group { position: relative; display: grid; align-content: start; gap: var(--s4); padding: var(--s4) var(--s5) var(--s5); transition: border-color 0.15s ease, background 0.15s ease; }
+.group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 28px; }
 .group-head h3 { min-width: 0; }
-.group p { font-size: 0.86rem; color: var(--ink-soft); }
-.group .chips { margin-top: var(--s3); }
 /* The name is the card's one button and covers it: the whole card opens the group. */
 .group-open { display: block; max-width: 100%; padding: 0; overflow: hidden; font: inherit; color: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; cursor: pointer; }
 .group-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
@@ -511,20 +534,21 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 @keyframes tick { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 
 /* ── Places ─────────────────────────────────────────────────────────────── */
-.ceiling { display: flex; align-items: flex-start; gap: var(--s4); padding: var(--s4) var(--s5); }
-.ceiling .icon { margin-top: 2px; color: var(--ink-soft); }
-.ceiling-rules { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--s2); }
+/* An icon in a square, beside what it marks. */
+.tile { display: grid; place-items: center; flex: none; width: 40px; height: 40px; color: var(--ink-soft); background: var(--paper-sunk); border-radius: 10px; }
+.ceiling { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: var(--s4); padding: var(--s4) var(--s5); }
+.ceiling-text { display: grid; gap: 2px; }
+.ceiling-rules { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .rule { display: inline-flex; align-items: center; min-height: 26px; padding: 3px 10px; font-family: var(--mono); font-size: 0.76rem; color: var(--ink); background: var(--paper-sunk); border: 1px solid var(--rule); border-radius: 6px; }
 .places-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s5); align-items: start; }
 .place-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s4); }
-.place-card { display: grid; gap: var(--s3); padding: var(--s4) var(--s5) var(--s5); }
+.place-card { display: flex; flex-direction: column; gap: var(--s4); padding: var(--s4) var(--s5) var(--s4); }
 .place-card-head { display: flex; align-items: center; gap: var(--s3); }
 .place-card .place-icon { color: var(--tool); background: var(--tool-wash); }
-.how { display: grid; gap: 2px; padding: var(--s3); background: var(--paper-sunk); border-radius: var(--radius); }
-.how-mode { font-size: 0.74rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-faint); }
-.how-where { font-family: var(--mono); font-size: 0.82rem; color: var(--ink); overflow-wrap: break-word; }
+.how-where { padding: var(--s2) var(--s3); font-family: var(--mono); font-size: 0.82rem; color: var(--ink); overflow-wrap: break-word; background: var(--paper-sunk); border-radius: var(--radius); }
 .how-where a { color: var(--link); }
-.place-card-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.place-card-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-top: auto; }
+.place-card-foot .icon-btn { flex: none; margin-right: calc(-1 * var(--s2)); }
 .place-cards > .note { grid-column: 1 / -1; }
 .form { display: grid; gap: var(--s4); padding: var(--s5); }
 .field { display: grid; gap: 6px; }
@@ -569,7 +593,8 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .event.failed { background: var(--warn-wash); }
 .event.failed .kind { color: var(--warn); background: var(--card); }
 .event:target { outline: 2px solid var(--tool); outline-offset: -2px; }
-.badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; font-size: 0.72rem; font-weight: 650; border-radius: 6px; color: var(--ink-soft); background: var(--paper-sunk); }
+.badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; font-size: 0.72rem; font-weight: 650; border-radius: 6px; color: var(--ink-soft); background: var(--paper-sunk); }
+.badge > .icon { width: 13px; height: 13px; }
 .badge.bad { color: var(--bad); background: var(--card); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); }
 .badge.warn { color: var(--warn); background: var(--card); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
 .pager { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s3); margin-top: var(--s5); }
@@ -806,15 +831,20 @@ button.remove-instead:hover { text-decoration: underline; }
   .list-head, .list-row { gap: var(--s3); padding-left: var(--s4); padding-right: var(--s4); }
   .people { --cols: minmax(0, 1.5fr) minmax(0, 1fr) 128px 96px 32px; }
   .people .state { white-space: nowrap; }
-  /* The device's owner shows as a face; the name stays for screen readers. */
-  .devices { --cols: minmax(0, 1fr) 60px 96px 104px; }
-  .devices .list-row > .cell-main > .cell-sub {
-    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-  }
   .steps { grid-template-columns: 1fr 1fr; }
   .admins { --cols: minmax(0, 1.2fr) minmax(0, 1.3fr) 120px 32px; }
   .page { padding-left: var(--s6); padding-right: var(--s6); }
   .list-head > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
+/* Below 1280 pixels a device's owner shows as a face, so its name and state
+   keep their room; the name stays for screen readers, and the head names
+   the column to them. */
+@media (min-width: 761px) and (max-width: 1280px) {
+  .devices { --cols: minmax(0, 1.25fr) minmax(0, 1fr) 32px 112px 112px; }
+  .devices .list-head > span:nth-child(3) { font-size: 0; }
+  .devices .list-row > .cell-main > .cell-sub {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
 }
 /* Too narrow for the whole rail beside a list: the rail keeps its icons,
    each named on hover and to screen readers, and the page keeps its room. */
@@ -864,6 +894,10 @@ button.remove-instead:hover { text-decoration: underline; }
   .page { padding: var(--s5) var(--s4) var(--s7); }
   h1 { font-size: 1.5rem; }
   .page-head { flex-direction: column; align-items: stretch; gap: var(--s4); }
+  /* The tabs run to the screen's edges and scroll there, so a tab past the
+     edge reads as more to scroll to, not as one cut off. */
+  .tabs { margin-left: calc(-1 * var(--s4)); margin-right: calc(-1 * var(--s4)); padding: 0 var(--s4); gap: 2px; scrollbar-width: none; }
+  .tabs a { padding: 0 10px; gap: 5px; }
   .actions .btn { flex: 1; }
   .reach { grid-template-columns: minmax(0, 1fr); padding: var(--s4); }
   .who-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -895,8 +929,14 @@ button.remove-instead:hover { text-decoration: underline; }
   .section-head { flex-direction: column; gap: var(--s1); }
   .people .list-row { grid-template-columns: 1fr 1fr; }
   .people .list-row > .cell-main, .people .list-row > .chips { grid-column: 1 / -1; }
-  .devices .list-row { grid-template-columns: 1fr auto; }
-  .devices .list-row > .cell-main:first-child, .devices .revoking { grid-column: 1 / -1; }
+  .devices .list-row { grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--s3); }
+  .devices .list-row > .cell-main:first-child, .devices .list-row > .reaches, .devices .revoking { grid-column: 1 / -1; }
+  .devices .list-row > .row-act { grid-column: 1 / -1; justify-self: stretch; }
+  .devices .row-act .btn { width: 100%; }
+  .devices .list-row { align-items: center; }
+  .devices .label { display: none; }
+  .ceiling { grid-template-columns: auto minmax(0, 1fr); }
+  .ceiling-rules { grid-column: 1 / -1; justify-content: flex-start; }
   .dialog-foot { position: sticky; bottom: 0; margin: var(--s4) calc(-1 * var(--s4)) calc(-1 * var(--s4)); padding: var(--s3) var(--s4); background: var(--card); border-top: 1px solid var(--rule); }
   .event { grid-template-columns: 36px minmax(0, 1fr); padding: var(--s3) var(--s4); }
   .event time { grid-column: 2; grid-row: 1; padding: 0; }

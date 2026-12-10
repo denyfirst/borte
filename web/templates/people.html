@@ -7,10 +7,7 @@
     <main class="page" data-fresh-until="{{.FreshUntil}}">
       <div class="page-inner">
         <div class="page-head">
-          <div>
-            <h1>People</h1>
-            <p class="lede">A person reaches the places their groups open, from each device they hold, until the day you set.</p>
-          </div>
+          <h1>People</h1>
           <div class="actions">
             <button class="btn secondary" type="button" data-open-group{{if .GroupsFull}} disabled{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg>New group</button>
             <button class="btn" type="button" data-open-person{{if .PeopleFull}} disabled{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg>Add person</button>
@@ -25,7 +22,7 @@
 {{- with .Unassigned}}
         <div class="banner warn">
           <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg>
-          <p><strong>{{if eq (len .) 1}}1 device is{{else}}{{len .}} devices are{{end}} not assigned to anyone yet.</strong> Root enrolled {{if eq (len .) 1}}it in the terminal. Give it a person; until then, it reaches nothing.{{else}}them in the terminal. Give each one a person; until then, they reach nothing.{{end}}</p>
+          <p><strong>{{if eq (len .) 1}}1 device has{{else}}{{len .}} devices have{{end}} no person yet.</strong> {{if eq (len .) 1}}It reaches{{else}}They reach{{end}} nothing until you assign {{if eq (len .) 1}}it{{else}}them{{end}}.</p>
           <button class="btn secondary small" type="button" data-open-assign>Assign {{if eq (len .) 1}}it{{else}}them{{end}}</button>
         </div>
 {{- end}}
@@ -36,9 +33,9 @@
 {{- range .People}}
             <div class="list-row">
               <div class="cell-main"><span class="face" data-tint="{{.Tint}}">{{.Initials}}</span><div class="cell-text"><span class="cell-title">{{.Name}}</span>{{with .Email}}<span class="cell-sub">{{.}}</span>{{end}}</div></div>
-              <div class="chips">{{range .Groups}}<span class="chip">{{.}}</span>{{else}}<span class="faint">No group yet</span>{{end}}</div>
+              <div class="chips">{{range .Groups}}<span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>{{.}}</span>{{else}}<span class="chip none">No group</span>{{end}}</div>
               <div><span class="label">Devices</span><span class="state {{if .Lit}}on{{else}}off{{end}}">{{.Devices}}</span></div>
-              <div><span class="label">Until</span>{{if .Until.IsZero}}<span class="until no-end">No end</span>{{else if .Ended}}<span class="until ended"><time datetime="{{iso .Until}}" data-local="ended" title="Ended {{when .Until}}">Ended</time></span>{{else}}<span class="until"><time datetime="{{iso .Until}}" data-local="short">{{when .Until}}</time></span>{{end}}</div>
+              <div><span class="label">Until</span>{{if .Until.IsZero}}<span class="until no-end">No end</span>{{else if .Ended}}<span class="until ended"><time datetime="{{iso .Until}}" data-local="ended" title="Ended {{when .Until}}">Ended</time></span>{{else}}<span class="until"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><time datetime="{{iso .Until}}" data-local="short">{{when .Until}}</time></span>{{end}}</div>
               <button class="icon-btn row-menu" type="button" data-person="{{.ID}}" data-name="{{.Name}}" data-email="{{.Email}}" data-groups="{{.GroupIDs}}" data-devices="{{.Held}}" data-until="{{if not .Until.IsZero}}{{.Until.Unix}}{{end}}" aria-label="Change {{.Name}}" title="Change"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-more"/></svg></button>
             </div>
 {{- end}}
@@ -48,16 +45,13 @@
 {{- end}}
         </section>
         <section class="section" id="groups" aria-labelledby="groups-title">
-          <div class="section-head"><h2 id="groups-title">Groups</h2><p class="faint">A group opens places. A person can be in several.</p></div>
+          <div class="section-head"><h2 id="groups-title">Groups <span class="count">{{len .Groups}}</span></h2></div>
 {{- if .Groups}}
           <div class="groups">
 {{- range .Groups}}
             <article class="card group">
               <div class="group-head"><h3><button class="group-open" type="button" data-group="{{.ID}}" data-name="{{.Name}}" data-places="{{.PlaceIDs}}" data-people="{{.PeopleIDs}}" aria-label="Change {{.Name}}">{{.Name}}</button></h3><div class="stack">{{range .Faces}}<span class="face small" data-tint="{{.Tint}}">{{.Initials}}</span>{{end}}{{if .More}}<span class="more-faces">+{{.More}}</span>{{end}}</div></div>
-              <p>{{.Opens}}</p>
-{{- if .Places}}
-              <div class="chips">{{range .Places}}<span class="chip">{{.}}</span>{{end}}</div>
-{{- end}}
+              <div class="chips">{{range .Places}}<span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg>{{.Name}}</span>{{else}}<span class="chip none">No place yet</span>{{end}}</div>
             </article>
 {{- end}}
           </div>

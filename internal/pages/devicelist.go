@@ -13,17 +13,21 @@ import (
 	"github.com/denyfirst/borte/internal/places"
 )
 
-// deviceItem is one device as the Devices page says it: its state in a
-// sentence, whose it is, and when it stops reaching anything.
+// deviceItem is one device as the Devices page shows it: its state as a
+// mark, the places it reaches as chips, whose it is, and when it stops
+// reaching anything.
 type deviceItem struct {
 	ID, Title, Addr string
-	Icon            string // its icon in the sprite
-	State           string // the state's word: "Connected", "Not seen" or "Never connected."
-	Lit             string // the state's colour: on or off
-	After           string // the rest of the first sentence
-	Admin           bool   // an admin's device: it reaches the admin page
-	Reach           string // the places it reaches, said as a list
-	Nothing         string // the sentence said instead when it reaches nothing
+	Icon            string      // its icon in the sprite
+	State           string      // the state's word: "Connected", "Last seen" or "Never connected"
+	When            string      // how long ago, beside Connected and Last seen
+	From            string      // the address it connects from, while connected
+	Lit             string      // the state's mark: on or off
+	Admin           bool        // an admin's device: it reaches the admin page
+	Reach           []placeChip // the first places it reaches, by name
+	More            int         // how many more it reaches
+	MoreSay         string      // their names, for the +N chip
+	Nothing         string      // why it reaches nothing, behind the Nothing chip
 	Assigned        bool
 	Person          string
 	face
@@ -50,6 +54,26 @@ type devicesView struct {
 	Owners                     []ownerPick
 	Full                       bool  // Borte keeps as many devices as it may
 	FreshUntil                 int64 // when the session's last code stops counting; 0 for never
+}
+
+// placeChip is a place as a chip shows it: its icon and its name.
+type placeChip struct{ Name, Icon string }
+
+// chipsShown is how many places a row shows as chips before "+N".
+const chipsShown = 2
+
+// chipsOf orders places by name and keeps the first few as chips; the rest
+// are counted, and named for the +N chip's title.
+func chipsOf(all []placeChip) (shown []placeChip, more int, rest string) {
+	slices.SortStableFunc(all, func(a, b placeChip) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	if len(all) <= chipsShown {
+		return all, 0, ""
+	}
+	var names []string
+	for _, p := range all[chipsShown:] {
+		names = append(names, p.Name)
+	}
+	return all[:chipsShown], len(all) - chipsShown, list(names, 400)
 }
 
 // kindIcon guesses a device's icon from its name: a phone or tablet by
@@ -97,9 +121,9 @@ func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request, in sign
 		if err != nil {
 			return err
 		}
-		named := make(map[string]string, len(all))
+		named := make(map[string]placeChip, len(all))
 		for _, p := range all {
-			named[p.ID] = p.Name
+			named[p.ID] = placeChip{Name: p.Name, Icon: places.KindOf(p.Where).Icon}
 		}
 		whose := make(map[string]people.Person, len(everyone))
 		held := make(map[string]int, len(everyone))
@@ -117,15 +141,14 @@ func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request, in sign
 			switch {
 			case live && on(p, now):
 				item.State, item.Lit, item.Connected = "Connected", "on", true
-				item.After = " " + strings.Replace(ago(time.Unix(p.Handshake, 0), now), "just now", "now", 1)
+				item.When = lately(time.Unix(p.Handshake, 0), now)
 				if p.Endpoint.IsValid() {
-					item.After += ", from " + p.Endpoint.Addr().Unmap().String()
+					item.From = p.Endpoint.Addr().Unmap().String()
 				}
-				item.After += "."
 			case live && p.Handshake > 0:
-				item.State, item.Lit, item.After = "Not seen", "off", " for "+span(now.Sub(time.Unix(p.Handshake, 0)))+"."
+				item.State, item.Lit, item.When = "Last seen", "off", lately(time.Unix(p.Handshake, 0), now)
 			default:
-				item.State, item.Lit = "Never connected.", "off"
+				item.State, item.Lit = "Never connected", "off"
 			}
 			for _, ad := range known {
 				item.Admin = item.Admin || ad.Device == d.Addr && ad.DeviceKey == d.Key
@@ -136,17 +159,19 @@ func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request, in sign
 				owner := whose[d.Person]
 				item.Title, item.Person, item.face, item.Theirs = d.Name, owner.Name, face{initials(owner.Name), tint(owner.ID)}, owner.Until
 				end = people.Earliest(owner.Until, d.Until)
-				var reached []string
+				var reached []placeChip
 				for _, id := range scopes[d.ID].Places {
 					reached = append(reached, named[id])
 				}
 				switch {
 				case len(reached) > 0:
-					item.Reach = list(byName(reached), 160)
+					item.Reach, item.More, item.MoreSay = chipsOf(reached)
 				case owner.Until != 0 && owner.Until <= now.Unix():
 					item.Nothing = owner.Name + "'s access has ended, so it reaches nothing."
+				case d.Until != 0 && d.Until <= now.Unix():
+					item.Nothing = "Its own end has passed, so it reaches nothing."
 				default:
-					item.Nothing = "Reaches nothing yet: " + owner.Name + "'s groups open no place."
+					item.Nothing = owner.Name + "'s groups open no place yet."
 				}
 			} else {
 				item.Title = "Unnamed device · " + d.Addr.String()

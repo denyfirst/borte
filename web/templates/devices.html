@@ -7,33 +7,34 @@
     <main class="page" data-fresh-until="{{.FreshUntil}}">
       <div class="page-inner">
         <div class="page-head">
-          <div>
-            <h1>Devices</h1>
-            <p class="lede">{{if .Full}}Borte keeps at most 4,096 devices and holds that many now. Revoke or remove one to add another.{{else}}Each device holds its own key. Borte keeps only the public half, so a lost device is one click away from reaching nothing.{{end}}</p>
-          </div>
+          <h1>Devices</h1>
           <div class="actions">
             <button class="btn" type="button" data-open-add{{if .Full}} disabled{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg>Add device</button>
           </div>
         </div>
+{{- if .Full}}
+        <div class="banner warn" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p><strong>Borte holds 4,096 devices, as many as it keeps.</strong> Revoke or remove one to add another.</p></div>
+{{- end}}
         <nav class="tabs" aria-label="Show">
           <a href="/devices"{{if eq .Show ""}} aria-current="true"{{end}}>All <span class="count">{{.All}}</span></a>
-          <a href="/devices?show=on"{{if eq .Show "on"}} aria-current="true"{{end}}>Connected now <span class="count">{{.On}}</span></a>
-          <a href="/devices?show=unassigned"{{if eq .Show "unassigned"}} aria-current="true"{{end}}>Not assigned <span class="count">{{.Unassigned}}</span></a>
-          <a href="/devices?show=admin"{{if eq .Show "admin"}} aria-current="true"{{end}}>Admin devices <span class="count">{{.Admin}}</span></a>
+          <a href="/devices?show=on"{{if eq .Show "on"}} aria-current="true"{{end}}><span class="state on" aria-hidden="true"></span>Connected <span class="count">{{.On}}</span></a>
+          <a href="/devices?show=unassigned"{{if eq .Show "unassigned"}} aria-current="true"{{end}}>No person <span class="count">{{.Unassigned}}</span></a>
+          <a href="/devices?show=admin"{{if eq .Show "admin"}} aria-current="true"{{end}}><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg>Admin <span class="count">{{.Admin}}</span></a>
         </nav>
 {{- if .Devices}}
         <div class="card list devices">
-          <div class="list-head"><span>Device</span><span>Person</span><span>Until</span><span></span></div>
-{{- range .Devices}}
+          <div class="list-head"><span>Device</span><span>Reaches</span><span>Person</span><span>Until</span><span></span></div>
+{{- range $d := .Devices}}
           <div class="list-row" data-row="{{.ID}}">
-            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span><div class="cell-text"><span class="cell-title">{{.Title}}</span><span class="device-say" data-say><span class="state {{.Lit}}">{{.State}}</span>{{.After}}{{if .Admin}} <strong>Admin device</strong>: it reaches this page{{if .Here}}, and you are on it now{{end}}.{{end}}{{if .Reach}} Reaches <strong>{{.Reach}}</strong>.{{else}} {{.Nothing}}{{end}}</span></div></div>
+            <div class="cell-main">{{if .Admin}}<span class="kind admin" title="An admin's device: it reaches these pages"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg></span></span>{{else}}<span class="kind"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span>{{end}}<div class="cell-text"><span class="cell-title">{{if .Assigned}}{{.Title}}{{else}}Unnamed device{{end}}{{if .Admin}}<span class="visually-hidden">, an admin's device</span>{{end}}</span><span class="meta" data-say>{{if not .Assigned}}<span class="addr">{{.Addr}}</span>{{end}}<span class="state {{.Lit}}">{{.State}}</span>{{with .When}}<span class="when">{{.}}</span>{{end}}{{with .From}}<span class="from" title="Connects from {{.}}">{{.}}</span>{{end}}</span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span>{{range .Reach}}<span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg>{{.Name}}</span>{{end}}{{with .More}}<span class="chip rest" title="{{$d.MoreSay}}">+{{.}}<span class="visually-hidden">: {{$d.MoreSay}}</span></span>{{end}}{{if not .Reach}}<span class="chip none" title="{{.Nothing}}">Nothing<span class="visually-hidden">: {{.Nothing}}</span></span>{{end}}</div>
 {{- if .Assigned}}
             <div class="cell-main"><span class="face small" data-tint="{{.Tint}}">{{.Initials}}</span><span class="cell-sub">{{.Person}}</span></div>
 {{- else}}
             <div class="cell-main"><span class="face small unknown">?</span><a class="cell-sub" href="/people#assign">Assign a person</a></div>
 {{- end}}
-            <div data-until-cell><span class="label">Until</span><button class="until-edit" type="button" data-end="{{.ID}}" data-name="{{.Title}}" data-own="{{if .Own}}{{.Own}}{{end}}" data-theirs="{{if .Theirs}}{{.Theirs}}{{end}}" data-person-name="{{.Person}}" data-admin="{{if .Admin}}1{{end}}" data-reaches="{{if .Reach}}1{{end}}" aria-label="When {{.Title}} stops, change">{{if .Until.IsZero}}<span class="until no-end">No end</span>{{else if .Ended}}<span class="until ended"><time datetime="{{iso .Until}}" data-local="ended" title="Ended {{when .Until}}">Ended</time></span>{{else}}<span class="until"><time datetime="{{iso .Until}}" data-local="short">{{when .Until}}</time></span>{{end}}</button></div>
-            <div>{{if .Here}}<span class="faint">This device</span>{{else}}<button class="btn secondary small" type="button" data-revoke="{{.ID}}" data-name="{{.Title}}" data-admin="{{if .Admin}}1{{end}}">{{if .Assigned}}Lost device{{else}}Remove{{end}}</button>{{end}}</div>
+            <div data-until-cell><span class="label">Until</span><button class="until-edit" type="button" data-end="{{.ID}}" data-name="{{.Title}}" data-own="{{if .Own}}{{.Own}}{{end}}" data-theirs="{{if .Theirs}}{{.Theirs}}{{end}}" data-person-name="{{.Person}}" data-admin="{{if .Admin}}1{{end}}" data-reaches="{{if .Reach}}1{{end}}" aria-label="When {{.Title}} stops, change">{{if .Until.IsZero}}<span class="until no-end">No end</span>{{else if .Ended}}<span class="until ended"><time datetime="{{iso .Until}}" data-local="ended" title="Ended {{when .Until}}">Ended</time></span>{{else}}<span class="until"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><time datetime="{{iso .Until}}" data-local="short">{{when .Until}}</time></span>{{end}}</button></div>
+            <div class="row-act">{{if .Here}}<span class="here"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>This device</span>{{else}}<button class="btn secondary small" type="button" data-revoke="{{.ID}}" data-name="{{.Title}}" data-admin="{{if .Admin}}1{{end}}">{{if .Assigned}}Lost device{{else}}Remove{{end}}</button>{{end}}</div>
             <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
           </div>
 {{- end}}

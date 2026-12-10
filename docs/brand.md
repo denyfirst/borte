@@ -50,7 +50,34 @@ behind the current place is `#eaf0fd` and `#16203a`
 - `TestBothDarkBlocksAreTheSame` and `TestEveryColourHasADarkValue` keep the
   system's dark and a chosen dark identical and complete.
 
-The pages look as the [mockups](../design/README.md) show.
+## Marks before words
+
+The pages began as the [mockups](../design/README.md). Since 10 December
+2026 they say a thing by its shape first and use words only where a shape
+cannot.
+
+- **A state is a mark.** A filled green dot is connected now and a hollow
+  dot is not. Beside it, how long ago in short:
+  "now", "4 min ago", "3 h ago", "2 days ago"
+  (`TestTheDevicesPageShowsEachDevicesStateAsMarks`,
+  `TestADeviceRowSaysHowLongAgoInShort`).
+- **Places and groups are chips.** Each place's chip carries its kind's
+  icon, and each group's carries the people icon. A device shows two places
+  and a "+N" chip, which names the rest on hover and to screen readers
+  (`TestADeviceRowShowsTwoPlacesAndCountsTheRest`). A group shows the
+  places it opens (`TestThePeoplePageListsPeopleAndGroups`), and a place
+  shows the groups that open it
+  (`TestThePlacesPageShowsTheCeilingAndThePlaces`).
+- **Nothing is a dashed chip.** "Nothing", "No group" and "No place yet"
+  are drawn with a dashed edge, so an empty cell reads as empty at a
+  glance. A device's "Nothing" says why on hover and to screen readers
+  (`TestTheDevicesPageShowsEachDevicesStateAsMarks`,
+  `TestTheDevicesPageSaysWhenEachDeviceEnds`).
+- **An admin's device wears the shield.** Its tile is Borte blue with the
+  shield the Admin tab shows, and screen readers hear "an admin's device"
+  (`TestTheDevicesPageShowsEachDevicesStateAsMarks`).
+- **A date carries a clock.** An end date is a blue pill with a clock;
+  "No end" is a plain pill (`TestThePeoplePageListsPeopleAndGroups`).
 
 ## Icon and wordmark
 

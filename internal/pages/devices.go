@@ -50,6 +50,21 @@ func ago(t, now time.Time) string {
 	return span(now.Sub(t)) + " ago"
 }
 
+// lately says how long ago t was as a device row shows it, short enough to
+// sit beside the state's word: "now", "4 min ago", "3 h ago", "2 days ago".
+func lately(t, now time.Time) string {
+	d := now.Sub(t)
+	switch {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return strconv.Itoa(int(d/time.Minute)) + " min ago"
+	case d < 24*time.Hour:
+		return strconv.Itoa(int(d/time.Hour)) + " h ago"
+	}
+	return span(d) + " ago"
+}
+
 // span says a time of at least a minute in its largest whole unit.
 func span(d time.Duration) string {
 	unit := func(n int, one string) string {
@@ -76,15 +91,16 @@ func heldSays(held []people.Device, seen map[[32]byte]netwire.PeerInfo, now time
 			n++
 		}
 	}
+	// The mark says on or off by its shape too: filled or hollow.
 	switch {
 	case len(held) == 0:
-		return "No device yet", false
+		return "No device", false
 	case len(held) == 1 && n == 1:
 		return "1 device, on", true
 	case len(held) == 1:
-		return "1 device, off", false
+		return "1 device", false
 	case n == 0:
-		return strconv.Itoa(len(held)) + " devices, none on", false
+		return strconv.Itoa(len(held)) + " devices", false
 	}
 	return strconv.Itoa(len(held)) + " devices, " + strconv.Itoa(n) + " on", true
 }

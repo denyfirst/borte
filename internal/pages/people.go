@@ -71,9 +71,8 @@ type personRow struct {
 type groupCard struct {
 	ID, Name  string
 	Faces     []face
-	More      int // people beyond the faces shown
-	Opens     string
-	Places    []string // the names of the places it opens
+	More      int         // people beyond the faces shown
+	Places    []placeChip // the places it opens, by name
 	PlaceIDs  string
 	PeopleIDs string
 }
@@ -174,14 +173,12 @@ func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request, in signe
 		// Names are said in the order the lists keep them, by name.
 		for _, g := range groups {
 			card := groupCard{ID: g.ID, Name: g.Name, PlaceIDs: strings.Join(g.Places, " ")}
+			var opens []string
 			for _, p := range all {
 				if g.Opens(p.ID) {
-					card.Places = append(card.Places, p.Name)
+					card.Places = append(card.Places, placeChip{Name: p.Name, Icon: places.KindOf(p.Where).Icon})
+					opens = append(opens, p.Name)
 				}
-			}
-			card.Opens = "Opens nothing yet."
-			if len(card.Places) > 0 {
-				card.Opens = "Opens " + list(card.Places, 160) + "."
 			}
 			var in []string
 			for _, p := range everyone {
@@ -197,7 +194,7 @@ func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request, in signe
 			}
 			card.PeopleIDs = strings.Join(in, " ")
 			v.Groups = append(v.Groups, card)
-			v.Tags = append(v.Tags, groupTag{ID: g.ID, Name: g.Name, Opens: strings.Join(card.Places, "\n")})
+			v.Tags = append(v.Tags, groupTag{ID: g.ID, Name: g.Name, Opens: strings.Join(opens, "\n")})
 		}
 		for _, p := range everyone {
 			row := personRow{ID: p.ID, Name: p.Name, Email: p.Email, face: face{initials(p.Name), tint(p.ID)}, GroupIDs: strings.Join(p.Groups, " ")}

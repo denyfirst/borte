@@ -26,7 +26,8 @@ type placeRow struct {
 	ID, Name   string
 	Kind, Icon string
 	Where      string
-	Outside    string // why the ceiling no longer covers it, or ""
+	Outside    string   // why the ceiling no longer covers it, or ""
+	Groups     []string // the groups that open it, by name
 }
 
 type placesView struct {
@@ -53,11 +54,21 @@ func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signe
 		if err != nil {
 			return err
 		}
+		groups, err := people.ListGroups(tx)
+		if err != nil {
+			return err
+		}
 		v.shell = a.shellFor(r, tx, in, "places", "Places")
 		for _, p := range all {
 			k := places.KindOf(p.Where)
-			v.List = append(v.List, placeRow{ID: p.ID, Name: p.Name, Kind: k.Say, Icon: k.Icon, Where: p.Where.String(),
-				Outside: places.Outside(a.Ceiling, p.Where)})
+			row := placeRow{ID: p.ID, Name: p.Name, Kind: k.Say, Icon: k.Icon, Where: p.Where.String(),
+				Outside: places.Outside(a.Ceiling, p.Where)}
+			for _, g := range groups {
+				if g.Opens(p.ID) {
+					row.Groups = append(row.Groups, g.Name)
+				}
+			}
+			v.List = append(v.List, row)
 		}
 		v.Full = len(all) >= places.MaxPlaces
 		return nil

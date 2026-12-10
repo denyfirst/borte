@@ -6,7 +6,12 @@ Phase 2 drew its pages before building any
 page and the dialogs that add, assign and confirm. The real pages are built
 from the same style sheet
 ([web/borte.css](../web/borte.css)), icons ([web/icons.svg](../web/icons.svg))
-and font, so they look as these do.
+and font.
+
+These files are the record of what was approved. The real pages have moved
+on since 10 December 2026: a state is a mark rather than a sentence, and
+places and groups are chips with their icons.
+[docs/brand.md](../docs/brand.md) says how, and names the tests that hold it.
 
 ## Looking at them
 

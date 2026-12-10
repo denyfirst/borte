@@ -174,7 +174,7 @@ func TestAnAdminAddsADeviceInPersonAndItsCodeIsShownOnce(t *testing.T) {
 	// Neither secret is kept, logged or answered as text.
 	page := l.page(w.token, "/devices")
 	l.holdsNoSecret([]string{res.Body.String(), page}, private, labPSK)
-	holds(t, page, "Phone", "Aysel", "Never connected.", "Reaches nothing yet: Aysel&#39;s groups open no place.")
+	holds(t, page, "Phone", "Aysel", `<span class="state off">Never connected</span>`, `<span class="chip none" title="Aysel&#39;s groups open no place yet.">Nothing`)
 	// Her next device takes the next address; the same name in any case is
 	// refused.
 	fixedKey(t)
