@@ -530,6 +530,15 @@ pull request or more:
        first run missed two and could not build three: the tests now pin
        one person's state rather than any on the page, and name groups so
        an order by ID shows; the three were rewritten so they build.
+     - *Fixed 10 December 2026:* the script found this page's map by
+       `[data-reach]`, which the dialogs on Devices and People also hold.
+       There it found a dialog's line instead, stopped, and no button on
+       those two pages answered. The map is now found by `[data-reach-map]`,
+       which only this page holds. `TestNoAttributeIsLookedUpBothPageWideAndInsideAPart`
+       refuses any name the script looks up both across a page and inside
+       a part, and `TestTheMapIsFoundOnlyOnItsPage` keeps the map's name on
+       this page alone; three deliberate breaks, each caught. In a browser,
+       Add device and Add person open again, and the map still draws.
    - *Done 4 December 2026:* "Everyone out" (step 6d, second half), which
      ends step 6.
      - The gate's page has the switch, and its dialog says what happens:
