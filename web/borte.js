@@ -139,7 +139,7 @@
   // Who can reach what: lines from the chosen person, through the lock on
   // the one door, to each place they reach. Pointing at a person, focusing
   // them or tapping them chooses them.
-  const reach = document.querySelector("[data-reach]");
+  const reach = document.querySelector("[data-reach-map]");
   if (reach) {
     const svg = reach.querySelector(".reach-lines");
     const whos = [...reach.querySelectorAll(".who")];
