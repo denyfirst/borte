@@ -49,6 +49,28 @@ pull request or more:
        that a named device shows neither its address nor "Nothing" beside
        its places, and count a person's one connected device; the two were
        rewritten so they apply.
+   - *Done 10 December 2026:* the same pass over the gate's page, the audit
+     log, "Who can reach what" and the sign-in page.
+     - The gate's facts carry icons, and the port stands apart as a pill.
+       Each admin's sign-in is a mark, and their recovery codes are ten
+       marks, amber from three left and red at none.
+     - The certificate card shows the life it has left as a bar beside
+       "N days left", and who issued it and whether Borte renews it as
+       chips. When "Renew now" waits, the card says under it when it opens.
+     - Each audit record's tile keeps its kind's icon. A refusal or a
+       failure wears a red or amber mark and a stripe at the row's edge,
+       and only it is said in a word. Where a record was done and its hash
+       sit by icons.
+     - "Who can reach what" counts people, devices with those connected,
+       and places under its title, each a link to its page. The sign-in
+       page shows the device as Devices does: an admin's with the shield,
+       one that signs no one in barred in red.
+     - The life is counted in whole seconds, so root's own certificate of
+       a hundred years or more cannot overflow it, and one whose dates are
+       the wrong way round shows none.
+     - In a browser, at 390, 860 and 1360 pixels, in light and dark,
+       nothing is cut off; on a phone the gate's facts stand one a row.
+     - Of 30 deliberate breaks of the new code, tests caught all 30.
 2. **Three new `borte-netd` verbs:** `Peers`, `AddAdmin` and `RemoveAdmin`.
    *Done 2 December 2026.* An admin device is an enrolled device with a
    flag: it leaves the set with its enrolment, and the kernel ends its

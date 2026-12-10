@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -322,6 +323,8 @@ func TestAnAdminSignsInFromTheirDeviceIntoAStrictCookie(t *testing.T) {
 		!strings.Contains(page.Body.String(), "An admin device, at 10.77.0.10") || strings.Contains(page.Body.String(), "Kamal") {
 		t.Fatalf("the sign-in page: %d\n%s", page.Code, page.Body)
 	}
+	// The device wears the shield an admin's device wears on Devices.
+	holds(t, page.Body.String(), `<span class="kind admin"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg></span></span>`)
 	w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: `{"code":"` + l.code("Leyla Aliyeva") + `"}`})
 	if w.Code != http.StatusOK || said(t, w).Next != "/" {
 		t.Fatalf("sign-in: %d %s", w.Code, w.Body)
@@ -368,6 +371,12 @@ func TestOnlyAnAdminDeviceSignsAnyoneIn(t *testing.T) {
 		page := l.do(call{method: "GET", path: "/sign-in", from: at})
 		if page.Code != http.StatusForbidden || !strings.Contains(page.Body.String(), "This device signs no one in") || strings.Contains(page.Body.String(), "Kamal") {
 			t.Fatalf("%v: %d\n%s", at, page.Code, page.Body)
+		}
+		// The device is shown barred, by its address, with no admin's mark.
+		holds(t, page.Body.String(), `<span class="kind barred"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg></span></span>`,
+			`<span class="cell-title mono">`+at.String()+`</span><span class="cell-sub">Not an admin device</span>`)
+		if strings.Contains(page.Body.String(), "kind admin") {
+			t.Fatalf("%v: a barred device wears an admin's mark", at)
 		}
 		w := l.do(call{method: "POST", path: "/api/sign-in", from: at, body: `{"code":"` + l.code("Kamal") + `"}`})
 		if w.Code != http.StatusForbidden || said(t, w).Say != sayNotAdmin {
@@ -680,6 +689,77 @@ func TestTheGatesPageEscapesWhatAdminsAreCalled(t *testing.T) {
 	}
 }
 
+// TestTheGatesPageShowsEachAdminsSignInAndCodesAsMarks: each admin's row
+// marks whether they are signed in now, how long ago they last were, that
+// they never were, or that wrong codes closed their sign-in; and their
+// recovery codes are ten marks, filled for each one left, amber from three
+// left and red at none.
+func TestTheGatesPageShowsEachAdminsSignInAndCodesAsMarks(t *testing.T) {
+	l := newLab(t)
+	zaurAt := netip.MustParseAddr("10.77.0.13")
+	l.add("Nərmin", otherAt, 3)
+	l.add("Zaur", zaurAt, 4)
+	recovery := func(who string, at netip.Addr, n int) {
+		t.Helper()
+		for i := range n {
+			if w := l.do(call{method: "POST", path: "/api/sign-in", from: at, body: `{"recovery":"` + l.codes[who][i] + `"}`}); w.Code != http.StatusOK {
+				t.Fatalf("%s's recovery code %d: %d %s", who, i, w.Code, w.Body)
+			}
+		}
+	}
+	// Kamal signs in with seven of his codes and Nərmin with all ten, then
+	// two hours pass, past their sessions' end.
+	recovery("Kamal", kamalAt, 7)
+	kamalIn := l.now
+	recovery("Nərmin", otherAt, 10)
+	l.now = l.now.Add(2 * time.Hour)
+	// Five wrong codes in a row close Nərmin's sign-in for fifteen minutes.
+	for range admins.FreeWrong {
+		if w := l.do(call{method: "POST", path: "/api/sign-in", from: otherAt, body: `{"code":"` + l.wrong("Nərmin") + `"}`}); w.Code == http.StatusOK {
+			t.Fatal("a wrong code signed Nərmin in")
+		}
+	}
+	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
+	page := l.page(token, "/gate")
+	row := func(who string) string {
+		t.Helper()
+		i := strings.Index(page, `<span class="cell-title">`+who+`</span>`)
+		if i < 0 {
+			t.Fatalf("no row for %s:\n%s", who, page)
+		}
+		rest := page[i:]
+		if j := strings.Index(rest, `<div class="list-row">`); j > 0 {
+			rest = rest[:j]
+		}
+		return rest
+	}
+	codes := func(tone string, left int) string {
+		return `<span class="codes-left` + tone + `" title="` + strconv.Itoa(left) + ` of 10 recovery codes left"><span class="pips" aria-hidden="true">` +
+			strings.Repeat(`<i class="left"></i>`, left) + strings.Repeat(`<i></i>`, 10-left) + `</span>`
+	}
+	closed := l.now.Add(admins.FirstWait).UTC()
+	for who, want := range map[string][]string{
+		"Leyla Aliyeva": {`<span class="meta"><span class="state on">Signed in</span><span class="when">now</span></span>`, codes("", 10) + "10 left</span>"},
+		"Kamal": {`<span class="meta"><span class="state off">Signed in</span><span class="when" title="` + when(kamalIn) + `">2 h ago</span></span>`,
+			codes(" warn", 3) + "3 left</span>"},
+		"Nərmin": {`<span class="meta"><span class="state bad">Sign-in closed</span><span class="when">until <time datetime="` + closed.Format(time.RFC3339) +
+			`" data-local="clock">` + closed.Format("15:04 UTC") + `</time></span></span>`, codes(" bad", 0) + "None left</span>"},
+		"Zaur": {`<span class="meta"><span class="state off">Never signed in</span></span>`, codes("", 10) + "10 left</span>"},
+	} {
+		r := row(who)
+		for _, s := range want {
+			if !strings.Contains(r, s) {
+				t.Errorf("%s's row lacks %q:\n%s", who, s, r)
+			}
+		}
+	}
+	// Four is the last count before amber.
+	recovery("Zaur", zaurAt, 6)
+	if r := l.page(token, "/gate"); !strings.Contains(r, codes("", 4)+"4 left</span>") {
+		t.Errorf("four codes left:\n%s", r)
+	}
+}
+
 // TestTheGatesPageSaysWhatTheInternetSees: the gate's page opens with the
 // gate itself, from the settings: the endpoint devices dial and its UDP
 // port, the tunnel's block, these pages' name, and the day root installed
@@ -690,25 +770,27 @@ func TestTheGatesPageSaysWhatTheInternetSees(t *testing.T) {
 	l.enrolment.Endpoint = "203.0.113.10:51820"
 	l.serve()
 	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
+	// Each fact is named beside its icon; the port stands apart, as the
+	// one door the map on "Who can reach what" draws.
 	holds(t, l.page(token, "/gate"), `<dl class="card facts">`,
-		`<dt>The internet sees</dt><dd class="mono">203.0.113.10 <span class="nobr">· UDP 51820</span></dd>`,
-		`<dt>Tunnel addresses</dt><dd class="mono">10.77.0.0/24</dd>`,
-		`<dt>These pages</dt><dd class="mono">`+name+`</dd>`,
-		`<dt>Installed</dt><dd><time datetime="2026-11-30T23:41:07Z" data-local="dated">30 Nov 2026</time>, <span class="nobr">by root</span></dd>`)
+		`#i-globe"/></svg>The internet sees</dt><dd><span class="mono">203.0.113.10</span><span class="port" title="The one port the internet sees"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-keyhole"/></svg>UDP 51820</span></dd>`,
+		`#i-devices"/></svg>Tunnel addresses</dt><dd><span class="mono">10.77.0.0/24</span></dd>`,
+		`#i-lock"/></svg>These pages</dt><dd><span class="mono">`+name+`</span></dd>`,
+		`#i-terminal"/></svg>Installed</dt><dd><time datetime="2026-11-30T23:41:07Z" data-local="dated">30 Nov 2026</time><span class="fact-sub">by root</span></dd>`)
 
 	// An IPv6 endpoint is said without the brackets a configuration needs,
 	// and a time kept in another zone is said in UTC.
 	l.enrolment.Endpoint = "[2001:db8::10]:443"
 	l.gate.Installed = time.Date(2026, 12, 1, 2, 30, 0, 0, time.FixedZone("AZT", 4*60*60))
 	l.serve()
-	holds(t, l.page(token, "/gate"), `>2001:db8::10 <span class="nobr">· UDP 443</span></dd>`,
+	holds(t, l.page(token, "/gate"), `<span class="mono">2001:db8::10</span><span class="port"`, `#i-keyhole"/></svg>UDP 443</span></dd>`,
 		`<time datetime="2026-11-30T22:30:00Z" data-local="dated">30 Nov 2026</time>`)
 
 	// What the settings say is escaped like any other text.
 	l.enrolment.Endpoint = `<b>gate</b>:51820`
 	l.serve()
 	page := l.page(token, "/gate")
-	if strings.Contains(page, "<b>gate</b>") || !strings.Contains(page, `>&lt;b&gt;gate&lt;/b&gt; <span class="nobr">· UDP 51820</span></dd>`) {
+	if strings.Contains(page, "<b>gate</b>") || !strings.Contains(page, `<span class="mono">&lt;b&gt;gate&lt;/b&gt;</span><span class="port"`) {
 		t.Fatalf("the endpoint was not escaped:\n%s", page)
 	}
 }

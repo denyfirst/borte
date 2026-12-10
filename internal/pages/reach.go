@@ -50,7 +50,7 @@ type reachPlace struct {
 
 type reachView struct {
 	shell
-	Lede    string
+	Tally   []tally
 	Port    string // the one UDP port the internet sees, from the settings
 	People  []reachPerson
 	More    string // "N more people", past those shown
@@ -204,17 +204,17 @@ func (a *adminPages) reachPage(w http.ResponseWriter, r *http.Request, in signed
 			for _, id := range strings.Fields(first.Reaches) {
 				chosen[id] = true
 			}
-			v.Say, v.EndSays = first.Say, "no end"
+			v.Say, v.EndSays = first.Say, "No end"
 			if !first.Until.IsZero() {
 				v.Say += ", until " + when(first.Until) + "."
-				v.EndSays = "until " + when(first.Until)
+				v.EndSays = "Until " + when(first.Until)
 			}
 		}
 		for _, p := range all {
 			v.Places = append(v.Places, reachPlace{ID: p.ID, Name: p.Name, Icon: places.KindOf(p.Where).Icon, Where: p.Where.String(),
 				Reached: chosen[p.ID], Outside: places.Outside(a.Ceiling, p.Where) != ""})
 		}
-		v.Lede = reachLede(v.Counts, connected)
+		v.Tally = reachTally(v.Counts, connected)
 		return nil
 	}); err != nil {
 		a.Log.Error("reading who can reach what", "why", err.Error())
@@ -237,17 +237,21 @@ func many(n int, one, more, none string) string {
 	return strconv.Itoa(n) + " " + more
 }
 
-// reachLede is the page's first sentence: how many there are of each, and
-// how many devices are connected now.
-func reachLede(c counts, connected int) string {
-	s := many(c.People, "person", "people", "") + ", " + many(c.Devices, "device", "devices", "") + ", " + many(c.Places, "place", "places", "") + ". "
-	switch connected {
-	case 0:
-		return s + "No device is connected now."
-	case 1:
-		return s + "1 device is connected now, and it came in through the one door."
+// tally is one count under the page's title, a link to its own page; On
+// is how many devices are connected now, on the devices' count only.
+type tally struct {
+	Href, Icon, Say string
+	On              int
+}
+
+// reachTally counts the people, the devices, with those connected now, and
+// the places.
+func reachTally(c counts, connected int) []tally {
+	return []tally{
+		{"/people", "i-people", many(c.People, "person", "people", ""), 0},
+		{"/devices", "i-devices", many(c.Devices, "device", "devices", ""), connected},
+		{"/places", "i-places", many(c.Places, "place", "places", ""), 0},
 	}
-	return s + strconv.Itoa(connected) + " devices are connected now, and every one of them came in through the same door."
 }
 
 // when is a moment as a page says it before its script says it in the

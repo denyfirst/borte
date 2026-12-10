@@ -83,24 +83,29 @@ func TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext(t *testing.T) {
 		says, lacks []string
 	}{
 		"Borte's, renewed on its own": {with(ours(60*day), func(c *Cert) { c.Next, c.CAA = l.now.Add(30*day), caa }), "ok",
-			[]string{"Valid until " + on(60*day), "From Let&#39;s Encrypt. Borte renews it on its own when Let&#39;s Encrypt suggests; the next try is around " + on(30*day) + ".",
+			[]string{"Valid until " + on(60*day) + `<span class="cert-left">60 days left</span></h3>`,
+				// Two thirds of its ninety days are left, and the bar says so.
+				`<svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="666" height="6"/></svg>`,
+				`<span class="chip">From Let&#39;s Encrypt</span>`,
+				`<span class="chip ok"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>Renews on its own</span>`,
+				`<svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Next try ` + on(30*day) + `</span>`,
 				`<dt>Proved by</dt><dd>A DNS record at <span class="mono">_acme-challenge.` + name + `</span>`,
 				"ECDSA P-256, made on this server and never sent anywhere",
 				`<code class="caa">` + name + `. CAA 0 issue &#34;letsencrypt.org; validationmethods=dns-01; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/2318477203&#34;</code>`,
 				"root runs <code>sudo borte certificate --chain FILE --key FILE</code> on the server, and Borte stops renewing. These pages never take a private key."},
-			[]string{"banner", "--lets-encrypt", "The CAA record below would allow", "Renew now"}},
+			[]string{"banner", "--lets-encrypt", "The CAA record below would allow", "Renew now", "Put in place by root", "chip none"}},
 		"Borte's, when borte-certd has not said when": {ours(60 * day), "ok",
-			[]string{"Borte renews it on its own when Let&#39;s Encrypt suggests.</p>"}, []string{"next try", "CAA record"}},
+			[]string{"Renews on its own</span>\n              </p>"}, []string{"Next try", "CAA record"}},
 		"Borte's, a try that failed": {with(ours(60*day), func(c *Cert) { c.Failed, c.FailedAt, c.Next = failed, l.now.Add(-2*time.Hour), l.now.Add(2*time.Hour) }), "warn",
 			[]string{`<div class="banner warn" role="alert">`, "The last try, " + at(-2*time.Hour) + ", failed: at the step &#34;Waiting until every name server has the record&#34;: the record did not reach every name server of its zone within ten minutes. Borte tries again around " + at(2*time.Hour) + ".</p>"},
-			[]string{"next try is around", "The certificate ends"}},
+			[]string{"Next try", "The certificate ends"}},
 		"Borte's, a try that failed fourteen days before the end": {with(ours(14*day), func(c *Cert) { c.Failed, c.FailedAt = failed, l.now.Add(-time.Hour) }), "bad",
 			[]string{`<div class="banner bad" role="alert">`, "The certificate ends in 14 days.</p>"}, []string{"Borte tries again around"}},
 		"Borte's, ending soon with nothing failed": {ours(3 * day), "ok", nil, []string{"banner", "The certificate ends"}},
 		"Borte's, an order running": {with(ours(60*day), func(c *Cert) { c.Running, c.Next, c.Renew = "Writing the challenge record", l.now.Add(30*day), true }), "ok",
 			[]string{`<div class="banner" role="status" data-running="` + fmt.Sprint(version("Writing the challenge record")) + `">`,
 				"Borte is getting a new certificate now, at the step “Writing the challenge record”."},
-			[]string{"next try is around", "Renew now"}},
+			[]string{"Next try", "Renew now"}},
 		"Borte's, an order running after a try that failed": {with(ours(60*day), func(c *Cert) {
 			c.Running, c.Failed, c.FailedAt, c.Next = "Writing the challenge record", failed, l.now.Add(-time.Hour), l.now.Add(time.Hour)
 		}), "warn",
@@ -109,20 +114,24 @@ func TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext(t *testing.T) {
 		"Borte's, Renew now on": {with(ours(60*day), func(c *Cert) { c.Renew = true }), "ok",
 			[]string{`<div class="actions">` + "\n" + `              <button class="btn secondary small" type="button" data-renew>Renew now</button>`,
 				`<p class="check bad" data-renew-say role="alert" hidden>`},
-			[]string{"Renew now opens", "disabled"}},
+			[]string{"renew-later", "disabled"}},
 		"Borte's, Renew now on from a moment past": {with(ours(60*day), func(c *Cert) { c.Renew, c.RenewFrom = true, l.now }), "ok",
-			[]string{`data-renew>Renew now</button>`}, []string{"Renew now opens", "disabled"}},
+			[]string{`data-renew>Renew now</button>`}, []string{"renew-later", "disabled"}},
 		"Borte's, Renew now a week after the last": {with(ours(60*day), func(c *Cert) { c.Renew, c.RenewFrom, c.RenewWeek = true, l.now.Add(4*day), true }), "ok",
 			[]string{fmt.Sprintf(`<button class="btn secondary small" type="button" data-renew data-from="%d" aria-describedby="renew-later" disabled>Renew now</button>`, l.now.Add(4*day).Unix()),
-				`<span id="renew-later"> Renew now opens on ` + on(4*day) + ", a week after Borte's last certificate, which keeps Let's Encrypt's weekly limit clear.</span></p>"},
+				// Under the button, when it opens; why, on hover and to a
+				// screen reader, which the button names as its description.
+				`<span class="renew-later" id="renew-later" title="A week after Borte's last certificate, which keeps Let's Encrypt's weekly limit clear">`,
+				`<use href="/assets/icons.svg#i-clock"/></svg>Opens ` + on(4*day) + `<span class="visually-hidden">, a week after Borte's last certificate, which keeps Let's Encrypt's weekly limit clear</span></span>`},
 			[]string{"fifteen minutes"}},
 		"Borte's, Renew now fifteen minutes after a try": {with(ours(60*day), func(c *Cert) {
 			c.Renew, c.RenewFrom, c.Failed, c.FailedAt = true, l.now.Add(10*time.Minute), failed, l.now.Add(-5*time.Minute)
 		}), "warn",
 			[]string{fmt.Sprintf(`data-renew data-from="%d" aria-describedby="renew-later" disabled>`, l.now.Add(10*time.Minute).Unix()),
-				`<span id="renew-later"> Renew now opens at <time datetime="` + l.now.Add(10*time.Minute).UTC().Format(time.RFC3339) + `" data-local="clock">` +
-					l.now.Add(10*time.Minute).UTC().Format("15:04 UTC") + `</time>, fifteen minutes after the last try.</span>`},
-			[]string{"a week after"}},
+				`<span class="renew-later" id="renew-later" title="Fifteen minutes after the last try">`,
+				`</svg>Opens at <time datetime="` + l.now.Add(10*time.Minute).UTC().Format(time.RFC3339) + `" data-local="clock">` +
+					l.now.Add(10*time.Minute).UTC().Format("15:04 UTC") + `</time><span class="visually-hidden">, fifteen minutes after the last try</span></span>`},
+			[]string{"a week after", "A week after"}},
 		"Borte's, the domain's CAA record refuses": {with(ours(60*day), func(c *Cert) {
 			c.Failed, c.FailedAt, c.CAA, c.CAARefused = "the domain's CAA record does not allow this Let's Encrypt account", l.now.Add(-time.Hour), caa, true
 		}), "warn", []string{"The CAA record below would allow Borte's account.</p>", `<code class="caa">`}, nil},
@@ -130,25 +139,29 @@ func TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext(t *testing.T) {
 			c.Failed, c.FailedAt, c.CAARefused = "the domain's CAA record does not allow this Let's Encrypt account", l.now.Add(-time.Hour), true
 		}), "warn", nil, []string{"The CAA record below", "CAA record</dt>"}},
 		"Borte's, with renewals turned off": {with(ours(60*day), func(c *Cert) { c.Orders = "" }), "ok",
-			[]string{"From Let&#39;s Encrypt. Root has turned Borte's renewals off, so Borte does not renew it. This page warns thirty days before it ends.",
-				"made on this server", "root runs <code>sudo borte certificate --lets-encrypt</code>"}, nil},
+			[]string{`<span class="chip">From Let&#39;s Encrypt</span>`, `<span class="chip none">Renewals off</span>`,
+				"made on this server", "root runs <code>sudo borte certificate --lets-encrypt</code>"}, []string{"Renews on its own", "Put in place by root"}},
 		"Borte's, with no borte-certd": {with(ours(60*day), func(c *Cert) { c.Failed = "borted runs without borte-certd: install Borte again with borte install" }), "warn",
 			[]string{"Borte cannot renew it: borted runs without borte-certd: install Borte again with borte install.</p>"}, []string{"The last try"}},
 		"root's, while Borte gets its first": {with(own(200*day), func(c *Cert) { c.Orders, c.Failed, c.FailedAt = "Let's Encrypt", failed, l.now.Add(-time.Hour) }), "warn",
-			[]string{"From Sectigo Limited, put in place by root. Borte is getting one from Let&#39;s Encrypt to take its place.", "The last try, "},
-			[]string{"Proved by", "made on this server", "next try"}},
+			[]string{`<span class="chip">From Sectigo Limited</span>`, `<use href="/assets/icons.svg#i-terminal"/></svg>Put in place by root</span>`,
+				`<use href="/assets/icons.svg#i-clock"/></svg>Getting one from Let&#39;s Encrypt</span>`, "The last try, "},
+			[]string{"Proved by", "made on this server", "Next try", "Renews on its own"}},
 		"root's": {own(200 * day), "ok",
-			[]string{"From Sectigo Limited, put in place by root. Borte does not renew it. This page warns thirty days before it ends.", "<dd>ECDSA P-256</dd>",
+			[]string{`<span class="chip">From Sectigo Limited</span>`, "Put in place by root</span>", `<span class="chip none">Borte does not renew it</span>`,
+				// Two hundred days on a certificate of ninety: the bar is whole.
+				`<rect class="life-left" width="1000" height="6"/>`, "<dd>ECDSA P-256</dd>",
 				"To let Borte get one from Let's Encrypt and renew it, root runs <code>sudo borte certificate --lets-encrypt</code> on the server. A new one of root's own goes in with <code>sudo borte certificate --chain FILE --key FILE</code>. These pages never take a private key."},
-			[]string{"banner", "Proved by", "made on this server", "and Borte stops renewing", "Renew now"}},
+			[]string{"banner", "Proved by", "made on this server", "and Borte stops renewing", "Renew now", "Renews on its own"}},
 		"root's, thirty days before the end": {own(30 * day), "warn",
 			[]string{`<div class="banner warn" role="status">`, "It ends in 30 days, and Borte does not renew a certificate root put in place."}, []string{"This page warns"}},
 		"root's, fourteen days before the end": {own(14 * day), "bad",
 			[]string{`<div class="banner bad" role="status">`, "It ends in 14 days"}, nil},
 		"root's, its last hours": {own(5 * time.Hour), "bad", []string{"It ends in less than a day"}, nil},
 		"root's, ended": {own(-time.Second), "bad",
-			[]string{"Ended on " + on(-time.Second), `<div class="banner bad" role="alert">`, "It has ended, so browsers refuse these pages until a new one is in place."},
-			[]string{"This page warns", "It ends in"}},
+			[]string{"Ended on " + on(-time.Second) + "</h3>", `<div class="banner bad" role="alert">`, "It has ended, so browsers refuse these pages until a new one is in place.",
+				`<rect class="life-left" width="0" height="6"/>`},
+			[]string{"This page warns", "It ends in", "cert-left"}},
 		"Borte's, ended after a failure": {with(ours(-day), func(c *Cert) { c.Failed, c.FailedAt = failed, l.now.Add(-time.Hour) }), "bad",
 			[]string{"The certificate has ended, so browsers refuse these pages.</p>"}, []string{"It has ended, so"}},
 	} {
@@ -186,6 +199,42 @@ func TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext(t *testing.T) {
 	}
 }
 
+// TestTheCertificatesBarSaysHowMuchOfItsLifeIsLeft: the bar under the
+// card's title is the part of the certificate's life left, in thousandths:
+// whole until it begins, none from its end, and a number in those bounds
+// for root's own of a hundred years or more, and for one whose dates are
+// the wrong way round.
+func TestTheCertificatesBarSaysHowMuchOfItsLifeIsLeft(t *testing.T) {
+	now := time.Date(2027, 1, 15, 8, 0, 0, 0, time.UTC)
+	year := 365 * day
+	for what, c := range map[string]struct {
+		from, until time.Time
+		life        int // -1: any number from 0 to 1000
+		left        string
+	}{
+		"its first moment":                   {now, now.Add(90 * day), 1000, "90 days left"},
+		"a third gone":                       {now.Add(-30 * day), now.Add(60 * day), 666, "60 days left"},
+		"its last hours":                     {now.Add(-90*day + 5*time.Hour), now.Add(5 * time.Hour), 2, "less than a day left"},
+		"ended":                              {now.Add(-91 * day), now.Add(-day), 0, ""},
+		"ending now":                         {now.Add(-90 * day), now, 0, ""},
+		"not yet begun":                      {now.Add(day), now.Add(91 * day), 1000, "91 days left"},
+		"root's own of a hundred years":      {now.Add(-50 * year), now.Add(50 * year), 500, "18250 days left"},
+		"longer than a Duration holds":       {now.Add(-150 * year), now.Add(150 * year), -1, "54750 days left"},
+		"ended before it began":              {now.Add(day), now.Add(-day), 0, ""},
+		"to end before it begins":            {now.Add(2 * day), now.Add(day), 0, "1 day left"},
+		"to begin and end at one moment":     {now.Add(day), now.Add(day), 0, "1 day left"},
+		"beginning and ending in one second": {now.Add(-time.Second / 2), now.Add(time.Second / 2), 0, "less than a day left"},
+	} {
+		v := certOf(Cert{Leaf: &x509.Certificate{NotBefore: c.from, NotAfter: c.until}}, name, now)
+		if c.life < 0 && (v.Life < 0 || v.Life > 1000) || c.life >= 0 && v.Life != c.life {
+			t.Errorf("%s: life %d, want %d", what, v.Life, c.life)
+		}
+		if c.left != "" && v.Left != c.left {
+			t.Errorf("%s: %q, want %q", what, v.Left, c.left)
+		}
+	}
+}
+
 // TestTheCertificateCardEscapesWhatItShows: whatever a certificate or
 // borted's words hold is shown as text, and an issuer's name that is not
 // short plain text gives way to another, or to Borte's own words.
@@ -206,7 +255,7 @@ func TestTheCertificateCardEscapesWhatItShows(t *testing.T) {
 			t.Fatalf("the card holds %q:\n%s", bad, gate)
 		}
 	}
-	holds(t, gate, "From &lt;img src=x&gt;, put in place by root.", "&lt;b&gt;x&lt;/b&gt;.example.org", "&lt;i&gt;CA&lt;/i&gt;",
+	holds(t, gate, `<span class="chip">From &lt;img src=x&gt;</span>`, "&lt;b&gt;x&lt;/b&gt;.example.org", "&lt;i&gt;CA&lt;/i&gt;",
 		"&lt;script&gt;alert(1)&lt;/script&gt;", "&lt;u&gt;step&lt;/u&gt;", "CAA 0 issue &#34;&lt;b&gt;&#34;")
 
 	for what, c := range map[string]struct {

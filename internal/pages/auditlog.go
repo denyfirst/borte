@@ -87,13 +87,19 @@ type auditEvent struct {
 	Number      string // "1,284"
 	At          time.Time
 	Clock       string // "14:32", in UTC until the script says it in the reader's zone
-	Icon, Word  string
+	Icon, Kind  string // what was done: its icon and its word
+	Mark        string // the outcome's icon on the kind's tile; "" for done
+	Word        string // the outcome in a word; "" for done
 	Lit         string // "refused", "failed" or "broken"; "" for done
-	Badge       string // "bad", "warn" or ""
+	Badge       string // "bad" or "warn", with Word
 	Who, Rest   string // the sentence, with who acted apart
-	From        string
+	From        *via   // where it was done; nil when the record does not say
 	Hash, Short string
 }
+
+// via is where a record was done, as an icon and words; Pre leads the
+// words for a screen reader, which hears no icon.
+type via struct{ Icon, Pre, Say string }
 
 // auditLog is the audit log's page: the chain's state, then the records,
 // newest first, a page at a time.
@@ -163,25 +169,25 @@ func eventOf(r audit.Record, at uint64) auditEvent {
 		k = kind{"i-info", r.Action}
 	}
 	t := time.Unix(r.Time, 0).UTC()
-	e := auditEvent{Seq: r.Seq, Number: thousands(r.Seq), At: t, Clock: t.Format("15:04"), Icon: k.icon, Word: k.word,
+	e := auditEvent{Seq: r.Seq, Number: thousands(r.Seq), At: t, Clock: t.Format("15:04"), Icon: k.icon, Kind: k.word,
 		Hash: hex.EncodeToString(r.Hash[:]), Short: fmt.Sprintf("%x %x … %x", r.Hash[:2], r.Hash[2:4], r.Hash[30:])}
 	switch r.Outcome {
 	case audit.Refused:
-		e.Icon, e.Word, e.Lit, e.Badge = "i-ban", "Refused", "refused", "bad"
+		e.Mark, e.Word, e.Lit, e.Badge = "i-ban", "Refused", "refused", "bad"
 	case audit.Failed:
-		e.Icon, e.Word, e.Lit, e.Badge = "i-alert", "Failed", "failed", "warn"
+		e.Mark, e.Word, e.Lit, e.Badge = "i-alert", "Failed", "failed", "warn"
 	}
 	if r.Seq == at {
-		e.Word, e.Lit, e.Badge = "Breaks here", "broken", "bad"
+		e.Mark, e.Word, e.Lit, e.Badge = "i-alert", "Breaks here", "broken", "bad"
 	}
 	e.Who, e.Rest = whoSaid(r.Actor, r.Say)
 	switch {
 	case r.Device.IsValid():
-		e.From = "from " + r.Device.String()
+		e.From = &via{"i-devices", "from ", r.Device.String()}
 	case r.Actor == "root":
-		e.From = "in root's terminal"
+		e.From = &via{"i-terminal", "in ", "root's terminal"}
 	case r.Actor == "Borte":
-		e.From = "by Borte itself"
+		e.From = &via{"i-reach", "by ", "Borte itself"}
 	}
 	return e
 }

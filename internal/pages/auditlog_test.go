@@ -186,16 +186,29 @@ func TestTheAuditLogShowsTheNewestRecordsAndTheWholeChain(t *testing.T) {
 		`<h2 class="eyebrow">Today</h2>`, `<h2 class="eyebrow">Yesterday</h2>`, `<h2 class="eyebrow">Tuesday 12 January 2027</h2>`,
 		`<time datetime="2027-01-15T08:00:45Z" data-local="clock" title="15 Jan 2027, 08:00 UTC">08:00</time>`,
 		// Root's terminal, Borte itself and an admin device.
-		`<p class="event-say"><strong>Root</strong> made Nərmin Ə. an admin, in the terminal.</p><p class="event-meta">record 1 · in root&#39;s terminal · <span title="sha256 `+hash(1)+`">sha256 `+short(1)+`</span></p>`,
-		`<strong>Borte</strong> found the device 10.77.0.40 in borte-netd.`, `record 2 · by Borte itself · `,
-		`<strong>Leyla Aliyeva</strong> signed in.</p><p class="event-meta">record 3 · from 10.77.0.10 · `,
-		`<span class="badge">Sign-in</span>`, `#i-key"`, `<span class="badge">Admin</span>`, `<span class="badge">Found</span>`,
-		// A refusal is red, a failure amber, an unknown kind its own word.
-		`<li class="event refused" id="record-4">`, `<span class="badge bad">Refused</span>`, `#i-ban"`,
-		`<li class="event failed" id="record-5">`, `<span class="badge warn">Failed</span>`, `#i-alert"`,
-		`<li class="event" id="record-6">`, `<span class="badge">lamp-on</span>`, `#i-info"`,
+		// Where each was done and its hash, each by its icon, the words
+		// kept for a screen reader.
+		`<p class="event-say"><strong>Root</strong> made Nərmin Ə. an admin, in the terminal.</p><p class="event-meta"><span>record 1</span><span class="via"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span class="visually-hidden">in </span>root&#39;s terminal</span><span class="hash" title="sha256 `+hash(1)+`"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-chain"/></svg><span class="visually-hidden">sha256 </span>`+short(1)+`</span></p>`,
+		`<strong>Borte</strong> found the device 10.77.0.40 in borte-netd.`, `<span>record 2</span><span class="via"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-reach"/></svg><span class="visually-hidden">by </span>Borte itself</span>`,
+		`<strong>Leyla Aliyeva</strong> signed in.</p><p class="event-meta"><span>record 3</span><span class="via"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg><span class="visually-hidden">from </span>10.77.0.10</span>`,
+		// Each record's kind is its tile's icon, named on hover and to a
+		// screen reader; an unknown kind by its own word.
+		`<span class="kind" title="Sign-in"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg><span class="visually-hidden">Sign-in: </span></span>`,
+		`<span class="kind" title="Admin">`, `<span class="kind" title="Found">`,
+		`<li class="event" id="record-6">`, `<span class="kind" title="lamp-on"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span class="visually-hidden">lamp-on: </span></span>`,
+		// A refusal is red, a failure amber: the kind's tile keeps its icon
+		// and wears the outcome's mark, and the outcome is said in a word.
+		`<li class="event refused" id="record-4">`, `<span class="badge bad">Refused</span>`,
+		`<span class="kind" title="Place"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg></span>`,
+		`<li class="event failed" id="record-5">`, `<span class="badge warn">Failed</span>`,
+		`<span class="kind" title="Everyone out"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg></span>`,
 		// What admins typed is escaped.
 		`<strong>&lt;img src=x&gt;</strong> added the person &#34;Q&amp;A&#34;.`)
+	// Only an outcome other than done is said in a word, and only it
+	// wears a mark.
+	if n, m := strings.Count(body, `class="badge`), strings.Count(body, `class="kind-mark"`); n != 2 || m != 2 {
+		t.Errorf("%d words and %d marks for two records not done", n, m)
+	}
 	if strings.Contains(body, "<img") {
 		t.Error("a name reached the page unescaped")
 	}
@@ -387,7 +400,7 @@ func TestACopyOfTheAuditLogHoldsEveryRecordAndItsOwn(t *testing.T) {
 		}
 	}
 	has(t, l.auditPage(token, "").Body.String(), `<strong>Leyla Aliyeva</strong> took a copy of the audit log, up to this record.`,
-		`<span class="badge">Copy</span>`, `#i-download"`)
+		`<span class="kind" title="Copy"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-download"/>`)
 }
 
 func TestACopyOfTheAuditLogIsTakenOnlyFromItsPage(t *testing.T) {
@@ -572,11 +585,11 @@ func TestAuditLogWords(t *testing.T) {
 // as Certificate, and a failed order as a failure.
 func TestCertificateRecordsHaveTheirOwnWord(t *testing.T) {
 	r := audit.Record{Seq: 1, Time: 1, Actor: "root", Action: "certificate", Outcome: audit.Done, Say: "Root said yes."}
-	if e := eventOf(r, 0); e.Word != "Certificate" || e.Icon != "i-lock" {
-		t.Errorf("root's yes shows as %q, %q", e.Word, e.Icon)
+	if e := eventOf(r, 0); e.Kind != "Certificate" || e.Icon != "i-lock" || e.Word != "" || e.Mark != "" {
+		t.Errorf("root's yes shows as %+v", e)
 	}
 	r.Actor, r.Outcome = "Borte", audit.Failed
-	if e := eventOf(r, 0); e.Word != "Failed" || e.Badge != "warn" {
-		t.Errorf("a failed order shows as %q, %q", e.Word, e.Badge)
+	if e := eventOf(r, 0); e.Kind != "Certificate" || e.Icon != "i-lock" || e.Word != "Failed" || e.Badge != "warn" || e.Mark != "i-alert" {
+		t.Errorf("a failed order shows as %+v", e)
 	}
 }

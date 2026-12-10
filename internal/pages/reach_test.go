@@ -75,9 +75,11 @@ func TestWhoCanReachWhatDrawsEachPersonThroughTheDoor(t *testing.T) {
 	l.keeps(w.token, w.csrf, "/api/people/change", `{"id":"`+w.aysel.ID+`","name":"Aysel","groups":`+strs(two...)+`}`)
 	page := l.page(w.token, "/")
 	holds(t, page, "<h1>Who can reach what</h1>",
-		"2 people, 3 devices, 2 places. 1 device is connected now, and it came in through the one door.",
+		// Under the title, how many of each, each a way to its page, and
+		// how many devices are connected now as a mark.
+		`<p class="tally"><a href="/people"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>2 people</a><a href="/devices"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>3 devices<span class="state on">1 on</span></a><a href="/places"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg>2 places</a></p>`,
 		`<a href="/" data-tip="Who can reach what" aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-reach"/></svg>Who can reach what</a>`,
-		`<a href="/gate" data-tip="The gate">`, "<b>UDP 51820</b>",
+		`<a href="/gate" data-tip="The gate">`, `<span class="port" title="The one port the internet sees"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-globe"/></svg>UDP 51820</span>`,
 		`aria-pressed="true" data-reaches="`+w.git+`" data-until="" data-say="Rauf reaches Git from 2 devices, with no end date."`,
 		`<span class="who-sub">Engineering · 2 devices</span>`, `<span class="state on">On</span>`,
 		`aria-pressed="false" data-reaches="" data-until="" data-say="Aysel holds no device yet, so they reach nothing."`,
@@ -90,7 +92,7 @@ func TestWhoCanReachWhatDrawsEachPersonThroughTheDoor(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 	// The page draws Rauf first: Git is reached, with no end; Files is not.
-	holds(t, placeOf(t, page, w.git), `class="place is-reached"`, `<span class="until no-end">no end</span>`)
+	holds(t, placeOf(t, page, w.git), `class="place is-reached"`, `<span class="until no-end">No end</span>`)
 	if p := placeOf(t, page, w.files); strings.Contains(p, "is-reached") || !strings.Contains(p, `<span class="not">Not reached</span>`) {
 		t.Fatal(p)
 	}
@@ -103,15 +105,15 @@ func TestWhoCanReachWhatDrawsEachPersonThroughTheDoor(t *testing.T) {
 	// With no one and nothing yet, the page says what to do.
 	l2 := newLab(t)
 	token, _ := l2.signIn("Leyla Aliyeva", leylaAt)
-	holds(t, l2.page(token, "/"), "0 people, 0 devices, 0 places. No device is connected now.", "No one yet.", "No place yet.",
+	holds(t, l2.page(token, "/"), `0 people</a>`, `0 devices</a>`, `0 places</a>`, "No one yet.", "No place yet.",
 		"Add a person, open a place to their group and give them a device: this page then draws what they reach.")
 	// The door's port is the one the settings give, and none it cannot read.
 	l2.enrolment.Endpoint = "gate.example.org:443"
 	l2.serve()
-	holds(t, l2.page(token, "/"), "<b>UDP 443</b>")
+	holds(t, l2.page(token, "/"), `#i-globe"/></svg>UDP 443</span>`)
 	l2.enrolment.Endpoint = "gate.example.org"
 	l2.serve()
-	holds(t, l2.page(token, "/"), "<b>UDP</b>")
+	holds(t, l2.page(token, "/"), `#i-globe"/></svg>UDP</span>`)
 }
 
 func TestWhoCanReachWhatSaysWhySomeoneReachesNothing(t *testing.T) {
@@ -200,7 +202,7 @@ func TestWhoCanReachWhatSaysWhenSomeonesReachEnds(t *testing.T) {
 		`<span>Rauf reaches Git from 2 devices, until `+when(far)+`.</span>`)
 	// So far off, his state does not say it.
 	holds(t, whoOf(t, page, "Rauf"), `<span class="state off">Off</span>`)
-	holds(t, placeOf(t, page, w.git), `<span class="until">until `+when(far)+`</span>`)
+	holds(t, placeOf(t, page, w.git), `<span class="until">Until `+when(far)+`</span>`)
 	// A day before it, his state says so.
 	l.now = far.Add(-24 * time.Hour)
 	w.token, w.csrf = l.signIn("Leyla Aliyeva", leylaAt)
@@ -245,7 +247,7 @@ func TestWhoCanReachWhatShowsThoseConnectedFirstAndAtMostEight(t *testing.T) {
 			t.Fatalf("%d: %q, not %q", i, got[i], want[i])
 		}
 	}
-	holds(t, page, "12 people, 3 devices, 2 places.", `<a class="faint more" href="/people">4 more people</a>`)
+	holds(t, page, ">12 people</a>", `<a class="faint more" href="/people">4 more people</a>`)
 	// One more person makes five more.
 	l.keeps(w.token, w.csrf, "/api/people", `{"name":"Ann 10"}`)
 	holds(t, l.page(w.token, "/"), `>5 more people</a>`)

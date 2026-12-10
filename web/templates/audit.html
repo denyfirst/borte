@@ -33,9 +33,11 @@
 {{- range .Events}}
               <li class="event{{with .Lit}} {{.}}{{end}}" id="record-{{.Seq}}">
                 <time datetime="{{iso .At}}" data-local="clock" title="{{when .At}}">{{.Clock}}</time>
-                <span class="kind"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span>
-                <div><p class="event-say">{{with .Who}}<strong>{{.}}</strong>{{end}}{{.Rest}}</p><p class="event-meta">record {{.Number}}{{with .From}} · {{.}}{{end}} · <span title="sha256 {{.Hash}}">sha256 {{.Short}}</span></p></div>
-                <div class="event-tag"><span class="badge{{with .Badge}} {{.}}{{end}}">{{.Word}}</span></div>
+                <span class="kind" title="{{.Kind}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg>{{with .Mark}}<span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.}}"/></svg></span>{{end}}<span class="visually-hidden">{{.Kind}}: </span></span>
+                <div><p class="event-say">{{with .Who}}<strong>{{.}}</strong>{{end}}{{.Rest}}</p><p class="event-meta"><span>record {{.Number}}</span>{{with .From}}<span class="via"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg><span class="visually-hidden">{{.Pre}}</span>{{.Say}}</span>{{end}}<span class="hash" title="sha256 {{.Hash}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-chain"/></svg><span class="visually-hidden">sha256 </span>{{.Short}}</span></p></div>
+{{- if .Word}}
+                <div class="event-tag"><span class="badge {{.Badge}}">{{.Word}}</span></div>
+{{- end}}
               </li>
 {{- end}}
             </ol>

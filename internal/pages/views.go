@@ -120,8 +120,12 @@ type adminRow struct {
 	Here, InSet    bool
 	Now            bool      // signed in now
 	SignedIn       time.Time // the last sign-in; zero for never
+	Ago            string    // how long ago that was, in short
 	Closed         time.Time // sign-in is closed until then; zero if open
 	RecoveryLeft   int
+	// Codes has one mark for each recovery code an admin is given, true
+	// for each one left, so the page draws how many are gone.
+	Codes []bool
 }
 
 // shell is what every signed-in page's frame shows: the menu, with how many
@@ -205,9 +209,14 @@ func (a *adminPages) gate(w http.ResponseWriter, r *http.Request, in signedIn) {
 			RecoveryLeft: min(ad.RecoveryLeft, factor.RecoveryCodes)}
 		if ad.SignedIn > 0 {
 			row.SignedIn = time.Unix(ad.SignedIn, 0)
+			row.Ago = lately(row.SignedIn, now)
 		}
 		if ad.Wait > now.Unix() {
 			row.Closed = time.Unix(ad.Wait, 0)
+		}
+		row.Codes = make([]bool, factor.RecoveryCodes)
+		for i := range row.RecoveryLeft {
+			row.Codes[i] = true
 		}
 		v.Admins = append(v.Admins, row)
 	}
