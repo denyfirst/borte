@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,7 @@ func row(t *testing.T, page, id string) string {
 	return page[at : at+end]
 }
 
-func TestTheDevicesPageSaysEachDevicesStateInASentence(t *testing.T) {
+func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 	l := newLab(t)
 	w := newWorld(l)
 	l.peers[1].Endpoint = netip.MustParseAddrPort("[::ffff:203.0.113.9]:51000")
@@ -33,13 +34,29 @@ func TestTheDevicesPageSaysEachDevicesStateInASentence(t *testing.T) {
 		}
 	}
 	page := l.page(w.token, "/devices")
-	holds(t, row(t, page, w.laptop.ID), "#i-laptop", "Laptop", `<span class="state off">Never connected.</span>`,
-		"Reaches <strong>Git</strong>.", `<span class="cell-sub">Rauf</span>`, `<span class="until no-end">No end</span>`, ">Lost device<")
-	holds(t, row(t, page, w.phone.ID), "#i-phone", "Rauf&#39;s phone", `<span class="state on">Connected</span> now, from 203.0.113.9.`)
-	holds(t, row(t, page, w.other.ID), "#i-devices", "Unnamed device · 10.77.0.42", `<span class="state off">Not seen</span> for 3 hours.`,
-		"Reaches nothing until it has a person.", `href="/people#assign"`, ">Remove<")
-	holds(t, page, `>All <span class="count">3</span>`, `>Connected now <span class="count">1</span>`, `>Not assigned <span class="count">1</span>`,
-		`>Admin devices <span class="count">0</span>`)
+	// Each row says its state as a mark and how long ago, the places it
+	// reaches as chips, and nothing as a chip that says why.
+	holds(t, row(t, page, w.laptop.ID), "#i-laptop", `<span class="cell-title">Laptop</span>`, `<span class="state off">Never connected</span></span>`,
+		`"/></svg>Git</span>`, `<span class="cell-sub">Rauf</span>`, `<span class="until no-end">No end</span>`, ">Lost device<")
+	holds(t, row(t, page, w.phone.ID), "#i-phone", "Rauf&#39;s phone",
+		`<span class="state on">Connected</span><span class="when">now</span><span class="from" title="Connects from 203.0.113.9">203.0.113.9</span>`)
+	holds(t, row(t, page, w.other.ID), "#i-devices", `<span class="cell-title">Unnamed device</span>`,
+		`<span class="addr">10.77.0.42</span><span class="state off">Last seen</span><span class="when">3 h ago</span>`,
+		`<span class="chip none" title="Reaches nothing until it has a person.">Nothing`, `href="/people#assign"`, ">Remove<")
+	for _, id := range []string{w.laptop.ID, w.phone.ID, w.other.ID} {
+		if r := row(t, page, id); strings.Contains(r, "kind admin") || strings.Contains(r, "an admin's device") {
+			t.Fatalf("a device no admin holds is marked as an admin's:\n%s", r)
+		}
+	}
+	// A device with a person is named by it, not by its address; one that
+	// reaches a place shows no "Nothing" beside it.
+	for _, id := range []string{w.laptop.ID, w.phone.ID} {
+		if r := row(t, page, id); strings.Contains(r, `class="addr"`) || strings.Contains(r, "chip none") {
+			t.Fatalf("a device with a person and a place shows its address or Nothing:\n%s", r)
+		}
+	}
+	holds(t, page, `>All <span class="count">3</span>`, `</span>Connected <span class="count">1</span>`, `>No person <span class="count">1</span>`,
+		`</svg>Admin <span class="count">0</span>`)
 	// The menu counts them too.
 	holds(t, page, `href="/devices"`, "Devices")
 	// Murad is in a group that opens nothing.
@@ -76,14 +93,60 @@ func TestTheDevicesPageSaysEachDevicesStateInASentence(t *testing.T) {
 	// The device the session is on says so, and offers no revocation.
 	own, _ := l.adminDevices()
 	page = l.page(w.token, "/devices")
-	holds(t, row(t, page, own), "<strong>Admin device</strong>: it reaches this page, and you are on it now.", `<span class="faint">This device</span>`)
+	holds(t, row(t, page, own), `<span class="kind admin" title="An admin's device: it reaches these pages">`, "#i-shield",
+		`<span class="visually-hidden">, an admin's device</span>`, `"/></svg>This device</span>`)
 	if strings.Contains(row(t, page, own), "data-revoke") {
 		t.Fatal("the device the session is on offers to revoke itself")
 	}
-	holds(t, page, `>Admin devices <span class="count">2</span>`)
+	holds(t, page, `</svg>Admin <span class="count">2</span>`)
 	// borte-netd's admin set counts too, for a device Borte keeps no admin of.
 	l.enrol(append(l.peers, netwire.PeerInfo{Key: [32]byte{7, 7}, Addr: netip.MustParseAddr("10.77.0.77"), Admin: true})...)
-	holds(t, l.page(w.token, "/devices?show=admin"), `>Admin devices <span class="count">3</span>`, "Unnamed device · 10.77.0.77")
+	holds(t, l.page(w.token, "/devices?show=admin"), `</svg>Admin <span class="count">3</span>`, `<span class="addr">10.77.0.77</span>`)
+}
+
+func TestADeviceRowShowsTwoPlacesAndCountsTheRest(t *testing.T) {
+	two := []placeChip{{"Wiki", "i-globe"}, {"git", "i-terminal"}}
+	if shown, more, rest := chipsOf(two); !slices.Equal(shown, []placeChip{{"git", "i-terminal"}, {"Wiki", "i-globe"}}) || more != 0 || rest != "" {
+		t.Fatalf("%v %d %q", shown, more, rest)
+	}
+	four := []placeChip{{"Wiki", "i-globe"}, {"git", "i-terminal"}, {"DNS", "i-grid"}, {"files", "i-folder"}}
+	shown, more, rest := chipsOf(four)
+	if !slices.Equal(shown, []placeChip{{"DNS", "i-grid"}, {"files", "i-folder"}}) || more != 2 || rest != "git and Wiki" {
+		t.Fatalf("%v %d %q", shown, more, rest)
+	}
+}
+
+func TestAPersonsDevicesAreCountedWithThoseOn(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	on, off := people.Device{Key: [32]byte{1}}, people.Device{Key: [32]byte{2}}
+	seen := map[[32]byte]netwire.PeerInfo{on.Key: {Handshake: now.Unix() - 10}, off.Key: {Handshake: now.Unix() - 3600}}
+	for _, c := range []struct {
+		held []people.Device
+		say  string
+		lit  bool
+	}{
+		{nil, "No device", false},
+		{[]people.Device{on}, "1 device, on", true},
+		{[]people.Device{off}, "1 device", false},
+		{[]people.Device{off, off}, "2 devices", false},
+		{[]people.Device{on, off}, "2 devices, 1 on", true},
+	} {
+		if say, lit := heldSays(c.held, seen, now); say != c.say || lit != c.lit {
+			t.Errorf("%d held: %q %v, want %q %v", len(c.held), say, lit, c.say, c.lit)
+		}
+	}
+}
+
+func TestADeviceRowSaysHowLongAgoInShort(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	for d, want := range map[time.Duration]string{
+		0: "now", 59 * time.Second: "now", time.Minute: "1 min ago", 59 * time.Minute: "59 min ago",
+		time.Hour: "1 h ago", 23 * time.Hour: "23 h ago", 24 * time.Hour: "1 day ago", 72 * time.Hour: "3 days ago",
+	} {
+		if got := lately(now.Add(-d), now); got != want {
+			t.Errorf("%s ago says %q, want %q", d, got, want)
+		}
+	}
 }
 
 func TestTheDevicesPageSaysWhenEachDeviceEnds(t *testing.T) {
@@ -110,10 +173,11 @@ func TestTheDevicesPageSaysWhenEachDeviceEnds(t *testing.T) {
 		w.token, w.csrf = l.signIn("Leyla Aliyeva", leylaAt)
 	}
 	page = l.page(w.token, "/devices")
-	holds(t, row(t, page, w.phone.ID), `<span class="until ended">`)
-	if strings.Contains(row(t, page, w.phone.ID), "Reaches <strong>") {
+	holds(t, row(t, page, w.phone.ID), `<span class="until ended">`, `<span class="chip none" title="Its own end has passed, so it reaches nothing.">Nothing`)
+	if strings.Contains(row(t, page, w.phone.ID), `<span class="chip">`) {
 		t.Fatal("a device past its end reaches a place")
 	}
+	holds(t, row(t, page, w.laptop.ID), `<span class="chip">`)
 	l.now = time.Unix(end, 0)
 	w.token, w.csrf = l.signIn("Leyla Aliyeva", leylaAt)
 	page = l.page(w.token, "/devices")
@@ -127,9 +191,9 @@ func TestTheDevicesPageWithNoDevices(t *testing.T) {
 	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
 	page := l.page(token, "/devices")
 	holds(t, page, "No devices yet. Add one here for a person, or root enrols one in the terminal.",
-		"No one to give a device to yet.", `<select class="input" id="add-person" name="person" required disabled`, "data-open-add>", "Each device holds its own key.")
-	if strings.Contains(page, "data-row=") {
-		t.Fatal("a row with no device")
+		"No one to give a device to yet.", `<select class="input" id="add-person" name="person" required disabled`, "data-open-add>")
+	if strings.Contains(page, "data-row=") || strings.Contains(page, "as many as it keeps") {
+		t.Fatal("a row with no device, or a full Borte with none")
 	}
 }
 
@@ -155,8 +219,6 @@ func TestTheDevicesPageSaysWhenBorteHoldsAsManyDevicesAsItMay(t *testing.T) {
 	}
 	l.enrol(all...)
 	page := l.page(token, "/devices")
-	holds(t, page, "data-open-add disabled>", "Borte keeps at most 4,096 devices and holds that many now. Revoke or remove one to add another.")
-	if strings.Contains(page, "Each device holds its own key.") {
-		t.Fatal("a full Borte says nothing of it")
-	}
+	holds(t, page, "data-open-add disabled>", `<div class="banner warn" role="status">`,
+		"<strong>Borte holds 4,096 devices, as many as it keeps.</strong> Revoke or remove one to add another.")
 }

@@ -116,17 +116,16 @@ func TestThePeoplePageListsPeopleAndGroups(t *testing.T) {
 	holds(t, page,
 		`People<span class="count">2</span>`,
 		`<span class="cell-title">Rauf Məmmədov</span><span class="cell-sub">rauf@example.org</span>`,
-		`<div class="chips"><span class="chip">Engineering</span></div>`,
+		`<div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>Engineering</span></div>`,
 		`<span class="cell-title">Aysel</span></div>`,
-		`<span class="faint">No group yet</span>`,
+		`<span class="chip none">No group</span>`,
 		`<span class="until no-end">No end</span>`,
-		`<span class="until">`+shown+`</span>`,
+		`<span class="until"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>`+shown+`</span>`,
 		`data-person="`+rauf.ID+`" data-name="Rauf Məmmədov" data-email="rauf@example.org" data-groups="`+eng.ID+`" data-devices="0" data-until="" aria-label="Change Rauf Məmmədov"`,
 		`data-person="`+aysel.ID+`" data-name="Aysel" data-email="" data-groups="" data-devices="0" data-until="`+unix(end)+`" aria-label="Change Aysel"`,
 		`<h3><button class="group-open" type="button" data-group="`+eng.ID+`" data-name="Engineering"`,
 		`<div class="stack"><span class="face small" data-tint="`+strconv.Itoa(tint(rauf.ID))+`">RM</span></div>`,
-		`<p>Opens File server and Servers.</p>`,
-		`<div class="chips"><span class="chip">File server</span><span class="chip">Servers</span></div>`,
+		`"/></svg>File server</span><span class="chip">`, `"/></svg>Servers</span></div>`,
 		`data-group="`+eng.ID+`" data-name="Engineering" data-places="`+strings.Join(eng.Places, " ")+`" data-people="`+rauf.ID+`" aria-label="Change Engineering">Engineering</button></h3>`,
 		`<input type="checkbox" name="groups" value="`+eng.ID+`" data-opens="File server`+"\n"+`Servers">`,
 		`<input type="checkbox" name="places" value="`+files.ID+`" data-name="File server">`,
@@ -579,7 +578,7 @@ func TestRemovingAPlaceTakesItOutOfItsGroups(t *testing.T) {
 			t.Fatalf("%+v", g)
 		}
 	}
-	holds(t, l.page(token, "/people"), `<p>Opens nothing yet.</p>`)
+	holds(t, l.page(token, "/people"), `<span class="chip none">No place yet</span>`)
 }
 
 func TestPeopleChangesNeedASessionAndItsCSRFToken(t *testing.T) {

@@ -77,7 +77,7 @@ func TestThePlacesPageShowsTheCeilingAndThePlaces(t *testing.T) {
 	page = l.do(call{method: "GET", path: "/places", from: leylaAt, cookie: token}).Body.String()
 	for _, want := range []string{
 		`<h3>File server</h3><span class="cell-sub">Windows file sharing</span>`,
-		`<span class="how-where">10.20.1.20 · TCP 445</span>`,
+		`<p class="how-where">10.20.1.20 · TCP 445</p>`,
 		`<h3>Servers</h3><span class="cell-sub">SSH on a whole network</span>`,
 		`<use href="/assets/icons.svg#i-terminal"/>`,
 		`data-remove="` + all[0].ID + `" data-name="File server" aria-label="Remove File server"`,
@@ -90,6 +90,23 @@ func TestThePlacesPageShowsTheCeilingAndThePlaces(t *testing.T) {
 	}
 	if strings.Contains(page, "No places yet.") || strings.Contains(page, "Outside the ceiling") {
 		t.Fatal("the page says what is not so")
+	}
+	// Each place shows the groups that open it, and a place no group opens
+	// says so.
+	l.keeps(token, csrf, "/api/groups", `{"name":"Ops","places":`+strs(all[0].ID)+`,"people":[]}`)
+	page = l.do(call{method: "GET", path: "/places", from: leylaAt, cookie: token}).Body.String()
+	card := func(name string) string {
+		at := strings.Index(page, "<h3>"+name+"</h3>")
+		if at < 0 {
+			t.Fatalf("no card for %s", name)
+		}
+		return page[at : at+strings.Index(page[at:], "data-remove=")]
+	}
+	if c := card("File server"); !strings.Contains(c, `#i-people"/></svg>Ops</span>`) || strings.Contains(c, "No group yet") {
+		t.Fatalf("File server's card does not show Ops:\n%s", c)
+	}
+	if c := card("Servers"); !strings.Contains(c, `<span class="chip none">No group yet</span>`) || strings.Contains(c, "Ops") {
+		t.Fatalf("Servers' card shows a group that does not open it:\n%s", c)
 	}
 	// The gate's page counts them too.
 	if gate := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: token}).Body.String(); !strings.Contains(gate, `Places<span class="count">2</span>`) {

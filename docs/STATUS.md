@@ -23,6 +23,32 @@ pull request or more:
      `design/check.html` finds nothing cut off or wider than the screen at
      ten widths from 360 to 1360 pixels. Between 761 and 960 pixels the menu
      keeps only its icons.
+   - *Done 10 December 2026:* a calmer pass over Devices, People and Places,
+     at the owner's word: clearer by design, not by more text, with even
+     spacing, icons and tidy insides ([brand.md](brand.md), "Marks before
+     words").
+     - The sentence under each title is gone. A device's row shows its
+       state as a mark with how long ago in short, the places it reaches as
+       two chips and "+N", and "Nothing" as a dashed chip that says why on
+       hover and to screen readers. An admin's device wears the shield on
+       its tile. The tabs are All, Connected, No person and Admin.
+     - People shows groups as chips; a group's card shows its places as
+       chips; Places shows, on each card, the groups that open it. Places
+       had said "No group opens it yet" on every card, whatever opened it;
+       it now reads the groups.
+     - A device past its own end, whose person's access has not ended,
+       said its person's groups opened nothing. It now says its own end has
+       passed.
+     - Revoking a device marks its row "Revoked" in red at once, with
+       "Nothing" for its reach.
+     - In a browser, at 390, 860, 1200 and 1360 pixels, in light and dark,
+       nothing is cut off. Below 1280 pixels a device's person shows as a
+       face, so its name stays whole.
+     - Of 26 deliberate breaks of the new code, tests caught all 26. The
+       first run missed three and could not apply two: the tests now hold
+       that a named device shows neither its address nor "Nothing" beside
+       its places, and count a person's one connected device; the two were
+       rewritten so they apply.
 2. **Three new `borte-netd` verbs:** `Peers`, `AddAdmin` and `RemoveAdmin`.
    *Done 2 December 2026.* An admin device is an enrolled device with a
    flag: it leaves the set with its enrolment, and the kernel ends its

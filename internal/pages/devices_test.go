@@ -117,13 +117,13 @@ func TestThePeoplePageShowsTheDevicesNoOneHoldsYet(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
 	page := l.page(token, "/people")
-	if strings.Contains(page, "not assigned to anyone") || strings.Contains(page, `data-dialog="assign"`) || strings.Contains(page, "borte-netd has not taken") {
+	if strings.Contains(page, "no person yet") || strings.Contains(page, `data-dialog="assign"`) || strings.Contains(page, "borte-netd has not taken") {
 		t.Fatal("a page with no devices speaks of them")
 	}
 	// The dialog has no one to give a device to yet, and says so.
 	l.enrol(device(40, 0))
 	page = l.page(token, "/people")
-	holds(t, page, "<strong>1 device is not assigned to anyone yet.</strong>", "Assign it</button>", "Give a device a person",
+	holds(t, page, "<strong>1 device has no person yet.</strong> It reaches nothing until you assign it.", "Assign it</button>", "Give a device a person",
 		"No one to give it to yet. Add a person first", `name="person" required disabled`, `type="submit" disabled`)
 	// Leyla's own admin device is said as hers; the others by when they
 	// were last seen.
@@ -134,7 +134,7 @@ func TestThePeoplePageShowsTheDevicesNoOneHoldsYet(t *testing.T) {
 	rauf := l.everyone()[0]
 	page = l.page(token, "/people")
 	all := l.devices()
-	holds(t, page, "<strong>4 devices are not assigned to anyone yet.</strong>", "Assign them</button>", "Give 4 devices a person",
+	holds(t, page, "<strong>4 devices have no person yet.</strong> They reach nothing until you assign them.", "Assign them</button>", "Give 4 devices a person",
 		`data-device="`+all[0].ID+`"`, `<span class="cell-title">10.77.0.10</span><span class="cell-sub">Leyla Aliyeva&#39;s admin device · connected now</span>`,
 		`<span class="cell-title">10.77.0.40</span><span class="cell-sub">Enrolled in the terminal · never connected</span>`,
 		`<span class="cell-sub">Enrolled in the terminal · last seen 1 day ago</span>`,
@@ -192,9 +192,9 @@ func TestAnAdminGivesADeviceToAPersonAndItReachesTheirPlaces(t *testing.T) {
 	l.assign(w, w.phone.ID, w.rauf.ID, "Phone")
 	l.assign(w, w.other.ID, w.aysel.ID, "Laptop")
 	page := l.page(w.token, "/people")
-	holds(t, page, `<span class="state on">2 devices, 1 on</span>`, `<span class="state off">1 device, off</span>`,
+	holds(t, page, `<span class="state on">2 devices, 1 on</span>`, `<span class="state off">1 device</span>`,
 		`data-person="`+w.rauf.ID+`" data-name="Rauf" data-email="" data-groups="`+w.eng.ID+`" data-devices="2"`)
-	if strings.Contains(page, "not assigned to anyone") || strings.Contains(page, `data-dialog="assign"`) {
+	if strings.Contains(page, "no person yet") || strings.Contains(page, `data-dialog="assign"`) {
 		t.Fatal("the page still asks for devices that have a person")
 	}
 	l.asked()
@@ -206,7 +206,7 @@ func TestAnAdminGivesADeviceToAPersonAndItReachesTheirPlaces(t *testing.T) {
 	if got := l.asked(); got != "revoke 10.77.0.40 10.20.1.0/24\nrevoke 10.77.0.41 10.20.1.0/24" {
 		t.Fatal(got)
 	}
-	holds(t, l.page(w.token, "/people"), "<strong>2 devices are not assigned to anyone yet.</strong>")
+	holds(t, l.page(w.token, "/people"), "<strong>2 devices have no person yet.</strong>")
 }
 
 func TestAssigningRefusesWhatCannotBeGiven(t *testing.T) {

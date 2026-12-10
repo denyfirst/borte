@@ -1299,11 +1299,17 @@
       b.disabled = true;
       const r = await change("/api/devices/revoke", { id: b.dataset.revoke }, b);
       if (r.status === 200) {
-        row.querySelector("[data-say]").textContent = "Revoked a moment ago. Its address waits a day before anyone gets it.";
-        const badge = document.createElement("span");
-        badge.className = "badge";
-        badge.textContent = "Revoked";
-        row.querySelector("[data-until-cell]").replaceChildren(badge);
+        // The row says it as marks, as the page draws them: revoked now,
+        // reaching nothing, with no end left to show.
+        const mark = (tag, cls, text) => {
+          const e = document.createElement(tag);
+          e.className = cls;
+          e.textContent = text;
+          return e;
+        };
+        row.querySelector("[data-say]").replaceChildren(mark("span", "state bad", "Revoked"), mark("span", "when", "now"));
+        row.querySelector("[data-reach-cell]").replaceChildren(mark("span", "chip none", "Nothing"));
+        row.querySelector("[data-until-cell]").replaceChildren();
         b.replaceWith(document.createElement("span"));
         row.append(revokedSteps.content.cloneNode(true));
         return;
