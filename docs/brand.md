@@ -78,6 +78,35 @@ cannot.
   (`TestTheDevicesPageShowsEachDevicesStateAsMarks`).
 - **A date carries a clock.** An end date is a blue pill with a clock;
   "No end" is a plain pill (`TestThePeoplePageListsPeopleAndGroups`).
+- **An admin's sign-in is a mark too.** On the gate's page each admin's
+  row says "Signed in" by a green dot when they are now, by a hollow one
+  with how long ago when they were, "Never signed in", or "Sign-in closed"
+  in red after wrong codes; their recovery codes are ten marks, filled for
+  each one left, amber from three left and red at none
+  (`TestTheGatesPageShowsEachAdminsSignInAndCodesAsMarks`).
+- **A certificate's life is a bar.** Under the card's title, the part of
+  its life left shortens towards its end, in the card's colour, beside how
+  many days are left. Who issued it and whether Borte renews it are chips
+  (`TestTheCertificatesBarSaysHowMuchOfItsLifeIsLeft`,
+  `TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext`).
+- **The port stands apart.** The one UDP port the internet sees is a blue
+  pill, among the gate's facts and over the door on "Who can reach what"
+  (`TestTheGatesPageSaysWhatTheInternetSees`,
+  `TestWhoCanReachWhatDrawsEachPersonThroughTheDoor`).
+- **A record's kind is its tile; its outcome is a mark.** In the audit log
+  each record's tile carries its kind's icon, named on hover and to screen
+  readers. A refusal or a failure keeps that icon, wears a red or amber
+  mark at the tile's corner and a stripe at the row's edge, and only it is
+  said in a word. Where a record was done and its hash each sit by an icon
+  (`TestTheAuditLogShowsTheNewestRecordsAndTheWholeChain`).
+- **Counts are ways in.** Under "Who can reach what", how many people,
+  devices and places there are, each a link to its page, with the devices
+  connected now as a green mark
+  (`TestWhoCanReachWhatDrawsEachPersonThroughTheDoor`).
+- **The sign-in page shows the device as Devices does:** an admin's with
+  the shield, and one that signs no one in barred in red
+  (`TestAnAdminSignsInFromTheirDeviceIntoAStrictCookie`,
+  `TestOnlyAnAdminDeviceSignsAnyoneIn`).
 
 ## Icon and wordmark
 

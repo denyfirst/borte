@@ -156,7 +156,7 @@
       for (const p of places) {
         p.classList.toggle("is-reached", reached.has(p.dataset.place));
         const u = p.querySelector(".until");
-        u.textContent = end ? `until ${shortly(end)}` : "no end";
+        u.textContent = end ? `Until ${shortly(end)}` : "No end";
         u.classList.toggle("no-end", !end);
       }
       sayLine.textContent = end ? `${chosen.dataset.say}, until ${fully(end)}.` : chosen.dataset.say;

@@ -83,12 +83,16 @@ type certView struct {
 	Until   time.Time
 	Expired bool
 	Ends    string // how long it has left, in words
-	Near    bool   // it ends within the days the page warns of
-	From    string // who issued it, in words
-	Names   string
-	Key     string
-	SHA256  string
-	Name    string // the pages' name
+	Left    string // and as the card's title says it: "62 days left"
+	// Life is how much of its life it has left, in thousandths, which the
+	// card draws as a bar that shortens to its end.
+	Life   int
+	Near   bool   // it ends within the days the page warns of
+	From   string // who issued it, in words
+	Names  string
+	Key    string
+	SHA256 string
+	Name   string // the pages' name
 	// RenewOpen shows Renew now; RenewLater shows it off until RenewFrom.
 	// Neither while an order runs.
 	RenewOpen, RenewLater bool
@@ -104,6 +108,12 @@ func certOf(c Cert, name string, now time.Time) *certView {
 		From: issuerOf(c.Leaf), Names: namesOf(c.Leaf), Key: keyOf(c.Leaf), SHA256: fingerprint(c.Leaf.Raw)}
 	left := c.Leaf.NotAfter.Sub(now)
 	v.Ends = endsIn(left)
+	v.Left = strings.TrimPrefix(v.Ends, "in ") + " left"
+	// In whole seconds, so a certificate of many years, root's own, cannot
+	// overflow the thousandths; one that ends before it begins has none.
+	if whole := c.Leaf.NotAfter.Sub(c.Leaf.NotBefore) / time.Second; whole > 0 && left > 0 {
+		v.Life = int(min(left/time.Second, whole) * 1000 / whole)
+	}
 	own := c.Orders == ""
 	switch {
 	case left <= 0:

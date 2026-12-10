@@ -258,6 +258,23 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 /* Nothing there: an outline with no fill, so an empty cell still has a shape. */
 .chip.none { color: var(--ink-faint); background: transparent; border-style: dashed; border-color: var(--edge); }
 .chip.rest { font-variant-numeric: tabular-nums; cursor: default; }
+.chip.ok { color: var(--ok); background: var(--ok-wash); border-color: color-mix(in srgb, var(--ok) 28%, transparent); }
+.chip.ok > .icon { color: inherit; }
+/* The one port the internet sees, wherever a page names it. */
+.port {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 24px; padding: 0 9px 0 7px;
+  font-family: var(--mono); font-size: 0.76rem; font-weight: 600; color: var(--tool);
+  background: var(--tool-wash); border: 1px solid var(--tool-line); border-radius: 999px;
+  white-space: nowrap;
+}
+.port .icon { width: 13px; height: 13px; }
+/* The counts under a page's title, each a way to its own page. */
+.tally { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; margin-top: var(--s2); font-size: 0.92rem; color: var(--ink-soft); }
+.tally a { display: inline-flex; align-items: center; gap: 7px; color: inherit; text-decoration: none; }
+.tally a:hover { color: var(--ink); }
+.tally .icon { width: 16px; height: 16px; color: var(--ink-faint); }
+.tally .state { margin-left: 5px; font-size: 0.84rem; }
 .until {
   display: inline-flex; align-items: center; gap: 6px;
   height: 24px; padding: 0 10px;
@@ -430,8 +447,7 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
   color: var(--on-accent); background: var(--accent);
   border-radius: 50%; box-shadow: 0 0 0 6px var(--card), 0 0 0 7px var(--tool-line);
 }
-.door-label { width: 124px; text-align: center; font-size: 0.72rem; line-height: 1.35; color: var(--ink-faint); }
-.door-label b { display: block; font-family: var(--mono); font-size: 0.76rem; font-weight: 600; color: var(--ink-soft); }
+.door-label { display: flex; justify-content: center; }
 .place {
   display: flex; align-items: center; gap: var(--s3);
   min-height: 60px; padding: 10px var(--s3);
@@ -585,13 +601,20 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
 .event time { padding-top: 7px; font-family: var(--mono); font-size: 0.8rem; color: var(--ink-faint); }
 .event-say { padding-top: 6px; }
 .event-say strong { font-weight: 620; }
-.event-meta { margin-top: 2px; font-family: var(--mono); font-size: 0.74rem; color: var(--ink-faint); }
+/* The record's number, where it was done and its hash, each by its icon. */
+.event-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin-top: 3px; font-family: var(--mono); font-size: 0.74rem; color: var(--ink-faint); }
+.event-meta .via, .event-meta .hash { display: inline-flex; align-items: center; gap: 5px; }
+.event-meta .icon { width: 13px; height: 13px; }
 .event-tag { margin-top: 6px; }
 .events.card { overflow: hidden; }
-.event.refused, .event.broken { background: var(--bad-wash); }
-.event.refused .kind, .event.broken .kind { color: var(--bad); background: var(--card); }
-.event.failed { background: var(--warn-wash); }
-.event.failed .kind { color: var(--warn); background: var(--card); }
+/* A refusal or a failure: a stripe at the row's edge, the kind's tile in the
+   outcome's colour with its mark, and the outcome's word at the end. */
+.event.refused, .event.broken { box-shadow: inset 3px 0 0 var(--bad); }
+.event.failed { box-shadow: inset 3px 0 0 var(--warn); }
+.event.refused .kind, .event.broken .kind { color: var(--bad); background: var(--bad-wash); }
+.event.failed .kind { color: var(--warn); background: var(--warn-wash); }
+.event.refused .kind-mark, .event.broken .kind-mark { background: var(--bad); }
+.event.failed .kind-mark { background: var(--warn); }
 .event:target { outline: 2px solid var(--tool); outline-offset: -2px; }
 .badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; font-size: 0.72rem; font-weight: 650; border-radius: 6px; color: var(--ink-soft); background: var(--paper-sunk); }
 .badge > .icon { width: 13px; height: 13px; }
@@ -636,12 +659,14 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
 
 /* ── The gate: facts, admins, the certificate, the worst day ────────────── */
 .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; }
-.fact { display: grid; gap: 4px; min-width: 0; padding: var(--s4) var(--s5); border-left: 1px solid var(--rule); }
+.fact { display: grid; align-content: start; gap: 4px; min-width: 0; padding: var(--s4) var(--s5); border-left: 1px solid var(--rule); }
 .fact:first-child { border-left: 0; }
-.fact dt { font-size: 0.72rem; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); }
+.fact dt { display: flex; align-items: center; gap: 6px; font-size: 0.72rem; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); }
+.fact dt .icon { width: 14px; height: 14px; }
 /* A real name is longer than a mockup's: it wraps, never cut. */
-.fact dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-.fact dd.mono { font-family: var(--mono); font-size: 0.88rem; }
+.fact dd { display: grid; justify-items: start; gap: 6px; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.fact .mono { font-family: var(--mono); font-size: 0.88rem; }
+.fact-sub { font-size: 0.82rem; font-weight: 500; color: var(--ink-soft); }
 .admins { --cols: minmax(0, 1.2fr) minmax(0, 1.7fr) 150px 40px; }
 .admin-devices { display: flex; flex-wrap: wrap; gap: 6px; }
 .admin-device {
@@ -662,6 +687,15 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
 }
 .admin-device .remove .icon { width: 14px; height: 14px; color: inherit; }
 .admin-device .remove:hover { color: var(--bad); background: var(--bad-wash); }
+/* Recovery codes as marks: one for each, filled while it is left. */
+.codes-left { display: inline-flex; align-items: center; gap: 9px; font-size: 0.86rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pips { display: inline-flex; gap: 3px; }
+.pips i { width: 4px; height: 14px; border-radius: 2px; box-shadow: inset 0 0 0 1.5px var(--edge); }
+.pips i.left { background: var(--ink-soft); box-shadow: none; }
+.codes-left.warn { color: var(--warn); }
+.codes-left.warn .pips i.left { background: var(--warn); }
+.codes-left.bad { font-weight: 600; color: var(--bad); }
+.codes-left.bad .pips i { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--bad) 45%, transparent); }
 /* A line under a list: the rows above already draw the rule. */
 .note {
   display: flex; align-items: flex-start; gap: var(--s3);
@@ -673,7 +707,15 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
 .note code, .say code, .consequences code { font-family: var(--mono); font-size: 0.82rem; color: var(--ink); }
 .cert { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: var(--s4); align-items: start; padding: var(--s5); }
 .cert-mark { display: grid; place-items: center; width: 44px; height: 44px; color: var(--ok); background: var(--ok-wash); border-radius: 12px; }
-.cert-say { margin-top: 2px; color: var(--ink-soft); }
+.cert-left { margin-left: 10px; font-size: 0.84rem; font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
+/* How much of its life the certificate has left, shortening to its end. */
+.life { display: block; width: 100%; max-width: 30rem; height: 6px; margin-top: var(--s3); background: var(--paper-sunk); border-radius: 3px; overflow: hidden; }
+.life-left { fill: var(--ok); }
+.cert[data-tone="warn"] .life-left { fill: var(--warn); }
+.cert[data-tone="bad"] .life-left { fill: var(--bad); }
+.cert-chips { margin-top: var(--s3); }
+.renew-later { display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 0.76rem; color: var(--ink-faint); white-space: nowrap; }
+.renew-later .icon { width: 13px; height: 13px; }
 .cert-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px var(--s4); margin: var(--s4) 0 0; font-size: 0.86rem; }
 .cert-facts dt { color: var(--ink-faint); }
 .cert-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
@@ -697,11 +739,12 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
   border-top: 1px solid var(--rule); border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 .worst-day {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--s5);
+  display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: var(--s4);
   padding: var(--s5);
   border-color: color-mix(in srgb, var(--bad) 30%, var(--rule));
 }
-.worst-day p { max-width: 46rem; margin-top: 4px; color: var(--ink-soft); }
+.worst-day p { max-width: 46rem; margin-top: 2px; color: var(--ink-soft); text-wrap: pretty; }
+.tile.bad { color: var(--bad); background: var(--bad-wash); }
 
 /* ── Dialogs that ask and pick ──────────────────────────────────────────── */
 .dialog.narrow { width: min(460px, 100%); }
@@ -805,6 +848,12 @@ button.remove-instead:hover { text-decoration: underline; }
 .signin-card h1 { margin-top: var(--s5); font-size: 1.6rem; }
 .signin-device { display: flex; align-items: center; gap: var(--s3); margin: var(--s4) 0 var(--s5); padding: var(--s3); background: var(--paper-sunk); border-radius: var(--radius); }
 .signin-device .kind { background: var(--card); color: var(--tool); }
+.signin-device .kind-mark { box-shadow: 0 0 0 2px var(--paper-sunk); }
+/* The device's tile as Devices shows it: an admin's in Borte blue, one that
+   signs no one in barred in red. */
+.signin-device .kind.admin { background: var(--tool-wash); }
+.signin-device .kind.barred { color: var(--bad); background: var(--bad-wash); }
+.signin-device .kind.barred .kind-mark { background: var(--bad); }
 .code-label { display: block; margin-bottom: var(--s2); font-size: 0.84rem; font-weight: 620; color: var(--ink-soft); }
 .code { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 4px repeat(3, minmax(0, 1fr)); gap: var(--s2); }
 .code input:nth-child(4) { grid-column: 5; }
@@ -827,12 +876,11 @@ button.remove-instead:hover { text-decoration: underline; }
 /* Between a phone and a wide screen: a narrower door and tighter lists. */
 @media (min-width: 761px) and (max-width: 1100px) {
   .reach { grid-template-columns: minmax(0, 1fr) 112px minmax(0, 1fr); padding: var(--s4); }
-  .door-label { width: 104px; }
   .list-head, .list-row { gap: var(--s3); padding-left: var(--s4); padding-right: var(--s4); }
   .people { --cols: minmax(0, 1.5fr) minmax(0, 1fr) 128px 96px 32px; }
   .people .state { white-space: nowrap; }
   .steps { grid-template-columns: 1fr 1fr; }
-  .admins { --cols: minmax(0, 1.2fr) minmax(0, 1.3fr) 120px 32px; }
+  .admins { --cols: minmax(0, 1.2fr) minmax(0, 1.3fr) 124px 32px; }
   .page { padding-left: var(--s6); padding-right: var(--s6); }
   .list-head > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 }
@@ -912,8 +960,7 @@ button.remove-instead:hover { text-decoration: underline; }
   .door::after { grid-column: 3; }
   .door-frame { display: contents; }
   .door-lock { position: static; grid-column: 2; grid-row: 1; transform: none; width: 40px; height: 40px; }
-  .door-label { grid-column: 1 / -1; grid-row: 2; width: auto; }
-  .door-label b { display: inline; }
+  .door-label { grid-column: 1 / -1; grid-row: 2; }
   .reach-say { padding: var(--s4) 0 0; font-size: 0.95rem; align-items: flex-start; }
   .list-head { display: none; }
   .list-row { grid-template-columns: 1fr; gap: var(--s2); padding: var(--s4); }
@@ -954,7 +1001,10 @@ button.remove-instead:hover { text-decoration: underline; }
   .modes a, .modes button { flex: 1; justify-content: center; }
   .signin-card { padding: var(--s5) var(--s4); }
   .code input { height: 52px; font-size: 1.4rem; }
-  .fact { padding: var(--s3) var(--s4); }
+  /* One fact a row, so no name of one wraps beside its icon. */
+  .facts { grid-template-columns: minmax(0, 1fr); }
+  .fact { padding: var(--s3) var(--s4); border-left: 0; }
+  .fact + .fact { border-top: 1px solid var(--rule); }
   .admins .list-row { grid-template-columns: 1fr; }
   .note { padding: var(--s3) var(--s4); }
   .cert { grid-template-columns: 44px minmax(0, 1fr); padding: var(--s4); }
@@ -963,7 +1013,8 @@ button.remove-instead:hover { text-decoration: underline; }
   .cert-facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .cert-facts dd + dt { margin-top: var(--s2); }
   .cert > .note { margin: 0 calc(-1 * var(--s4)) calc(-1 * var(--s4)); }
-  .worst-day { flex-direction: column; align-items: stretch; padding: var(--s4); }
+  .worst-day { grid-template-columns: 40px minmax(0, 1fr); align-items: start; padding: var(--s4); }
+  .worst-day > .btn { grid-column: 1 / -1; }
   .picks.two, .picks.three { grid-template-columns: minmax(0, 1fr); }
   .assign-row { grid-template-columns: minmax(0, 1fr); }
   .dialog-foot .fresh { flex-basis: 100%; margin: 0 0 var(--s1); }

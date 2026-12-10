@@ -10,32 +10,27 @@
           <h1>The gate</h1>
         </div>
         <dl class="card facts">
-          <div class="fact"><dt>The internet sees</dt><dd class="mono">{{.Facts.Host}} <span class="nobr">· UDP {{.Facts.Port}}</span></dd></div>
-          <div class="fact"><dt>Tunnel addresses</dt><dd class="mono">{{.Facts.Block}}</dd></div>
-          <div class="fact"><dt>These pages</dt><dd class="mono">{{.Name}}</dd></div>
-          <div class="fact"><dt>Installed</dt><dd><time datetime="{{iso .Facts.Installed}}" data-local="dated">{{dated .Facts.Installed}}</time>, <span class="nobr">by root</span></dd></div>
+          <div class="fact"><dt><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-globe"/></svg>The internet sees</dt><dd><span class="mono">{{.Facts.Host}}</span><span class="port" title="The one port the internet sees"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-keyhole"/></svg>UDP {{.Facts.Port}}</span></dd></div>
+          <div class="fact"><dt><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>Tunnel addresses</dt><dd><span class="mono">{{.Facts.Block}}</span></dd></div>
+          <div class="fact"><dt><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>These pages</dt><dd><span class="mono">{{.Name}}</span></dd></div>
+          <div class="fact"><dt><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg>Installed</dt><dd><time datetime="{{iso .Facts.Installed}}" data-local="dated">{{dated .Facts.Installed}}</time><span class="fact-sub">by root</span></dd></div>
         </dl>
         <section class="section">
-          <div class="section-head">
-            <div><h2>Admins</h2><p class="faint">An admin signs in only from their admin device, with a code from an authenticator app.</p></div>
-          </div>
+          <div class="section-head"><h2>Admins</h2></div>
           <div class="card list admins">
             <div class="list-head"><span>Admin</span><span>Admin device</span><span>Recovery codes</span><span></span></div>
 {{- range .Admins}}
             <div class="list-row">
-              <div class="cell-main"><span class="face" data-tint="{{.Tint}}">{{.Initials}}</span><div class="cell-text"><span class="cell-title">{{.Name}}</span><span class="cell-sub">
-{{- if not .Closed.IsZero}}Sign-in closed until <time datetime="{{iso .Closed}}" data-local>{{when .Closed}}</time>
-{{- else if .Now}}Signed in now
-{{- else if not .SignedIn.IsZero}}Last signed in <time datetime="{{iso .SignedIn}}" data-local>{{when .SignedIn}}</time>
-{{- else}}Not signed in yet{{end}}</span></div></div>
+              <div class="cell-main"><span class="face" data-tint="{{.Tint}}">{{.Initials}}</span><div class="cell-text"><span class="cell-title">{{.Name}}</span><span class="meta">
+{{- if not .Closed.IsZero}}<span class="state bad">Sign-in closed</span><span class="when">until <time datetime="{{iso .Closed}}" data-local="clock">{{hhmm .Closed}}</time></span>
+{{- else if .Now}}<span class="state on">Signed in</span><span class="when">now</span>
+{{- else if not .SignedIn.IsZero}}<span class="state off">Signed in</span><span class="when" title="{{when .SignedIn}}">{{.Ago}}</span>
+{{- else}}<span class="state off">Never signed in</span>{{end}}</span></div></div>
               <div><span class="label">Admin device</span><div class="admin-devices">
 {{- if .Here}}<span class="admin-device is-here" title="You are signed in from this device"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>{{.Device}}<span class="here">· this one</span></span>
 {{- else}}<span class="admin-device"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>{{.Device}}</span>{{end}}
 {{- if not .InSet}}<span class="state warn">Not in the admin-device set</span>{{end}}</div></div>
-              <div><span class="label">Recovery codes</span>
-{{- if eq .RecoveryLeft 0}}<span class="state bad">None left</span>
-{{- else if le .RecoveryLeft 3}}<span class="state warn">{{.RecoveryLeft}} of 10 left</span>
-{{- else}}<span class="muted">{{.RecoveryLeft}} of 10 left</span>{{end}}</div>
+              <div><span class="label">Recovery codes</span><span class="codes-left{{if eq .RecoveryLeft 0}} bad{{else if le .RecoveryLeft 3}} warn{{end}}" title="{{.RecoveryLeft}} of {{len .Codes}} recovery codes left"><span class="pips" aria-hidden="true">{{range .Codes}}<i{{if .}} class="left"{{end}}></i>{{end}}</span>{{if eq .RecoveryLeft 0}}None left{{else}}{{.RecoveryLeft}} left{{end}}</span></div>
               <span></span>
             </div>
 {{- end}}
@@ -44,15 +39,30 @@
         </section>
 {{- with .Cert}}
         <section class="section">
-          <div class="section-head"><div><h2>Certificate</h2><p class="faint">How these pages prove they are yours.</p></div></div>
+          <div class="section-head"><h2>Certificate</h2></div>
           <div class="card cert" data-tone="{{.Tone}}">
             <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-{{if eq .Tone "ok"}}lock{{else}}alert{{end}}"/></svg></span>
             <div class="cert-body">
-              <h3>{{if .Expired}}Ended on{{else}}Valid until{{end}} <time datetime="{{iso .Until}}" data-local="date">{{date .Until}}</time></h3>
-              <p class="cert-say">From {{.From}}{{if not .Ours}}, put in place by root{{end}}.
-{{- if .Orders}}{{if .Ours}} Borte renews it on its own when {{.Orders}} suggests{{if and (not .Failed) (not .Running) (not .Next.IsZero)}}; the next try is around <time datetime="{{iso .Next}}" data-local="date">{{date .Next}}</time>{{end}}.{{else}} Borte is getting one from {{.Orders}} to take its place.{{end}}
-{{- else}}{{if .Ours}} Root has turned Borte's renewals off, so Borte does not renew it.{{else}} Borte does not renew it.{{end}}{{if not (or .Expired .Near)}} This page warns thirty days before it ends.{{end}}{{end}}
-{{- if .RenewLater}}<span id="renew-later"> Renew now opens {{if .RenewWeek}}on <time datetime="{{iso .RenewFrom}}" data-local="date">{{date .RenewFrom}}</time>, a week after Borte's last certificate, which keeps Let's Encrypt's weekly limit clear{{else}}at <time datetime="{{iso .RenewFrom}}" data-local="clock">{{hhmm .RenewFrom}}</time>, fifteen minutes after the last try{{end}}.</span>{{end}}</p>
+              <h3>{{if .Expired}}Ended on{{else}}Valid until{{end}} <time datetime="{{iso .Until}}" data-local="date">{{date .Until}}</time>{{if not .Expired}}<span class="cert-left">{{.Left}}</span>{{end}}</h3>
+              <svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="{{.Life}}" height="6"/></svg>
+              <p class="chips cert-chips">
+                <span class="chip">From {{.From}}</span>
+{{- if not .Ours}}
+                <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg>Put in place by root</span>
+{{- end}}
+{{- if and .Orders .Ours}}
+                <span class="chip ok"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>Renews on its own</span>
+{{- if and (not .Failed) (not .Running) (not .Next.IsZero)}}
+                <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Next try <time datetime="{{iso .Next}}" data-local="date">{{date .Next}}</time></span>
+{{- end}}
+{{- else if .Orders}}
+                <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Getting one from {{.Orders}}</span>
+{{- else if .Ours}}
+                <span class="chip none">Renewals off</span>
+{{- else}}
+                <span class="chip none">Borte does not renew it</span>
+{{- end}}
+              </p>
 {{- if .Running}}
               <div class="banner" role="status" data-running="{{version .Running}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><p>Borte is getting a new certificate now, at the step “{{.Running}}”.</p></div>
 {{- end}}
@@ -75,13 +85,16 @@
                 <dt>Key</dt><dd>{{.Key}}{{if .Ours}}, made on this server and never sent anywhere{{end}}</dd>
                 <dt>SHA-256</dt><dd class="mono fingerprint">{{range $i, $p := split .SHA256}}{{if $i}}:<wbr>{{end}}{{$p}}{{end}}</dd>
 {{- if .CAA}}
-                <dt>CAA record</dt><dd>Your choice. At your DNS host, this record lets only Borte's {{.Orders}} account issue for this name, and only by a DNS record:<code class="caa">{{.Name}}. CAA {{.CAA}}</code></dd>
+                <dt>CAA record</dt><dd><span class="faint">Optional, at your DNS host: only Borte's {{.Orders}} account may issue for this name, and only by DNS.</span><code class="caa">{{.Name}}. CAA {{.CAA}}</code></dd>
 {{- end}}
               </dl>
             </div>
 {{- if or .RenewOpen .RenewLater}}
             <div class="actions">
               <button class="btn secondary small" type="button" data-renew{{if .RenewLater}} data-from="{{.RenewFrom.Unix}}" aria-describedby="renew-later" disabled{{end}}>Renew now</button>
+{{- if .RenewLater}}
+              <span class="renew-later" id="renew-later" title="{{if .RenewWeek}}A week after Borte's last certificate, which keeps Let's Encrypt's weekly limit clear{{else}}Fifteen minutes after the last try{{end}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Opens {{if .RenewWeek}}<time datetime="{{iso .RenewFrom}}" data-local="date">{{date .RenewFrom}}</time>{{else}}at <time datetime="{{iso .RenewFrom}}" data-local="clock">{{hhmm .RenewFrom}}</time>{{end}}<span class="visually-hidden">, {{if .RenewWeek}}a week after Borte's last certificate, which keeps Let's Encrypt's weekly limit clear{{else}}fifteen minutes after the last try{{end}}</span></span>
+{{- end}}
             </div>
 {{- end}}
             <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span>
@@ -92,9 +105,10 @@
 {{- end}}
         <section class="section">
           <div class="card worst-day">
+            <span class="tile bad"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg></span>
             <div>
               <h3>Everyone out</h3>
-              <p>For the day the server's key may have leaked. Every device leaves at once, yours too, and the server gets a new key. Then every device needs a new QR code, starting with an admin's from root's terminal.</p>
+              <p>For the day the server's key may have leaked: every device leaves at once, and the server gets a new key.</p>
             </div>
             <button class="btn danger-outline" type="button" data-everyone-out><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-signout"/></svg>Everyone out…</button>
           </div>
