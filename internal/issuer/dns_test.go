@@ -309,6 +309,51 @@ func TestFollowStopsAfterEightCNAMEsOrACircle(t *testing.T) {
 	}
 }
 
+// deSEC's name servers are anycast, and this host sees only the nearest copy
+// of each: the first order on a live server failed when Let's Encrypt,
+// looking from elsewhere, met a copy that did not have the record yet.
+func TestTheCAIsToldOnlyOnceTheCopiesOutOfSightHadTimeToCatchUp(t *testing.T) {
+	// The default outlasts the slowest copies measured, about three
+	// minutes, and the five minutes for which deSEC's zones let a resolver
+	// keep "no such name".
+	if _, _, settle := (&Issuer{}).timing(); settle != DefaultSettle || DefaultSettle < 5*time.Minute {
+		t.Errorf("the wait for unseen copies is %v, the default %v", settle, DefaultSettle)
+	}
+	a, b := netip.MustParseAddrPort("192.0.2.1:53"), netip.MustParseAddrPort("192.0.2.2:53")
+	var mu sync.Mutex
+	var looks int
+	d := &fakeDNS{servers: [][]netip.AddrPort{{a}, {b}}}
+	d.txt = func(netip.AddrPort, string) ([]string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		looks++
+		return []string{value}, nil
+	}
+	const settle = 300 * time.Millisecond
+	i := &Issuer{DNS: d, Poll: 10 * time.Millisecond, Patience: 5 * time.Second, Settle: settle}
+	start := time.Now()
+	if err := i.visible(context.Background(), "borte.test", "_acme-challenge."+gate, value); err != nil {
+		t.Fatal(err)
+	}
+	// Both servers answered at the first look, and still the wait went on.
+	if took := time.Since(start); took < settle || looks != 2 {
+		t.Errorf("visible after %v and %d looks; the copies out of sight need %v", took, looks, settle)
+	}
+
+	// An order stopped in that wait ends at once, at the same stage.
+	i.Settle = time.Hour
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	start = time.Now()
+	var f *Failure
+	if err := i.visible(ctx, "borte.test", "_acme-challenge."+gate, value); !errors.As(err, &f) || f.Stage != StageVisible {
+		t.Errorf("stopped while waiting for the copies: %v", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("a stopped order still waited %v", took)
+	}
+}
+
 func TestVisibleWaitsForEveryNameServer(t *testing.T) {
 	ctx := context.Background()
 	a, b1, b2 := netip.MustParseAddrPort("192.0.2.1:53"), netip.MustParseAddrPort("192.0.2.2:53"), netip.MustParseAddrPort("192.0.2.3:53")
@@ -331,7 +376,7 @@ func TestVisibleWaitsForEveryNameServer(t *testing.T) {
 		}
 		return []string{"other"}, nil
 	}
-	i := &Issuer{DNS: d, Poll: 10 * time.Millisecond, Patience: 5 * time.Second}
+	i := &Issuer{DNS: d, Poll: 10 * time.Millisecond, Patience: 5 * time.Second, Settle: time.Millisecond}
 	if err := i.visible(ctx, "borte.test", "_acme-challenge."+gate, value); err != nil {
 		t.Fatal(err)
 	}

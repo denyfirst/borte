@@ -312,8 +312,13 @@ func (l *lab) issuerWith(account *ecdsa.PrivateKey, j Journal) *Issuer {
 		Journal:  j,
 		Poll:     100 * time.Millisecond,
 		Patience: 30 * time.Second,
+		Settle:   labSettle,
 	}
 }
+
+// labSettle is the lab's wait for copies of the name servers out of sight:
+// it has none, so it is short, but long enough to show.
+const labSettle = 500 * time.Millisecond
 
 // recorder keeps what each request posted to the CA says: its address and
 // the payload inside its JWS.
@@ -403,12 +408,18 @@ func TestLabIssuesThroughAZoneAtDeSEC(t *testing.T) {
 	for n := range 2 { // the second order finds the account the first made
 		key := newKey(t)
 		var stages []Stage
-		chain, err := i.Issue(ctx, Order{Name: gate, Request: request(t, key, nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, func(s Stage) { stages = append(stages, s) })
+		at := map[Stage]time.Time{}
+		chain, err := i.Issue(ctx, Order{Name: gate, Request: request(t, key, nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, func(s Stage) { stages = append(stages, s); at[s] = time.Now() })
 		if err != nil {
 			t.Fatalf("order %d: %v (%v)", n+1, err, errors.Unwrap(err))
 		}
 		if want := []Stage{StageRequest, StageToken, StageAccount, StageOrder, StageFind, StageWrite, StageVisible, StageCheck, StageRemove, StageFinish}; !slices.Equal(stages, want) {
 			t.Errorf("stages %v", stages)
+		}
+		// The lab's one name server has the record at once; the CA is told
+		// only after the wait for copies out of sight.
+		if gap := at[StageCheck].Sub(at[StageVisible]); gap < labSettle {
+			t.Errorf("the CA was told %v after the record was written: before the copies out of sight had %v", gap, labSettle)
 		}
 		leaf, err := x509.ParseCertificate(chain[0])
 		if err != nil {

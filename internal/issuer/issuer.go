@@ -14,7 +14,8 @@
 //     refused there;
 //  5. the value is noted, then written there;
 //  6. every name server of that zone is asked until each answers with it,
-//     for at most ten minutes;
+//     for at most ten minutes, and then the copies of them this host cannot
+//     see are given five minutes more;
 //  7. the CA is told to check, and the order is finalised with the request
 //     borted made;
 //  8. the value is removed, also after a failure; one a crash left behind
@@ -54,6 +55,15 @@ const (
 	DefaultPatience = 10 * time.Minute
 	// DefaultPoll is the time between looks at the name servers.
 	DefaultPoll = 5 * time.Second
+	// DefaultSettle is how long the CA is kept waiting once every name
+	// server answers with the record. deSEC's name servers are anycast:
+	// each is a copy in many places, and this host asks only the nearest.
+	// A copy elsewhere may have the record minutes later, and the CA looks
+	// from several places at once. deSEC gives no sign that every copy has
+	// it. Five minutes outlasts the slowest copies deSEC's users have
+	// measured, and the five minutes for which deSEC's zones let a
+	// resolver keep an earlier try's "no such name".
+	DefaultSettle = 5 * time.Minute
 	// removeTimeout bounds removing one record, also after the order's own
 	// context ended.
 	removeTimeout = time.Minute
@@ -84,7 +94,7 @@ var stageWords = [...]string{
 	StageOrder:   "Ordering the certificate",
 	StageFind:    "Finding where the challenge record lives",
 	StageWrite:   "Writing the challenge record",
-	StageVisible: "Waiting until every name server has the record",
+	StageVisible: "Waiting a few minutes until every name server has the record",
 	StageCheck:   "Let's Encrypt is checking the record",
 	StageRemove:  "Removing the challenge record",
 	StageFinish:  "Collecting the certificate",
@@ -299,8 +309,9 @@ type Issuer struct {
 	Provider Provider
 	DNS      DNS
 	Journal  Journal
-	// Patience and Poll replace DefaultPatience and DefaultPoll when set.
-	Patience, Poll time.Duration
+	// Patience, Poll and Settle replace DefaultPatience, DefaultPoll and
+	// DefaultSettle when set.
+	Patience, Poll, Settle time.Duration
 
 	busy   sync.Mutex // held by the one order running
 	ariMu  sync.Mutex

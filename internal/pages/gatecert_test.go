@@ -69,7 +69,7 @@ func TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext(t *testing.T) {
 		u := l.now.Add(d).UTC()
 		return fmt.Sprintf(`<time datetime="%s" data-local="date">%s</time>`, u.Format(time.RFC3339), u.Format("2 January 2006"))
 	}
-	const failed = `at the step "Waiting until every name server has the record": the record did not reach every name server of its zone within ten minutes`
+	const failed = `at the step "Waiting a few minutes until every name server has the record": the record did not reach every name server of its zone within ten minutes`
 	ours := func(left time.Duration) Cert {
 		return Cert{Leaf: leafFrom(t, letsEncrypt, []string{name}, l.now.Add(left), nil), Ours: true, Orders: "Let's Encrypt"}
 	}
@@ -97,7 +97,7 @@ func TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext(t *testing.T) {
 		"Borte's, when borte-certd has not said when": {ours(60 * day), "ok",
 			[]string{"Renews on its own</span>\n              </p>"}, []string{"Next try", "CAA record"}},
 		"Borte's, a try that failed": {with(ours(60*day), func(c *Cert) { c.Failed, c.FailedAt, c.Next = failed, l.now.Add(-2*time.Hour), l.now.Add(2*time.Hour) }), "warn",
-			[]string{`<div class="banner warn" role="alert">`, "The last try, " + at(-2*time.Hour) + ", failed: at the step &#34;Waiting until every name server has the record&#34;: the record did not reach every name server of its zone within ten minutes. Borte tries again around " + at(2*time.Hour) + ".</p>"},
+			[]string{`<div class="banner warn" role="alert">`, "The last try, " + at(-2*time.Hour) + ", failed: at the step &#34;Waiting a few minutes until every name server has the record&#34;: the record did not reach every name server of its zone within ten minutes. Borte tries again around " + at(2*time.Hour) + ".</p>"},
 			[]string{"Next try", "The certificate ends"}},
 		"Borte's, a try that failed fourteen days before the end": {with(ours(14*day), func(c *Cert) { c.Failed, c.FailedAt = failed, l.now.Add(-time.Hour) }), "bad",
 			[]string{`<div class="banner bad" role="alert">`, "The certificate ends in 14 days.</p>"}, []string{"Borte tries again around"}},
