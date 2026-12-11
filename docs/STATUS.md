@@ -71,6 +71,28 @@ pull request or more:
      - In a browser, at 390, 860 and 1360 pixels, in light and dark,
        nothing is cut off; on a phone the gate's facts stand one a row.
      - Of 30 deliberate breaks of the new code, tests caught all 30.
+   - *Done 11 December 2026,* from what the owner saw in the live test:
+     - On a wide screen the page's column sits in the middle of the room
+       beside the menu, so the space falls evenly on both sides; at 1920
+       pixels it is 268 pixels a side, where it had all been on the right.
+     - The menu's foot says the admin's name, "Admin" with the device's
+       address, and "Signs out in N min" by a clock, each on one line. On
+       hover it says why: 15 minutes without a click, or 8 hours in all.
+       It had read "N min left", broken over two lines.
+     - A button that cannot act yet, such as "Renew now" before its week,
+       keeps its face on hover: a secondary button's hover had darkened it
+       under its dark words.
+     - A device that is no admin's, opening the pages' name, is sent to the
+       pages' listener, which had answered "There is no page here." It now
+       sees one card: the device, by its tunnel address, joined to the gate
+       by the tunnel, and that the admin pages open only on an admin's own
+       device (`TestADeviceThatIsNoAdminsSeesItIsInsideTheTunnel`). The card
+       names only the address the request came from, reads no session
+       (`TestThePagesListenerReadsNoSession`), answers GET and HEAD at the
+       root alone, and carries every header. Of 8 deliberate breaks of it,
+       tests caught all 8.
+     - In a browser, at 375, 980, 1280 and 1920 pixels, in light and dark,
+       nothing is cut off.
 2. **Three new `borte-netd` verbs:** `Peers`, `AddAdmin` and `RemoveAdmin`.
    *Done 2 December 2026.* An admin device is an enrolled device with a
    flag: it leaves the set with its enrolment, and the kernel ends its

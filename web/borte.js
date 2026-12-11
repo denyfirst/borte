@@ -241,7 +241,7 @@
         location.assign("/sign-in");
         return;
       }
-      ends.textContent = `${left} min left`;
+      ends.textContent = `Signs out in ${left} min`;
     };
     tick();
     setInterval(tick, 15000);

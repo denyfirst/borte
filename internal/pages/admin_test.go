@@ -343,13 +343,13 @@ func TestAnAdminSignsInFromTheirDeviceIntoAStrictCookie(t *testing.T) {
 	// They land on "Who can reach what"; the gate's page names every admin.
 	first := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: m[1]})
 	if body := first.Body.String(); first.Code != http.StatusOK || !strings.Contains(body, "<h1>Who can reach what</h1>") ||
-		!strings.Contains(body, `<meta name="borte-csrf"`) || !strings.Contains(body, "15 min left") {
+		!strings.Contains(body, `<meta name="borte-csrf"`) || !strings.Contains(body, "Signs out in 15 min") {
 		t.Fatalf("the first page: %d\n%s", first.Code, body)
 	}
 	gate := l.do(call{method: "GET", path: "/gate", from: leylaAt, cookie: m[1]})
 	body := gate.Body.String()
 	if gate.Code != http.StatusOK || !strings.Contains(body, "Leyla Aliyeva") || !strings.Contains(body, "Kamal") ||
-		!strings.Contains(body, `<meta name="borte-csrf"`) || !strings.Contains(body, "· this one") || !strings.Contains(body, "15 min left") {
+		!strings.Contains(body, `<meta name="borte-csrf"`) || !strings.Contains(body, "· this one") || !strings.Contains(body, "Signs out in 15 min") {
 		t.Fatalf("the gate's page: %d\n%s", gate.Code, body)
 	}
 	// A signed-in admin who asks for the sign-in page goes to the first.
@@ -799,12 +799,21 @@ func TestThePagesListenerReadsNoSession(t *testing.T) {
 	l := newLab(t)
 	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
 	h := Guard(name, Routes())
-	for _, path := range []string{"/", "/sign-in", "/api/sign-in"} {
+	for _, path := range []string{"/", "/sign-in", "/api/sign-in", "/gate", "/devices"} {
 		r := httptest.NewRequest("GET", "https://"+name+path, nil)
 		r.TLS, r.RemoteAddr = &tls.ConnectionState{ServerName: name}, leylaAt.String()+":1"
 		r.AddCookie(&http.Cookie{Name: SessionCookie, Value: token})
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
+		// The root is the card any device sees, signed in or not: it names
+		// no admin and carries no session's token.
+		if path == "/" {
+			if body := w.Body.String(); w.Code != http.StatusOK || strings.Contains(body, "Leyla") || strings.Contains(body, "borte-csrf") ||
+				strings.Contains(body, "data-ends") || len(w.Result().Cookies()) != 0 {
+				t.Errorf("/ on the pages' listener: %d\n%s", w.Code, body)
+			}
+			continue
+		}
 		if w.Code != http.StatusNotFound {
 			t.Errorf("%s on the pages' listener: %d", path, w.Code)
 		}
