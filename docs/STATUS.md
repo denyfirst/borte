@@ -93,6 +93,36 @@ pull request or more:
        tests caught all 8.
      - In a browser, at 375, 980, 1280 and 1920 pixels, in light and dark,
        nothing is cut off.
+   - *Fixed 11 December 2026,* found in the live test:
+     - **The problem.** A device that had connected read "Never
+       connected" after an update. A device's last contact came only from
+       the kernel, whose count starts again when `borte-netd` or the host
+       restarts. An admin could take a device in use for one never used.
+     - **The fix.** Each read of `borte-netd`'s devices now keeps every
+       device's latest handshake with it, in the same transaction as the
+       adoption (`people.Saw`). A connected device's record is rewritten
+       at most once in five minutes, so after a restart its last contact
+       reads early by less than that, never late.
+     - **What the pages show.** The Devices page and the dialog that
+       assigns a device show the later of the kernel's handshake and the
+       kept one. Whether a device is connected is still the kernel's word
+       alone.
+     - **Tests.**
+       - `TestSawKeepsEachDevicesLatestHandshakeAcrossRestarts`
+       - `TestAdoptKeepsEachDevicesLatestHandshake`
+       - `TestADevicesLastContactOutlivesARestart`
+       - `TestADamagedDeviceRecordFailsTheList`, which now also covers a
+         damaged handshake.
+       
+       Of 16 deliberate breaks, tests caught all 16. The first run missed
+       two:
+       - one break changed nothing, and was replaced by one that does;
+       - the other showed that the pages' own guard against a handshake in
+         the future changed nothing, so the guard was removed. `Saw` still
+         keeps one as now.
+     - **On the VM.** A lab device shook hands, went quiet, and
+       `borte-netd` restarted. The kernel then reported no handshake, and
+       the Devices page said "Last seen 3 min ago".
 2. **Three new `borte-netd` verbs:** `Peers`, `AddAdmin` and `RemoveAdmin`.
    *Done 2 December 2026.* An admin device is an enrolled device with a
    flag: it leaves the set with its enrolment, and the kernel ends its

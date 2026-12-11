@@ -64,7 +64,8 @@ func (s *Syncer) Devices(change func() error) error {
 
 // Adopt keeps the devices borte-netd holds, given whole by a read that
 // began at mark, and records each one found, gone or with another end in
-// the audit log, in the same transaction. A read that began before the
+// the audit log, in the same transaction, with each device's latest
+// handshake when it is due (people.Saw). A read that began before the
 // pages last changed a device is left for the next one.
 func (s *Syncer) Adopt(peers []netwire.PeerInfo, mark uint64) error {
 	s.devices.Lock()
@@ -73,23 +74,25 @@ func (s *Syncer) Adopt(peers []netwire.PeerInfo, mark uint64) error {
 		return nil
 	}
 	seen := make([]people.Seen, 0, len(peers))
+	shook := make([]people.Shook, 0, len(peers))
 	holds := make(map[people.Seen]bool, len(peers))
 	for _, p := range peers {
 		seen = append(seen, people.Seen{Key: p.Key, Addr: p.Addr, Until: p.Until})
+		shook = append(shook, people.Shook{Key: p.Key, Addr: p.Addr, Handshake: p.Handshake})
 		holds[seen[len(seen)-1]] = true
 	}
+	now := s.Now()
 	// Most reads find nothing new, and write nothing.
 	same := false
 	if err := s.Store.View(func(tx *bolt.Tx) error {
 		kept, err := people.Devices(tx)
 		same = err == nil && len(kept) == len(seen) && !slices.ContainsFunc(kept, func(d people.Device) bool {
 			return !holds[people.Seen{Key: d.Key, Addr: d.Addr, Until: d.Until}]
-		})
+		}) && !people.SawDue(kept, shook, now)
 		return err
 	}); err != nil || same {
 		return err
 	}
-	now := s.Now()
 	var full bool
 	err := s.Store.Update(func(tx *bolt.Tx) error {
 		found, gone, moved, err := people.Adopt(tx, seen, now)
@@ -117,7 +120,10 @@ func (s *Syncer) Adopt(peers []netwire.PeerInfo, mark uint64) error {
 				return err
 			}
 		}
-		return nil
+		// Each device's latest handshake is kept, so its last contact
+		// outlives a restart of borte-netd or of the host.
+		_, err = people.Saw(tx, shook, now)
+		return err
 	})
 	if err == nil && full {
 		s.Log.Warn("borte-netd holds more devices than Borte keeps; the rest wait", "kept", people.MaxDevices)

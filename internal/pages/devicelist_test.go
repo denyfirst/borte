@@ -222,3 +222,28 @@ func TestTheDevicesPageSaysWhenBorteHoldsAsManyDevicesAsItMay(t *testing.T) {
 	holds(t, page, "data-open-add disabled>", `<div class="banner warn" role="status">`,
 		"<strong>Borte holds 4,096 devices, as many as it keeps.</strong> Revoke or remove one to add another.")
 }
+
+// A restart of borte-netd or of the host starts the kernel's count again,
+// and every device reports no handshake until it shakes hands anew. A
+// device that was seen before still reads as last seen then, on the
+// Devices page and in the dialog that assigns it; one never seen still
+// reads as never connected, and none reads as connected.
+func TestADevicesLastContactOutlivesARestart(t *testing.T) {
+	l := newLab(t)
+	w := newWorld(l)
+	for i := range l.peers {
+		l.peers[i].Handshake = 0
+	}
+	l.enrol(l.peers...)
+	page := l.page(w.token, "/devices")
+	holds(t, row(t, page, w.laptop.ID), `<span class="state off">Never connected</span>`)
+	holds(t, row(t, page, w.phone.ID), `<span class="state off">Last seen</span><span class="when">now</span>`)
+	holds(t, row(t, page, w.other.ID), `<span class="state off">Last seen</span><span class="when">3 h ago</span>`)
+	holds(t, page, `</span>Connected <span class="count">0</span>`)
+	page = l.page(w.token, "/people")
+	holds(t, page, `<span class="cell-title">10.77.0.40</span><span class="cell-sub">Enrolled in the terminal · never connected</span>`,
+		`<span class="cell-title">10.77.0.42</span><span class="cell-sub">Enrolled in the terminal · last seen 3 hours ago</span>`)
+	// Once the device shakes hands again, the kernel's word is the newer.
+	l.peers[2].Handshake = l.now.Unix() - 10*60
+	holds(t, row(t, l.page(w.token, "/devices"), w.other.ID), `<span class="state off">Last seen</span><span class="when">10 min ago</span>`)
+}

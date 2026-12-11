@@ -138,15 +138,15 @@ func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request, in sign
 			item := deviceItem{ID: d.ID, Addr: d.Addr.String(), Icon: kindIcon(d), Assigned: d.Assigned(), Own: d.Until,
 				Here: d.Addr == in.Device && d.Key == in.Key}
 			p, live := seen[d.Key]
-			switch {
+			switch last := lastSeen(d, p, live); {
 			case live && on(p, now):
 				item.State, item.Lit, item.Connected = "Connected", "on", true
 				item.When = lately(time.Unix(p.Handshake, 0), now)
 				if p.Endpoint.IsValid() {
 					item.From = p.Endpoint.Addr().Unmap().String()
 				}
-			case live && p.Handshake > 0:
-				item.State, item.Lit, item.When = "Last seen", "off", lately(time.Unix(p.Handshake, 0), now)
+			case last > 0:
+				item.State, item.Lit, item.When = "Last seen", "off", lately(time.Unix(last, 0), now)
 			default:
 				item.State, item.Lit = "Never connected", "off"
 			}
