@@ -1,5 +1,5 @@
 {{define "audit"}}<!doctype html>
-<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}>
+<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}{{if .Folded}} data-rail="folded"{{end}}>
 <head>{{template "head" .}}</head>
 <body>
   <div class="shell">
@@ -57,6 +57,7 @@
         </nav>
 {{- end}}
       </div>
+{{template "colophon"}}
     </main>
   </div>
 </body>

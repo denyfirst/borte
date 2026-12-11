@@ -3,33 +3,44 @@
       <div class="rail-head">
         <a class="wordmark" href="/">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
         <p class="rail-gate">{{.Name}}</p>
+        {{- if .Folded}}
+        <button class="rail-fold" type="button" data-rail-fold aria-expanded="false" aria-label="Open the menu" title="Open the menu">
+        {{- else}}
+        <button class="rail-fold" type="button" data-rail-fold aria-expanded="true" aria-label="Fold the menu" title="Fold the menu">
+        {{- end}}<svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-chevron"/></svg></button>
       </div>
       <ul class="nav">
-        <li><a href="/" data-tip="Who can reach what"{{if eq .Page "reach"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-reach"/></svg>Who can reach what</a></li>
-        <li><a href="/people" data-tip="People"{{if eq .Page "people"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>People<span class="count">{{.Counts.People}}</span></a></li>
-        <li><a href="/devices" data-tip="Devices"{{if eq .Page "devices"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>Devices<span class="count">{{.Counts.Devices}}</span></a></li>
-        <li><a href="/places" data-tip="Places"{{if eq .Page "places"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg>Places<span class="count">{{.Counts.Places}}</span></a></li>
-        <li><a href="/audit" data-tip="Audit log"{{if eq .Page "audit"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-audit"/></svg>Audit log</a></li>
-        <li><a href="/gate" data-tip="The gate"{{if eq .Page "gate"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg>The gate{{if .Gate}}<span class="nav-mark {{.Gate}}" title="The certificate needs a look"><span class="visually-hidden">: the certificate needs a look</span></span>{{end}}</a></li>
+        <li><a href="/" data-tip="Who can reach what"{{if eq .Page "reach"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-reach"/></svg><span class="rail-label">Who can reach what</span></a></li>
+        <li><a href="/people" data-tip="People"{{if eq .Page "people"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg><span class="rail-label">People</span><span class="count">{{.Counts.People}}</span></a></li>
+        <li><a href="/devices" data-tip="Devices"{{if eq .Page "devices"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg><span class="rail-label">Devices</span><span class="count">{{.Counts.Devices}}</span></a></li>
+        <li><a href="/places" data-tip="Places"{{if eq .Page "places"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg><span class="rail-label">Places</span><span class="count">{{.Counts.Places}}</span></a></li>
+        <li><a href="/audit" data-tip="Audit log"{{if eq .Page "audit"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-audit"/></svg><span class="rail-label">Audit log</span></a></li>
+        <li><a href="/gate" data-tip="The gate"{{if eq .Page "gate"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg><span class="rail-label">The gate</span>{{if .Gate}}<span class="nav-mark {{.Gate}}" title="The certificate needs a look"><span class="visually-hidden">: the certificate needs a look</span></span>{{end}}</a></li>
       </ul>
       <div class="rail-foot">
-        <div class="me">
+        <div class="me" data-tip="{{.Me.Name}}">
           <span class="face small" data-tint="{{.Me.Tint}}">{{.Me.Initials}}</span>
-          <div><p class="me-name">{{.Me.Name}}</p><p class="me-where">Admin · <span class="mono">{{.Me.Device}}</span></p><p class="me-clock" title="Borte signs you out after 15 minutes without a click, and after 8 hours in all."><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><span data-ends="{{.Ends}}">Signs out in {{.Left}} min</span></p></div>
+          <div class="me-text"><p class="me-name">{{.Me.Name}}</p><p class="me-where">Admin · <span class="mono">{{.Me.Device}}</span></p><p class="me-clock" title="Borte signs you out after 15 minutes without a click, and after 8 hours in all."><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><span data-ends="{{.Ends}}">Signs out in {{.Left}} min</span></p></div>
         </div>
-        <div class="rail-row">
-          <div class="segmented" role="group" aria-label="Theme">
-            <button type="button" data-set-theme="system">Auto</button><button type="button" data-set-theme="light">Light</button><button type="button" data-set-theme="dark">Dark</button>
-          </div>
-          <button class="icon-btn" type="button" data-sign-out aria-label="Sign out" title="Sign out"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-signout"/></svg></button>
+        <div class="segmented scheme" role="group" aria-label="Theme">
+          <button type="button" data-set-theme="system" data-tip="Auto"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-auto"/></svg><span class="rail-label">Auto</span></button>
+          <button type="button" data-set-theme="light" data-tip="Light"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-sun"/></svg><span class="rail-label">Light</span></button>
+          <button type="button" data-set-theme="dark" data-tip="Dark"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-moon"/></svg><span class="rail-label">Dark</span></button>
         </div>
-        <p class="credit">by <b>denyfirst<span class="wordmark-stop">.</span></b> · keeps nothing</p>
+        <button class="rail-item" type="button" data-sign-out data-tip="Sign out"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-signout"/></svg><span class="rail-label">Sign out</span></button>
       </div>
     </nav>
     <header class="topbar">
       <a class="wordmark" href="/">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
       <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-menu"/></svg></button>
     </header>
+{{- end}}
+
+{{define "colophon"}}
+      <footer class="colophon">
+        <p>by <span class="org">denyfirst<span class="org-stop">.</span></span></p>
+        <p>Collects nothing. What Borte knows stays on this gate.</p>
+      </footer>
 {{- end}}
 
 {{define "fresh"}}

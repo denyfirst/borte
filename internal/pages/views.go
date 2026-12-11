@@ -43,9 +43,10 @@ func version(step string) uint32 {
 
 // frame is what every page's head needs.
 type frame struct {
-	Title string
-	Theme string // "light", "dark", or "" to follow the system
-	CSRF  string // only on a signed-in page
+	Title  string
+	Theme  string // "light", "dark", or "" to follow the system
+	Folded bool   // the admin folded the menu to its icons
+	CSRF   string // only on a signed-in page
 }
 
 // theme is the scheme the admin chose, from its cookie.
@@ -54,6 +55,13 @@ func theme(r *http.Request) string {
 		return c.Value
 	}
 	return ""
+}
+
+// folded says the admin folded the menu, from its cookie. Any other value
+// is the menu open.
+func folded(r *http.Request) bool {
+	c, err := r.Cookie(RailCookie)
+	return err == nil && c.Value == "folded"
 }
 
 // render writes a page. A page that fails to render is not sent half.
@@ -151,7 +159,7 @@ type counts struct{ People, Devices, Places int }
 // shellFor draws the frame of a page for a signed-in admin.
 func (a *adminPages) shellFor(r *http.Request, tx *bolt.Tx, in signedIn, page, title string) shell {
 	ends := in.Ends()
-	s := shell{frame: frame{Title: title, Theme: theme(r), CSRF: in.CSRF()}, Name: a.Name, Page: page,
+	s := shell{frame: frame{Title: title, Theme: theme(r), Folded: folded(r), CSRF: in.CSRF()}, Name: a.Name, Page: page,
 		Me:   adminRow{Name: in.admin.Name, Initials: initials(in.admin.Name), Tint: tint(in.admin.ID), Device: in.admin.Device.String()},
 		Ends: ends.Unix(), Left: int((ends.Sub(a.Now()) + time.Minute - 1) / time.Minute), Counts: counts{People: tx.Bucket(store.People).Stats().KeyN, Devices: tx.Bucket(store.Devices).Stats().KeyN, Places: tx.Bucket(store.Places).Stats().KeyN}}
 	if c := a.certificate(tx); c != nil && c.Tone != "ok" {

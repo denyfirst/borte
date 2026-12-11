@@ -1,5 +1,5 @@
 {{define "places"}}<!doctype html>
-<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}>
+<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}{{if .Folded}} data-rail="folded"{{end}}>
 <head>{{template "head" .}}</head>
 <body>
   <div class="shell">
@@ -52,6 +52,7 @@
           </form>
         </div>
       </div>
+{{template "colophon"}}
     </main>
   </div>
   <div class="scrim" data-dialog="remove-place" hidden>

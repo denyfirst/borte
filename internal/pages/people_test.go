@@ -97,7 +97,7 @@ func TestThePeoplePageListsPeopleAndGroups(t *testing.T) {
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
 	page := l.page(token, "/people")
 	holds(t, page, "No one yet. Add the first person", "No groups yet. A group opens places", "No places yet. Add them on the",
-		`aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>People<span class="count">0</span>`,
+		`aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg><span class="rail-label">People</span><span class="count">0</span>`,
 		`<meta name="borte-csrf" content="`+csrf+`">`, `data-open-person>`, `data-open-group>`)
 	l.keeps(token, csrf, "/api/places", `{"name":"Servers","where":"10.20.2.0/24:22"}`)
 	l.keeps(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445"}`)
@@ -114,7 +114,7 @@ func TestThePeoplePageListsPeopleAndGroups(t *testing.T) {
 	shown := `<time datetime="` + ends.Format(time.RFC3339) + `" data-local="short">` + ends.Format("2 Jan 2006, 15:04 UTC") + `</time>`
 	page = l.page(token, "/people")
 	holds(t, page,
-		`People<span class="count">2</span>`,
+		`<span class="rail-label">People</span><span class="count">2</span>`,
 		`<span class="cell-title">Rauf Məmmədov</span><span class="cell-sub">rauf@example.org</span>`,
 		`<div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>Engineering</span></div>`,
 		`<span class="cell-title">Aysel</span></div>`,
@@ -140,7 +140,7 @@ func TestThePeoplePageListsPeopleAndGroups(t *testing.T) {
 			t.Fatalf("the page says %q:\n%s", not, page)
 		}
 	}
-	holds(t, l.page(token, "/"), `People<span class="count">2</span>`)
+	holds(t, l.page(token, "/"), `<span class="rail-label">People</span><span class="count">2</span>`)
 	// From the minute Aysel's access ends, her row says it has.
 	l.now = time.Unix(end, 0)
 	token, _ = l.signIn("Leyla Aliyeva", leylaAt)
@@ -318,7 +318,7 @@ func TestThePagesKeepAtMost1024PeopleAnd128Groups(t *testing.T) {
 	holds(t, l.page(token, "/people"), `data-open-person>`, `data-open-group>`)
 	l.keeps(token, csrf, "/api/people", `{"name":"Aysel"}`)
 	l.keeps(token, csrf, "/api/groups", `{"name":"Ops"}`)
-	holds(t, l.page(token, "/people"), `data-open-person disabled>`, `data-open-group disabled>`, `People<span class="count">1024</span>`)
+	holds(t, l.page(token, "/people"), `data-open-person disabled>`, `data-open-group disabled>`, `<span class="rail-label">People</span><span class="count">1024</span>`)
 	for _, tc := range []struct{ path, body, say, audited string }{
 		{"/api/people", `{"name":"Kamran"}`, sayPeopleFull, "Leyla Aliyeva could not add Kamran: Borte keeps at most 1,024 people."},
 		{"/api/groups", `{"name":"Sales"}`, sayGroupsFull, "Leyla Aliyeva could not make the group Sales: Borte keeps at most 128 groups."},

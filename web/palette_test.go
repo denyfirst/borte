@@ -438,15 +438,18 @@ func TestThePagesNeedNoInlineStyleOrScriptAndNoHTMLSink(t *testing.T) {
 	}
 }
 
-// The script sets one cookie, the theme's, as ADR 0007 says: under the
-// pages' name alone (__Host-), only over HTTPS, never sent from another
-// site, and holding only light or dark; choosing the system's scheme
-// clears it. It reads no cookie: the server draws the chosen scheme.
-func TestTheScriptSetsOnlyTheThemeCookie(t *testing.T) {
+// The script sets two cookies, the theme's and the menu's fold, as ADR 0007
+// says: under the pages' name alone (__Host-), only over HTTPS, never sent
+// from another site. The theme's holds only light or dark, and choosing the
+// system's scheme clears it; the fold's holds only "folded", and opening the
+// menu clears it. It reads no cookie: the server draws both.
+func TestTheScriptSetsOnlyTheThemeAndFoldCookies(t *testing.T) {
 	js := string(Script)
 	want := []string{
 		"document.cookie = `__Host-borte-theme=${t}; Path=/; Secure; SameSite=Strict; Max-Age=31536000`;",
 		`document.cookie = "__Host-borte-theme=; Path=/; Secure; SameSite=Strict; Max-Age=0";`,
+		`document.cookie = "__Host-borte-rail=folded; Path=/; Secure; SameSite=Strict; Max-Age=31536000";`,
+		`document.cookie = "__Host-borte-rail=; Path=/; Secure; SameSite=Strict; Max-Age=0";`,
 	}
 	if n := strings.Count(js, "document.cookie"); n != len(want) {
 		t.Fatalf("borte.js names document.cookie %d times", n)

@@ -57,7 +57,7 @@ func TestThePlacesPageShowsTheCeilingAndThePlaces(t *testing.T) {
 		`<span class="rule">10.20.0.0/16 · TCP 22, 80, 443, 445 and 631</span>`,
 		`<span class="rule">10.20.0.0/16 · UDP 53</span>`,
 		"No places yet.",
-		`aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg>Places<span class="count">0</span>`,
+		`aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg><span class="rail-label">Places</span><span class="count">0</span>`,
 		`<meta name="borte-csrf" content="` + csrf + `">`,
 	} {
 		if !strings.Contains(page, want) {
@@ -82,7 +82,7 @@ func TestThePlacesPageShowsTheCeilingAndThePlaces(t *testing.T) {
 		`<use href="/assets/icons.svg#i-terminal"/>`,
 		`data-remove="` + all[0].ID + `" data-name="File server" aria-label="Remove File server"`,
 		`data-remove="` + all[1].ID + `" data-name="Servers"`,
-		`Places<span class="count">2</span>`,
+		`<span class="rail-label">Places</span><span class="count">2</span>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("the page lacks %q:\n%s", want, page)
@@ -109,7 +109,7 @@ func TestThePlacesPageShowsTheCeilingAndThePlaces(t *testing.T) {
 		t.Fatalf("Servers' card shows a group that does not open it:\n%s", c)
 	}
 	// The gate's page counts them too.
-	if gate := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: token}).Body.String(); !strings.Contains(gate, `Places<span class="count">2</span>`) {
+	if gate := l.do(call{method: "GET", path: "/", from: leylaAt, cookie: token}).Body.String(); !strings.Contains(gate, `<span class="rail-label">Places</span><span class="count">2</span>`) {
 		t.Fatal("the gate's menu does not count the places")
 	}
 }

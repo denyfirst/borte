@@ -31,6 +31,7 @@ import (
 const (
 	SessionCookie = "__Host-borte"
 	ThemeCookie   = "__Host-borte-theme"
+	RailCookie    = "__Host-borte-rail"
 	CSRFHeader    = "Borte-CSRF"
 	// maxJSON bounds a request to the admin pages' API.
 	maxJSON = 1 << 10

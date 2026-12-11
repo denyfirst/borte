@@ -78,7 +78,7 @@ func TestWhoCanReachWhatDrawsEachPersonThroughTheDoor(t *testing.T) {
 		// Under the title, how many of each, each a way to its page, and
 		// how many devices are connected now as a mark.
 		`<p class="tally"><a href="/people"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>2 people</a><a href="/devices"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>3 devices<span class="state on">1 on</span></a><a href="/places"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg>2 places</a></p>`,
-		`<a href="/" data-tip="Who can reach what" aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-reach"/></svg>Who can reach what</a>`,
+		`<a href="/" data-tip="Who can reach what" aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-reach"/></svg><span class="rail-label">Who can reach what</span></a>`,
 		`<a href="/gate" data-tip="The gate">`, `<span class="port" title="The one port the internet sees"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-globe"/></svg>UDP 51820</span>`,
 		`aria-pressed="true" data-reaches="`+w.git+`" data-until="" data-say="Rauf reaches Git from 2 devices, with no end date."`,
 		`<span class="who-sub">Engineering · 2 devices</span>`, `<span class="state on">On</span>`,
