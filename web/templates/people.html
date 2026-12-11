@@ -132,7 +132,7 @@
         <fieldset>
           <legend>Opens</legend>
 {{- if .Places}}
-          <div class="picks three">{{range .Places}}<label class="pick"><input type="checkbox" name="places" value="{{.ID}}" data-name="{{.Name}}"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span><span class="pick-text"><span class="pick-name">{{.Name}}</span><span class="pick-sub">{{.Where}}</span></span><span class="box"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg></span></label>{{end}}</div>
+          <div class="picks three">{{range .Places}}<label class="pick"><input type="checkbox" name="places" value="{{.ID}}" data-name="{{.Name}}"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span><span class="pick-text"><span class="pick-name">{{.Name}}</span><span class="pick-sub">{{.Host}} · <span class="service">{{.Service}}</span></span></span><span class="box"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg></span></label>{{end}}</div>
 {{- else}}
           <p class="hint">No places yet. Add them on the <a href="/places">Places</a> page first.</p>
 {{- end}}

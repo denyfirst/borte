@@ -6,8 +6,8 @@ sensitive behind it.
 ## What you need
 
 - **A Linux server with systemd,** reached from the internet at a fixed
-  address or name. Borte is tested on Ubuntu 24.04 on x86-64. It needs the
-  kernel's WireGuard module, which Ubuntu has.
+  address or name. Borte is tested on Ubuntu 24.04 and Debian 13, on x86-64.
+  It needs the kernel's WireGuard module, which both have.
 - **One UDP port open to the internet,** 51820 unless you choose another.
   Open nothing else for Borte at your provider's firewall. How you reach the
   server's shell is yours to keep narrow, for example your provider's

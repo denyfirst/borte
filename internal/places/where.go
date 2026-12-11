@@ -184,7 +184,12 @@ func (w Where) Host() string {
 
 // String says where a place is, as the pages show it: "10.20.1.20 · TCP 445".
 func (w Where) String() string {
-	return w.Host() + " · " + protoName(w.Proto) + " " + portList(w.Ports, "and", 0)
+	return w.Host() + " · " + w.Service()
+}
+
+// Service says what a place takes, its protocol and ports: "TCP 445".
+func (w Where) Service() string {
+	return protoName(w.Proto) + " " + portList(w.Ports, "and", 0)
 }
 
 // Same reports whether two places are in one place.

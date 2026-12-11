@@ -129,6 +129,8 @@ func TestThePeoplePageListsPeopleAndGroups(t *testing.T) {
 		`data-group="`+eng.ID+`" data-name="Engineering" data-places="`+strings.Join(eng.Places, " ")+`" data-people="`+rauf.ID+`" aria-label="Change Engineering">Engineering</button></h3>`,
 		`<input type="checkbox" name="groups" value="`+eng.ID+`" data-opens="File server`+"\n"+`Servers">`,
 		`<input type="checkbox" name="places" value="`+files.ID+`" data-name="File server">`,
+		// Its ports go together, so on a narrow screen they wrap whole.
+		`<span class="pick-name">File server</span><span class="pick-sub">10.20.1.20 · <span class="service">TCP 445</span></span>`,
 		`<input type="checkbox" name="people" value="`+rauf.ID+`" data-name="Rauf Məmmədov">`,
 		`<span class="pick-name">Rauf Məmmədov</span><span class="pick-sub">Engineering</span>`,
 		`<span class="pick-name">Aysel</span><span class="pick-sub">No group yet</span>`,
