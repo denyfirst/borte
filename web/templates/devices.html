@@ -34,7 +34,7 @@
             <div class="cell-main"><span class="face small unknown">?</span><a class="cell-sub" href="/people#assign">Assign a person</a></div>
 {{- end}}
             <div data-until-cell><span class="label">Until</span><button class="until-edit" type="button" data-end="{{.ID}}" data-name="{{.Title}}" data-own="{{if .Own}}{{.Own}}{{end}}" data-theirs="{{if .Theirs}}{{.Theirs}}{{end}}" data-person-name="{{.Person}}" data-admin="{{if .Admin}}1{{end}}" data-reaches="{{if .Reach}}1{{end}}" aria-label="When {{.Title}} stops, change">{{if .Until.IsZero}}<span class="until no-end">No end</span>{{else if .Ended}}<span class="until ended"><time datetime="{{iso .Until}}" data-local="ended" title="Ended {{when .Until}}">Ended</time></span>{{else}}<span class="until"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><time datetime="{{iso .Until}}" data-local="short">{{when .Until}}</time></span>{{end}}</button></div>
-            <div class="row-act">{{if .Here}}<span class="here"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>This device</span>{{else}}<button class="btn secondary small" type="button" data-revoke="{{.ID}}" data-name="{{.Title}}" data-admin="{{if .Admin}}1{{end}}">{{if .Assigned}}Lost device{{else}}Remove{{end}}</button>{{end}}</div>
+            <div class="row-act">{{if .Here}}<span class="here"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>This device</span>{{else}}<button class="btn secondary small" type="button" data-revoke="{{.ID}}" data-name="{{.Title}}" data-person-name="{{.Person}}" data-admin="{{if .Admin}}1{{end}}">{{if .Assigned}}Lost device{{else}}Remove{{end}}</button>{{end}}</div>
             <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
           </div>
 {{- end}}
@@ -57,6 +57,23 @@
       </ol>
     </div>
   </template>
+  <div class="scrim" data-dialog="remove-device" hidden>
+    <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="remove-device-title" aria-describedby="remove-device-text">
+      <div class="dialog-body">
+        <span class="dialog-mark bad"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg></span>
+        <h2 id="remove-device-title">Remove <span data-name></span>?</h2>
+        <div class="dialog-text" id="remove-device-text">
+          <p>It leaves the tunnel at once and its open connections are cut. To come back, it must be added again with a new code.</p>
+          <p data-theirs hidden><span data-whose></span> keeps their other devices.</p>
+          <p data-admin-text hidden>It is an admin's device: the admin pages no longer open on it.</p>
+        </div>
+        <div class="dialog-foot">
+          <button class="btn secondary" type="button" data-cancel>Keep</button>
+          <button class="btn danger" type="button" data-confirm>Remove device</button>
+        </div>
+      </div>
+    </section>
+  </div>
   <div class="scrim" data-dialog="add-device" hidden>
     <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="add-title">
       <div class="dialog-head">

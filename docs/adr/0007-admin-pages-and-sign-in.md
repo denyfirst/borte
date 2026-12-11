@@ -387,7 +387,9 @@ protocol and network, so whoever sends grants must send whole port lists.
   or recorded. If the transaction fails after `borte-netd` enrolled the
   device, `borted` asks it to remove the device again, and logs the address
   if it cannot.
-- **Lost device.** One click revokes a device in `borte-netd`'s four steps:
+- **Lost device.** A dialog says what follows, and its "Remove device"
+  revokes a device in `borte-netd`'s four steps (asked first since 11
+  December 2026):
   out of the tunnel, its open connections cut, out of every place, and its
   address held for a day. What Borte sent the device goes with it, and the
   sessions on it end at once. The same button removes a device no one holds,

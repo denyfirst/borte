@@ -96,9 +96,10 @@ app", "File server", "Servers"), not raw address ranges.
 - **Add device**, two ways ([ADR 0003](adr/0003-device-keys-and-enrolment.md)):
   in the same room, a QR code shown once for two minutes; remote, the person
   makes the key in the app and sends only the public key.
-- **Lost device** → one click, four steps shown as a checklist: the peer is
-  removed, its open connections are deleted, it leaves every allow set, and
-  its tunnel address goes into quarantine. Its admin sessions end too.
+- **Lost device** → two clicks: a dialog says what follows, then four steps
+  shown as a checklist: the peer is removed, its open connections are
+  deleted, it leaves every allow set, and its tunnel address goes into
+  quarantine. Its admin sessions end too.
 - **Temporary access** → "Contractor, until Friday 18:00". Access ends even if
   the web process is not running.
 - **Everyone out** → every session ends, the server key is replaced, devices
@@ -221,7 +222,8 @@ explain, never frighten.
 - **Every state is a sentence:** "Ali's phone — connected 2 minutes ago from a
   mobile network. Can reach Accounting until 18:30." Technical detail is one
   click away, not hidden.
-- **Dangerous actions are slow, safe ones fast:** "Lost device" is one click;
+- **Dangerous actions are slow, safe ones fast:** "Lost device" is one click
+  and one "Remove device" in a dialog that says what follows;
   "Widen access" first shows exactly what will change and asks for a factor.
 - **The unlock page is designed for a phone first:** one field, large code
   boxes, paste and autofill, a clear error.
