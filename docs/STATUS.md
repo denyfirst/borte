@@ -170,7 +170,7 @@ pull request or more:
        - the card answered 0.04 seconds after the restart;
        - the admin sign-in answered too.
 
-       On per-04 the update to this version left the tunnel as fast as
+       On the live gate the update to this version left the tunnel as fast as
        before: 100 of 100 DNS answers right after it.
    - *Done 11 December 2026,* asked for in the live test: removing a device
      asks first. One click on Remove or Lost device removed it at once,
@@ -189,6 +189,25 @@ pull request or more:
        - each path was clicked through: Keep, Escape, an admin's device,
          Remove device;
        - at 375 pixels the row's question fits.
+   - *Done 11 December 2026,* asked about in the live test: every device
+     on the live gate was "Unnamed device", and so were the admins' own
+     devices.
+     - **The cause.** Root enrols an admin's device in the terminal, and
+       it has no person, so it had no name. The admin names a device when
+       they add it, or when they give it a person.
+     - **The Devices page.** It now calls an admin's device with no person
+       by its admin, as Borte already knows them: "Leyla's admin device".
+       The remove dialog says the same. The dialog that gives devices a
+       person said so already.
+     - **Unchanged.** A device given a person keeps the name it was given,
+       even when it is an admin's. A device in `borte-netd`'s admin set
+       that Borte names no admin for stays unnamed, and says it is an
+       admin's device in words a screen reader reads.
+     - **A long name** wraps to a second line rather than being cut.
+     - **Tests.** `TestTheDevicesPageShowsEachDevicesStateAsMarks`. Of 6
+       deliberate breaks, tests caught all 6. In a browser:
+       - the name was read whole at 1024 pixels, on two lines;
+       - at 375 pixels it fits on one line.
 2. **Three new `borte-netd` verbs:** `Peers`, `AddAdmin` and `RemoveAdmin`.
    *Done 2 December 2026.* An admin device is an enrolled device with a
    flag: it leaves the set with its enrolment, and the kernel ends its
