@@ -303,6 +303,30 @@ type world struct {
 	server                 wgtypes.Key
 	engine                 *netd.Engine
 	svc                    map[string]*service
+	// What borte-netd holds and keeps across a restart.
+	o      options
+	keyDir string
+	fw     *firewall.Firewall
+	wg     *wireguard.Device
+	saved  lastSaved
+}
+
+// lastSaved keeps the engine's last saved state, as the state file does.
+type lastSaved struct {
+	s  netd.Snapshot
+	ok bool
+}
+
+func (l *lastSaved) Save(s netd.Snapshot) error {
+	l.s, l.ok = s, true
+	return nil
+}
+
+func (l *lastSaved) Load() (netd.Snapshot, error) {
+	if !l.ok {
+		return netd.Snapshot{Version: netd.SnapshotVersion}, nil // the first start
+	}
+	return l.s, nil
 }
 
 type options struct {
@@ -337,36 +361,12 @@ func build(t *testing.T, o options) *world {
 	cable(t, w.gate, "net0", []netip.Prefix{netip.PrefixFrom(public, 30)}, w.stranger, "eth0", []netip.Prefix{netip.PrefixFrom(strangerAddr, 30)})
 	w.stranger.route(t, defaultRoute, public, "eth0")
 
-	keyDir := t.TempDir()
-	if err := os.Chmod(keyDir, 0o700); err != nil { // t.TempDir makes it 0755, which the key store refuses
+	w.o, w.keyDir = o, t.TempDir()
+	if err := os.Chmod(w.keyDir, 0o700); err != nil { // t.TempDir makes it 0755, which the key store refuses
 		t.Fatal(err)
 	}
-	var fw *firewall.Firewall
-	var wg *wireguard.Device
-	err := w.gate.in(func() (err error) {
-		fw, err = firewall.New(firewall.Config{Interface: "wg0", Block: block, Pages: pages, Admin: admin, Places: places,
-			ProxyUID: 981, CertdUID: 983, ForwardOnlyTunnel: o.forwardOnlyTunnel}, time.Now)
-		if err != nil {
-			return err
-		}
-		wg, err = wireguard.Open(wireguard.Config{Interface: "wg0", ListenPort: wgPort, MTU: 1420, Block: block,
-			Addresses: []netip.Addr{pages, admin, places}, KeyDir: keyDir})
-		return err
-	})
-	if err != nil {
-		t.Fatalf("the gate: %v", err)
-	}
-	t.Cleanup(func() { wg.Close(); _ = fw.Close() })
-	c, err := ceiling.Parse([]byte(ceilingText))
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.server = wgtypes.Key(wg.PublicKey())
-	w.engine, err = netd.NewEngine(c, netd.Tunnel{Block: block, Gateway: []netip.Addr{pages, admin, places}}, wg.PublicKey(),
-		&kernel.Kernel{Firewall: fw, WireGuard: wg}, time.Now, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	w.start(t)
+	t.Cleanup(w.stop)
 
 	for i := range 2 {
 		d := &device{name: fmt.Sprintf("device%d", i), ns: newNS(t, fmt.Sprintf("device%d", i)),
@@ -405,6 +405,47 @@ func build(t *testing.T, o options) *world {
 	return w
 }
 
+// start does what borte-netd does when it starts: it builds the firewall's
+// table afresh, opens the tunnel as the last run left it, and restores the
+// saved state.
+func (w *world) start(t *testing.T) {
+	t.Helper()
+	err := w.gate.in(func() (err error) {
+		w.fw, err = firewall.New(firewall.Config{Interface: "wg0", Block: block, Pages: pages, Admin: admin, Places: places,
+			ProxyUID: 981, CertdUID: 983, ForwardOnlyTunnel: w.o.forwardOnlyTunnel}, time.Now)
+		if err != nil {
+			return err
+		}
+		w.wg, err = wireguard.Open(wireguard.Config{Interface: "wg0", ListenPort: wgPort, MTU: 1420, Block: block,
+			Addresses: []netip.Addr{pages, admin, places}, KeyDir: w.keyDir})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("the gate: %v", err)
+	}
+	c, err := ceiling.Parse([]byte(ceilingText))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.server = wgtypes.Key(w.wg.PublicKey())
+	w.engine, err = netd.NewEngine(c, netd.Tunnel{Block: block, Gateway: []netip.Addr{pages, admin, places}}, w.wg.PublicKey(),
+		&kernel.Kernel{Firewall: w.fw, WireGuard: w.wg}, time.Now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.engine.Resume(&w.saved); err != nil {
+		t.Fatalf("restoring the saved state: %v", err)
+	}
+	w.engine.SetStore(&w.saved)
+}
+
+// stop ends borte-netd as systemd does: its netlink connections close, and
+// the tunnel, its peers and the firewall's table stay.
+func (w *world) stop() {
+	w.wg.Close()
+	_ = w.fw.Close()
+}
+
 // ask sends the engine a request, as borted does through borte-netd's socket.
 func (w *world) ask(r netwire.Request) netwire.Reply {
 	return w.engine.Handle(context.Background(), r.Verb.Socket(), r)
@@ -414,7 +455,13 @@ func (w *world) ask(r netwire.Request) netwire.Reply {
 // its QR code would.
 func (w *world) enrol(t *testing.T, d *device) {
 	t.Helper()
-	r := w.ask(netwire.Request{Verb: netwire.AddPeer, Key: d.key.PublicKey(), Addr: d.addr, WithPSK: true})
+	w.enrolUntil(t, d, 0)
+}
+
+// enrolUntil enrols d until the given Unix time; 0 is no end.
+func (w *world) enrolUntil(t *testing.T, d *device, until int64) {
+	t.Helper()
+	r := w.ask(netwire.Request{Verb: netwire.AddPeer, Key: d.key.PublicKey(), Addr: d.addr, WithPSK: true, Until: until})
 	if r.Status != netwire.OK {
 		t.Fatalf("enrolling %s: %v", d.name, r.Status)
 	}

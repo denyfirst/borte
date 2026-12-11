@@ -34,8 +34,11 @@ type Device struct {
 
 // Open makes the interface match cfg: it creates it if missing, refuses an
 // interface of that name that is not WireGuard, sets the MTU and exactly
-// the gateway's addresses, loads the server key, listens on the one port,
-// and starts with no peers. It brings the interface up last.
+// the gateway's addresses, loads the server key and listens on the one
+// port. It keeps the peers it finds, and their sessions, so a restart of
+// borte-netd makes no device shake hands again: the engine's restore then
+// removes every peer its saved state does not hold. It brings the
+// interface up last.
 func Open(cfg Config) (*Device, error) {
 	if err := cfg.check(); err != nil {
 		return nil, err
@@ -90,7 +93,10 @@ func (d *Device) setup() error {
 		return err
 	}
 	port := d.cfg.ListenPort
-	if err := d.wg.ConfigureDevice(d.cfg.Interface, wgtypes.Config{PrivateKey: &d.key, ListenPort: &port, ReplacePeers: true}); err != nil {
+	// No ReplacePeers: the kernel keeps the last run's peers with their
+	// sessions. It skips a key and a port that have not changed; a new key
+	// ends every session.
+	if err := d.wg.ConfigureDevice(d.cfg.Interface, wgtypes.Config{PrivateKey: &d.key, ListenPort: &port}); err != nil {
 		return err
 	}
 	return d.rt.Link.Set(&rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Index: idx, Flags: unix.IFF_UP, Change: unix.IFF_UP})
@@ -203,13 +209,15 @@ func (d *Device) ApplyPeers(changes []netd.Change) error {
 			if !d.cfg.Block.Contains(c.Addr) {
 				return fmt.Errorf("wireguard: a peer address outside the tunnel")
 			}
-			p := wgtypes.PeerConfig{PublicKey: c.Key, ReplaceAllowedIPs: true,
-				AllowedIPs: []net.IPNet{{IP: net.IP(c.Addr.AsSlice()), Mask: net.CIDRMask(c.Addr.BitLen(), c.Addr.BitLen())}}}
+			// The preshared key is always set, the zero one for none, so a
+			// peer the kernel kept from the last run gets exactly the saved
+			// one. Setting it, like the address, keeps the peer's session.
+			var psk wgtypes.Key
 			if c.HasPSK {
-				psk := wgtypes.Key(c.PSK)
-				p.PresharedKey = &psk
+				psk = wgtypes.Key(c.PSK)
 			}
-			peers = append(peers, p)
+			peers = append(peers, wgtypes.PeerConfig{PublicKey: c.Key, PresharedKey: &psk, ReplaceAllowedIPs: true,
+				AllowedIPs: []net.IPNet{{IP: net.IP(c.Addr.AsSlice()), Mask: net.CIDRMask(c.Addr.BitLen(), c.Addr.BitLen())}}})
 		case netd.OpRemovePeer:
 			peers = append(peers, wgtypes.PeerConfig{PublicKey: c.Key, Remove: true})
 		}
@@ -218,6 +226,15 @@ func (d *Device) ApplyPeers(changes []netd.Change) error {
 		return d.wg.ConfigureDevice(d.cfg.Interface, wgtypes.Config{Peers: peers})
 	}
 	return nil
+}
+
+// RemovePeers removes every peer. borte-netd does this when it cannot
+// restore its saved state: a gate that cannot say who may be inside lets
+// no one in.
+func (d *Device) RemovePeers() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.wg.ConfigureDevice(d.cfg.Interface, wgtypes.Config{ReplacePeers: true})
 }
 
 // DropConnections deletes every conntrack entry whose original source is a

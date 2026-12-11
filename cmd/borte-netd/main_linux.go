@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -65,14 +66,12 @@ func run(cfg config, log *slog.Logger) error {
 	engine, err := netd.NewEngine(limit, netd.Tunnel{Block: cfg.Block, Gateway: gateway}, wg.PublicKey(),
 		&kernel.Kernel{Firewall: fw, WireGuard: wg}, time.Now, log)
 	if err != nil {
-		return fmt.Errorf("the engine: %w", err)
+		// The tunnel kept the last run's peers; with nothing to restore
+		// them against, none stays.
+		return fmt.Errorf("the engine: %w", errors.Join(err, wg.RemovePeers()))
 	}
 	store := netd.FileStore{Dir: cfg.StateDir, Owner: owner}
-	saved, err := store.Load()
-	if err != nil {
-		return fmt.Errorf("the saved state: %w", err)
-	}
-	if err := engine.Restore(saved); err != nil {
+	if err := engine.Resume(store); err != nil {
 		return fmt.Errorf("restoring the saved state: %w", err)
 	}
 	engine.SetStore(store)

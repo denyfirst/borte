@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.zx2c4.com/wireguard/wgctrl"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	"github.com/denyfirst/borte/internal/ceiling"
@@ -248,6 +249,91 @@ func TestKernelLabRevokesWithinOneSecond(t *testing.T) {
 	)
 	if hs := d.handshake(t); !hs.IsZero() {
 		t.Errorf("the gate shook hands with a revoked device at %v", hs)
+	}
+}
+
+// TestKernelLabKeepsSessionsAcrossARestart: a restart of borte-netd, as an
+// update makes, ends no device's session. A device inside goes on at once,
+// on the connection it had open, without shaking hands again, so a network
+// that slows every new tunnel does not slow it. The kernel then holds
+// exactly the restored peers: a device whose enrolment ended while
+// borte-netd was down, and a peer it never saved, are out.
+func TestKernelLabKeepsSessionsAcrossARestart(t *testing.T) {
+	w := build(t, options{})
+	kept, ended := w.devices[0], w.devices[1]
+	w.enrol(t, kept)
+	w.grant(t, kept, ceiling.TCP, "10.20.1.0/24", 22, false)
+	until := time.Now().Add(2 * time.Second).Unix()
+	w.enrolUntil(t, ended, until)
+	w.expect(t, probe{name: "the ending device, before", from: ended.ns, to: netip.AddrPortFrom(pages, 443), at: w.svc["pages"], want: true})
+
+	c := kept.dial(t, netip.AddrPortFrom(host1, 22))
+	r := bufio.NewReader(c)
+	say := func(when string) {
+		t.Helper()
+		line := when + " " + nonce() + "\n"
+		if err := c.SetDeadline(time.Now().Add(patience)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(c, line); err != nil {
+			t.Fatalf("the open connection, %s: %v", when, err)
+		}
+		if got, err := r.ReadString('\n'); err != nil || got != line {
+			t.Fatalf("the open connection, %s: %q, %v", when, got, err)
+		}
+	}
+	say("before")
+	before := kept.handshake(t)
+
+	// A peer the kernel holds and borte-netd never saved.
+	stray, _ := wgtypes.GeneratePrivateKey()
+	if err := w.gate.in(func() error {
+		wc, err := wgctrl.New()
+		if err != nil {
+			return err
+		}
+		defer wc.Close()
+		return wc.ConfigureDevice("wg0", wgtypes.Config{Peers: []wgtypes.PeerConfig{{PublicKey: stray.PublicKey(),
+			AllowedIPs: []net.IPNet{ipnet(netip.MustParsePrefix("10.77.0.99/32"))}}}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// borte-netd stops, stays down past the second device's end, and starts.
+	w.stop()
+	for time.Now().Unix() <= until {
+		time.Sleep(100 * time.Millisecond)
+	}
+	w.start(t)
+
+	say("after the restart")
+	w.expect(t,
+		probe{name: "a new connection", from: kept.ns, to: netip.AddrPortFrom(host1, 22), at: w.svc["ssh"], want: true},
+		probe{name: "the ended device", from: ended.ns, to: netip.AddrPortFrom(pages, 443), at: w.svc["pages"]},
+	)
+	if after := kept.handshake(t); !after.Equal(before) {
+		t.Errorf("the device shook hands again at %v, after %v: the restart ended its session", after, before)
+	}
+	var held []wgtypes.Key
+	if err := w.gate.in(func() error {
+		wc, err := wgctrl.New()
+		if err != nil {
+			return err
+		}
+		defer wc.Close()
+		dev, err := wc.Device("wg0")
+		if err != nil {
+			return err
+		}
+		for _, p := range dev.Peers {
+			held = append(held, p.PublicKey)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(held) != 1 || held[0] != kept.key.PublicKey() {
+		t.Errorf("the gate holds %d peers after the restart, want only the device still enrolled", len(held))
 	}
 }
 

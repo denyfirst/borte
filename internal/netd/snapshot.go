@@ -171,10 +171,51 @@ func DecodeSnapshot(data []byte) (Snapshot, error) {
 // narrower ceiling takes effect at the next start. An entry that could not
 // have been saved (a key or address twice, a grant for no device) means the
 // file is damaged, and nothing is restored.
+//
+// The kernel may still hold the last run's peers: borte-netd opens the
+// tunnel without clearing it, so that a restart ends no device's session.
+// A restored peer keeps its session, and every other peer is removed. If
+// the restore fails, every peer is removed and the engine holds nothing: a
+// gate that cannot say who may be inside lets no one in.
 func (e *Engine) Restore(s Snapshot) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if len(e.s.peers) != 0 || len(e.s.places) != 0 || s.Version != SnapshotVersion {
+	if e.live() {
+		return ErrSnapshot // a running engine: its kernel stays as it is
+	}
+	if err := e.restore(s); err != nil {
+		e.s = newState()
+		return errors.Join(err, e.apply.RemovePeers())
+	}
+	return nil
+}
+
+// Loader reads a saved state, as FileStore does.
+type Loader interface {
+	Load() (Snapshot, error)
+}
+
+// Resume restores the state l holds, as borte-netd does when it starts. A
+// state that cannot be read fails as a damaged one does: every peer is
+// removed.
+func (e *Engine) Resume(l Loader) error {
+	s, err := l.Load()
+	if err == nil {
+		return e.Restore(s)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.live() {
+		return errors.Join(err, ErrSnapshot)
+	}
+	return errors.Join(err, e.apply.RemovePeers())
+}
+
+// live is whether the engine holds a state already.
+func (e *Engine) live() bool { return len(e.s.peers) != 0 || len(e.s.places) != 0 }
+
+func (e *Engine) restore(s Snapshot) error {
+	if s.Version != SnapshotVersion {
 		return ErrSnapshot
 	}
 	now := e.now().Unix()
@@ -269,6 +310,21 @@ func (e *Engine) Restore(s Snapshot) error {
 		}
 		tx.web[k] = w.Until
 	}
+
+	// Every peer the kernel kept that the state does not hold goes first,
+	// in the same batch: a device the state dropped is out before anything
+	// is put back.
+	held, err := e.apply.Stats()
+	if err != nil {
+		return err
+	}
+	var gone []Change
+	for _, k := range sortedKeys(held) {
+		if _, kept := tx.peers[k]; !kept {
+			gone = append(gone, Change{Op: OpRemovePeer, Key: k})
+		}
+	}
+	changes = append(gone, changes...)
 
 	if len(changes) > 0 {
 		if err := e.apply.Apply(changes); err != nil {

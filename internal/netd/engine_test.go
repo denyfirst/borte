@@ -26,17 +26,28 @@ var (
 )
 
 type fakeApplier struct {
-	applied [][]Change
-	fail    bool
-	rotated int
-	stats   map[[32]byte]PeerStats
+	applied   [][]Change
+	fail      bool // everything fails
+	applyFail bool // only Apply fails
+	statsFail bool // only Stats fails
+	rotated   int
+	cleared   int // calls of RemovePeers
+	stats     map[[32]byte]PeerStats
 }
 
 func (a *fakeApplier) Apply(changes []Change) error {
-	if a.fail {
+	if a.fail || a.applyFail {
 		return errors.New("kernel says no")
 	}
 	a.applied = append(a.applied, changes)
+	return nil
+}
+
+func (a *fakeApplier) RemovePeers() error {
+	if a.fail {
+		return errors.New("kernel says no")
+	}
+	a.cleared++
 	return nil
 }
 
@@ -49,7 +60,7 @@ func (a *fakeApplier) RotateServerKey() ([32]byte, error) {
 }
 
 func (a *fakeApplier) Stats() (map[[32]byte]PeerStats, error) {
-	if a.fail {
+	if a.fail || a.statsFail {
 		return nil, errors.New("kernel says no")
 	}
 	return a.stats, nil

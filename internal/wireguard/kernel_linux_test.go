@@ -146,6 +146,59 @@ func TestKernelAddsAndRemovesPeers(t *testing.T) {
 	}
 }
 
+// TestKernelKeepsThePeersAcrossAReopen: borte-netd's next start finds the
+// last run's peers as they were, so their sessions can go on. Setting a
+// peer again changes exactly what the saved state says, its preshared key
+// included, and RemovePeers leaves none, for a start that cannot restore.
+func TestKernelKeepsThePeersAcrossAReopen(t *testing.T) {
+	cfg := kernel(t)
+	d := open(t, cfg)
+	withPSK, _ := wgtypes.GeneratePrivateKey()
+	without, _ := wgtypes.GeneratePrivateKey()
+	psk, _ := wgtypes.GenerateKey()
+	first, second := netip.MustParseAddr("10.77.0.10"), netip.MustParseAddr("10.77.0.11")
+	if err := d.ApplyPeers([]netd.Change{
+		{Op: netd.OpAddPeer, Key: withPSK.PublicKey(), Addr: first, PSK: psk, HasPSK: true},
+		{Op: netd.OpAddPeer, Key: without.PublicKey(), Addr: second},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	d = open(t, cfg)
+	t.Cleanup(func() { _ = d.RemovePeers() }) // the package's other tests share the interface
+	peers := map[wgtypes.Key]wgtypes.Peer{}
+	for _, p := range device(t, cfg.Interface).Peers {
+		peers[p.PublicKey] = p
+	}
+	one, two := peers[withPSK.PublicKey()], peers[without.PublicKey()]
+	if len(peers) != 2 || one.PresharedKey != psk || two.PresharedKey != (wgtypes.Key{}) ||
+		len(one.AllowedIPs) != 1 || one.AllowedIPs[0].String() != "10.77.0.10/32" ||
+		len(two.AllowedIPs) != 1 || two.AllowedIPs[0].String() != "10.77.0.11/32" {
+		t.Fatalf("after a reopen: %+v", peers)
+	}
+
+	// The saved state says the first peer has another address and no
+	// preshared key: the kernel's copy follows, and keeps no trace of either.
+	moved := netip.MustParseAddr("10.77.0.12")
+	if err := d.ApplyPeers([]netd.Change{{Op: netd.OpAddPeer, Key: withPSK.PublicKey(), Addr: moved}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range device(t, cfg.Interface).Peers {
+		if p.PublicKey == withPSK.PublicKey() && (p.PresharedKey != (wgtypes.Key{}) || len(p.AllowedIPs) != 1 || p.AllowedIPs[0].String() != "10.77.0.12/32") {
+			t.Fatalf("set again: %+v", p)
+		}
+	}
+
+	for range 2 { // removing when there is nothing left is harmless
+		if err := d.RemovePeers(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(device(t, cfg.Interface).Peers); n != 0 {
+		t.Fatalf("%d peers after RemovePeers", n)
+	}
+}
+
 func TestKernelRotatesTheServerKey(t *testing.T) {
 	cfg := kernel(t)
 	d := open(t, cfg)
