@@ -123,6 +123,52 @@ pull request or more:
      - **On the VM.** A lab device shook hands, went quiet, and
        `borte-netd` restarted. The kernel then reported no handshake, and
        the Devices page said "Last seen 3 min ago".
+   - *Fixed 11 December 2026,* found in the live test:
+     - **The problem.** Updating Borte made every device shake hands
+       again. `borte-netd` opened the tunnel by removing every peer, then
+       put the saved ones back, so each restart ended every session. On a
+       network that slows each new tunnel for its first minutes, every
+       update slowed every device the same way.
+     - **The fix.** `borte-netd` now opens the tunnel as the last run left
+       it. The restore sets each saved peer again in place, which keeps its
+       session: the kernel skips an unchanged key and port, and setting a
+       peer's address and preshared key ends nothing. Every peer the
+       restored state does not hold is removed first, in the same batch:
+       a device whose enrolment ended while `borte-netd` was down, or a
+       peer it never saved. The preshared key is now always set, the zero
+       one for none, so a kept peer gets exactly the saved one.
+     - **Failing closed.** Clearing the tunnel at every start used to
+       keep the last run's devices out whenever the start failed. Now a
+       start that cannot restore removes every peer itself:
+       - when the state file cannot be read or is damaged;
+       - when the kernel's peers cannot be read;
+       - when the kernel or the disk refuses the state.
+
+       A running engine is never emptied this way.
+     - **What did not change.** A reboot still ends every session, since
+       the interface is made again.
+     - **Tests.**
+       - `TestRestoreKeepsTheKernelsSessionsAndRemovesTheRest`
+       - `TestAFailedRestoreLetsNoOneIn`
+       - `TestResumeLetsNoOneInWhenTheStateCannotBeRead`
+       - `TestKernelKeepsThePeersAcrossAReopen`
+       - `TestKernelRestoresTheSavedStateAfterARestart`, which now also
+         covers a stray peer and a damaged file.
+       - `TestKernelLabKeepsSessionsAcrossARestart`: a device with an open
+         connection goes on after the restart without a new handshake. A
+         device whose enrolment ended during the restart is out, and so is
+         a peer `borte-netd` never saved.
+
+       Of 14 deliberate breaks, tests caught all 14. Nine break the
+       engine and five the kernel side. Among them: opening the tunnel
+       with every peer removed again, leaving a stray in the kernel,
+       keeping an old preshared key or address, and a RemovePeers that
+       removes nothing.
+     - **On the VM.** The installed `borte-netd` restarted while the lab's
+       admin device was connected:
+       - both sides kept the same handshake;
+       - the card answered 0.04 seconds after the restart;
+       - the admin sign-in answered too.
 2. **Three new `borte-netd` verbs:** `Peers`, `AddAdmin` and `RemoveAdmin`.
    *Done 2 December 2026.* An admin device is an enrolled device with a
    flag: it leaves the set with its enrolment, and the kernel ends its

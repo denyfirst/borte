@@ -63,6 +63,9 @@ type Applier interface {
 	Apply(changes []Change) error
 	RotateServerKey() ([32]byte, error)
 	Stats() (map[[32]byte]PeerStats, error)
+	// RemovePeers removes every WireGuard peer, for a start that cannot
+	// restore the saved state.
+	RemovePeers() error
 }
 
 // PeerStats is what WireGuard knows of a peer's traffic. It holds no key.
@@ -636,7 +639,7 @@ func disallow(k grantKey, g grant) Change {
 	return Change{Op: OpDisallow, Addr: k.addr, Proto: k.proto, Network: k.network, Ports: slices.Clone(g.ports), NeedsUnlock: g.needsUnlock}
 }
 
-func sortedKeys(m map[[32]byte]peer) [][32]byte {
+func sortedKeys[V any](m map[[32]byte]V) [][32]byte {
 	return slices.SortedFunc(maps.Keys(m), func(a, b [32]byte) int { return slices.Compare(a[:], b[:]) })
 }
 

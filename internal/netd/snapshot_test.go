@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -166,7 +167,7 @@ func TestRestoreTakesTodaysCeilingAndClock(t *testing.T) {
 }
 
 func TestRestoreRefusesADamagedState(t *testing.T) {
-	e, _, clk := newTestEngine(t)
+	e, a, clk := newTestEngine(t)
 	store := &memoryStore{}
 	e.SetStore(store)
 	populate(t, e, clk)
@@ -206,13 +207,140 @@ func TestRestoreRefusesADamagedState(t *testing.T) {
 		s, _ := DecodeSnapshot([]byte(good))
 		damage(&s)
 		e2, a2, _ := newTestEngine(t)
-		if err := e2.Restore(s); !errors.Is(err, ErrSnapshot) || len(a2.applied) != 0 || len(e2.s.peers) != 0 {
-			t.Errorf("%s: %v, %d kernel batches, %d peers; want refused, nothing applied", name, err, len(a2.applied), len(e2.s.peers))
+		a2.stats = map[[32]byte]PeerStats{keyN(1): {}}
+		if err := e2.Restore(s); !errors.Is(err, ErrSnapshot) || len(a2.applied) != 0 || len(e2.s.peers) != 0 || a2.cleared != 1 {
+			t.Errorf("%s: %v, %d kernel batches, %d peers, peers removed %d times; want refused, nothing applied, every peer removed once",
+				name, err, len(a2.applied), len(e2.s.peers), a2.cleared)
 		}
 	}
-	// Restoring into an engine that already holds a device is refused.
-	if err := e.Restore(snap); !errors.Is(err, ErrSnapshot) {
-		t.Fatalf("restoring over a live state: %v", err)
+	// Restoring into an engine that already holds a device is refused, and
+	// leaves its kernel alone.
+	if err := e.Restore(snap); !errors.Is(err, ErrSnapshot) || a.cleared != 0 || len(e.s.peers) != 2 {
+		t.Fatalf("restoring over a live state: %v, peers removed %d times, %d peers left", err, a.cleared, len(e.s.peers))
+	}
+}
+
+// TestRestoreKeepsTheKernelsSessionsAndRemovesTheRest: borte-netd opens
+// the tunnel without clearing it, so the kernel may still hold the last
+// run's peers. The restored ones are only set again, which keeps their
+// sessions; every other one is removed, ahead of the rest of the batch.
+func TestRestoreKeepsTheKernelsSessionsAndRemovesTheRest(t *testing.T) {
+	e, _, clk := newTestEngine(t)
+	store := &memoryStore{}
+	e.SetStore(store)
+	populate(t, e, clk)
+	snap := store.last()
+
+	// The kernel kept both saved devices, the revoked one, as if its
+	// removal had failed, and one that no state ever held.
+	e2, a2, _ := newTestEngine(t)
+	e2.now = clk.now
+	a2.stats = map[[32]byte]PeerStats{keyN(1): {Handshake: 5}, keyN(2): {}, keyN(3): {}, keyN(8): {}}
+	if err := e2.Restore(snap); err != nil {
+		t.Fatal(err)
+	}
+	batch := a2.last()
+	want := []Change{{Op: OpRemovePeer, Key: keyN(3)}, {Op: OpRemovePeer, Key: keyN(8)}}
+	if len(a2.applied) != 1 || len(batch) < len(want) || !reflect.DeepEqual(batch[:len(want)], want) {
+		t.Fatalf("%d batches, starting %+v; want one, starting with both strays removed", len(a2.applied), batch)
+	}
+	added := map[[32]byte]bool{}
+	for _, c := range batch[len(want):] {
+		switch c.Op {
+		case OpRemovePeer:
+			t.Fatalf("a restored peer was removed, ending its session: %+v", c)
+		case OpAddPeer:
+			added[c.Key] = true
+		}
+	}
+	if !added[keyN(1)] || !added[keyN(2)] || len(added) != 2 || a2.cleared != 0 || len(e2.s.peers) != 2 {
+		t.Fatalf("set again %v, peers removed %d times, %d restored; want both saved devices set and kept", added, a2.cleared, len(e2.s.peers))
+	}
+
+	// A kernel that kept nothing gets no removal.
+	e3, a3, _ := newTestEngine(t)
+	e3.now = clk.now
+	if err := e3.Restore(snap); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range a3.last() {
+		if c.Op == OpRemovePeer {
+			t.Fatalf("a removal with nothing to remove: %+v", c)
+		}
+	}
+
+	// A first start, or a state that holds no device, with a kernel that
+	// kept a peer: only the removal.
+	e4, a4, _ := newTestEngine(t)
+	a4.stats = map[[32]byte]PeerStats{keyN(9): {Handshake: 5}}
+	if err := e4.Restore(newState().snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if want := [][]Change{{{Op: OpRemovePeer, Key: keyN(9)}}}; !reflect.DeepEqual(a4.applied, want) {
+		t.Fatalf("applied %+v, want only the stray removed", a4.applied)
+	}
+}
+
+// TestAFailedRestoreLetsNoOneIn: whatever stops a restore, every peer the
+// kernel kept is removed and the engine holds nothing, as when borte-netd
+// cleared the tunnel at every start.
+func TestAFailedRestoreLetsNoOneIn(t *testing.T) {
+	e, _, clk := newTestEngine(t)
+	store := &memoryStore{}
+	e.SetStore(store)
+	populate(t, e, clk)
+	snap := store.last()
+
+	for name, fail := range map[string]func(*Engine, *fakeApplier){
+		"the kernel's peers cannot be read": func(_ *Engine, a *fakeApplier) { a.statsFail = true },
+		"the kernel refuses the state":      func(_ *Engine, a *fakeApplier) { a.applyFail = true },
+		"the disk refuses the state":        func(e *Engine, _ *fakeApplier) { e.SetStore(&memoryStore{fail: true}) },
+	} {
+		e2, a2, _ := newTestEngine(t)
+		e2.now = clk.now
+		a2.stats = map[[32]byte]PeerStats{keyN(1): {Handshake: 5}}
+		fail(e2, a2)
+		if err := e2.Restore(snap); err == nil || a2.cleared != 1 || len(e2.s.peers) != 0 || len(e2.s.places) != 0 {
+			t.Errorf("%s: %v, peers removed %d times, %d peers and %d places held; want an error, every peer removed, nothing held",
+				name, err, a2.cleared, len(e2.s.peers), len(e2.s.places))
+		}
+	}
+}
+
+type loader struct {
+	s   Snapshot
+	err error
+}
+
+func (l loader) Load() (Snapshot, error) { return l.s, l.err }
+
+// TestResumeLetsNoOneInWhenTheStateCannotBeRead: a saved state that cannot
+// be read fails as a damaged one does. A running engine is never emptied.
+func TestResumeLetsNoOneInWhenTheStateCannotBeRead(t *testing.T) {
+	e, a, clk := newTestEngine(t)
+	store := &memoryStore{}
+	e.SetStore(store)
+	populate(t, e, clk)
+	snap := store.last()
+	unreadable := errors.New("the file cannot be read")
+
+	e2, a2, _ := newTestEngine(t)
+	a2.stats = map[[32]byte]PeerStats{keyN(1): {Handshake: 5}}
+	if err := e2.Resume(loader{err: unreadable}); !errors.Is(err, unreadable) || a2.cleared != 1 || len(a2.applied) != 0 {
+		t.Fatalf("an unreadable state: %v, peers removed %d times, %d batches; want the error and every peer removed", err, a2.cleared, len(a2.applied))
+	}
+
+	e3, a3, _ := newTestEngine(t)
+	e3.now = clk.now
+	a3.stats = map[[32]byte]PeerStats{keyN(1): {Handshake: 5}}
+	if err := e3.Resume(loader{s: snap}); err != nil || a3.cleared != 0 || len(e3.s.peers) != 2 {
+		t.Fatalf("a readable state: %v, peers removed %d times, %d peers; want it restored", err, a3.cleared, len(e3.s.peers))
+	}
+
+	for name, l := range map[string]loader{"unreadable": {err: unreadable}, "readable": {s: snap}} {
+		if err := e.Resume(l); !errors.Is(err, ErrSnapshot) || a.cleared != 0 || len(e.s.peers) != 2 {
+			t.Fatalf("resuming a running engine, %s: %v, peers removed %d times, %d peers; want refused and untouched", name, err, a.cleared, len(e.s.peers))
+		}
 	}
 }
 

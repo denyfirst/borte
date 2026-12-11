@@ -4,8 +4,11 @@ package kernel
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -151,9 +154,10 @@ func TestKernelRevokesInFourStepsForReal(t *testing.T) {
 }
 
 // TestKernelRestoresTheSavedStateAfterARestart saves through the real file
-// store, then starts over as borte-netd does: a fresh table, a tunnel with
-// no peers, a new engine restored from the file. The device's peer, its
-// preshared key and its grant must be back in the kernel.
+// store, then starts over as borte-netd does: a fresh table, the tunnel as
+// the last run left it, a new engine restored from the file. The device's
+// peer, its preshared key and its grant must be back in the kernel, and a
+// peer the file does not hold must be gone. A damaged file leaves no peer.
 func TestKernelRestoresTheSavedStateAfterARestart(t *testing.T) {
 	if os.Getenv("BORTE_KERNEL_TESTS") != "1" || os.Geteuid() != 0 {
 		t.Skip("kernel tests run only as root in a fresh network namespace (BORTE_KERNEL_TESTS=1)")
@@ -169,7 +173,7 @@ func TestKernelRestoresTheSavedStateAfterARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := netd.FileStore{Dir: stateDir, Owner: uint32(os.Geteuid())} // #nosec G115 -- a Linux UID fits in uint32.
-	start := func() (*netd.Engine, func()) {
+	try := func() (*netd.Engine, func(), error) {
 		fw, err := firewall.New(firewall.Config{Interface: "wg0", Block: block, Pages: gateway[0], Admin: gateway[1], Places: gateway[2], ProxyUID: 981, CertdUID: 983}, time.Now)
 		if err != nil {
 			t.Fatal(err)
@@ -178,19 +182,23 @@ func TestKernelRestoresTheSavedStateAfterARestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		stop := func() { wg.Close(); _ = fw.Close() }
 		e, err := netd.NewEngine(limit, netd.Tunnel{Block: block, Gateway: gateway}, wg.PublicKey(), &Kernel{Firewall: fw, WireGuard: wg}, time.Now, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		saved, err := store.Load()
+		if err := e.Resume(store); err != nil {
+			return nil, stop, err
+		}
+		e.SetStore(store)
+		return e, stop, nil
+	}
+	start := func() (*netd.Engine, func()) {
+		e, stop, err := try()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := e.Restore(saved); err != nil {
-			t.Fatal(err)
-		}
-		e.SetStore(store)
-		return e, func() { wg.Close(); _ = fw.Close() }
+		return e, stop
 	}
 
 	e, stop := start()
@@ -205,21 +213,27 @@ func TestKernelRestoresTheSavedStateAfterARestart(t *testing.T) {
 	if g := e.Handle(context.Background(), netwire.MainSocket, grant); g.Status != netwire.OK {
 		t.Fatalf("Grant: %+v", g)
 	}
-	stop()
-
-	_, stop = start() // the restart
-	defer stop()
 	wc, err := wgctrl.New()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer wc.Close()
+	// A peer only the kernel holds, as a change the kernel took and the
+	// engine then gave up would leave.
+	stray, _ := wgtypes.GeneratePrivateKey()
+	if err := wc.ConfigureDevice("wg0", wgtypes.Config{Peers: []wgtypes.PeerConfig{{PublicKey: stray.PublicKey(),
+		AllowedIPs: []net.IPNet{{IP: net.IPv4(10, 77, 0, 99), Mask: net.CIDRMask(32, 32)}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+
+	_, stop = start() // the restart
 	d, err := wc.Device("wg0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(d.Peers) != 1 || d.Peers[0].PublicKey != peer.PublicKey() || d.Peers[0].PresharedKey != wgtypes.Key(r.PSK) {
-		t.Fatalf("after the restart: %d peers", len(d.Peers))
+		t.Fatalf("after the restart: %d peers, want only the saved one", len(d.Peers))
 	}
 	nc, err := nftables.New()
 	if err != nil {
@@ -231,5 +245,20 @@ func TestKernelRestoresTheSavedStateAfterARestart(t *testing.T) {
 	}
 	if els, err := nc.GetSetElements(s); err != nil || len(els) != 1 {
 		t.Fatalf("after the restart: %d grant elements, %v", len(els), err)
+	}
+
+	// A damaged file: the start fails, and no peer of the last run stays
+	// inside.
+	stop()
+	if err := os.WriteFile(filepath.Join(stateDir, netd.StateFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stop, err = try()
+	defer stop()
+	if !errors.Is(err, netd.ErrSnapshot) {
+		t.Fatalf("a damaged file: %v, want refused", err)
+	}
+	if d, err := wc.Device("wg0"); err != nil || len(d.Peers) != 0 {
+		t.Fatalf("after a damaged file: %+v, %v; want no peer", d, err)
 	}
 }
