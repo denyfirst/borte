@@ -35,7 +35,7 @@ stands in [docs/STATUS.md](docs/STATUS.md).
 
 ## Run the checks
 
-Needs Go 1.27.4 (fetched by the toolchain line in `go.mod`).
+Needs Go 1.27.5 (fetched by the toolchain line in `go.mod`).
 
 ```powershell
 ./scripts/check.ps1

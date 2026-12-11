@@ -257,7 +257,7 @@ explain, never frighten.
 
 ## 8. Technology
 
-Go at its newest stable release (`go 1.27.4` today); kernel WireGuard driven
+Go at its newest stable release (`go 1.27.5` today); kernel WireGuard driven
 over netlink; nftables with concatenated sets and kernel timeouts; bbolt;
 Go's TLS 1.3 with `X25519MLKEM768`; `os.Root` for file access; `log/slog`
 with a secret filter held by tests; the family's own QR and TOTP code;
