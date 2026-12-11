@@ -12,7 +12,7 @@ sensitive behind it.
   Open nothing else for Borte at your provider's firewall. How you reach the
   server's shell is yours to keep narrow, for example your provider's
   console, or SSH allowed only from your own address.
-- **A computer with Go 1.27.4** to build Borte.
+- **A computer with Go 1.27.5** to build Borte.
 - **A name for the pages,** in a domain you control, such as
   `gate.example.org`. Devices find it through Borte inside the tunnel, so it
   needs no address record on the internet.
