@@ -169,8 +169,26 @@ func (h Held) TwoThirds() time.Time {
 
 // Renewal says when to renew h, the certificate in use, as the CA suggests;
 // without the CA's word, at two thirds of its life. An expired certificate,
-// or a life that ends before it begins, is renewed now, without asking.
+// or a life that ends before it begins, is renewed now, without asking. Its
+// times are whole seconds, as borte-certd's answer carries them.
 func (i *Issuer) Renewal(ctx context.Context, h Held) Renewal {
+	return i.renewal(ctx, h).Whole()
+}
+
+// Whole is r in whole seconds, the only times borte-certd's answer to borted
+// carries: At rounded down, so a certificate is never renewed later than
+// chosen, and Ask rounded up, so the CA is never asked again before it said.
+// A time from the clock, a window's or two thirds of a life is rarely whole,
+// and an answer that is not was never sent.
+func (r Renewal) Whole() Renewal {
+	ask := r.Ask.Truncate(time.Second)
+	if ask.Before(r.Ask) {
+		ask = ask.Add(time.Second)
+	}
+	return Renewal{At: r.At.Truncate(time.Second), Ask: ask, FromCA: r.FromCA}
+}
+
+func (i *Issuer) renewal(ctx context.Context, h Held) Renewal {
 	now := i.clock()
 	if !now.Before(h.NotAfter) || !h.NotBefore.Before(h.NotAfter) {
 		return Renewal{At: now, Ask: now.Add(AskAfterOutage)}

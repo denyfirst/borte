@@ -116,7 +116,9 @@ func (s *server) serveConn(ctx context.Context, conn packetConn) {
 	case certwire.When:
 		ctx, cancel := context.WithTimeout(ctx, askTimeout)
 		defer cancel()
-		s.send(conn, req.Verb, certwire.Reply{Kind: certwire.KindRenew, Renewal: s.cfg.Orders.Renewal(ctx, req.Held)})
+		// The wire takes whole seconds alone; whatever the issuer says is
+		// rounded the safe way, or borted would hear nothing and never renew.
+		s.send(conn, req.Verb, certwire.Reply{Kind: certwire.KindRenew, Renewal: s.cfg.Orders.Renewal(ctx, req.Held).Whole()})
 	case certwire.State:
 		s.send(conn, req.Verb, certwire.Reply{Kind: certwire.KindStatus, Status: s.cfg.Book.status(s.cfg.Directory)})
 	case certwire.Terms:

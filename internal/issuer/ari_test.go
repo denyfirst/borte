@@ -262,3 +262,69 @@ func TestRenewalInfoIsTakenOnlyAsAPlainHTTPSAddress(t *testing.T) {
 		srv.Close()
 	}
 }
+
+// The answer borted gets carries whole seconds alone, and a time from the
+// clock, from a window or from two thirds of a life is rarely whole: such an
+// answer was never sent, so borted never learned when to renew and never
+// renewed (found on the lab VM, 11 December 2026). Renewal now rounds every
+// way it answers: At down, never later than chosen; Ask up, never before
+// the CA said.
+func TestRenewalIsInWholeSecondsWhenNothingElseIs(t *testing.T) {
+	ctx := context.Background()
+	ca := newARICA(t)
+	now := time.Unix(1_797_000_000, 987_654_321).UTC()
+	key := newKey(t)
+	issuerCert, issuerKey := testCA(t)
+	// Let's Encrypt's life: 90 days less a second, which three does not divide.
+	leaf := issue(t, key.Public(), issuerCert, issuerKey, func(c *x509.Certificate) {
+		c.NotBefore = now.Truncate(time.Second).Add(-20 * 24 * time.Hour)
+		c.NotAfter = c.NotBefore.Add(90*24*time.Hour - time.Second)
+	})
+	h := HeldOf(leaf)
+	whole := func(what string, r, raw Renewal) {
+		t.Helper()
+		if !r.At.Equal(r.At.Truncate(time.Second)) || !r.Ask.Equal(r.Ask.Truncate(time.Second)) {
+			t.Errorf("%s: %v and %v are not whole seconds", what, r.At, r.Ask)
+		}
+		if r.At.After(raw.At) || raw.At.Sub(r.At) >= time.Second || r.Ask.Before(raw.Ask) || r.Ask.Sub(raw.Ask) >= time.Second || r.FromCA != raw.FromCA {
+			t.Errorf("%s: %+v from %+v", what, r, raw)
+		}
+	}
+	i := &Issuer{
+		CA:     &acme.Client{DirectoryURL: ca.srv.URL + "/dir", HTTPClient: ca.srv.Client()},
+		now:    func() time.Time { return now },
+		random: func(n int64) int64 { return n/4 + 123_456_789 },
+	}
+	start := now.Truncate(time.Second).Add(10 * 24 * time.Hour)
+	ca.set(func(c *ariCA) { c.body, c.retry = window(start, start.Add(2*24*time.Hour)), "21600" })
+	whole("in the CA's window", i.Renewal(ctx, h), Renewal{At: start.Add(12*time.Hour + 123_456_789), Ask: now.Add(6 * time.Hour), FromCA: true})
+	ca.set(func(c *ariCA) { c.status = http.StatusServiceUnavailable })
+	whole("the CA failing", i.Renewal(ctx, h), Renewal{At: start.Add(12*time.Hour + 123_456_789), Ask: now.Add(AskAfterOutage), FromCA: true})
+
+	j := &Issuer{CA: &acme.Client{DirectoryURL: ca.srv.URL + "/dir", HTTPClient: ca.srv.Client()}, now: func() time.Time { return now }}
+	whole("two thirds, the CA failing", j.Renewal(ctx, h), Renewal{At: h.TwoThirds(), Ask: now.Add(AskAfterOutage)})
+	if h.TwoThirds().Equal(h.TwoThirds().Truncate(time.Second)) {
+		t.Fatal("two thirds of this life is whole, so the case tests nothing")
+	}
+	noARI := newARICA(t)
+	noARI.set(func(c *ariCA) { c.noARI = true })
+	k := &Issuer{CA: &acme.Client{DirectoryURL: noARI.srv.URL + "/dir", HTTPClient: noARI.srv.Client()}, now: func() time.Time { return now }}
+	whole("no renewal information", k.Renewal(ctx, h), Renewal{At: h.TwoThirds(), Ask: now.Add(AskWithoutARI)})
+	expired := HeldOf(issue(t, key.Public(), issuerCert, issuerKey, func(c *x509.Certificate) {
+		c.NotBefore, c.NotAfter = now.Add(-50*24*time.Hour).Truncate(time.Second), now.Add(-time.Hour).Truncate(time.Second)
+	}))
+	whole("expired", k.Renewal(ctx, expired), Renewal{At: now, Ask: now.Add(AskAfterOutage)})
+}
+
+func TestWholeRoundsTheRenewalDownAndTheNextQuestionUp(t *testing.T) {
+	at, ask := time.Unix(1_797_000_000, 0).UTC(), time.Unix(1_797_021_600, 0).UTC()
+	for _, c := range []struct{ in, want Renewal }{
+		{Renewal{At: at, Ask: ask, FromCA: true}, Renewal{At: at, Ask: ask, FromCA: true}},
+		{Renewal{At: at.Add(999_999_999), Ask: ask.Add(1)}, Renewal{At: at, Ask: ask.Add(time.Second)}},
+		{Renewal{At: at.Add(1), Ask: ask.Add(999_999_999), FromCA: true}, Renewal{At: at, Ask: ask.Add(time.Second), FromCA: true}},
+	} {
+		if got := c.in.Whole(); !got.At.Equal(c.want.At) || !got.Ask.Equal(c.want.Ask) || got.FromCA != c.want.FromCA {
+			t.Errorf("Whole(%+v) = %+v, want %+v", c.in, got, c.want)
+		}
+	}
+}
