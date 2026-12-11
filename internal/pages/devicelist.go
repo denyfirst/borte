@@ -18,6 +18,8 @@ import (
 // reaching anything.
 type deviceItem struct {
 	ID, Title, Addr string
+	Name            string      // what the row calls it: its name, its admin's, or none yet
+	AdminNamed      bool        // the name already says whose admin device it is
 	Icon            string      // its icon in the sprite
 	State           string      // the state's word: "Connected", "Last seen" or "Never connected"
 	When            string      // how long ago, beside Connected and Last seen
@@ -150,14 +152,22 @@ func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request, in sign
 			default:
 				item.State, item.Lit = "Never connected", "off"
 			}
+			// A device with no person yet is called by the admin whose
+			// device it is, as Borte already knows them, or by nothing.
+			item.Name = "Unnamed device"
 			for _, ad := range known {
-				item.Admin = item.Admin || ad.Device == d.Addr && ad.DeviceKey == d.Key
+				if ad.Device == d.Addr && ad.DeviceKey == d.Key {
+					item.Admin = true
+					if !d.Assigned() {
+						item.Name, item.AdminNamed = ad.Name+"'s admin device", true
+					}
+				}
 			}
 			item.Admin = item.Admin || live && p.Admin
 			end := d.Until
 			if d.Assigned() {
 				owner := whose[d.Person]
-				item.Title, item.Person, item.face, item.Theirs = d.Name, owner.Name, face{initials(owner.Name), tint(owner.ID)}, owner.Until
+				item.Name, item.Title, item.Person, item.face, item.Theirs = d.Name, d.Name, owner.Name, face{initials(owner.Name), tint(owner.ID)}, owner.Until
 				end = people.Earliest(owner.Until, d.Until)
 				var reached []placeChip
 				for _, id := range scopes[d.ID].Places {
@@ -174,7 +184,7 @@ func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request, in sign
 					item.Nothing = owner.Name + "'s groups open no place yet."
 				}
 			} else {
-				item.Title = "Unnamed device · " + d.Addr.String()
+				item.Title = item.Name + " · " + d.Addr.String()
 				item.Nothing = "Reaches nothing until it has a person."
 			}
 			if end != 0 {

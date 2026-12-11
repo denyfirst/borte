@@ -500,6 +500,9 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
 .cell-title { font-weight: 620; }
 .cell-sub { font-size: 0.82rem; color: var(--ink-soft); }
 .list .cell-sub, .list .cell-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* A device's name can be long, as an admin's device is called by its admin: it
+   wraps to a second line before it is cut. */
+.list.devices .cell-title { white-space: normal; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .label { display: none; }
 .people { --cols: minmax(220px, 1.4fr) minmax(0, 1.4fr) minmax(0, 1fr) 150px 40px; }

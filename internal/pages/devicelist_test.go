@@ -91,17 +91,45 @@ func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 		}
 	}
 	// The device the session is on says so, and offers no revocation.
-	own, _ := l.adminDevices()
+	own, kamals := l.adminDevices()
 	page = l.page(w.token, "/devices")
 	holds(t, row(t, page, own), `<span class="kind admin" title="An admin's device: it reaches these pages">`, "#i-shield",
-		`<span class="visually-hidden">, an admin's device</span>`, `"/></svg>This device</span>`)
+		`<span class="cell-title">Leyla Aliyeva&#39;s admin device</span>`, `"/></svg>This device</span>`)
+	// An admin's device with no person is called by its admin, so the name
+	// already says what the hidden words would.
+	holds(t, row(t, page, kamals), `<span class="cell-title">Kamal&#39;s admin device</span>`, `<span class="addr">10.77.0.11</span>`,
+		`data-name="Kamal&#39;s admin device · 10.77.0.11"`)
+	for _, id := range []string{own, kamals} {
+		if r := row(t, page, id); strings.Contains(r, "Unnamed device") || strings.Contains(r, `<span class="visually-hidden">, an admin's device</span>`) {
+			t.Fatalf("an admin's device is unnamed, or named twice:\n%s", r)
+		}
+	}
 	if strings.Contains(row(t, page, own), "data-revoke") {
 		t.Fatal("the device the session is on offers to revoke itself")
 	}
 	holds(t, page, `</svg>Admin <span class="count">2</span>`)
 	// borte-netd's admin set counts too, for a device Borte keeps no admin of.
 	l.enrol(append(l.peers, netwire.PeerInfo{Key: [32]byte{7, 7}, Addr: netip.MustParseAddr("10.77.0.77"), Admin: true})...)
-	holds(t, l.page(w.token, "/devices?show=admin"), `</svg>Admin <span class="count">3</span>`, `<span class="addr">10.77.0.77</span>`)
+	page = l.page(w.token, "/devices?show=admin")
+	holds(t, page, `</svg>Admin <span class="count">3</span>`, `<span class="addr">10.77.0.77</span>`)
+	// Borte names no admin for it, so it stays unnamed, and says it is an
+	// admin's device in words a screen reader reads.
+	found := false
+	for _, d := range l.devices() {
+		if d.Addr == netip.MustParseAddr("10.77.0.77") {
+			found = true
+			holds(t, row(t, page, d.ID), `<span class="cell-title">Unnamed device<span class="visually-hidden">, an admin's device</span></span>`)
+		}
+	}
+	if !found {
+		t.Fatal("the device in borte-netd's admin set is not listed")
+	}
+	// Given a person, an admin's device goes by the name it was given.
+	if r := l.assign(w, kamals, w.rauf.ID, "Work laptop"); r.StatusCode != http.StatusOK {
+		t.Fatal(r.Status)
+	}
+	holds(t, row(t, l.page(w.token, "/devices"), kamals), `<span class="cell-title">Work laptop<span class="visually-hidden">, an admin's device</span></span>`,
+		`data-name="Work laptop"`)
 }
 
 // TestRemovingADeviceAsksFirst: removing a device cannot be undone, so no
