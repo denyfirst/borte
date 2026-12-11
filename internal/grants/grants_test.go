@@ -514,6 +514,52 @@ func TestAdoptRecordsAnEndBorteNetdHolds(t *testing.T) {
 	}
 }
 
+// A device found in borte-netd that is an admin's admin device is said to
+// be theirs, by its address and key alike: it reaches the admin pages from
+// the start, which "reaches nothing" would deny.
+func TestADeviceFoundSaysWhoseAdminDeviceItIs(t *testing.T) {
+	l := newLab(t)
+	keys, err := seal.New(bytes.Repeat([]byte{7}, seal.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := peer(3).Key
+	other[1] = 9
+	l.update(func(tx *bolt.Tx) error {
+		for _, a := range []struct {
+			name string
+			at   netwire.PeerInfo
+		}{{"Nərmin", peer(1)}, {"Aysel", netwire.PeerInfo{Addr: peer(3).Addr, Key: other}}} {
+			seed, err := factor.NewSeed()
+			if err != nil {
+				return err
+			}
+			if _, _, err := admins.Add(tx, keys, admins.New{Name: a.name, Device: a.at.Addr, DeviceKey: a.at.Key, Seed: seed, Code: factor.Code(seed, now)}, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err := l.sync.Adopt([]netwire.PeerInfo{peer(1), peer(2), peer(3)}, l.sync.Mark()); err != nil {
+		t.Fatal(err)
+	}
+	var says []string
+	for _, r := range l.records() {
+		if r.Action != "device-found" || r.Actor != "Borte" || r.Outcome != audit.Done || r.Device.IsValid() {
+			t.Fatalf("%+v", r)
+		}
+		says = append(says, r.Say)
+	}
+	slices.Sort(says)
+	// 10.77.0.3 is at Aysel's address with another key: it is not hers.
+	if got := strings.Join(says, "\n"); got != "Borte found the device 10.77.0.1 (Nərmin's admin device) in borte-netd. "+
+		"It reaches the admin pages, and no place until an admin gives it a person.\n"+
+		"Borte found the device 10.77.0.2 in borte-netd. It reaches nothing until an admin gives it a person.\n"+
+		"Borte found the device 10.77.0.3 in borte-netd. It reaches nothing until an admin gives it a person." {
+		t.Fatal(got)
+	}
+}
+
 // A device gone from borte-netd that is an admin's admin device is said to
 // be theirs, by its address and key alike.
 func TestADeviceGoneSaysWhoseAdminDeviceItWas(t *testing.T) {

@@ -16,6 +16,7 @@ import (
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/renew"
 	"github.com/denyfirst/borte/internal/rootwire"
@@ -44,6 +45,9 @@ type root struct {
 	keys *seal.Keys
 	netd asker
 	set  *adminDevices
+	// grants adopts borte-netd's devices; adding an admin enrols their device
+	// as one change of its own, so no read adopts the device half-way.
+	grants *grants.Syncer
 	// sessions are the admin pages' sessions; removing an admin ends theirs.
 	sessions *session.Store
 	// certd and renewer get the pages' certificate; both are nil when
@@ -153,7 +157,25 @@ func (r *root) add(ctx context.Context, req rootwire.Request) rootwire.Reply {
 	if err := r.db.View(func(tx *bolt.Tx) error { return admins.Vacant(tx, req.Name, req.Device, key) }); err != nil {
 		return refused(err.Error())
 	}
+	// Enrolling the device, the admin-device set and the admin's record are
+	// one change of borte-netd's devices: a read begun before it ends is not
+	// adopted, so Borte never finds the device without its admin.
+	var out rootwire.Reply
+	_ = r.grants.Devices(func() error {
+		out = r.enrol(ctx, req, key, &seed, now, refused)
+		return nil
+	})
+	if out.OK {
+		// A fresh read, after the change, finds the device with its admin.
+		_, _, _ = r.set.read(ctx, r.netd)
+	}
+	return out
+}
 
+// enrol enrols the new admin's device, puts it in the admin-device set and
+// keeps the admin with their audit record. A step that fails after
+// borte-netd enrolled the device removes it again.
+func (r *root) enrol(ctx context.Context, req rootwire.Request, key [32]byte, seed *factor.Seed, now time.Time, refused func(string) rootwire.Reply) rootwire.Reply {
 	enrolled, err := r.netd.Ask(ctx, netwire.Request{Verb: netwire.AddPeer, Key: key, Addr: req.Device, WithPSK: req.PSK})
 	if err != nil {
 		return refused("borte-netd did not answer")
@@ -175,7 +197,7 @@ func (r *root) add(ctx context.Context, req rootwire.Request) rootwire.Reply {
 	}
 	var codes factor.Codes
 	err = r.db.Update(func(tx *bolt.Tx) error {
-		a, c, err := admins.Add(tx, r.keys, admins.New{Name: req.Name, Device: req.Device, DeviceKey: key, Seed: seed, Code: req.Code}, now)
+		a, c, err := admins.Add(tx, r.keys, admins.New{Name: req.Name, Device: req.Device, DeviceKey: key, Seed: *seed, Code: req.Code}, now)
 		if err != nil {
 			return err
 		}
@@ -191,7 +213,6 @@ func (r *root) add(ctx context.Context, req rootwire.Request) rootwire.Reply {
 		}
 		return undo(why)
 	}
-	_, _, _ = r.set.read(ctx, r.netd)
 	out := rootwire.Reply{OK: true, ServerKey: bytes.Clone(enrolled.ServerKey[:]), Recovery: codes}
 	if req.PSK {
 		out.PSK = bytes.Clone(enrolled.PSK[:])
