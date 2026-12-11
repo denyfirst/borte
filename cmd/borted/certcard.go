@@ -83,6 +83,11 @@ func certCard(tx *bolt.Tx, current func() *tls.Certificate, renewer pictured) pa
 		var f *issuer.Failure
 		c.CAARefused = errors.As(err, &f) && f.Reason == issuer.ReasonCAA
 	}
+	if !p.Untold.IsZero() {
+		// Without borte-certd's word on when, the loop orders nothing:
+		// that is what stops it now, not an older failure.
+		c.Failed, c.FailedAt, c.CAARefused = untold, time.Time{}, false
+	}
 	c.Next = p.Next
 	// The certificate this card shows, so both say the same.
 	var got time.Time

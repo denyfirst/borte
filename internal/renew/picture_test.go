@@ -91,7 +91,7 @@ func TestThePictureSaysHowOrdersEnded(t *testing.T) {
 	}
 
 	// The loop's next order is at the time borte-certd suggests; with no
-	// yes, or no word, there is none.
+	// yes there is none, and with no word it is when the loop asks again.
 	w.at(3 * time.Hour)
 	ren := t0.Add(30 * 24 * time.Hour)
 	w.certd.renewal = issuer.Renewal{At: ren}
@@ -101,8 +101,8 @@ func TestThePictureSaysHowOrdersEnded(t *testing.T) {
 	w.certd.mu.Lock()
 	w.certd.whenErr = errors.New("connection refused")
 	w.certd.mu.Unlock()
-	if w.r.Step(ctx); !w.r.Picture().Next.IsZero() {
-		t.Errorf("with no word from borte-certd: %v", w.r.Picture().Next)
+	if w.r.Step(ctx); !w.r.Picture().Next.Equal(t0.Add(3*time.Hour+Every)) || !w.r.Picture().Untold.Equal(t0.Add(3*time.Hour)) {
+		t.Errorf("with no word from borte-certd: %+v", w.r.Picture())
 	}
 	w.certd.mu.Lock()
 	w.certd.whenErr = nil

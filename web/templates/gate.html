@@ -50,7 +50,9 @@
 {{- if not .Ours}}
                 <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg>Put in place by root</span>
 {{- end}}
-{{- if and .Orders .Ours}}
+{{- if and .Orders .Ours .Stuck}}
+                <span class="chip warn"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg>Not renewing</span>
+{{- else if and .Orders .Ours}}
                 <span class="chip ok"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>Renews on its own</span>
 {{- if and (not .Failed) (not .Running) (not .Next.IsZero)}}
                 <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Next try <time datetime="{{iso .Next}}" data-local="date">{{date .Next}}</time></span>

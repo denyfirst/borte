@@ -1425,6 +1425,22 @@ pull request or more:
         - **On the VM.** Its log held the refusal 36 times since 9 December,
           at each start of `borted` and every hour after. With the fix, a
           restart and the minute after it log none.
+        - **The gate's page now says it.** The card said "Renews on its own"
+          all the while, which is how this stayed hidden. Now, while
+          `borte-certd` does not say when to renew, the card turns to a
+          warning: a "Not renewing" chip in place of "Renews on its own",
+          and "Borte cannot renew it: borte-certd does not say when it is
+          due; see: journalctl -u borte-certd", with when Borte asks again.
+          The menu marks the gate's page. Renew now stays, since an admin's
+          order does not ask. A new certificate, an answer, or root taking
+          back the yes ends the warning. A try that failed still says
+          "Renews on its own", since Borte tries again. The same chip shows
+          when `borted` runs without `borte-certd`.
+          `TestTheGatesPageHearsWhenBorteCertdDoesNotSayWhen`,
+          `TestANewCertificateOrNoYesEndsTheSilence`,
+          `TestTheCardSaysWhatBortedKnows` and
+          `TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext`. Of 11
+          deliberate breaks, tests caught all 11.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.

@@ -109,6 +109,17 @@ func TestTheCardSaysWhatBortedKnows(t *testing.T) {
 	if c := card(inUse, stopped); c.Failed != renew.Said(stopped.Last.Err) {
 		t.Errorf("borte-certd did not answer: %q", c.Failed)
 	}
+	// borte-certd not saying when to renew stops the loop, so the card says
+	// that, over a failure before it, with no time and no CAA refusal.
+	silent := failed
+	silent.Untold, silent.Next = at.Add(time.Hour), next.Add(time.Hour)
+	if c := card(inUse, silent); c.Failed != untold || !c.FailedAt.IsZero() || c.CAARefused || !c.Next.Equal(silent.Next) || !c.Renew || c.CAA == "" {
+		t.Errorf("borte-certd silent on when: %+v", c)
+	}
+	silent.Last = renew.Try{At: at}
+	if c := card(inUse, silent); c.Failed != untold || !c.FailedAt.IsZero() {
+		t.Errorf("borte-certd silent on when after a certificate: %+v", c)
+	}
 
 	// borte-certd at another CA than root's yes names no account.
 	staging := done

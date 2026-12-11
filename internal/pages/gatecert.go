@@ -96,6 +96,9 @@ type certView struct {
 	// RenewOpen shows Renew now; RenewLater shows it off until RenewFrom.
 	// Neither while an order runs.
 	RenewOpen, RenewLater bool
+	// Stuck is Borte unable to renew it at all, not a try that failed, so
+	// the card does not say it renews on its own.
+	Stuck bool
 }
 
 // certOf draws the card for c at now, for the pages named name; nil when
@@ -105,7 +108,8 @@ func certOf(c Cert, name string, now time.Time) *certView {
 		return nil
 	}
 	v := &certView{Cert: c, Tone: "ok", Until: c.Leaf.NotAfter, Name: name,
-		From: issuerOf(c.Leaf), Names: namesOf(c.Leaf), Key: keyOf(c.Leaf), SHA256: fingerprint(c.Leaf.Raw)}
+		From: issuerOf(c.Leaf), Names: namesOf(c.Leaf), Key: keyOf(c.Leaf), SHA256: fingerprint(c.Leaf.Raw),
+		Stuck: c.Failed != "" && c.FailedAt.IsZero()}
 	left := c.Leaf.NotAfter.Sub(now)
 	v.Ends = endsIn(left)
 	v.Left = strings.TrimPrefix(v.Ends, "in ") + " left"

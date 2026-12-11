@@ -12,6 +12,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"io"
 	"math/big"
 	"net"
 	"slices"
@@ -781,5 +782,79 @@ func TestRunResumesAndEndsWithBorted(t *testing.T) {
 	stop()
 	if w.certd.orders() != 0 {
 		t.Error("Run hurried an order after a restart")
+	}
+}
+
+// A borte-certd that does not say when to renew is pictured, with when the
+// loop asks again, until it says: the gate's page then tells the admin
+// Borte orders nothing, where it used to say it renews on its own.
+func TestTheGatesPageHearsWhenBorteCertdDoesNotSayWhen(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.r.Step(ctx) // the first certificate: nothing to ask about yet
+	if p := w.r.Picture(); !p.Untold.IsZero() {
+		t.Fatalf("before any question: %+v", p)
+	}
+	w.at(2 * time.Hour)
+	w.certd.whenErr = io.EOF
+	if wait := w.r.Step(ctx); wait != Every || w.certd.orders() != 1 {
+		t.Fatalf("no answer: waits %v, ordered %d", wait, w.certd.orders())
+	}
+	if p := w.r.Picture(); !p.Untold.Equal(t0.Add(2*time.Hour)) || !p.Next.Equal(t0.Add(3*time.Hour)) {
+		t.Errorf("no answer pictured as %+v", p)
+	}
+	// Asked again in vain, the picture keeps the latest question.
+	w.at(3 * time.Hour)
+	w.r.Step(ctx)
+	if p := w.r.Picture(); !p.Untold.Equal(t0.Add(3*time.Hour)) || !p.Next.Equal(t0.Add(4*time.Hour)) {
+		t.Errorf("no answer again pictured as %+v", p)
+	}
+	// An answer ends it, and the next try is the time borte-certd says.
+	w.at(4 * time.Hour)
+	w.certd.whenErr = nil
+	w.certd.renewal = issuer.Renewal{At: t0.Add(30 * 24 * time.Hour), Ask: t0.Add(10 * time.Hour), FromCA: true}
+	w.r.Step(ctx)
+	if p := w.r.Picture(); !p.Untold.IsZero() || !p.Next.Equal(t0.Add(30*24*time.Hour)) || w.certd.orders() != 1 {
+		t.Errorf("an answer pictured as %+v, ordered %d", p, w.certd.orders())
+	}
+	// So does an answer that the renewal is due, and the order runs.
+	w.at(5 * time.Hour)
+	w.certd.whenErr = io.EOF
+	w.r.Step(ctx)
+	w.at(6 * time.Hour)
+	w.certd.whenErr = nil
+	w.certd.renewal.At = t0.Add(6 * time.Hour)
+	w.r.Step(ctx)
+	if p := w.r.Picture(); !p.Untold.IsZero() || w.certd.orders() != 2 {
+		t.Errorf("an answer that it is due pictured as %+v, ordered %d", p, w.certd.orders())
+	}
+}
+
+// A new certificate, or root taking back the yes, ends what borte-certd did
+// not say: it was of the certificate before, or of orders Borte no longer
+// makes, so the gate's page does not say Borte cannot renew.
+func TestANewCertificateOrNoYesEndsTheSilence(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.r.Step(ctx)
+	w.at(2 * time.Hour)
+	w.certd.whenErr = io.EOF
+	w.r.Step(ctx)
+	if _, err := w.r.Order(ctx, yes, nil); err != nil {
+		t.Fatal(err)
+	}
+	if p := w.r.Picture(); !p.Untold.IsZero() || w.certd.orders() != 2 {
+		t.Errorf("after a new certificate: %+v, ordered %d", p, w.certd.orders())
+	}
+	w.at(4 * time.Hour)
+	w.r.Step(ctx)
+	if p := w.r.Picture(); p.Untold.IsZero() {
+		t.Fatalf("silent again: %+v", p)
+	}
+	w.mu.Lock()
+	w.agreed = issuer.Yes{}
+	w.mu.Unlock()
+	if w.r.Step(ctx); !w.r.Picture().Untold.IsZero() {
+		t.Errorf("with no yes: %+v", w.r.Picture())
 	}
 }

@@ -127,8 +127,13 @@ type Picture struct {
 	Last Try
 	// Next is when the loop means to order: the time borte-certd suggests
 	// for the certificate in use, or the end of the wait after a failure.
-	// It is zero while the loop has not asked, or orders nothing.
+	// While borte-certd does not say, it is when the loop asks again. It is
+	// zero while the loop has not asked, or orders nothing.
 	Next time.Time
+	// Untold is when the loop last asked borte-certd when to renew the
+	// certificate in use and heard no answer; zero once it hears one.
+	// Until then the loop orders nothing, so the gate's page says so.
+	Untold time.Time
 	// Directory is the CA borte-certd orders from, and Account its account
 	// there, as borte-certd last said; Account is "" while it has none.
 	Directory, Account string
@@ -239,6 +244,7 @@ func (r *Renewer) Step(ctx context.Context) time.Duration {
 			r.log().Warn("no certificate is ordered until root says yes to Let's Encrypt's subscriber agreement: sudo borte certificate --lets-encrypt")
 		}
 		r.next(time.Time{})
+		r.untold(time.Time{})
 		return Every
 	}
 	r.idle = false
@@ -246,9 +252,10 @@ func (r *Renewer) Step(ctx context.Context) time.Duration {
 		ren, err := r.Certd.When(ctx, issuer.HeldOf(cur.Leaf))
 		if err != nil {
 			r.log().Warn("borte-certd did not say when to renew", "error", err.Error())
-			r.next(time.Time{})
+			r.untold(now)
 			return Every
 		}
+		r.untold(time.Time{})
 		if now.Before(ren.At) {
 			r.next(ren.At)
 			return ren.At.Sub(now)
@@ -282,6 +289,18 @@ func (r *Renewer) next(t time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.pic.Next = t
+}
+
+// untold notes that borte-certd did not say, asked at at, when to renew the
+// certificate in use, so the loop asks again in an hour; the zero time
+// notes that it said.
+func (r *Renewer) untold(at time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pic.Untold = at
+	if !at.IsZero() {
+		r.pic.Next = at.Add(Every)
+	}
 }
 
 // Why says in plain words, for root's terminal, why an order ended without
@@ -518,6 +537,8 @@ func (r *Renewer) issued(leaf *x509.Certificate) {
 	// Until the loop asks borte-certd when the new one is due, the gate's
 	// page says when it would be without the CA's word.
 	r.pic.Next = issuer.HeldOf(leaf).TwoThirds()
+	// Whatever borte-certd did not say was of the certificate before.
+	r.pic.Untold = time.Time{}
 }
 
 // record writes the first of say's sentences that the audit log takes. say

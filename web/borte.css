@@ -260,6 +260,9 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .chip.rest { font-variant-numeric: tabular-nums; cursor: default; }
 .chip.ok { color: var(--ok); background: var(--ok-wash); border-color: color-mix(in srgb, var(--ok) 28%, transparent); }
 .chip.ok > .icon { color: inherit; }
+/* Borte cannot renew what it should: the warning's colour, as on the card. */
+.chip.warn { color: var(--warn); background: var(--warn-wash); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.chip.warn > .icon { color: inherit; }
 /* The one port the internet sees, wherever a page names it. */
 .port {
   display: inline-flex; align-items: center; gap: 5px;
