@@ -78,7 +78,8 @@ type groupCard struct {
 }
 
 type placePick struct {
-	ID, Name, Icon, Where string
+	ID, Name, Icon string
+	Host, Service  string // where it is, in two parts, so the ports wrap whole
 }
 
 type personPick struct {
@@ -168,7 +169,7 @@ func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request, in signe
 		}
 		v.shell = a.shellFor(r, tx, in, "people", "People")
 		for _, p := range all {
-			v.Places = append(v.Places, placePick{ID: p.ID, Name: p.Name, Icon: places.KindOf(p.Where).Icon, Where: p.Where.String()})
+			v.Places = append(v.Places, placePick{ID: p.ID, Name: p.Name, Icon: places.KindOf(p.Where).Icon, Host: p.Where.Host(), Service: p.Where.Service()})
 		}
 		// Names are said in the order the lists keep them, by name.
 		for _, g := range groups {

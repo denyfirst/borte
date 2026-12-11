@@ -42,6 +42,10 @@ func TestParseWhereReadsWhatPeopleType(t *testing.T) {
 		if !w.Same(tc.want) || !w.valid() || w.String() != tc.say {
 			t.Fatalf("%q: %+v, said %q", tc.typed, w, w.String())
 		}
+		// The pages show it in two parts, so the ports wrap whole.
+		if w.String() != w.Host()+" · "+w.Service() {
+			t.Fatalf("%q: said %q, not its host and service", tc.typed, w.String())
+		}
 		// The canonical form reads back as the same place.
 		again, err := ParseWhere(w.Typed())
 		if err != nil || !again.Same(w) {

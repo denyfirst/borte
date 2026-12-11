@@ -1309,8 +1309,63 @@ pull request or more:
           and `TestLabIssuesThroughAZoneAtDeSEC`.
         - Breaks: 7, each caught.
         - The next live order shows whether this was all.
-   - *Next:* part 5's live test goes on: the staging order again, then
-     production, the first admin and the phone.
+      - *The live test, done 10–11 December 2026,* on that Debian 13
+        server, with the owner following the install guide.
+        - **The certificate.** With the fix above, Let's Encrypt's staging
+          service issued, then its production service. The computer's
+          browser opens the pages under that certificate with no warning.
+        - **The first admins.** Root added the owner as the first admin,
+          on the phone (Android), then a second admin device, the owner's
+          computer. Each joined the tunnel and signed in with its
+          authenticator code.
+        - **From the internet.** From another network, every TCP port of
+          the server was tried. None of Borte's answered. Only the shell's
+          own port answered, which the provider's firewall passes from the
+          owner's address alone.
+        - **The token.** Searched for on the server, the deSEC token was in
+          no log.
+        - **`CAA`.** The gate's page offered the narrower record, naming
+          Borte's own account at Let's Encrypt. The owner put it in place
+          at deSEC. Both of deSEC's name servers then served it letter for
+          letter as the page gave it, and the domain's own record was
+          unchanged.
+        - **Renew now** waited its week: closed, saying when it opens, a
+          week after the certificate.
+        - **Who can reach what, 11 December 2026.** For the test, a
+          throwaway place inside the ceiling ran on the server in its own
+          network namespace, answering on two addresses and two ports. It
+          was removed after the test. The owner's computer, an admin's
+          device with no person, was tried at each step:
+          - before any grant, it reached nothing;
+          - a place on a port outside the ceiling was refused, and the
+            audit log said so;
+          - with a place, a group opening it and a person in the group, it
+            still reached nothing until it was given to that person;
+          - given to them, it reached the place in 0.27 seconds. The other
+            address inside the ceiling, and the port outside it, stayed
+            shut;
+          - taking the person out of the group cut a connection held open
+            to the place within two seconds, and no new one opened;
+          - removing the person, the group and the place, each asked first,
+            left the device as it was. Every step was in the audit log, and
+            its chain was whole.
+        - **What the owner asked for, or saw, during it** is fixed above, in
+          step 1:
+          - the page's sides;
+          - the menu's foot;
+          - the card for a device that is no admin's;
+          - the audit log's words for a device found;
+          - last contact kept across restarts;
+          - sessions kept across a restart of `borte-netd`;
+          - asking before a device is removed;
+          - an admin's device called by its admin.
+
+          One more is fixed here. In the dialog that makes or changes a
+          group, a place's address and ports were cut with "…". They now
+          wrap, the ports as one, so "TCP 443" never splits:
+          `TestThePeoplePageListsPeopleAndGroups` and
+          `TestParseWhereReadsWhatPeopleType`. Of 3 deliberate breaks, tests
+          caught all 3.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.
