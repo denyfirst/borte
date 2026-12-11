@@ -275,10 +275,11 @@ func TestRenewalIsInWholeSecondsWhenNothingElseIs(t *testing.T) {
 	now := time.Unix(1_797_000_000, 987_654_321).UTC()
 	key := newKey(t)
 	issuerCert, issuerKey := testCA(t)
-	// Let's Encrypt's life: 90 days less a second, which three does not divide.
+	// The live certificate's life under Let's Encrypt's tlsserver profile: 45
+	// days less a second, which three does not divide.
 	leaf := issue(t, key.Public(), issuerCert, issuerKey, func(c *x509.Certificate) {
 		c.NotBefore = now.Truncate(time.Second).Add(-20 * 24 * time.Hour)
-		c.NotAfter = c.NotBefore.Add(90*24*time.Hour - time.Second)
+		c.NotAfter = c.NotBefore.Add(45*24*time.Hour - time.Second)
 	})
 	h := HeldOf(leaf)
 	whole := func(what string, r, raw Renewal) {

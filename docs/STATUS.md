@@ -1404,19 +1404,20 @@ pull request or more:
         - **The problem.** Every hour `borted` asks `borte-certd` when to
           renew the certificate in use. The wire carries whole seconds
           alone, but the answer's times came from the clock, from a time
-          picked in the CA's window, or from two thirds of a life that Let's
-          Encrypt makes 90 days less a second, and none was whole. The answer
+          picked in the CA's window, or from two thirds of a life that ends a
+          second short of whole days, as Let's Encrypt's do (45 days less a
+          second under the `tlsserver` profile), and none was whole. The answer
           was refused before it was sent, `borted` logged "borte-certd did
           not say when to renew", and it ordered nothing. A first order and
           "Renew now" do not ask, so both worked: the live gate got its
-          certificate, which would have expired in March.
+          certificate, which would have expired on 24 January 2027.
         - **The fix.** The issuer's answer is in whole seconds: the renewal
           rounded down, never later than chosen, and the next question to
           the CA rounded up, never before the CA said. `borte-certd` rounds
           it again where it writes the answer, whatever answers for the
           issuer.
         - **Tests.** `TestRenewalIsInWholeSecondsWhenNothingElseIs`, with a
-          clock in parts of a second and Let's Encrypt's life;
+          clock in parts of a second and the live certificate's life;
           `TestWholeRoundsTheRenewalDownAndTheNextQuestionUp`;
           `TestWhenAnswersARenewalInPartsOfASecondInWholeSeconds`. The old
           tests' clocks were whole seconds, which hid it. Of 6 deliberate
