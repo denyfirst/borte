@@ -252,7 +252,7 @@ func adminFresh(in signedIn, what string, now time.Time) error {
 
 // revokeDevice revokes a device in borte-netd's four steps: out of the
 // tunnel, its open connections cut, out of every place, and its address
-// held for a day. A lost device is one click. An admin device asks for a
+// held for a day. The page asks before it sends this. An admin device asks for a
 // fresh code first, and the device the session is on cannot revoke itself.
 func (a *adminPages) revokeDevice(w http.ResponseWriter, r *http.Request, in signedIn) {
 	body, ok := object(r, "id")

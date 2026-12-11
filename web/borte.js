@@ -1014,11 +1014,22 @@
       history.replaceState(null, "", location.pathname);
       document.querySelector("[data-open-assign]")?.click();
     }
-    // A device no one should hold is revoked instead of given.
+    // A device no one should hold is revoked instead of given, once its row
+    // has asked: that cannot be undone.
     f.addEventListener("click", async (e) => {
-      const b = e.target.closest("[data-remove-device]");
-      if (!b) return;
-      const row = b.closest("[data-device]");
+      const ask = e.target.closest("[data-remove-device]");
+      const keep = e.target.closest("[data-remove-keep]");
+      const b = e.target.closest("[data-remove-yes]");
+      if (!ask && !keep && !b) return;
+      const row = e.target.closest("[data-device]");
+      if (ask || keep) {
+        const link = row.querySelector("[data-remove-device]");
+        const asking = row.querySelector("[data-remove-ask]");
+        link.hidden = Boolean(ask);
+        asking.hidden = !ask;
+        (ask ? asking.querySelector("[data-remove-keep]") : link).focus();
+        return;
+      }
       sayIn(parts(row).say, "");
       b.disabled = true;
       const r = await change("/api/devices/revoke", { id: row.dataset.device }, b);
@@ -1288,42 +1299,68 @@
     });
   }
 
-  // Devices: a lost device is one click. Borte answers once borte-netd has
-  // done all four steps, which the row then ticks off.
+  // Devices: removing one asks first, in a dialog that says what follows,
+  // since it cannot be undone. Once the admin says so, Borte answers when
+  // borte-netd has done all four steps, which the row then ticks off.
   const revokedSteps = document.querySelector("template[data-revoked]");
-  for (const b of document.querySelectorAll("[data-revoke]")) {
-    b.addEventListener("click", async () => {
-      const row = b.closest("[data-row]");
-      const say = row.querySelector("[data-row-say]");
-      say.hidden = true;
-      b.disabled = true;
-      const r = await change("/api/devices/revoke", { id: b.dataset.revoke }, b);
-      if (r.status === 200) {
-        // The row says it as marks, as the page draws them: revoked now,
-        // reaching nothing, with no end left to show.
-        const mark = (tag, cls, text) => {
-          const e = document.createElement(tag);
-          e.className = cls;
-          e.textContent = text;
-          return e;
-        };
-        row.querySelector("[data-say]").replaceChildren(mark("span", "state bad", "Revoked"), mark("span", "when", "now"));
-        row.querySelector("[data-reach-cell]").replaceChildren(mark("span", "chip none", "Nothing"));
-        row.querySelector("[data-until-cell]").replaceChildren();
-        b.replaceWith(document.createElement("span"));
-        row.append(revokedSteps.content.cloneNode(true));
-        return;
-      }
-      if (r.status === 404) {
-        location.reload();
-        return;
-      }
-      if (moveOn(r)) return;
-      b.disabled = false;
-      if (r.cancelled) return;
-      say.querySelector("span").textContent = r.say || "Borte could not revoke that device.";
-      say.hidden = false;
+  const revokeScrim = document.querySelector('[data-dialog="remove-device"]');
+  if (revokeScrim) {
+    const dialog = dialogOf(revokeScrim);
+    const named = revokeScrim.querySelector("[data-name]");
+    const theirs = revokeScrim.querySelector("[data-theirs]");
+    const whose = revokeScrim.querySelector("[data-whose]");
+    const adminText = revokeScrim.querySelector("[data-admin-text]");
+    const yes = revokeScrim.querySelector("[data-confirm]");
+    const no = revokeScrim.querySelector("[data-cancel]");
+    let asked = null;
+    for (const b of document.querySelectorAll("[data-revoke]")) {
+      b.addEventListener("click", () => {
+        asked = b;
+        named.textContent = b.dataset.name;
+        whose.textContent = b.dataset.personName;
+        theirs.hidden = !b.dataset.personName;
+        adminText.hidden = !b.dataset.admin;
+        dialog.open(b, no);
+      });
+    }
+    yes.addEventListener("click", () => {
+      const b = asked;
+      asked = null; // a second click removes nothing more
+      dialog.close();
+      if (b) revoke(b);
     });
+  }
+  async function revoke(b) {
+    const row = b.closest("[data-row]");
+    const say = row.querySelector("[data-row-say]");
+    say.hidden = true;
+    b.disabled = true;
+    const r = await change("/api/devices/revoke", { id: b.dataset.revoke }, b);
+    if (r.status === 200) {
+      // The row says it as marks, as the page draws them: revoked now,
+      // reaching nothing, with no end left to show.
+      const mark = (tag, cls, text) => {
+        const e = document.createElement(tag);
+        e.className = cls;
+        e.textContent = text;
+        return e;
+      };
+      row.querySelector("[data-say]").replaceChildren(mark("span", "state bad", "Revoked"), mark("span", "when", "now"));
+      row.querySelector("[data-reach-cell]").replaceChildren(mark("span", "chip none", "Nothing"));
+      row.querySelector("[data-until-cell]").replaceChildren();
+      b.replaceWith(document.createElement("span"));
+      row.append(revokedSteps.content.cloneNode(true));
+      return;
+    }
+    if (r.status === 404) {
+      location.reload();
+      return;
+    }
+    if (moveOn(r)) return;
+    b.disabled = false;
+    if (r.cancelled) return;
+    say.querySelector("span").textContent = r.say || "Borte could not revoke that device.";
+    say.hidden = false;
   }
 
   // Devices: give one an end of its own, or take it away. It stops at the

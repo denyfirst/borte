@@ -104,6 +104,37 @@ func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 	holds(t, l.page(w.token, "/devices?show=admin"), `</svg>Admin <span class="count">3</span>`, `<span class="addr">10.77.0.77</span>`)
 }
 
+// TestRemovingADeviceAsksFirst: removing a device cannot be undone, so no
+// button removes one at once. On the Devices page each row's button opens
+// one dialog that says what follows, and names the person who keeps their
+// other devices. In the dialog that gives devices a person, "Remove it
+// instead" asks in its row first.
+func TestRemovingADeviceAsksFirst(t *testing.T) {
+	l := newLab(t)
+	w := newWorld(l)
+	if r := l.assign(w, w.laptop.ID, w.rauf.ID, "Laptop"); r.StatusCode != http.StatusOK {
+		t.Fatal(r.Status)
+	}
+	page := l.page(w.token, "/devices")
+	holds(t, row(t, page, w.laptop.ID), `data-revoke="`+w.laptop.ID+`" data-name="Laptop" data-person-name="Rauf" data-admin="">Lost device</button>`)
+	holds(t, row(t, page, w.other.ID), `data-revoke="`+w.other.ID+`" data-name="Unnamed device · 10.77.0.42" data-person-name="" data-admin="">Remove</button>`)
+	if n := strings.Count(page, `data-dialog="remove-device"`); n != 1 {
+		t.Fatalf("%d dialogs that ask before removing a device, want one", n)
+	}
+	holds(t, page, `<div class="scrim" data-dialog="remove-device" hidden>`, `<h2 id="remove-device-title">Remove <span data-name></span>?</h2>`,
+		"It leaves the tunnel at once and its open connections are cut. To come back, it must be added again with a new code.",
+		`<p data-theirs hidden><span data-whose></span> keeps their other devices.</p>`,
+		`<p data-admin-text hidden>It is an admin's device: the admin pages no longer open on it.</p>`,
+		`<button class="btn secondary" type="button" data-cancel>Keep</button>`,
+		`<button class="btn danger" type="button" data-confirm>Remove device</button>`)
+
+	people := l.page(w.token, "/people")
+	holds(t, people, `<button class="remove-instead" type="button" data-remove-device>Nobody knows it? Remove it instead</button>`,
+		`<div class="remove-ask" data-remove-ask role="group" aria-label="Remove 10.77.0.42?" hidden>`,
+		`<button class="btn secondary small" type="button" data-remove-keep>Keep</button>`,
+		`<button class="btn danger small" type="button" data-remove-yes>Remove device</button>`)
+}
+
 func TestADeviceRowShowsTwoPlacesAndCountsTheRest(t *testing.T) {
 	two := []placeChip{{"Wiki", "i-globe"}, {"git", "i-terminal"}}
 	if shown, more, rest := chipsOf(two); !slices.Equal(shown, []placeChip{{"git", "i-terminal"}, {"Wiki", "i-globe"}}) || more != 0 || rest != "" {

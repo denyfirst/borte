@@ -169,6 +169,26 @@ pull request or more:
        - both sides kept the same handshake;
        - the card answered 0.04 seconds after the restart;
        - the admin sign-in answered too.
+
+       On per-04 the update to this version left the tunnel as fast as
+       before: 100 of 100 DNS answers right after it.
+   - *Done 11 December 2026,* asked for in the live test: removing a device
+     asks first. One click on Remove or Lost device removed it at once,
+     and that cannot be undone.
+     - **The Devices page.** Remove and Lost device now open a dialog that
+       says what follows. If the device has a person, it names them and
+       says they keep their other devices. If it is an admin's device, it
+       says the admin pages no longer open on it. "Keep" has the focus.
+     - **The People page.** In the dialog that gives devices from the
+       terminal a person, "Remove it instead" first asks inside its row:
+       Keep, or Remove device.
+     - **Already asking.** People, groups, places and "Everyone out" asked
+       already, so with this every action that cannot be undone asks.
+     - **Tests.** `TestRemovingADeviceAsksFirst`. Of 6 deliberate breaks of
+       the markup, tests caught all 6. In a browser:
+       - each path was clicked through: Keep, Escape, an admin's device,
+         Remove device;
+       - at 375 pixels the row's question fits.
 2. **Three new `borte-netd` verbs:** `Peers`, `AddAdmin` and `RemoveAdmin`.
    *Done 2 December 2026.* An admin device is an enrolled device with a
    flag: it leaves the set with its enrolment, and the kernel ends its

@@ -761,6 +761,7 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
 .dialog-mark.bad { color: var(--bad); background: var(--bad-wash); }
 .dialog-text { margin-bottom: var(--s5); color: var(--ink-soft); }
 .dialog-text strong { color: var(--ink); font-weight: 620; }
+.dialog-text > p + p { margin-top: var(--s2); }
 .stack-form { display: grid; gap: var(--s5); }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 legend { margin-bottom: var(--s2); padding: 0; font-size: 0.84rem; font-weight: 620; color: var(--ink-soft); }
@@ -839,6 +840,9 @@ legend { margin-bottom: var(--s2); padding: 0; font-size: 0.84rem; font-weight: 
 .assign-row .remove-instead { grid-column: 1 / -1; justify-self: start; font-size: 0.84rem; }
 button.remove-instead { padding: 0; font: inherit; font-size: 0.84rem; color: var(--link); background: none; border: 0; cursor: pointer; }
 button.remove-instead:hover { text-decoration: underline; }
+/* Removing a device from the terminal asks in its row first. */
+.assign-row .remove-ask { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) var(--s4); background: var(--bad-wash); border-radius: var(--radius); }
+.remove-ask p { flex: 1 1 18rem; font-size: 0.86rem; color: var(--ink); }
 .assign-row > .check { grid-column: 1 / -1; }
 .assign + .note, .assign ~ .check { margin-top: var(--s4); }
 .dialog [data-fresh-form] .check, .dialog [data-asking] .check { margin-top: var(--s3); }
