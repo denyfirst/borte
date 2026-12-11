@@ -1,0 +1,30 @@
+{{define "device"}}<!doctype html>
+<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}>
+<head>{{template "head" .}}</head>
+<body>
+  <main class="signin">
+    <div class="signin-box">
+      <div class="card signin-card">
+        <a class="wordmark" href="/">borte<span class="wordmark-stop">.</span></a>
+        <h1>This device is inside the tunnel</h1>
+        <div class="tunnel">
+          <div class="tunnel-end">
+            <span class="kind on"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg></span></span>
+            <span class="tunnel-name">This device</span>
+            <span class="tunnel-addr mono">{{.Device}}</span>
+          </div>
+          <div class="tunnel-way" aria-hidden="true"><span class="tunnel-lock"><svg class="icon"><use href="/assets/icons.svg#i-lock"/></svg></span></div>
+          <div class="tunnel-end">
+            <span class="kind gate"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg></span>
+            <span class="tunnel-name">The gate</span>
+            <span class="tunnel-addr">WireGuard</span>
+          </div>
+        </div>
+        <p class="signin-text">What it reaches is an admin's to decide. The admin pages open only on an admin's own device.</p>
+      </div>
+      <p class="signin-note"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>Only inside the tunnel. The internet sees one UDP port.</p>
+    </div>
+  </main>
+</body>
+</html>
+{{end}}

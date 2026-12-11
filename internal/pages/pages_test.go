@@ -305,7 +305,7 @@ func TestPagesServeOnlyTheirStaticFiles(t *testing.T) {
 			t.Errorf("HEAD %s: %d, %d bytes", path, w.Code, w.Body.Len())
 		}
 	}
-	for _, path := range []string{"/", "/assets/", "/assets/borte-icon.svg", "/assets/web.go", "/assets/../web/web.go",
+	for _, path := range []string{"/assets/", "/assets/borte-icon.svg", "/assets/web.go", "/assets/../web/web.go",
 		"/assets/borte.css/", "/ASSETS/borte.css", "/assets/borte.css%00", "/etc/passwd"} {
 		w := do(http.MethodGet, path, nil)
 		if w.Code == http.StatusOK || bytes.Contains(w.Body.Bytes(), []byte("package")) {
@@ -317,6 +317,63 @@ func TestPagesServeOnlyTheirStaticFiles(t *testing.T) {
 	}
 	if w := do(http.MethodPost, "/assets/borte.css", nil); w.Code == http.StatusOK {
 		t.Error("a static file took a POST")
+	}
+}
+
+// A device that opens the pages' name and is no admin's is told, on one
+// card, that it is inside the tunnel and at which address, in the scheme
+// its theme cookie names. The card carries every header, is not stored,
+// and takes GET and HEAD alone; a request whose address cannot be read is
+// refused, and every other path is still not found.
+func TestADeviceThatIsNoAdminsSeesItIsInsideTheTunnel(t *testing.T) {
+	h := Guard(name, Routes())
+	do := func(method, path, from string, edit func(*http.Request)) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://"+name+path, nil)
+		r.TLS, r.RemoteAddr = &tls.ConnectionState{ServerName: name}, from
+		if edit != nil {
+			edit(r)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	w := do(http.MethodGet, "/", "10.77.0.6:40000", nil)
+	body := w.Body.String()
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/html; charset=utf-8" || w.Header().Get("Cache-Control") != "no-store" ||
+		!strings.Contains(body, "<h1>This device is inside the tunnel</h1>") || !strings.Contains(body, `<span class="tunnel-addr mono">10.77.0.6</span>`) ||
+		!strings.Contains(body, "The admin pages open only on an admin's own device.") || strings.Contains(body, "data-theme") ||
+		strings.Contains(body, "borte-csrf") || strings.Contains(body, "data-ends") {
+		t.Fatalf("%d %q:\n%s", w.Code, w.Header().Get("Content-Type"), body)
+	}
+	checkHeaders(t, "/", w.Header())
+	// An IPv4 address carried as IPv6 is shown as itself.
+	if w := do(http.MethodGet, "/", "[::ffff:10.77.0.7]:40000", nil); !strings.Contains(w.Body.String(), `<span class="tunnel-addr mono">10.77.0.7</span>`) {
+		t.Fatalf("mapped: %s", w.Body.String())
+	}
+	if w := do(http.MethodGet, "/", "10.77.0.6:40000", func(r *http.Request) { r.AddCookie(&http.Cookie{Name: ThemeCookie, Value: "dark"}) }); !strings.Contains(w.Body.String(), `<html lang="en" data-theme="dark">`) {
+		t.Fatalf("the theme was not kept: %s", w.Body.String())
+	}
+	if w := do(http.MethodGet, "/", "10.77.0.6:40000", func(r *http.Request) { r.AddCookie(&http.Cookie{Name: ThemeCookie, Value: `"><b>`}) }); strings.Contains(w.Body.String(), "data-theme") {
+		t.Fatalf("a theme Borte never sets was drawn: %s", w.Body.String())
+	}
+	if w := do(http.MethodHead, "/", "10.77.0.6:40000", nil); w.Code != http.StatusOK || w.Body.Len() != 0 {
+		t.Fatalf("HEAD: %d, %d bytes", w.Code, w.Body.Len())
+	}
+	if w := do(http.MethodGet, "/", "not an address", nil); w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "<html") {
+		t.Fatalf("an unreadable address: %d %s", w.Code, w.Body.String())
+	}
+	for _, c := range []struct{ method, path string }{{http.MethodPost, "/"}, {http.MethodPut, "/"}, {http.MethodDelete, "/"},
+		{http.MethodGet, "/index.html"}, {http.MethodGet, "/device"}, {http.MethodGet, "//"}, {http.MethodGet, "/?x=1#"}} {
+		w := do(c.method, c.path, "10.77.0.6:40000", nil)
+		if c.path == "/?x=1#" {
+			if w.Code != http.StatusOK {
+				t.Errorf("%s %s: %d", c.method, c.path, w.Code)
+			}
+			continue
+		}
+		if w.Code == http.StatusOK || strings.Contains(w.Body.String(), "inside the tunnel") {
+			t.Errorf("%s %s: %d", c.method, c.path, w.Code)
+		}
 	}
 }
 

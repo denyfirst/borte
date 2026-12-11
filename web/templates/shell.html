@@ -15,7 +15,7 @@
       <div class="rail-foot">
         <div class="me">
           <span class="face small" data-tint="{{.Me.Tint}}">{{.Me.Initials}}</span>
-          <div><p class="me-name">{{.Me.Name}}</p><p class="me-where">Admin, at {{.Me.Device}} · <span data-ends="{{.Ends}}">{{.Left}} min left</span></p></div>
+          <div><p class="me-name">{{.Me.Name}}</p><p class="me-where">Admin · <span class="mono">{{.Me.Device}}</span></p><p class="me-clock" title="Borte signs you out after 15 minutes without a click, and after 8 hours in all."><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><span data-ends="{{.Ends}}">Signs out in {{.Left}} min</span></p></div>
         </div>
         <div class="rail-row">
           <div class="segmented" role="group" aria-label="Theme">
