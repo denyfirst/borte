@@ -1,5 +1,5 @@
 {{define "devices"}}<!doctype html>
-<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}>
+<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}{{if .Folded}} data-rail="folded"{{end}}>
 <head>{{template "head" .}}</head>
 <body>
   <div class="shell">
@@ -45,6 +45,7 @@
         <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>None of the {{.All}} devices is here. <a href="/devices">Show them all.</a></span></p>
 {{- end}}
       </div>
+{{template "colophon"}}
     </main>
   </div>
   <template data-revoked>

@@ -202,9 +202,11 @@ protocol and network, so whoever sends grants must send whole port lists.
   must also be JSON, which no form on another page can send.
 - **The pages' listener never reads a session.** The sign-in page and
   everything behind it are served on the admin address alone.
-- **Cookies** are the session's and `__Host-borte-theme`, which holds only
+- **Cookies** are the session's, `__Host-borte-theme`, which holds only
   `light` or `dark` so the server draws each page in the scheme the admin
-  chose. Neither is ever sent to a web place.
+  chose, and `__Host-borte-rail`, which holds only `folded` so the server
+  draws the menu folded to its icons when the admin folded it
+  (`TestTheFoldCookieTakesOnlyFolded`). None is ever sent to a web place.
 - **Web places are same-site with the pages** ([ADR 0006](0006-web-places.md)),
   so `SameSite` alone is not enough there.
 - **The API:**

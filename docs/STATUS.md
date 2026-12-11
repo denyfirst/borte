@@ -208,6 +208,39 @@ pull request or more:
        deliberate breaks, tests caught all 6. In a browser:
        - the name was read whole at 1024 pixels, on two lines;
        - at 375 pixels it fits on one line.
+   - *Done 11 December 2026,* asked for by the owner after the live test:
+     - **Faces.** A face's initials sat about a pixel high: the line was
+       centred, and a line keeps room for letters below it. The line is now
+       cut to the capitals' height, and the space above takes half of what
+       is left, so the capitals sit in the middle at every size
+       (`TestAFaceCentresItsInitialsByTheirCapitals`). Measured in a
+       browser, every face's capitals are within 0.01 pixel of its middle.
+     - **The menu's foot** is one column on the menu's edges: who is signed
+       in, the scheme in three even parts with an icon each, then "Sign
+       out" in words, as the menu's last item. It had been a row of
+       controls at both ends with a line of credit under it.
+     - **The page's foot.** "by denyfirst." left the menu for the foot of
+       every page, beside "Collects nothing. What Borte knows stays on this
+       gate." It sits at the bottom of a short page and after a long one.
+     - **The fold.** A round tab on the menu's edge folds the menu to its
+       icons and opens it again, its chevron pointing the way the menu will
+       go. Folding, the words fade at once, "orte" folds into the "b.", and
+       the page glides across with the menu. On the way no icon moves more
+       than two pixels and nothing spills over the page. Folded, each icon
+       is named on hover and to screen readers.
+       - The fold is kept in `__Host-borte-rail`, which holds only
+         `folded`, so the server draws the next page folded before any
+         script runs (`TestTheFoldCookieTakesOnlyFolded`,
+         `TestTheMenuIsDrawnFoldedOrOpenAsItsCookieSays`).
+       - It exists only where the whole menu fits, from 961 pixels.
+         Narrower, the menu keeps its icons as before, and a phone opens it
+         from the top bar (`TestTheMenuFoldsOnlyWhereTheWholeMenuFits`). A
+         reader who asks for less motion gets none.
+     - **Tests.** Also `TestTheMenusFootIsOneColumnAndThePageEndsWithTheMaker`
+       and `TestTheScriptSetsOnlyTheThemeAndFoldCookies`. Of 16 deliberate
+       breaks, tests caught all 16. In a browser, at 375, 846, 1000 and
+       1360 pixels, in light and dark, nothing is cut off, and four folds
+       and opens in a row spilled nothing over the page.
 2. **Three new `borte-netd` verbs:** `Peers`, `AddAdmin` and `RemoveAdmin`.
    *Done 2 December 2026.* An admin device is an enrolled device with a
    flag: it leaves the set with its enrolment, and the kernel ends its

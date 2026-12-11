@@ -183,7 +183,7 @@ func TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext(t *testing.T) {
 		}
 		// The menu marks the gate on every page while the card warns.
 		people := l.page(token, "/people")
-		marked := strings.Contains(people, `The gate<span class="nav-mark `+c.tone+`" title="The certificate needs a look"><span class="visually-hidden">: the certificate needs a look</span></span></a>`)
+		marked := strings.Contains(people, `<span class="rail-label">The gate</span><span class="nav-mark `+c.tone+`" title="The certificate needs a look"><span class="visually-hidden">: the certificate needs a look</span></span></a>`)
 		if marked != (c.tone != "ok") || strings.Contains(people, "nav-mark") != marked {
 			t.Errorf("%s: the menu marks the gate: %v", what, marked)
 		}

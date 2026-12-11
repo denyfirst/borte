@@ -12,6 +12,9 @@ These files are the record of what was approved. The real pages have moved
 on since 10 December 2026: a state is a mark rather than a sentence, and
 places and groups are chips with their icons.
 [docs/brand.md](../docs/brand.md) says how, and names the tests that hold it.
+Since 11 December the menu's foot is one column, the maker's line is at the
+foot of each page, and the menu folds to its icons; the mockups keep the old
+foot, which the style sheet no longer draws.
 
 ## Looking at them
 

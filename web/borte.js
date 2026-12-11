@@ -1,4 +1,4 @@
-// The pages' one script: the theme and the menu, times in the reader's own
+// The pages' one script: the theme, the menu and its fold, times in the reader's own
 // zone, the session's clock, sign-out, the audit log's days, the lines of
 // "Who can reach what", the dialogs that change people, groups, devices and
 // places, "Everyone out", and the sign-in form's code boxes.
@@ -28,6 +28,25 @@
         document.cookie = "__Host-borte-theme=; Path=/; Secure; SameSite=Strict; Max-Age=0";
       }
       pressed(t === "light" || t === "dark" ? t : "system");
+    });
+  }
+
+  // The menu folded to its icons or open, kept the same way in a cookie of
+  // these pages alone. The style sheet moves the page with it.
+  for (const b of document.querySelectorAll("[data-rail-fold]")) {
+    b.addEventListener("click", () => {
+      const fold = root.dataset.rail !== "folded";
+      if (fold) {
+        root.dataset.rail = "folded";
+        document.cookie = "__Host-borte-rail=folded; Path=/; Secure; SameSite=Strict; Max-Age=31536000";
+      } else {
+        delete root.dataset.rail;
+        document.cookie = "__Host-borte-rail=; Path=/; Secure; SameSite=Strict; Max-Age=0";
+      }
+      const say = fold ? "Open the menu" : "Fold the menu";
+      b.setAttribute("aria-expanded", String(!fold));
+      b.setAttribute("aria-label", say);
+      b.title = say;
     });
   }
 
