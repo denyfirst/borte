@@ -610,3 +610,61 @@ func TestADeviceGoneSaysWhoseAdminDeviceItWas(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Each read keeps the devices' latest handshakes with them, in the same
+// transaction as the adoption, so a device's last contact outlives a
+// restart of borte-netd or of the host, which start the kernel's count
+// again. A read with nothing else new keeps a handshake once it is due; a
+// stale read keeps nothing.
+func TestAdoptKeepsEachDevicesLatestHandshake(t *testing.T) {
+	l := newLab(t)
+	read := func(mark uint64, hs ...int64) {
+		t.Helper()
+		var peers []netwire.PeerInfo
+		for i, h := range hs {
+			p := peer(byte(i + 1))
+			p.Handshake = h
+			peers = append(peers, p)
+		}
+		if err := l.sync.Adopt(peers, mark); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept := func() []int64 {
+		var out []int64
+		for _, d := range l.devices() {
+			out = append(out, d.Seen)
+		}
+		return out
+	}
+	t0 := now.Unix() - 600
+	read(l.sync.Mark(), t0, 0)
+	if got := kept(); !slices.Equal(got, []int64{t0, 0}) || len(l.records()) != 2 {
+		t.Fatalf("found with handshakes: %v, %d records", got, len(l.records()))
+	}
+	// Nothing else is new: a handshake inside SeenStep waits, one past it
+	// is kept, and no record is written for it.
+	read(l.sync.Mark(), t0+60, 0)
+	if got := kept(); !slices.Equal(got, []int64{t0, 0}) {
+		t.Fatalf("inside SeenStep: %v", got)
+	}
+	later := t0 + int64(people.SeenStep/time.Second)
+	read(l.sync.Mark(), later, now.Unix())
+	if got := kept(); !slices.Equal(got, []int64{later, now.Unix()}) || len(l.records()) != 2 {
+		t.Fatalf("due: %v, %d records", got, len(l.records()))
+	}
+	// borte-netd restarted: the kernel reports none. What was kept stays.
+	read(l.sync.Mark(), 0, 0)
+	if got := kept(); !slices.Equal(got, []int64{later, now.Unix()}) {
+		t.Fatalf("after a restart: %v", got)
+	}
+	// A read marked before a page's change keeps nothing, handshakes too.
+	mark := l.sync.Mark()
+	if err := l.sync.Devices(func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	read(mark, now.Unix(), now.Unix())
+	if got := kept(); !slices.Equal(got, []int64{later, now.Unix()}) {
+		t.Fatalf("a stale read kept a handshake: %v", got)
+	}
+}

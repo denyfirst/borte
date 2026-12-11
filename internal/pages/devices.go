@@ -37,6 +37,18 @@ func (a *adminPages) seenNow() map[[32]byte]netwire.PeerInfo {
 	return out
 }
 
+// lastSeen is a device's latest handshake, Unix seconds, or 0 for none:
+// what borte-netd reports now, or what Borte kept of an earlier one,
+// whichever is later. The kernel's count starts again when borte-netd or
+// the host restarts; Borte's own outlives it. Whether the device is
+// connected is the kernel's word alone (on).
+func lastSeen(d people.Device, p netwire.PeerInfo, live bool) int64 {
+	if live {
+		return max(d.Seen, p.Handshake)
+	}
+	return d.Seen
+}
+
 // on reports whether a device shook hands within onWithin of now.
 func on(p netwire.PeerInfo, now time.Time) bool {
 	return p.Handshake > 0 && now.Sub(time.Unix(p.Handshake, 0)) < onWithin
@@ -116,11 +128,11 @@ func unassignedRow(d people.Device, all []admins.Admin, seen map[[32]byte]netwir
 	}
 	p, known := seen[d.Key]
 	when := "never connected"
-	switch {
+	switch last := lastSeen(d, p, known); {
 	case known && on(p, now):
 		when = "connected now"
-	case known && p.Handshake > 0:
-		when = "last seen " + ago(time.Unix(p.Handshake, 0), now)
+	case last > 0:
+		when = "last seen " + ago(time.Unix(last, 0), now)
 	}
 	return deviceRow{ID: d.ID, Addr: d.Addr.String(), Sub: who + " · " + when}
 }

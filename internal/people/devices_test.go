@@ -351,6 +351,9 @@ func TestADamagedDeviceRecordFailsTheList(t *testing.T) {
 		strings.Replace(good, `"found":1800000000`, `"found":-1`, 1),
 		strings.Replace(good, `"found":1800000000`, `"found":1800000000,"until":-1`, 1),
 		strings.Replace(good, `"found":1800000000`, `"found":1800000000,"until":"soon"`, 1),
+		strings.Replace(good, `"found":1800000000`, `"found":1800000000,"seen":-1`, 1),
+		strings.Replace(good, `"found":1800000000`, `"found":1800000000,"seen":"now"`, 1),
+		strings.Replace(good, `"found":1800000000`, `"found":1800000000,"seen":1.5`, 1),
 		strings.Replace(good, `"name":"Laptop"`, `"name":""`, 1),
 		strings.Replace(good, `"name":"Laptop"`, `"name":"Lap\ttop"`, 1),
 		strings.Replace(good, `"`+person+`"`, `"x"`, 1),
@@ -367,7 +370,8 @@ func TestADamagedDeviceRecordFailsTheList(t *testing.T) {
 			t.Fatalf("%q by ID: %v", bad, err)
 		}
 	}
-	for _, ok := range []string{good, free, strings.Replace(good, `"found":1800000000`, `"found":1800000000,"until":1800003600`, 1)} {
+	for _, ok := range []string{good, free, strings.Replace(good, `"found":1800000000`, `"found":1800000000,"until":1800003600`, 1),
+		strings.Replace(good, `"found":1800000000`, `"found":1800000000,"seen":1800000600`, 1)} {
 		s := open(t)
 		_ = s.Update(func(tx *bolt.Tx) error { return tx.Bucket(store.Devices).Put([]byte(id), []byte(ok)) })
 		if d := devices(t, s); len(d) != 1 || d[0].Addr.String() != "10.77.0.4" || d[0].Key[0] != 1 {
@@ -389,5 +393,95 @@ func TestADamagedDeviceRecordFailsTheList(t *testing.T) {
 	must[Device](t)(assign(s, devices(t, s)[0].ID, p.ID, "Laptop"))
 	if d := devices(t, s); len(d) != 2 || d[1].Addr.String() != "fd00:77::5" || d[0].Name != "Laptop" {
 		t.Fatalf("%+v", d)
+	}
+}
+
+// shook is what borte-netd reports of the device seen(k): a handshake at
+// h, Unix seconds.
+func shook(k byte, h int64) Shook {
+	s := seen(k)
+	return Shook{Key: s.Key, Addr: s.Addr, Handshake: h}
+}
+
+func saw(t *testing.T, s *store.Store, at time.Time, reported ...Shook) int {
+	t.Helper()
+	var n int
+	if err := s.Update(func(tx *bolt.Tx) error {
+		var err error
+		n, err = Saw(tx, reported, at)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func seenOf(t *testing.T, s *store.Store) map[string]int64 {
+	t.Helper()
+	out := map[string]int64{}
+	for _, d := range devices(t, s) {
+		out[d.Addr.String()] = d.Seen
+	}
+	return out
+}
+
+// Saw keeps each device's latest handshake, so its last contact outlives
+// a restart that starts the kernel's count again: the first one at once,
+// later ones once they are SeenStep or more past the kept one. Nothing
+// lowers what is kept, one in the future is kept as now, and a handshake
+// reported for a key at another address, or for no kept device, changes
+// nothing. SawDue says beforehand whether Saw would write.
+func TestSawKeepsEachDevicesLatestHandshakeAcrossRestarts(t *testing.T) {
+	s := open(t)
+	adopt(t, s, seen(1), seen(2), seen(3))
+	step := int64(SeenStep / time.Second)
+	t0 := now.Unix() - 3600
+	due := func(at time.Time, reported ...Shook) bool {
+		var out bool
+		_ = s.View(func(tx *bolt.Tx) error {
+			kept, err := Devices(tx)
+			out = SawDue(kept, reported, at)
+			return err
+		})
+		return out
+	}
+	// The first handshake is kept at once; a device with none keeps 0.
+	if !due(now, shook(1, t0), shook(2, 0)) || saw(t, s, now, shook(1, t0), shook(2, 0)) != 1 {
+		t.Fatal("the first handshake was not kept at once")
+	}
+	if got := seenOf(t, s); got["10.77.0.1"] != t0 || got["10.77.0.2"] != 0 || got["10.77.0.3"] != 0 {
+		t.Fatalf("after the first: %v", got)
+	}
+	// A later one inside SeenStep waits; one SeenStep past is kept.
+	if due(now, shook(1, t0+step-1)) || saw(t, s, now, shook(1, t0+step-1)) != 0 || seenOf(t, s)["10.77.0.1"] != t0 {
+		t.Fatal("a handshake inside SeenStep was written")
+	}
+	if !due(now, shook(1, t0+step)) || saw(t, s, now, shook(1, t0+step)) != 1 || seenOf(t, s)["10.77.0.1"] != t0+step {
+		t.Fatal("a handshake SeenStep past the kept one was not kept")
+	}
+	// A restart: the kernel reports none, or an older one. Nothing is lowered.
+	for _, h := range []int64{0, -5, t0} {
+		if due(now, shook(1, h)) || saw(t, s, now, shook(1, h)) != 0 || seenOf(t, s)["10.77.0.1"] != t0+step {
+			t.Fatalf("a handshake of %d lowered or rewrote the kept one", h)
+		}
+	}
+	// One in the future is kept as now.
+	if saw(t, s, now, shook(3, now.Unix()+86400)) != 1 || seenOf(t, s)["10.77.0.3"] != now.Unix() {
+		t.Fatalf("a future handshake: %v", seenOf(t, s))
+	}
+	// The same key at another address, and a device Borte does not keep,
+	// change nothing.
+	moved := shook(2, now.Unix())
+	moved.Addr = netip.MustParseAddr("10.77.0.99")
+	if due(now, moved, shook(9, now.Unix())) || saw(t, s, now, moved, shook(9, now.Unix())) != 0 || seenOf(t, s)["10.77.0.2"] != 0 {
+		t.Fatalf("a handshake for another device was kept: %v", seenOf(t, s))
+	}
+	// What is kept is read back whole, with the rest of the record.
+	if d := devices(t, s); d[0].Found != now.Unix() || d[0].Key != seen(1).Key {
+		t.Fatalf("the record lost its other fields: %+v", d[0])
+	}
+	// A clock before 1970 is refused.
+	if err := s.Update(func(tx *bolt.Tx) error { _, err := Saw(tx, nil, time.Unix(0, 0)); return err }); !errors.Is(err, ErrInput) {
+		t.Fatalf("a zero clock: %v", err)
 	}
 }

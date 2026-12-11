@@ -41,6 +41,10 @@ type Device struct {
 	// Until is the device's own end, as borte-netd holds it: then
 	// borte-netd revokes it, whatever its person's end. 0 for none.
 	Until int64
+	// Seen is the latest handshake Borte kept for it, Unix seconds; 0
+	// for none. The kernel's count starts again when borte-netd or the
+	// host restarts, so this is what outlives them (Saw).
+	Seen int64
 }
 
 // Assigned reports whether the device has a person.
@@ -63,6 +67,7 @@ type deviceRecord struct {
 	Name   string `json:"name"`
 	Found  int64  `json:"found"`
 	Until  int64  `json:"until"`
+	Seen   int64  `json:"seen,omitempty"`
 }
 
 // Adopt makes the devices borted keeps match those borte-netd holds, given
@@ -133,6 +138,77 @@ func Adopt(tx *bolt.Tx, seen []Seen, now time.Time) (found, gone, moved []Device
 		n++
 	}
 	return found, gone, moved, nil
+}
+
+// SeenStep bounds how often a device's handshake is written. A connected
+// device shakes hands about every two minutes; its record is rewritten
+// at most once in SeenStep, so after a restart its last contact reads
+// early by less than SeenStep and one handshake, never late.
+const SeenStep = 5 * time.Minute
+
+// Shook is a device's latest handshake as borte-netd reports it, Unix
+// seconds; 0 for none since borte-netd or the host started.
+type Shook struct {
+	Key       [32]byte
+	Addr      netip.Addr
+	Handshake int64
+}
+
+// seenFor is the handshake Saw keeps for d, given what borte-netd
+// reports, and whether it is due: the first one, or one SeenStep or more
+// past the kept one. One past now is taken as now, and nothing lowers
+// what is kept.
+func seenFor(d Device, shook map[Seen]int64, now time.Time) (int64, bool) {
+	h := min(shook[Seen{Key: d.Key, Addr: d.Addr}], now.Unix())
+	if h <= 0 || h <= d.Seen {
+		return d.Seen, false
+	}
+	return h, d.Seen == 0 || h-d.Seen >= int64(SeenStep/time.Second)
+}
+
+// handshakes indexes what borte-netd reports by device.
+func handshakes(reported []Shook) map[Seen]int64 {
+	out := make(map[Seen]int64, len(reported))
+	for _, r := range reported {
+		out[Seen{Key: r.Key, Addr: r.Addr}] = r.Handshake
+	}
+	return out
+}
+
+// SawDue reports whether Saw would write anything, so a read that brings
+// nothing new writes nothing.
+func SawDue(kept []Device, reported []Shook, now time.Time) bool {
+	shook := handshakes(reported)
+	return slices.ContainsFunc(kept, func(d Device) bool {
+		_, due := seenFor(d, shook, now)
+		return due
+	})
+}
+
+// Saw keeps each kept device's latest handshake that borte-netd reports,
+// by its key and address together, when it is due (seenFor). It returns
+// how many records it wrote.
+func Saw(tx *bolt.Tx, reported []Shook, now time.Time) (int, error) {
+	if now.Unix() <= 0 {
+		return 0, ErrInput
+	}
+	kept, err := Devices(tx)
+	if err != nil {
+		return 0, err
+	}
+	shook, n := handshakes(reported), 0
+	for _, d := range kept {
+		h, due := seenFor(d, shook, now)
+		if !due {
+			continue
+		}
+		d.Seen = h
+		if err := putDevice(tx, d); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
 }
 
 // Enrol keeps a device the pages just enrolled in borte-netd, given to a
@@ -310,7 +386,7 @@ func unassign(tx *bolt.Tx, person string) error {
 }
 
 func putDevice(tx *bolt.Tx, d Device) error {
-	v, err := json.Marshal(deviceRecord{Key: base64.StdEncoding.EncodeToString(d.Key[:]), Addr: d.Addr.String(), Person: d.Person, Name: d.Name, Found: d.Found, Until: d.Until})
+	v, err := json.Marshal(deviceRecord{Key: base64.StdEncoding.EncodeToString(d.Key[:]), Addr: d.Addr.String(), Person: d.Person, Name: d.Name, Found: d.Found, Until: d.Until, Seen: d.Seen})
 	if err != nil {
 		return err
 	}
@@ -319,7 +395,8 @@ func putDevice(tx *bolt.Tx, d Device) error {
 
 // decodeDevice takes a record only as putDevice wrote it: a key that is
 // one, an address in its one written form, a person and a name both given
-// or neither, and an end that is one or none.
+// or neither, an end that is one or none, and a handshake that is one or
+// none.
 func decodeDevice(id, v []byte) (Device, error) {
 	var r deviceRecord
 	if err := strict(id, v, maxRecord, &r); err != nil {
@@ -328,10 +405,10 @@ func decodeDevice(id, v []byte) (Device, error) {
 	raw, err := base64.StdEncoding.Strict().DecodeString(r.Key)
 	addr, aerr := netip.ParseAddr(r.Addr)
 	if err != nil || len(raw) != 32 || bytes.Equal(raw, make([]byte, 32)) || aerr != nil || !validAddr(addr) || addr.String() != r.Addr ||
-		r.Found <= 0 || r.Until < 0 || r.Person == "" && r.Name != "" || r.Person != "" && (!store.ValidID([]byte(r.Person)) || !names.Valid(r.Name)) {
+		r.Found <= 0 || r.Until < 0 || r.Seen < 0 || r.Person == "" && r.Name != "" || r.Person != "" && (!store.ValidID([]byte(r.Person)) || !names.Valid(r.Name)) {
 		return Device{}, ErrDeviceRecord
 	}
-	return Device{ID: string(id), Key: [32]byte(raw), Addr: addr, Person: r.Person, Name: r.Name, Found: r.Found, Until: r.Until}, nil
+	return Device{ID: string(id), Key: [32]byte(raw), Addr: addr, Person: r.Person, Name: r.Name, Found: r.Found, Until: r.Until, Seen: r.Seen}, nil
 }
 
 // validAddr reports whether a is a device's tunnel address as borte-netd
