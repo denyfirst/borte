@@ -107,7 +107,7 @@ func (s *Syncer) Adopt(peers []netwire.PeerInfo, mark uint64) error {
 		}
 		for _, d := range found {
 			if _, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "Borte", Action: "device-found", Outcome: audit.Done,
-				Say: "Borte found the device " + d.Addr.String() + " in borte-netd. It reaches nothing until an admin gives it a person."}); err != nil {
+				Say: foundSay(tx, d)}); err != nil {
 				return err
 			}
 		}
@@ -133,13 +133,32 @@ func endSay(tx *bolt.Tx, d people.Device) string {
 	return "The device " + called(tx, d) + " ends at " + time.Unix(d.Until, 0).UTC().Format("2 Jan 2006 15:04 UTC") + " in borte-netd, so Borte keeps that end."
 }
 
+// foundSay says a device Borte found in borte-netd. An admin's device is
+// said to be theirs: it reaches the admin pages from the start.
+func foundSay(tx *bolt.Tx, d people.Device) string {
+	if name := adminOf(tx, d); name != "" {
+		return "Borte found the device " + d.Addr.String() + " (" + name + "'s admin device) in borte-netd. " +
+			"It reaches the admin pages, and no place until an admin gives it a person."
+	}
+	return "Borte found the device " + d.Addr.String() + " in borte-netd. It reaches nothing until an admin gives it a person."
+}
+
+// adminOf returns the name of the admin whose admin device d is, by its
+// address and key alike, or "" when it is no admin's.
+func adminOf(tx *bolt.Tx, d people.Device) string {
+	if ad, err := admins.ByDevice(tx, d.Addr); err == nil && ad.DeviceKey == d.Key {
+		return ad.Name
+	}
+	return ""
+}
+
 // called names a device for a sentence: its name and whose it is, with its
 // address, or its address alone while no one holds it; and whose admin
 // device it is, if it is one.
 func called(tx *bolt.Tx, d people.Device) string {
 	admin := ""
-	if ad, err := admins.ByDevice(tx, d.Addr); err == nil && ad.DeviceKey == d.Key {
-		admin = ad.Name + "'s admin device"
+	if name := adminOf(tx, d); name != "" {
+		admin = name + "'s admin device"
 	}
 	if p, err := people.ByID(tx, d.Person); err == nil && d.Assigned() {
 		if admin != "" {

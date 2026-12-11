@@ -199,7 +199,7 @@ func run(cfg config, log *slog.Logger) error {
 	go func() { stopped <- dns.ServeUDP(ctx, sockets.UDP[install.DNSDatagram]) }()
 	go func() { stopped <- dns.ServeTCP(ctx, sockets.TCP[install.DNSStream]) }()
 	// Root's socket stops with ctx too, after root's certificate requests.
-	rootSide := &root{cfg: cfg, db: db, keys: keys, netd: netd, set: adminSet, sessions: sessions, renewer: renewer, log: log.With("part", "root"), now: time.Now}
+	rootSide := &root{cfg: cfg, db: db, keys: keys, netd: netd, set: adminSet, grants: syncer, sessions: sessions, renewer: renewer, log: log.With("part", "root"), now: time.Now}
 	if certd != nil {
 		rootSide.certd = certd
 	}

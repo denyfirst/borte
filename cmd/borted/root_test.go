@@ -19,6 +19,7 @@ import (
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/rootwire"
 	"github.com/denyfirst/borte/internal/seal"
@@ -36,6 +37,9 @@ type memNetd struct {
 	asked  []netwire.Verb
 	status map[netwire.Verb]netwire.Status
 	silent map[netwire.Verb]bool
+	// after, when set before any request, runs after each answer, outside
+	// the lock: a test's way in between two of borted's requests.
+	after func(netwire.Verb)
 }
 
 var (
@@ -48,6 +52,9 @@ func newMemNetd() *memNetd {
 }
 
 func (m *memNetd) Ask(_ context.Context, req netwire.Request) (netwire.Reply, error) {
+	if m.after != nil {
+		defer m.after(req.Verb)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.asked = append(m.asked, req.Verb)
@@ -135,8 +142,61 @@ func newRoot(t *testing.T) (*root, *memNetd) {
 		t.Fatal(err)
 	}
 	netd := newMemNetd()
-	return &root{cfg: cfg, db: db, keys: keys, netd: netd, set: &adminDevices{}, sessions: &session.Store{}, log: slog.New(slog.DiscardHandler),
-		now: func() time.Time { return rootNow }}, netd
+	syncer := &grants.Syncer{Store: db, Netd: netd, Now: func() time.Time { return rootNow }, Log: slog.New(slog.DiscardHandler)}
+	return &root{cfg: cfg, db: db, keys: keys, netd: netd, set: &adminDevices{}, grants: syncer, sessions: &session.Store{},
+		log: slog.New(slog.DiscardHandler), now: func() time.Time { return rootNow }}, netd
+}
+
+// readPeers reads every device memNetd holds, as one whole read.
+func readPeers(t *testing.T, netd *memNetd) []netwire.PeerInfo {
+	t.Helper()
+	reply, err := netd.Ask(context.Background(), netwire.Request{Verb: netwire.Peers})
+	if err != nil || reply.Status != netwire.OK || reply.More {
+		t.Errorf("reading borte-netd's devices: %v, %+v", err, reply.Status)
+	}
+	return reply.Peers
+}
+
+// A read of borte-netd's devices that runs while root adds an admin, after
+// the device is enrolled and before the admin is kept, is not adopted:
+// Borte finds the device only with its admin, and says whose it is.
+func TestRootAddingAnAdminIsNeverAdoptedHalfWay(t *testing.T) {
+	r, netd := newRoot(t)
+	req, _ := addition(t, "Leyla Aliyeva", "10.77.0.10", 1)
+	var during chan error
+	netd.after = func(v netwire.Verb) {
+		if v != netwire.AddPeer || during != nil {
+			return
+		}
+		mark := r.grants.Mark()
+		peers := readPeers(t, netd)
+		during = make(chan error, 1)
+		go func() { during <- r.grants.Adopt(peers, mark) }()
+		// Time enough for the read to be adopted here, if nothing held it.
+		time.Sleep(100 * time.Millisecond)
+	}
+	if reply := r.handle(context.Background(), req); !reply.OK {
+		t.Fatalf("refused: %s", reply.Why)
+	}
+	if during == nil {
+		t.Fatal("no read ran during the change")
+	}
+	if err := <-during; err != nil {
+		t.Fatal(err)
+	}
+	if rs := r.audit(t); len(rs) != 1 || rs[0].Action != "admin-add" {
+		t.Fatalf("the read during the change was adopted: %+v", rs)
+	}
+	// The next read finds the device as Leyla Aliyeva's.
+	mark := r.grants.Mark()
+	if err := r.grants.Adopt(readPeers(t, netd), mark); err != nil {
+		t.Fatal(err)
+	}
+	rs := r.audit(t)
+	if len(rs) != 2 || rs[0].Action != "device-found" || rs[0].Say != "Borte found the device 10.77.0.10 (Leyla Aliyeva's admin device) in borte-netd. "+
+		"It reaches the admin pages, and no place until an admin gives it a person." {
+		t.Fatalf("%+v", rs)
+	}
 }
 
 // addition is a request to add an admin whose app shows the code for now.
