@@ -1399,6 +1399,31 @@ pull request or more:
           `TestThePeoplePageListsPeopleAndGroups` and
           `TestParseWhereReadsWhatPeopleType`. Of 3 deliberate breaks, tests
           caught all 3.
+      - *Fixed 11 December 2026,* found in the lab VM's log after the live
+        test: Borte never renewed a certificate on its own.
+        - **The problem.** Every hour `borted` asks `borte-certd` when to
+          renew the certificate in use. The wire carries whole seconds
+          alone, but the answer's times came from the clock, from a time
+          picked in the CA's window, or from two thirds of a life that Let's
+          Encrypt makes 90 days less a second, and none was whole. The answer
+          was refused before it was sent, `borted` logged "borte-certd did
+          not say when to renew", and it ordered nothing. A first order and
+          "Renew now" do not ask, so both worked: the live gate got its
+          certificate, which would have expired in March.
+        - **The fix.** The issuer's answer is in whole seconds: the renewal
+          rounded down, never later than chosen, and the next question to
+          the CA rounded up, never before the CA said. `borte-certd` rounds
+          it again where it writes the answer, whatever answers for the
+          issuer.
+        - **Tests.** `TestRenewalIsInWholeSecondsWhenNothingElseIs`, with a
+          clock in parts of a second and Let's Encrypt's life;
+          `TestWholeRoundsTheRenewalDownAndTheNextQuestionUp`;
+          `TestWhenAnswersARenewalInPartsOfASecondInWholeSeconds`. The old
+          tests' clocks were whole seconds, which hid it. Of 6 deliberate
+          breaks, tests caught all 6.
+        - **On the VM.** Its log held the refusal 36 times since 9 December,
+          at each start of `borted` and every hour after. With the fix, a
+          restart and the minute after it log none.
 9. **The exit suite:** IDOR, mass assignment and secrets in answers for
    every endpoint; CSP, cookie, `Host` and CSRF tests; and a lab test that a
    revoked device's admin session ends.

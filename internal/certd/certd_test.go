@@ -258,6 +258,18 @@ func (w *world) ask(t *testing.T, r certwire.Request) []certwire.Reply {
 	return c.answers(t, r.Verb)
 }
 
+// A renewal the issuer works out in parts of a second reaches borted in
+// whole seconds, rounded the safe way, where it used to reach it as nothing.
+func TestWhenAnswersARenewalInPartsOfASecondInWholeSeconds(t *testing.T) {
+	w := newWorld(t)
+	w.orders.renewal = issuer.Renewal{At: t0.Add(30*24*time.Hour + 700*time.Millisecond), Ask: t0.Add(6*time.Hour + 200*time.Millisecond), FromCA: true}
+	got := w.ask(t, certwire.Request{Verb: certwire.When, Held: held})
+	want := issuer.Renewal{At: t0.Add(30 * 24 * time.Hour), Ask: t0.Add(6*time.Hour + time.Second), FromCA: true}
+	if len(got) != 1 || got[0].Kind != certwire.KindRenew || !got[0].Renewal.At.Equal(want.At) || !got[0].Renewal.Ask.Equal(want.Ask) || !got[0].Renewal.FromCA {
+		t.Fatalf("answered %+v, want %+v", got, want)
+	}
+}
+
 func TestWhenAnswersTheIssuersRenewal(t *testing.T) {
 	w := newWorld(t)
 	w.orders.renewal = issuer.Renewal{At: t0.Add(30 * 24 * time.Hour), Ask: t0.Add(6 * time.Hour), FromCA: true}
