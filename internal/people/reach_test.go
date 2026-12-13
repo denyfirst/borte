@@ -31,11 +31,12 @@ func reach(t *testing.T, s *store.Store, c string, at time.Time) (map[string][]G
 	return out, err
 }
 
-// said writes grants as borte-netd would hold them, one per line.
+// said writes grants as borte-netd would hold them, one per line, each
+// that needs a code saying so.
 func said(gs []Grant) string {
 	out := make([]string, 0, len(gs))
 	for _, g := range gs {
-		out = append(out, g.Where.Typed()+" until "+strconv.FormatInt(g.Until, 10))
+		out = append(out, g.Where.Typed()+" until "+strconv.FormatInt(g.Until, 10)+map[bool]string{true: " needing a code"}[g.NeedsUnlock])
 	}
 	return strings.Join(out, "\n")
 }
@@ -49,8 +50,8 @@ func grant(t *testing.T, typed string, until int64) Grant {
 	return Grant{Where: w, Until: until}
 }
 
-// reachLab is Rauf, in two groups, and three devices: his laptop, his
-// IPv6 phone, and one no one holds yet.
+// reachLab is Rauf, in two groups that keep every place always open, and
+// three devices: his laptop, his IPv6 phone, and one no one holds yet.
 type reachLab struct {
 	s                      *store.Store
 	rauf                   Person
@@ -88,8 +89,10 @@ func newReachLab(t *testing.T) reachLab {
 			return err
 		})
 	}
-	l.finance = must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Finance", Places: []string{l.places["Files"], l.places["Web"], l.places["DNS"]}}))
-	l.everyone = must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Everyone", Places: []string{l.places["Git"], l.places["Wiki"], l.places["Git6"], l.places["Web"]}}))
+	l.finance = must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Finance", Places: []string{l.places["Files"], l.places["Web"], l.places["DNS"]},
+		AlwaysOpen: []string{l.places["Files"], l.places["Web"], l.places["DNS"]}}))
+	l.everyone = must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Everyone", Places: []string{l.places["Git"], l.places["Wiki"], l.places["Git6"], l.places["Web"]},
+		AlwaysOpen: []string{l.places["Git"], l.places["Wiki"], l.places["Git6"], l.places["Web"]}}))
 	l.rauf = must[Person](t)(addPerson(s, Details{Name: "Rauf", Groups: []string{l.finance.ID, l.everyone.ID}, Until: now.Unix() + 3600}))
 	phone := seen(2)
 	phone.Addr = netip.MustParseAddr("fd00:77::2")
@@ -257,7 +260,7 @@ func TestReachRefusesMoreThan64RangesOnOneNetwork(t *testing.T) {
 		}
 		return err
 	})
-	if got, err := reach(t, s, wide, now); err != nil || said(got[devices(t, s)[0].ID]) != "10.20.9.0/24:1-129 until 0" {
+	if got, err := reach(t, s, wide, now); err != nil || said(got[devices(t, s)[0].ID]) != "10.20.9.0/24:1-129 until 0 needing a code" {
 		t.Fatalf("%v %v", got, err)
 	}
 }
@@ -288,18 +291,27 @@ func TestScopesCountEveryPlaceAndWidenedSaysWhoGains(t *testing.T) {
 		before, after map[string]Scope
 		want          string
 	}{
-		{"the same", map[string]Scope{"d": {[]string{a, b}, 10}}, map[string]Scope{"d": {[]string{a, b}, 10}}, ""},
-		{"a new place", map[string]Scope{"d": {[]string{a}, 0}}, map[string]Scope{"d": {[]string{a, b}, 0}}, "d"},
-		{"another place", map[string]Scope{"d": {[]string{a, b}, 0}}, map[string]Scope{"d": {[]string{a, c}, 0}}, "d"},
-		{"fewer places", map[string]Scope{"d": {[]string{a, b}, 0}}, map[string]Scope{"d": {[]string{b}, 0}}, ""},
-		{"reaching nothing now", map[string]Scope{"d": {[]string{a}, 0}}, map[string]Scope{}, ""},
-		{"reaching something now", map[string]Scope{}, map[string]Scope{"d": {[]string{a}, 10}}, "d"},
-		{"a later end", map[string]Scope{"d": {[]string{a}, 10}}, map[string]Scope{"d": {[]string{a}, 11}}, "d"},
-		{"an earlier end", map[string]Scope{"d": {[]string{a}, 10}}, map[string]Scope{"d": {[]string{a}, 9}}, ""},
-		{"no end now", map[string]Scope{"d": {[]string{a}, 10}}, map[string]Scope{"d": {[]string{a}, 0}}, "d"},
-		{"an end now", map[string]Scope{"d": {[]string{a}, 0}}, map[string]Scope{"d": {[]string{a}, 10}}, ""},
-		{"an end now, and a place", map[string]Scope{"d": {[]string{a}, 0}}, map[string]Scope{"d": {[]string{a, b}, 10}}, "d"},
-		{"two devices, in order", map[string]Scope{}, map[string]Scope{"z": {[]string{a}, 0}, "e": {[]string{a}, 0}, "m": {[]string{a}, 0}}, "e m z"},
+		{"the same", map[string]Scope{"d": {Places: []string{a, b}, Until: 10}}, map[string]Scope{"d": {Places: []string{a, b}, Until: 10}}, ""},
+		{"a new place", map[string]Scope{"d": {Places: []string{a}, Until: 0}}, map[string]Scope{"d": {Places: []string{a, b}, Until: 0}}, "d"},
+		{"another place", map[string]Scope{"d": {Places: []string{a, b}, Until: 0}}, map[string]Scope{"d": {Places: []string{a, c}, Until: 0}}, "d"},
+		{"fewer places", map[string]Scope{"d": {Places: []string{a, b}, Until: 0}}, map[string]Scope{"d": {Places: []string{b}, Until: 0}}, ""},
+		{"reaching nothing now", map[string]Scope{"d": {Places: []string{a}, Until: 0}}, map[string]Scope{}, ""},
+		{"reaching something now", map[string]Scope{}, map[string]Scope{"d": {Places: []string{a}, Until: 10}}, "d"},
+		{"a later end", map[string]Scope{"d": {Places: []string{a}, Until: 10}}, map[string]Scope{"d": {Places: []string{a}, Until: 11}}, "d"},
+		{"an earlier end", map[string]Scope{"d": {Places: []string{a}, Until: 10}}, map[string]Scope{"d": {Places: []string{a}, Until: 9}}, ""},
+		{"no end now", map[string]Scope{"d": {Places: []string{a}, Until: 10}}, map[string]Scope{"d": {Places: []string{a}, Until: 0}}, "d"},
+		{"an end now", map[string]Scope{"d": {Places: []string{a}, Until: 0}}, map[string]Scope{"d": {Places: []string{a}, Until: 10}}, ""},
+		{"an end now, and a place", map[string]Scope{"d": {Places: []string{a}, Until: 0}}, map[string]Scope{"d": {Places: []string{a, b}, Until: 10}}, "d"},
+		// A place behind a code now always open widens, as does a longer window.
+		{"always open now", map[string]Scope{"d": {Places: []string{a, b}, Open: []string{a}, Window: time.Hour}},
+			map[string]Scope{"d": {Places: []string{a, b}, Open: []string{a, b}}}, "d"},
+		{"behind a code now", map[string]Scope{"d": {Places: []string{a, b}, Open: []string{a, b}}},
+			map[string]Scope{"d": {Places: []string{a, b}, Open: []string{a}, Window: time.Hour}}, ""},
+		{"a longer window", map[string]Scope{"d": {Places: []string{a}, Window: 4 * time.Hour}},
+			map[string]Scope{"d": {Places: []string{a}, Window: 10 * time.Hour}}, "d"},
+		{"a shorter window", map[string]Scope{"d": {Places: []string{a}, Window: 10 * time.Hour}},
+			map[string]Scope{"d": {Places: []string{a}, Window: 4 * time.Hour}}, ""},
+		{"two devices, in order", map[string]Scope{}, map[string]Scope{"z": {Places: []string{a}, Until: 0}, "e": {Places: []string{a}, Until: 0}, "m": {Places: []string{a}, Until: 0}}, "e m z"},
 	} {
 		if got := strings.Join(Widened(w.before, w.after), " "); got != w.want {
 			t.Fatalf("%s: %q", w.name, got)
@@ -325,8 +337,10 @@ func TestSentKeepsWhatBorteNetdTook(t *testing.T) {
 	web := grant(t, "10.20.1.0/24:22,80,443", 9)
 	dns := grant(t, "10.20.0.53:53/udp", 9)
 	files := grant(t, "10.20.2.5:445", 0)
+	admin := grant(t, "10.20.1.0/24:8443", 9)
+	admin.NeedsUnlock = true
 	if err := l.s.Update(func(tx *bolt.Tx) error {
-		if err := SetSent(tx, l.laptop.ID, []Grant{dns, files, web}); err != nil {
+		if err := SetSent(tx, l.laptop.ID, []Grant{dns, admin, files, web}); err != nil {
 			return err
 		}
 		return SetSent(tx, l.phone.ID, []Grant{})
@@ -335,12 +349,13 @@ func TestSentKeepsWhatBorteNetdTook(t *testing.T) {
 	}
 	var sent map[string][]Grant
 	_ = l.s.View(func(tx *bolt.Tx) error { var err error; sent, err = Sent(tx); return err })
-	if said(sent[l.laptop.ID]) != said([]Grant{web, files, dns}) || sent[l.phone.ID] == nil || len(sent[l.phone.ID]) != 0 || len(sent) != 2 {
+	if said(sent[l.laptop.ID]) != said([]Grant{web, admin, files, dns}) || sent[l.phone.ID] == nil || len(sent[l.phone.ID]) != 0 || len(sent) != 2 {
 		t.Fatalf("%v", sent)
 	}
 	// What borte-netd cannot hold is never written.
 	for name, gs := range map[string][]Grant{
 		"one network twice": {web, grant(t, "10.20.1.0/24:22", 0)},
+		"one locked twice":  {admin, admin},
 		"a negative end":    {grant(t, "10.20.2.5:445", -1)},
 	} {
 		if err := l.s.Update(func(tx *bolt.Tx) error { return SetSent(tx, l.unknown.ID, gs) }); !errors.Is(err, ErrInput) {
@@ -373,6 +388,17 @@ func TestADamagedSentRecordFailsSent(t *testing.T) {
 		strings.Replace(good, `10.20.2.5:445`, `10.20.2.5/32:445`, 1),
 		strings.Replace(good, `22,443`, `443,22`, 1),
 		strings.Replace(good, `10.20.0.53:53/udp`, `10.20.0.53:53/UDP`, 1),
+		// The kind is a plain true, and only where it is.
+		strings.Replace(good, `"until":0}`, `"until":0,"needs_unlock":1}`, 1),
+		strings.Replace(good, `"until":0}`, `"until":0,"needs_unlock":"true"}`, 1),
+		strings.Replace(good, `"until":0}`, `"until":0,"needs_unlock":null}`, 1),
+		strings.Replace(good, `"until":0}`, `"until":0,"needs_unlock":true,"needs_unlock":false}`, 1),
+		strings.Replace(good, `"until":0}`, `"until":0,"needs_unlock":false}`, 1),
+		strings.Replace(good, `"until":0}`, `"until":0, "needs_unlock":true}`, 1),
+		strings.Replace(good, `"until":9},`, `"until":9,"where":"10.20.1.0/24:22,443"},`, 1),
+		// The one that needs a code before the open one on its network.
+		`{"grants":[{"where":"10.20.1.0/24:22","until":0,"needs_unlock":true},{"where":"10.20.1.0/24:443","until":0}]}`,
+		`{"grants":[{"where":"10.20.1.0/24:22","until":0,"needs_unlock":true},{"where":"10.20.1.0/24:443","until":0,"needs_unlock":true}]}`,
 		// Out of order, and one network twice.
 		`{"grants":[{"where":"10.20.2.5:445","until":0},{"where":"10.20.1.0/24:22","until":0}]}`,
 		`{"grants":[{"where":"10.20.0.53:53/udp","until":0},{"where":"10.20.1.0/24:22","until":0}]}`,
@@ -405,6 +431,8 @@ func TestDiffTakesBackFirstAndSendsWhatChanged(t *testing.T) {
 	webLater := grant(t, "10.20.1.0/24:22,443", 9)
 	webMore := grant(t, "10.20.1.0/24:22,80,443", 0)
 	webUDP := grant(t, "10.20.1.0/24:53/udp", 0)
+	webLocked := web
+	webLocked.NeedsUnlock = true
 	files := grant(t, "10.20.2.5:445", 0)
 	for _, c := range []struct {
 		name          string
@@ -421,10 +449,127 @@ func TestDiffTakesBackFirstAndSendsWhatChanged(t *testing.T) {
 		{"more ports", []Grant{web}, []Grant{webMore}, nil, []Grant{webMore}},
 		// UDP on the same network is another grant.
 		{"another protocol", []Grant{web}, []Grant{webUDP}, []Grant{web}, []Grant{webUDP}},
+		// So is the same network behind a code: the open one is taken back first.
+		{"behind a code now", []Grant{web}, []Grant{webLocked}, []Grant{web}, []Grant{webLocked}},
+		{"always open now", []Grant{webLocked}, []Grant{web}, []Grant{webLocked}, []Grant{web}},
+		{"both kinds", []Grant{web}, []Grant{web, webLocked}, nil, []Grant{webLocked}},
 	} {
 		revoke, grant := Diff(c.sent, c.want)
 		if said(revoke) != said(c.revoke) || said(grant) != said(c.grant) {
 			t.Fatalf("%s: revoke %q, grant %q", c.name, said(revoke), said(grant))
 		}
+	}
+}
+
+// TestReachLocksWhatNoGroupKeepsOpen: a place needs a code unless one of the
+// person's groups keeps it always open, so groups add up. The window is the
+// shortest among the groups that give the person a place needing a code: a
+// group whose only such place another group keeps open does not shorten it
+// (ADR 0010).
+func TestReachLocksWhatNoGroupKeepsOpen(t *testing.T) {
+	l := newReachLab(t)
+	set := func(g Group, window time.Duration, open ...string) {
+		t.Helper()
+		ids := make([]string, 0, len(open))
+		for _, n := range open {
+			ids = append(ids, l.places[n])
+		}
+		if err := l.s.Update(func(tx *bolt.Tx) error {
+			_, _, _, err := ChangeGroup(tx, g.ID, Opening{Name: g.Name, Places: g.Places, AlwaysOpen: ids, Window: window,
+				People: []string{l.rauf.ID}})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scopes := func() (reached, all map[string]Scope) {
+		t.Helper()
+		ceil, _ := ceiling.Parse([]byte(wide))
+		if err := l.s.View(func(tx *bolt.Tx) error {
+			var err error
+			if reached, err = Reached(tx, ceil, now); err != nil {
+				return err
+			}
+			all, err = Scopes(tx, now)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return reached, all
+	}
+	ids := func(names ...string) []string {
+		out := []string{}
+		for _, n := range names {
+			out = append(out, l.places[n])
+		}
+		slices.Sort(out)
+		return out
+	}
+	end := strconv.FormatInt(now.Unix()+3600, 10)
+
+	// Finance keeps Files open, Everyone keeps Git and Git6 open: Web, which
+	// both open, DNS and Wiki need a code.
+	set(l.finance, 4*time.Hour, "Files")
+	set(l.everyone, time.Hour, "Git", "Git6")
+	got, err := reach(t, l.s, wide, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Join([]string{
+		"10.20.1.0/24:22 until " + end,
+		"10.20.1.0/24:80,443 until " + end + " needing a code",
+		"10.20.2.5:445 until " + end,
+		"10.20.3.0/24:8080 until " + end + " needing a code",
+		"10.20.0.53:53/udp until " + end + " needing a code",
+	}, "\n")
+	if said(got[l.laptop.ID]) != want {
+		t.Fatalf("the laptop reaches\n%s\nnot\n%s", said(got[l.laptop.ID]), want)
+	}
+	if said(got[l.phone.ID]) != "[fd00:20::/64]:22 until "+end {
+		t.Fatalf("the phone reaches %q", said(got[l.phone.ID]))
+	}
+	reached, all := scopes()
+	laptop := reached[l.laptop.ID]
+	if !slices.Equal(laptop.Open, ids("Files", "Git")) || laptop.Window != time.Hour {
+		t.Fatalf("the laptop: open %v, window %v; want Files and Git, an hour", laptop.Open, laptop.Window)
+	}
+	// The phone reaches Git6 alone, which is open, so it has no window; its
+	// scope by every place has Everyone's.
+	if phone := reached[l.phone.ID]; !slices.Equal(phone.Open, ids("Git6")) || phone.Window != 0 {
+		t.Fatalf("the phone reaches %+v", phone)
+	}
+	if phone := all[l.phone.ID]; !slices.Equal(phone.Open, ids("Files", "Git", "Git6")) || phone.Window != time.Hour {
+		t.Fatalf("the phone's scope %+v", phone)
+	}
+
+	// Everyone now keeps Web and Wiki open too. Web is open for Rauf, though
+	// Finance does not keep it open, and Everyone gives him nothing needing
+	// a code, so its hour no longer counts: the window is Finance's.
+	set(l.everyone, time.Hour, "Git", "Git6", "Web", "Wiki")
+	got, err = reach(t, l.s, wide, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = strings.Join([]string{
+		"10.20.1.0/24:22,80,443 until " + end,
+		"10.20.2.5:445 until " + end,
+		"10.20.3.0/24:8080 until " + end,
+		"10.20.0.53:53/udp until " + end + " needing a code",
+	}, "\n")
+	if said(got[l.laptop.ID]) != want {
+		t.Fatalf("the laptop reaches\n%s\nnot\n%s", said(got[l.laptop.ID]), want)
+	}
+	if reached, _ = scopes(); reached[l.laptop.ID].Window != 4*time.Hour {
+		t.Fatalf("the window is %v, want Finance's four hours", reached[l.laptop.ID].Window)
+	}
+
+	// With every place open, nothing needs a code and there is no window.
+	set(l.finance, 4*time.Hour, "Files", "Web", "DNS")
+	if reached, _ = scopes(); reached[l.laptop.ID].Window != 0 || len(reached[l.laptop.ID].Open) != 5 {
+		t.Fatalf("%+v", reached[l.laptop.ID])
+	}
+	got, _ = reach(t, l.s, wide, now)
+	if strings.Contains(said(got[l.laptop.ID]), "code") {
+		t.Fatalf("a grant needs a code with every place open:\n%s", said(got[l.laptop.ID]))
 	}
 }

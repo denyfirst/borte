@@ -225,7 +225,8 @@ func (s *Syncer) Sync(ctx context.Context) (waiting int, err error) {
 func (s *Syncer) apply(ctx context.Context, d people.Device, sent, revoke, grant []people.Grant) (held []people.Grant, done bool, err error) {
 	held, done = slices.Clone(sent), true
 	for _, g := range revoke {
-		reply, err := s.Netd.Ask(ctx, netwire.Request{Verb: netwire.RevokeGrant, Addr: d.Addr, Proto: g.Where.Proto, Network: g.Where.Network})
+		reply, err := s.Netd.Ask(ctx, netwire.Request{Verb: netwire.RevokeGrant, Addr: d.Addr, Proto: g.Where.Proto, Network: g.Where.Network,
+			NeedsUnlock: g.NeedsUnlock})
 		if err != nil {
 			return held, false, err
 		}
@@ -239,7 +240,7 @@ func (s *Syncer) apply(ctx context.Context, d people.Device, sent, revoke, grant
 	}
 	for _, g := range grant {
 		reply, err := s.Netd.Ask(ctx, netwire.Request{Verb: netwire.Grant, Addr: d.Addr, Proto: g.Where.Proto, Network: g.Where.Network,
-			Ports: g.Where.Ports, Until: g.Until})
+			Ports: g.Where.Ports, Until: g.Until, NeedsUnlock: g.NeedsUnlock})
 		if err != nil {
 			return held, false, err
 		}

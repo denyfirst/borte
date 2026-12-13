@@ -54,6 +54,14 @@ func (n *netd) Ask(_ context.Context, req netwire.Request) (netwire.Reply, error
 	return netwire.Reply{Status: netwire.OK}, nil
 }
 
+// locked says a grant's kind as took writes it.
+func locked(r netwire.Request) string {
+	if r.NeedsUnlock {
+		return " needing a code"
+	}
+	return ""
+}
+
 // took says the requests asked since the last call, one per line, and
 // forgets them.
 func (n *netd) took() string {
@@ -64,9 +72,9 @@ func (n *netd) took() string {
 		w := places.Where{Proto: r.Proto, Network: r.Network, Ports: r.Ports}
 		switch r.Verb {
 		case netwire.Grant:
-			out = append(out, fmt.Sprintf("grant %s %s until %d", r.Addr, w.Typed(), r.Until))
+			out = append(out, fmt.Sprintf("grant %s %s until %d", r.Addr, w.Typed(), r.Until)+locked(r))
 		case netwire.RevokeGrant:
-			out = append(out, fmt.Sprintf("revoke %s %s", r.Addr, strings.TrimSuffix(w.Typed(), ":")))
+			out = append(out, fmt.Sprintf("revoke %s %s", r.Addr, strings.TrimSuffix(w.Typed(), ":"))+locked(r))
 		default:
 			out = append(out, fmt.Sprintf("verb %d", r.Verb))
 		}
@@ -112,7 +120,8 @@ func newLab(t *testing.T) *lab {
 			}
 			l.places[name] = p.ID
 		}
-		if l.group, err = people.AddGroup(tx, people.Opening{Window: people.DefaultWindow, Name: "Engineering", Places: []string{l.places["Git"], l.places["Files"]}}, now); err != nil {
+		if l.group, err = people.AddGroup(tx, people.Opening{Window: people.DefaultWindow, Name: "Engineering", Places: []string{l.places["Git"], l.places["Files"]},
+			AlwaysOpen: []string{l.places["Git"], l.places["Files"]}}, now); err != nil {
 			return err
 		}
 		l.rauf, err = people.Add(tx, people.Details{Name: "Rauf", Groups: []string{l.group.ID}}, now)
@@ -273,12 +282,13 @@ func TestSyncSendsEachDeviceItsGrantsAndTakesBackTheRest(t *testing.T) {
 	if got := l.netd.took(); got != "" {
 		t.Fatal(got)
 	}
-	// The group opens Web instead of Files, and Rauf's access gets an end:
-	// Files is taken back first, then the network both Git and Web are on
-	// is sent whole, with the end.
+	// The group opens Web instead of Files, behind a code, and Rauf's access
+	// gets an end: Files is taken back first, then Git is sent again with the
+	// end, and Web on the same network apart, needing a code.
 	end := now.Unix() + 3600
 	l.update(func(tx *bolt.Tx) error {
-		if _, _, _, err := people.ChangeGroup(tx, l.group.ID, people.Opening{Window: people.DefaultWindow, Name: "Engineering", Places: []string{l.places["Git"], l.places["Web"]}, People: []string{l.rauf.ID}}); err != nil {
+		if _, _, _, err := people.ChangeGroup(tx, l.group.ID, people.Opening{Window: people.DefaultWindow, Name: "Engineering", Places: []string{l.places["Git"], l.places["Web"]},
+			AlwaysOpen: []string{l.places["Git"]}, People: []string{l.rauf.ID}}); err != nil {
 			return err
 		}
 		_, _, err := people.Change(tx, l.rauf.ID, people.Details{Name: "Rauf", Groups: []string{l.group.ID}, Until: end}, now)
@@ -289,13 +299,31 @@ func TestSyncSendsEachDeviceItsGrantsAndTakesBackTheRest(t *testing.T) {
 		t.Fatalf("%d waiting: %v", waiting, err)
 	}
 	l.syncs(0)
-	if got := l.netd.took(); got != fmt.Sprintf("revoke 10.77.0.1 10.20.2.5\ngrant 10.77.0.1 10.20.1.0/24:22,443 until %d", end) {
+	if got := l.netd.took(); got != fmt.Sprintf("revoke 10.77.0.1 10.20.2.5\ngrant 10.77.0.1 10.20.1.0/24:22 until %d\ngrant 10.77.0.1 10.20.1.0/24:443 until %d needing a code", end, end) {
 		t.Fatal(got)
 	}
-	// Removing Rauf takes back all his device reached.
+	// Keeping Web open too takes back the grant behind a code and sends the
+	// network whole, open.
+	l.update(func(tx *bolt.Tx) error {
+		_, _, _, err := people.ChangeGroup(tx, l.group.ID, people.Opening{Window: people.DefaultWindow, Name: "Engineering", Places: []string{l.places["Git"], l.places["Web"]},
+			AlwaysOpen: []string{l.places["Git"], l.places["Web"]}, People: []string{l.rauf.ID}})
+		return err
+	})
+	l.syncs(0)
+	if got := l.netd.took(); got != fmt.Sprintf("revoke 10.77.0.1 10.20.1.0/24 needing a code\ngrant 10.77.0.1 10.20.1.0/24:22,443 until %d", end) {
+		t.Fatal(got)
+	}
+	// Removing Rauf takes back all his device reached, of either kind.
+	l.update(func(tx *bolt.Tx) error {
+		_, _, _, err := people.ChangeGroup(tx, l.group.ID, people.Opening{Window: people.DefaultWindow, Name: "Engineering", Places: []string{l.places["Git"], l.places["Web"]},
+			AlwaysOpen: []string{l.places["Git"]}, People: []string{l.rauf.ID}})
+		return err
+	})
+	l.syncs(0)
+	l.netd.took()
 	l.update(func(tx *bolt.Tx) error { _, err := people.Remove(tx, l.rauf.ID); return err })
 	l.syncs(0)
-	if got := l.netd.took(); got != "revoke 10.77.0.1 10.20.1.0/24" {
+	if got := l.netd.took(); got != "revoke 10.77.0.1 10.20.1.0/24\nrevoke 10.77.0.1 10.20.1.0/24 needing a code" {
 		t.Fatal(got)
 	}
 	var sent map[string][]people.Grant
@@ -337,7 +365,8 @@ func TestSyncCountsAGrantBorteNetdNoLongerHoldsAsTakenBack(t *testing.T) {
 	l.syncs(0)
 	l.netd.took()
 	l.update(func(tx *bolt.Tx) error {
-		_, _, _, err := people.ChangeGroup(tx, l.group.ID, people.Opening{Window: people.DefaultWindow, Name: "Engineering", Places: []string{l.places["Git"]}, People: []string{l.rauf.ID}})
+		_, _, _, err := people.ChangeGroup(tx, l.group.ID, people.Opening{Window: people.DefaultWindow, Name: "Engineering", Places: []string{l.places["Git"]}, AlwaysOpen: []string{l.places["Git"]},
+			People: []string{l.rauf.ID}})
 		return err
 	})
 	// borte-netd swept it already: NotFound is as good as taken back.
