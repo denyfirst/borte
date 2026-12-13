@@ -29,7 +29,7 @@ or the device's enrolment, and a new window replaces the old one
 (`TestEngineRefusesPastAndOverlongTimes`). It ends by the kernel's own
 timeout with nothing else running (`TestKernelExpiresGrantsWithoutBorteNetd`).
 Today `borted` sends no unlock and marks no grant as needing one, so every
-place stays always open until step 4.
+place stays always open until step 4 is done.
 
 The exit, from the [product plan](PRODUCT-PLAN.md): unlocking works with the
 official iOS and Android apps, and a window ends with `borted` stopped. The
@@ -98,6 +98,17 @@ steps, in order, each one pull request or more:
    - the grants that need a code, from each group's choice;
    - the window, from the person's groups;
    - unlocking and locking through `borte-netd`.
+   - *Open and locked apart done 14 December 2026:* `borte-netd` keys a
+     grant by whether it needs an unlock as well as by device, protocol and
+     network, and `RevokeGrant` names which it takes back. One device can
+     reach some ports of a network always and others only while unlocked:
+     each kind is held, replaced, swept and taken back on its own, in its own
+     kernel set (`TestOpenAndLockedGrantsOnOneNetworkStayApart`, and the
+     engine's fuzz test, which now models both sets). In the lab an open and
+     a locked grant share a network, and a port in both is open
+     (`TestKernelLabHoldsTheCeiling`). The state file's format is unchanged;
+     an earlier `borte-netd` refuses a file holding both kinds on one
+     network as damaged, and lets no one in.
 5. **The unlock page,** with the code, its limits and its audit records.
 6. **The admin pages:**
    - a group's window and its always-open places;

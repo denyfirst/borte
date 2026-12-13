@@ -43,7 +43,8 @@ func encodeSnap(t *testing.T, s Snapshot) []byte {
 }
 
 // populate gives an engine one of everything: devices with and without a
-// preshared key, grants open and locked, an unlock, a web place and its
+// preshared key, grants open and locked, one of each on the same network,
+// an unlock, a web place and its
 // grant, and a revoked device's quarantine.
 func populate(t *testing.T, e *Engine, clk *clock) {
 	t.Helper()
@@ -52,6 +53,8 @@ func populate(t *testing.T, e *Engine, clk *clock) {
 		{Verb: netwire.AddPeer, Key: keyN(2), Addr: netip.MustParseAddr("10.77.0.11"), Until: clk.at(48 * time.Hour)},
 		{Verb: netwire.AddPeer, Key: keyN(3), Addr: netip.MustParseAddr("10.77.0.12")},
 		ssh(netip.MustParseAddr("10.77.0.10")),
+		{Verb: netwire.Grant, Addr: netip.MustParseAddr("10.77.0.10"), Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.1.0/24"),
+			Ports: []ceiling.PortRange{{First: 443, Last: 443}}},
 		{Verb: netwire.Grant, Addr: netip.MustParseAddr("10.77.0.11"), Proto: ceiling.UDP, Network: netip.MustParsePrefix("10.20.0.0/16"),
 			Ports: []ceiling.PortRange{{First: 53, Last: 53}}, Until: clk.at(24 * time.Hour)},
 		{Verb: netwire.Unlock, Addr: netip.MustParseAddr("10.77.0.10"), Until: clk.at(10 * time.Hour)},
@@ -71,6 +74,13 @@ func TestStateSurvivesARestartExactly(t *testing.T) {
 	e.SetStore(store)
 	populate(t, e, clk)
 	saved := encodeSnap(t, store.last())
+	// The same state always saves to the same bytes, in whatever order its
+	// maps give their keys.
+	for range 20 {
+		if again := encodeSnap(t, e.s.snapshot()); !bytes.Equal(again, saved) {
+			t.Fatalf("the same state saved differently:\n%s\nwant\n%s", again, saved)
+		}
+	}
 	if !bytes.Contains(saved, []byte(`"psk"`)) || bytes.Count(saved, []byte(`"key"`)) != 2 {
 		t.Fatalf("the saved state lost a peer or its preshared key:\n%s", saved)
 	}
@@ -100,7 +110,7 @@ func TestStateSurvivesARestartExactly(t *testing.T) {
 			t.Fatalf("the preshared key was not restored: %+v", c)
 		}
 	}
-	if ops[OpAddPeer] != 2 || ops[OpAllow] != 2 || ops[OpUnlock] != 1 || ops[OpAllowBackend] != 1 {
+	if ops[OpAddPeer] != 2 || ops[OpAllow] != 3 || ops[OpUnlock] != 1 || ops[OpAllowBackend] != 1 {
 		t.Fatalf("restored kernel changes: %v", ops)
 	}
 	// The quarantine and the proxy's answers carry over too.
@@ -197,6 +207,7 @@ func TestRestoreRefusesADamagedState(t *testing.T) {
 		"a key twice":           func(s *Snapshot) { s.Peers[1].Key = s.Peers[0].Key },
 		"an address twice":      func(s *Snapshot) { s.Peers[1].Addr = s.Peers[0].Addr },
 		"a grant twice":         func(s *Snapshot) { s.Grants = append(s.Grants, s.Grants[0]) },
+		"a locked grant twice":  func(s *Snapshot) { s.Grants = append(s.Grants, s.Grants[1]) },
 		"an unlock twice":       func(s *Snapshot) { s.Unlocked = append(s.Unlocked, s.Unlocked[0]) },
 		"a web place twice":     func(s *Snapshot) { s.Places = append(s.Places, s.Places[0]) },
 		"web place zero":        func(s *Snapshot) { s.Places[0].Place = 0 },

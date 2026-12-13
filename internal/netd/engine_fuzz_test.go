@@ -2,6 +2,7 @@ package netd
 
 import (
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -42,6 +43,11 @@ var (
 
 func pick[T any](pool []T, b byte) T { return pool[int(b)%len(pool)] }
 
+// locked is whether a grant from x needs an unlock: as before for x below 8,
+// so the saved seeds keep their meaning, and the other way for half the
+// rest, so one device holds open and locked grants on one network.
+func locked(x byte) bool { return (x%2 == 0) != (x&8 != 0) }
+
 // fuzzRequest builds one request from four script bytes.
 func fuzzRequest(op, x, y, z byte, now time.Time) netwire.Request {
 	until := int64(0)
@@ -60,9 +66,9 @@ func fuzzRequest(op, x, y, z byte, now time.Time) netwire.Request {
 	case netwire.SetExpiry:
 		r.Key, r.Until = keyN(x%4), until
 	case netwire.Grant:
-		r.Addr, r.Proto, r.Network, r.Ports, r.Until, r.NeedsUnlock = pick(fuzzAddrs, x), []ceiling.Proto{ceiling.TCP, ceiling.UDP}[z%2], pick(fuzzNetworks, z/2), pick(fuzzPorts, y), until, x%2 == 0
+		r.Addr, r.Proto, r.Network, r.Ports, r.Until, r.NeedsUnlock = pick(fuzzAddrs, x), []ceiling.Proto{ceiling.TCP, ceiling.UDP}[z%2], pick(fuzzNetworks, z/2), pick(fuzzPorts, y), until, locked(x)
 	case netwire.RevokeGrant:
-		r.Addr, r.Proto, r.Network = pick(fuzzAddrs, x), []ceiling.Proto{ceiling.TCP, ceiling.UDP}[z%2], pick(fuzzNetworks, z/2)
+		r.Addr, r.Proto, r.Network, r.NeedsUnlock = pick(fuzzAddrs, x), []ceiling.Proto{ceiling.TCP, ceiling.UDP}[z%2], pick(fuzzNetworks, z/2), locked(x)
 	case netwire.Unlock:
 		r.Addr, r.Until = pick(fuzzAddrs, x), now.Add(time.Duration(y)*10*time.Minute).Unix()
 	case netwire.Lock:
@@ -96,6 +102,8 @@ func FuzzEngineHoldsTheCeiling(f *testing.F) {
 	f.Fuzz(func(t *testing.T, script []byte) {
 		e, a, clk := newTestEngine(t)
 		checked := 0
+		// kernel is what the allow sets hold, by the changes the engine sent.
+		kernel := map[grantKey][]ceiling.PortRange{}
 		for len(script) >= 4 {
 			op, x, y, z := script[0], script[1], script[2], script[3]
 			script = script[4:]
@@ -129,10 +137,19 @@ func FuzzEngineHoldsTheCeiling(f *testing.F) {
 			for _, changes := range a.applied[checked:] {
 				for _, c := range changes {
 					checkChange(t, e, c)
+					keepKernel(t, kernel, c)
 				}
 			}
 			checked = len(a.applied)
 			checkState(t, e, clk.t.Unix())
+			if len(kernel) != len(e.s.grants) {
+				t.Fatalf("the kernel holds %d grants, the engine %d", len(kernel), len(e.s.grants))
+			}
+			for k, g := range e.s.grants {
+				if !slices.Equal(kernel[k], g.ports) {
+					t.Fatalf("the kernel holds %v for %+v, the engine %v", kernel[k], k, g.ports)
+				}
+			}
 		}
 		// Whatever the script left, once swept, survives a save and a
 		// restart exactly: the file loses nothing and adds nothing.
@@ -159,6 +176,26 @@ func FuzzEngineHoldsTheCeiling(f *testing.F) {
 			t.Fatalf("a restart changed the state:\n%s\nwant\n%s", again, saved)
 		}
 	})
+}
+
+// keepKernel applies one allow or disallow to a model of the kernel's two
+// allow sets: a grant is added only where it is not, and removed only as it
+// was added, in the set its kind names.
+func keepKernel(t *testing.T, kernel map[grantKey][]ceiling.PortRange, c Change) {
+	t.Helper()
+	k := grantKey{c.Addr, c.Proto, c.Network, c.NeedsUnlock}
+	switch c.Op {
+	case OpAllow:
+		if _, held := kernel[k]; held {
+			t.Fatalf("an allow over one the kernel holds: %+v", c)
+		}
+		kernel[k] = slices.Clone(c.Ports)
+	case OpDisallow:
+		if ports, held := kernel[k]; !held || !slices.Equal(ports, c.Ports) {
+			t.Fatalf("a disallow of what the kernel does not hold: %+v, it holds %v", c, ports)
+		}
+		delete(kernel, k)
+	}
 }
 
 func checkChange(t *testing.T, e *Engine, c Change) {
