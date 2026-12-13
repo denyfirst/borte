@@ -35,7 +35,7 @@ The exit, from the [product plan](PRODUCT-PLAN.md): unlocking works with the
 official iOS and Android apps, and a window ends with `borted` stopped. The
 steps, in order, each one pull request or more:
 
-1. **The decisions, in ADR 0010:**
+1. **The decisions, in [ADR 0010](adr/0010-unlocking.md):**
    - how a person gets the code's key, in the same room and from afar;
    - which window holds for a person in groups with different windows;
    - a place that is always open for one group and needs a code for
@@ -43,6 +43,14 @@ steps, in order, each one pull request or more:
    - whether an admin's own device unlocks with the admin's sign-in;
    - the limits on wrong codes, and what the audit log records;
    - what the unlock page shows a device whose person has no code yet.
+   - *Done 13 December 2026.* Beyond the owner's decisions: a person's
+     window is the shortest of their groups that give them a place needing
+     a code; a place always open for one of their groups is always open for
+     them; `borte-netd` keeps open and locked ports on one network apart;
+     the code is set up in the admin's dialog in person, or from afar with a
+     one-time setup code on the unlock page; signing in on an admin device
+     unlocks it; wrong codes follow the admins' rule, per person; and the
+     store's conversion keeps today's grants always open.
 2. **The design, before any page,** approved by the owner, phone first:
    - the unlock page, locked and unlocked;
    - setting up a person's code;
@@ -52,6 +60,7 @@ steps, in order, each one pull request or more:
    codes; a group's window and which of its places stay always open. This
    means a new store version, with its conversion.
 4. **`borted`'s grants:**
+   - `borte-netd` keeping open and locked ports on one network apart;
    - the grants that need a code, from each group's choice;
    - the window, from the person's groups;
    - unlocking and locking through `borte-netd`.
