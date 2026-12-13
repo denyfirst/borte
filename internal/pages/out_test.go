@@ -193,6 +193,12 @@ func TestEveryoneOutNeedsTheSessionItsDeviceAndThesePages(t *testing.T) {
 	body := `{"code":"` + l.code("Leyla Aliyeva") + `"}`
 	own := map[string]string{CSRFHeader: w.csrf}
 	with := func(k, v string) map[string]string { return map[string]string{CSRFHeader: w.csrf, k: v} }
+	// A token one letter off. Putting an x first leaves a token that starts
+	// with x as it was, one run in 64; such a token gets a y instead.
+	wrong := "x" + w.csrf[1:]
+	if wrong == w.csrf {
+		wrong = "y" + w.csrf[1:]
+	}
 	// In this order: the last two end the sessions they name.
 	for _, c := range []struct {
 		name   string
@@ -201,7 +207,7 @@ func TestEveryoneOutNeedsTheSessionItsDeviceAndThesePages(t *testing.T) {
 	}{
 		{"no session", call{from: leylaAt, header: own}, http.StatusUnauthorized},
 		{"no CSRF token", call{from: leylaAt, cookie: w.token}, http.StatusForbidden},
-		{"a wrong CSRF token", call{from: leylaAt, cookie: w.token, header: map[string]string{CSRFHeader: "x" + w.csrf[1:]}}, http.StatusForbidden},
+		{"a wrong CSRF token", call{from: leylaAt, cookie: w.token, header: map[string]string{CSRFHeader: wrong}}, http.StatusForbidden},
 		{"no origin headers", call{from: leylaAt, cookie: w.token, bare: true, header: own}, http.StatusForbidden},
 		{"another site", call{from: leylaAt, cookie: w.token, header: with("Sec-Fetch-Site", "cross-site")}, http.StatusForbidden},
 		{"another origin", call{from: leylaAt, cookie: w.token, header: with("Origin", "https://evil.example")}, http.StatusForbidden},
