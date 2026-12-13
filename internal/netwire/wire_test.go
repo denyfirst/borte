@@ -25,7 +25,7 @@ var samples = []struct {
 	{Request{Verb: SetExpiry, Key: key, Until: 1893456000}, 2 + 32 + 8},
 	{Request{Verb: Grant, Addr: device, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.0.0/16"),
 		Ports: []ceiling.PortRange{{First: 22, Last: 22}, {First: 8000, Last: 8099}}, NeedsUnlock: true}, 2 + 5 + 1 + 6 + 1 + 8 + 8 + 1},
-	{Request{Verb: RevokeGrant, Addr: device, Proto: ceiling.UDP, Network: netip.MustParsePrefix("fd20:1::/64")}, 2 + 5 + 1 + 18},
+	{Request{Verb: RevokeGrant, Addr: device, Proto: ceiling.UDP, Network: netip.MustParsePrefix("fd20:1::/64")}, 2 + 5 + 1 + 18 + 1},
 	{Request{Verb: Unlock, Addr: device, Until: 1893456000}, 2 + 5 + 8},
 	{Request{Verb: Lock, Addr: device}, 2 + 5},
 	{Request{Verb: RotateServerKey}, 2},
@@ -38,6 +38,7 @@ var samples = []struct {
 	{Request{Verb: RemoveAdmin, Addr: netip.MustParseAddr("fd77::5")}, 2 + 17},
 	{Request{Verb: Peers}, 2 + 1},
 	{Request{Verb: Peers, After: device}, 2 + 5},
+	{Request{Verb: RevokeGrant, Addr: device, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.0.0/16"), NeedsUnlock: true}, 2 + 5 + 1 + 6 + 1},
 }
 
 func mustEncode(t *testing.T, r Request) []byte {
@@ -140,6 +141,10 @@ func TestDecodeRequestRefusesMalformedInput(t *testing.T) {
 	}())
 
 	refuse("unlock without an end", append(mustEncode(t, samples[6].r)[:7], make([]byte, 8)...))
+	revoke := mustEncode(t, samples[len(samples)-1].r) // 10.77.0.5, tcp, 10.20.0.0/16, needing an unlock
+	revoke[len(revoke)-1] = 2
+	refuse("RevokeGrant NeedsUnlock 2", revoke)
+	refuse("RevokeGrant without NeedsUnlock", revoke[:len(revoke)-1])
 	addPeer := mustEncode(t, samples[0].r)
 	addPeer[len(addPeer)-1] = 2
 	refuse("WithPSK 2", addPeer)

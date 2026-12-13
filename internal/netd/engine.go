@@ -128,16 +128,19 @@ type peer struct {
 	admin  bool // in the admin-device set, which reaches the admin page
 }
 
+// grantKey is what one grant is held under. A grant that needs an unlock is
+// kept apart from an open one on the same network, so a device can reach
+// some ports there always and others only while it is unlocked (ADR 0010).
 type grantKey struct {
-	addr    netip.Addr
-	proto   ceiling.Proto
-	network netip.Prefix
+	addr        netip.Addr
+	proto       ceiling.Proto
+	network     netip.Prefix
+	needsUnlock bool
 }
 
 type grant struct {
-	ports       []ceiling.PortRange
-	until       int64
-	needsUnlock bool
+	ports []ceiling.PortRange
+	until int64
 }
 
 type webKey struct {
@@ -375,17 +378,17 @@ func (e *Engine) decide(tx *state, req netwire.Request, now int64) (netwire.Repl
 			e.log.Warn("netd: refused a grant outside the ceiling", "device", req.Addr.String(), "network", req.Network.String(), "protocol", int(req.Proto))
 			return netwire.Reply{Status: netwire.Refused}, nil
 		}
-		k := grantKey{req.Addr, req.Proto, req.Network}
+		k := grantKey{req.Addr, req.Proto, req.Network, req.NeedsUnlock}
 		var changes []Change
 		if old, had := tx.grants[k]; had {
 			changes = append(changes, disallow(k, old))
 		}
-		g := grant{ports: slices.Clone(req.Ports), until: req.Until, needsUnlock: req.NeedsUnlock}
+		g := grant{ports: slices.Clone(req.Ports), until: req.Until}
 		tx.grants[k] = g
 		return ok, append(changes, allow(k, g))
 
 	case netwire.RevokeGrant:
-		k := grantKey{req.Addr, req.Proto, req.Network}
+		k := grantKey{req.Addr, req.Proto, req.Network, req.NeedsUnlock}
 		g, had := tx.grants[k]
 		if !had {
 			return notFound, nil
@@ -632,11 +635,11 @@ func (e *Engine) Sweep() error {
 }
 
 func allow(k grantKey, g grant) Change {
-	return Change{Op: OpAllow, Addr: k.addr, Proto: k.proto, Network: k.network, Ports: slices.Clone(g.ports), Until: g.until, NeedsUnlock: g.needsUnlock}
+	return Change{Op: OpAllow, Addr: k.addr, Proto: k.proto, Network: k.network, Ports: slices.Clone(g.ports), Until: g.until, NeedsUnlock: k.needsUnlock}
 }
 
 func disallow(k grantKey, g grant) Change {
-	return Change{Op: OpDisallow, Addr: k.addr, Proto: k.proto, Network: k.network, Ports: slices.Clone(g.ports), NeedsUnlock: g.needsUnlock}
+	return Change{Op: OpDisallow, Addr: k.addr, Proto: k.proto, Network: k.network, Ports: slices.Clone(g.ports), NeedsUnlock: k.needsUnlock}
 }
 
 func sortedKeys[V any](m map[[32]byte]V) [][32]byte {
@@ -645,6 +648,15 @@ func sortedKeys[V any](m map[[32]byte]V) [][32]byte {
 
 func sortedGrants(m map[grantKey]grant) []grantKey {
 	return slices.SortedFunc(maps.Keys(m), func(a, b grantKey) int {
-		return cmp.Or(a.addr.Compare(b.addr), cmp.Compare(a.proto, b.proto), a.network.Addr().Compare(b.network.Addr()), cmp.Compare(a.network.Bits(), b.network.Bits()))
+		return cmp.Or(a.addr.Compare(b.addr), cmp.Compare(a.proto, b.proto), a.network.Addr().Compare(b.network.Addr()), cmp.Compare(a.network.Bits(), b.network.Bits()),
+			cmp.Compare(b2i(a.needsUnlock), b2i(b.needsUnlock)))
 	})
+}
+
+// b2i orders false before true: an open grant before a locked one.
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

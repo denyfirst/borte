@@ -317,7 +317,7 @@ func TestEngineKeepsStateWhenTheKernelRefuses(t *testing.T) {
 		t.Fatalf("a revocation the kernel refused: %+v", r)
 	}
 	a.fail = false
-	if r := do(e, netwire.Request{Verb: netwire.RevokeGrant, Addr: dev, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.1.0/24")}); r.Status != netwire.OK {
+	if r := do(e, netwire.Request{Verb: netwire.RevokeGrant, Addr: dev, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.1.0/24"), NeedsUnlock: true}); r.Status != netwire.OK {
 		t.Fatalf("the grant was lost with the failed revocation: %+v", r)
 	}
 	if r := do(e, netwire.Request{Verb: netwire.RotateServerKey}); r.Status != netwire.OK || r.ServerKey != newKey {
@@ -406,5 +406,89 @@ func TestNewEngineRefusesATunnelTheCeilingCouldReach(t *testing.T) {
 		if _, err := NewEngine(c, ok, serverKey, a, clk.now, nil); err != nil {
 			t.Errorf("%v: %v", ok.Block, err)
 		}
+	}
+}
+
+// TestOpenAndLockedGrantsOnOneNetworkStayApart: a device may reach some
+// ports of a network always and others only while it is unlocked (ADR
+// 0010). Each kind is held, replaced, taken back, swept and revoked on its
+// own, and goes to its own kernel set.
+func TestOpenAndLockedGrantsOnOneNetworkStayApart(t *testing.T) {
+	e, a, clk := newTestEngine(t)
+	dev := netip.MustParseAddr("10.77.0.10")
+	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(1), Addr: dev})
+	network := netip.MustParsePrefix("10.20.1.0/24")
+	open := netwire.Request{Verb: netwire.Grant, Addr: dev, Proto: ceiling.TCP, Network: network,
+		Ports: []ceiling.PortRange{{First: 443, Last: 443}}, Until: clk.at(time.Hour)}
+	locked := ssh(dev) // 22 on the same network, needing an unlock, with no end
+	grant := func(g netwire.Request) {
+		t.Helper()
+		if r := do(e, g); r.Status != netwire.OK {
+			t.Fatalf("Grant %+v: %+v", g, r)
+		}
+	}
+	for _, g := range []netwire.Request{open, locked} {
+		grant(g)
+		if got := a.last(); len(got) != 1 || got[0].Op != OpAllow || got[0].NeedsUnlock != g.NeedsUnlock || !reflect.DeepEqual(got[0].Ports, g.Ports) {
+			t.Fatalf("one grant replaced the other: %+v", got)
+		}
+	}
+	if len(e.s.grants) != 2 {
+		t.Fatalf("%d grants held, want both", len(e.s.grants))
+	}
+
+	// Replacing the locked grant leaves the open one, even where a port is
+	// in both: the kernel lets it through as open.
+	locked.Ports = []ceiling.PortRange{{First: 22, Last: 22}, {First: 443, Last: 443}}
+	grant(locked)
+	if got := a.last(); len(got) != 2 || got[0].Op != OpDisallow || !got[0].NeedsUnlock || got[0].Ports[0].First != 22 || len(got[0].Ports) != 1 ||
+		got[1].Op != OpAllow || !got[1].NeedsUnlock || len(got[1].Ports) != 2 {
+		t.Fatalf("replacing the locked grant: %+v", got)
+	}
+
+	// Taking back is by kind: neither is found under the other's.
+	revoke := func(needsUnlock bool) netwire.Reply {
+		return do(e, netwire.Request{Verb: netwire.RevokeGrant, Addr: dev, Proto: ceiling.TCP, Network: network, NeedsUnlock: needsUnlock})
+	}
+	if r := revoke(true); r.Status != netwire.OK {
+		t.Fatalf("taking back the locked grant: %+v", r)
+	}
+	if got := a.last(); len(got) != 1 || got[0].Op != OpDisallow || !got[0].NeedsUnlock || len(got[0].Ports) != 2 {
+		t.Fatalf("taking back the locked grant: %+v", got)
+	}
+	if r := revoke(true); r.Status != netwire.NotFound {
+		t.Fatalf("the locked grant was taken back twice: %+v", r)
+	}
+	if _, held := e.s.grants[grantKey{dev, ceiling.TCP, network, false}]; !held || len(e.s.grants) != 1 {
+		t.Fatalf("taking back the locked grant took the open one too: %v", e.s.grants)
+	}
+
+	// The sweep ends the open grant at its end and leaves the locked one.
+	grant(locked)
+	clk.add(2 * time.Hour)
+	if err := e.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.last(); len(got) != 1 || got[0].Op != OpDisallow || got[0].NeedsUnlock {
+		t.Fatalf("the sweep: %+v", got)
+	}
+	if r := revoke(false); r.Status != netwire.NotFound {
+		t.Fatalf("the open grant outlived its end: %+v", r)
+	}
+
+	// Removing the device takes back both kinds.
+	open.Until = 0
+	grant(open)
+	if r := do(e, netwire.Request{Verb: netwire.RemovePeer, Key: keyN(1)}); r.Status != netwire.OK {
+		t.Fatalf("RemovePeer: %+v", r)
+	}
+	kinds := map[bool]int{}
+	for _, c := range a.last() {
+		if c.Op == OpDisallow {
+			kinds[c.NeedsUnlock]++
+		}
+	}
+	if kinds[false] != 1 || kinds[true] != 1 || len(e.s.grants) != 0 {
+		t.Fatalf("removing the device took back %v (open, locked), %d grants left", kinds, len(e.s.grants))
 	}
 }

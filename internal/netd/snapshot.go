@@ -114,7 +114,7 @@ func (s state) snapshot() Snapshot {
 	}
 	for _, k := range sortedGrants(s.grants) {
 		g := s.grants[k]
-		out.Grants = append(out.Grants, SnapshotGrant{k.addr, k.proto, k.network, slices.Clone(g.ports), g.until, g.needsUnlock})
+		out.Grants = append(out.Grants, SnapshotGrant{k.addr, k.proto, k.network, slices.Clone(g.ports), g.until, k.needsUnlock})
 	}
 	for _, a := range slices.SortedFunc(maps.Keys(s.unlocked), netip.Addr.Compare) {
 		out.Unlocked = append(out.Unlocked, SnapshotUntil{a, s.unlocked[a]})
@@ -255,7 +255,7 @@ func (e *Engine) restore(s Snapshot) error {
 		}
 	}
 	for _, g := range s.Grants {
-		k := grantKey{g.Addr, g.Proto, g.Network}
+		k := grantKey{g.Addr, g.Proto, g.Network, g.NeedsUnlock}
 		if _, twice := tx.grants[k]; twice {
 			return damaged("a grant twice")
 		}
@@ -264,7 +264,7 @@ func (e *Engine) restore(s Snapshot) error {
 			dropped++
 			continue
 		}
-		gr := grant{ports: slices.Clone(g.Ports), until: g.Until, needsUnlock: g.NeedsUnlock}
+		gr := grant{ports: slices.Clone(g.Ports), until: g.Until}
 		tx.grants[k] = gr
 		changes = append(changes, allow(k, gr))
 	}

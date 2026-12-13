@@ -105,21 +105,26 @@ func TestKernelLabKeepsDevicesApart(t *testing.T) {
 // another network the ceiling allows, not the gate itself through a
 // granted network, and not a locked grant until it is unlocked. The
 // network behind sees the gate's address, and cannot open a connection to
-// a device.
+// a device. An open grant and a locked one share a network, and a port in
+// both is open.
 func TestKernelLabHoldsTheCeiling(t *testing.T) {
 	w := build(t, options{})
 	d0, d1 := w.devices[0], w.devices[1]
 	w.enrol(t, d0)
 	w.enrol(t, d1)
 	w.grant(t, d0, ceiling.TCP, "10.20.1.0/24", 22, false)
-	// One grant per device, protocol and network: a second one for the
-	// same network would replace the first, so the locked one names the host.
-	w.grant(t, d0, ceiling.TCP, "10.20.1.5/32", 443, true)
+	// An open grant and a locked one on the same network stay apart (ADR
+	// 0010). The locked one names 22 too, which stays open while locked.
+	locked := grant(d0, ceiling.TCP, "10.20.1.0/24", 443, true)
+	locked.Ports = []ceiling.PortRange{{First: 22, Last: 22}, {First: 443, Last: 443}}
+	if r := w.ask(locked); r.Status != netwire.OK {
+		t.Fatalf("the locked grant: %v", r.Status)
+	}
 	if r := w.ask(grant(d0, ceiling.TCP, "10.20.1.0/24", 3389, false)); r.Status != netwire.Refused {
 		t.Errorf("a grant outside the ceiling: %v", r.Status)
 	}
 	w.expect(t,
-		probe{name: "granted", from: d0.ns, to: netip.AddrPortFrom(host1, 22), at: w.svc["ssh"], want: true, seenAs: gateLAN},
+		probe{name: "granted, open and locked", from: d0.ns, to: netip.AddrPortFrom(host1, 22), at: w.svc["ssh"], want: true, seenAs: gateLAN},
 		probe{name: "outside the ceiling", from: d0.ns, to: netip.AddrPortFrom(host1, 3389), at: w.svc["rdp"]},
 		probe{name: "in the ceiling, not granted", from: d0.ns, to: netip.AddrPortFrom(host1, 53), udp: true, at: w.svc["dns"]},
 		probe{name: "granted but locked", from: d0.ns, to: netip.AddrPortFrom(host1, 443), at: w.svc["https"]},

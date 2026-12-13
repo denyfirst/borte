@@ -100,7 +100,7 @@ var schema = map[Verb][]field{
 	RemovePeer:      {fKey},
 	SetExpiry:       {fKey, fUntil},
 	Grant:           {fAddr, fProto, fNetwork, fPorts, fUntil, fNeedsUnlock},
-	RevokeGrant:     {fAddr, fProto, fNetwork},
+	RevokeGrant:     {fAddr, fProto, fNetwork, fNeedsUnlock},
 	Unlock:          {fAddr, fUntilRequired},
 	Lock:            {fAddr},
 	RotateServerKey: {},
@@ -124,7 +124,7 @@ type Request struct {
 	Ports       []ceiling.PortRange // for grants
 	Until       int64               // Unix seconds; 0 means no end where allowed
 	WithPSK     bool                // AddPeer: make a preshared key and return it once
-	NeedsUnlock bool                // Grant: reachable only while the device is unlocked
+	NeedsUnlock bool                // Grant, RevokeGrant: reachable only while the device is unlocked, held apart from an open grant
 	Place       uint32              // a web place
 	Backend     netip.AddrPort      // AddWebPlace: where the proxy connects
 	After       netip.Addr          // Peers: the page starts after this address; zero for the first page
