@@ -82,7 +82,8 @@ is reached directly.
 
 Phase 3 draws its pages before building any too
 ([STATUS.md](../docs/STATUS.md), Phase 3, step 2), from the decisions in
-[ADR 0010](../docs/adr/0010-unlocking.md). The admin pages here start from
+[ADR 0010](../docs/adr/0010-unlocking.md), and the owner approved them
+on 13 December 2026. The admin pages here start from
 the real pages as they are today, rendered with test data, so they keep the
 folding menu and the maker's line; only what Phase 3 adds is new. The
 person's pages are drawn for a phone first.

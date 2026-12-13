@@ -59,8 +59,8 @@ steps, in order, each one pull request or more:
    - *Drawn 13 December 2026,* in [design/](../design/README.md#phase-3-unlocking):
      the unlock page's states on a phone, setting up a code in person and
      from afar, a person's code, a group's window and always-open places,
-     and the locks on People, Devices and "Who can reach what". Waiting for
-     the owner's approval.
+     and the locks on People, Devices and "Who can reach what". The owner
+     approved it the same day.
 3. **The store:** a person's sealed code key with its last step and wrong
    codes; a group's window and which of its places stay always open. This
    means a new store version, with its conversion.
