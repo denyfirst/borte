@@ -25,6 +25,10 @@ const (
 // noCertd is the refusal when borted was started without borte-certd.
 const noCertd = "borted runs without borte-certd: install Borte again with borte install"
 
+// untold is what the gate's page says while borte-certd does not say when
+// to renew the certificate in use, so Borte orders nothing.
+const untold = "borte-certd does not say when it is due; see: journalctl -u borte-certd"
+
 // certAsker is what root's side asks borte-certd. *certclient.Client is it.
 type certAsker interface {
 	Terms(ctx context.Context) (string, error)

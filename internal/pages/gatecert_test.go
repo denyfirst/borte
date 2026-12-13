@@ -77,6 +77,7 @@ func TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext(t *testing.T) {
 		return Cert{Leaf: leafFrom(t, pkix.Name{Organization: []string{"Sectigo Limited"}}, []string{name}, l.now.Add(left), nil)}
 	}
 	with := func(c Cert, edit func(*Cert)) Cert { edit(&c); return c }
+	const notRenewing = `<span class="chip warn"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg>Not renewing</span>`
 	for what, c := range map[string]struct {
 		cert        Cert
 		tone        string
@@ -94,10 +95,13 @@ func TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext(t *testing.T) {
 				`<code class="caa">` + name + `. CAA 0 issue &#34;letsencrypt.org; validationmethods=dns-01; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/2318477203&#34;</code>`,
 				"root runs <code>sudo borte certificate --chain FILE --key FILE</code> on the server, and Borte stops renewing. These pages never take a private key."},
 			[]string{"banner", "--lets-encrypt", "The CAA record below would allow", "Renew now", "Put in place by root", "chip none"}},
-		"Borte's, when borte-certd has not said when": {ours(60 * day), "ok",
+		"Borte's, before it asks borte-certd when": {ours(60 * day), "ok",
 			[]string{"Renews on its own</span>\n              </p>"}, []string{"Next try", "CAA record"}},
 		"Borte's, a try that failed": {with(ours(60*day), func(c *Cert) { c.Failed, c.FailedAt, c.Next = failed, l.now.Add(-2*time.Hour), l.now.Add(2*time.Hour) }), "warn",
-			[]string{`<div class="banner warn" role="alert">`, "The last try, " + at(-2*time.Hour) + ", failed: at the step &#34;Waiting a few minutes until every name server has the record&#34;: the record did not reach every name server of its zone within ten minutes. Borte tries again around " + at(2*time.Hour) + ".</p>"},
+			[]string{`<div class="banner warn" role="alert">`,
+				// A try that failed is tried again: Borte still renews on its own.
+				`<span class="chip ok"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>Renews on its own</span>`,
+				"The last try, " + at(-2*time.Hour) + ", failed: at the step &#34;Waiting a few minutes until every name server has the record&#34;: the record did not reach every name server of its zone within ten minutes. Borte tries again around " + at(2*time.Hour) + ".</p>"},
 			[]string{"Next try", "The certificate ends"}},
 		"Borte's, a try that failed fourteen days before the end": {with(ours(14*day), func(c *Cert) { c.Failed, c.FailedAt = failed, l.now.Add(-time.Hour) }), "bad",
 			[]string{`<div class="banner bad" role="alert">`, "The certificate ends in 14 days.</p>"}, []string{"Borte tries again around"}},
@@ -142,7 +146,17 @@ func TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext(t *testing.T) {
 			[]string{`<span class="chip">From Let&#39;s Encrypt</span>`, `<span class="chip none">Renewals off</span>`,
 				"made on this server", "root runs <code>sudo borte certificate --lets-encrypt</code>"}, []string{"Renews on its own", "Put in place by root"}},
 		"Borte's, with no borte-certd": {with(ours(60*day), func(c *Cert) { c.Failed = "borted runs without borte-certd: install Borte again with borte install" }), "warn",
-			[]string{"Borte cannot renew it: borted runs without borte-certd: install Borte again with borte install.</p>"}, []string{"The last try"}},
+			[]string{"Borte cannot renew it: borted runs without borte-certd: install Borte again with borte install.</p>", notRenewing},
+			[]string{"The last try", "Renews on its own"}},
+		// What hid that Borte never renewed on its own, until 11 December
+		// 2026: the card said it did while borte-certd never said when.
+		"Borte's, when borte-certd does not say when": {with(ours(60*day), func(c *Cert) {
+			c.Failed, c.Next, c.Renew = "borte-certd does not say when it is due; see: journalctl -u borte-certd", l.now.Add(time.Hour), true
+		}), "warn",
+			[]string{notRenewing, `<div class="banner warn" role="alert">`,
+				"Borte cannot renew it: borte-certd does not say when it is due; see: journalctl -u borte-certd. Borte tries again around " + at(time.Hour) + ".</p>",
+				`data-renew>Renew now</button>`},
+			[]string{"Renews on its own", "Next try", "The last try"}},
 		"root's, while Borte gets its first": {with(own(200*day), func(c *Cert) { c.Orders, c.Failed, c.FailedAt = "Let's Encrypt", failed, l.now.Add(-time.Hour) }), "warn",
 			[]string{`<span class="chip">From Sectigo Limited</span>`, `<use href="/assets/icons.svg#i-terminal"/></svg>Put in place by root</span>`,
 				`<use href="/assets/icons.svg#i-clock"/></svg>Getting one from Let&#39;s Encrypt</span>`, "The last try, "},
