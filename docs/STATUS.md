@@ -64,6 +64,20 @@ steps, in order, each one pull request or more:
 3. **The store:** a person's sealed code key with its last step and wrong
    codes; a group's window and which of its places stay always open. This
    means a new store version, with its conversion.
+   - *Groups done 13 December 2026:* store version 2. Each group keeps its
+     window, one of 1, 4, 10 or 24 hours, and the places it keeps always
+     open, which must be places it opens
+     (`TestAGroupKeepsItsWindowAndAlwaysOpenPlaces`,
+     `TestAGroupRefusesAWindowOrAlwaysOpenPlaceItCannotHave`). A version 1
+     store converts as `borted` opens it, whole or not at all
+     (`TestOpenConvertsAVersion1FileWhole`,
+     `TestAConversionThatFailsLeavesTheFileAsItWas`). Every group gets the
+     default window and keeps every place it opens always open, so no one is
+     cut off (`TestConvertingVersion1KeepsEveryPlaceAlwaysOpen`). Until step
+     6 gives the group dialog these choices, a group made on the pages gets
+     the default window, and a place added to a group needs a code; nothing
+     asks for a code before step 4.
+   - Next: a person's code key, setup codes and wrong codes.
 4. **`borted`'s grants:**
    - `borte-netd` keeping open and locked ports on one network apart;
    - the grants that need a code, from each group's choice;

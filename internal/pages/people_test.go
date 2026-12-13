@@ -307,7 +307,7 @@ func TestThePagesKeepAtMost1024PeopleAnd128Groups(t *testing.T) {
 			}
 		}
 		for i := range people.MaxGroups - 1 {
-			if _, err := people.AddGroup(tx, people.Opening{Name: fmt.Sprintf("Group %03d", i)}, l.now); err != nil {
+			if _, err := people.AddGroup(tx, people.Opening{Window: people.DefaultWindow, Name: fmt.Sprintf("Group %03d", i)}, l.now); err != nil {
 				return err
 			}
 		}
@@ -407,7 +407,8 @@ func TestAnAdminMakesAGroupAndChangesIt(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	g := l.groups()[0]
-	if g.Name != "Ops" || !slices.Equal(g.Places, slices.Sorted(slices.Values([]string{files.ID, servers.ID}))) || g.Added != l.now.Unix() {
+	if g.Name != "Ops" || !slices.Equal(g.Places, slices.Sorted(slices.Values([]string{files.ID, servers.ID}))) || g.Added != l.now.Unix() ||
+		g.Window != people.DefaultWindow || g.AlwaysOpen == nil || len(g.AlwaysOpen) != 0 {
 		t.Fatalf("%+v", g)
 	}
 	in := func(want ...bool) {
@@ -424,15 +425,31 @@ func TestAnAdminMakesAGroupAndChangesIt(t *testing.T) {
 		rec.Say != "Leyla Aliyeva made the group Ops, opening File server and Servers, with Aysel and Rauf in it." {
 		t.Fatalf("%+v", rec)
 	}
-	// A change replaces the name, the places and the people, and keeps the group.
+	// Until the group dialog chooses them, the store does: a 4-hour window,
+	// with both places always open.
+	if err := l.db.Update(func(tx *bolt.Tx) error {
+		_, _, _, err := people.ChangeGroup(tx, g.ID, people.Opening{Name: g.Name, Places: g.Places, AlwaysOpen: g.Places, Window: 4 * time.Hour, People: []string{rauf.ID, aysel.ID}})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A change replaces the name, the places and the people, and keeps the
+	// group, its window, and what it kept always open of the places it still
+	// opens.
 	l.keeps(token, csrf, "/api/groups/change", `{"id":"`+g.ID+`","name":"Operations","places":`+strs(files.ID)+`,"people":`+strs(narmin.ID, aysel.ID)+`}`)
-	if h := l.groups()[0]; h.ID != g.ID || h.Name != "Operations" || !slices.Equal(h.Places, []string{files.ID}) || h.Added != g.Added {
+	if h := l.groups()[0]; h.ID != g.ID || h.Name != "Operations" || !slices.Equal(h.Places, []string{files.ID}) || h.Added != g.Added ||
+		h.Window != 4*time.Hour || !slices.Equal(h.AlwaysOpen, []string{files.ID}) {
 		t.Fatalf("%+v", h)
 	}
 	in(true, true, false)
 	if rec := lastAudit(t, l); rec.Action != "group-change" || rec.Outcome != audit.Done ||
 		rec.Say != "Leyla Aliyeva changed the group Ops, now Operations, opening File server, with Aysel and Nərmin in it." {
 		t.Fatalf("%+v", rec)
+	}
+	// A place added back needs a code.
+	l.keeps(token, csrf, "/api/groups/change", `{"id":"`+g.ID+`","name":"Operations","places":`+strs(files.ID, servers.ID)+`,"people":`+strs(narmin.ID, aysel.ID)+`}`)
+	if h := l.groups()[0]; len(h.Places) != 2 || !slices.Equal(h.AlwaysOpen, []string{files.ID}) || h.KeepsOpen(servers.ID) || h.Window != 4*time.Hour {
+		t.Fatalf("%+v", h)
 	}
 	l.keeps(token, csrf, "/api/groups/change", `{"id":"`+g.ID+`","name":"Operations"}`)
 	in(false, false, false)
@@ -688,7 +705,7 @@ func TestPeopleAuditSentencesFitTheLog(t *testing.T) {
 			placeIDs = append(placeIDs, p.ID)
 		}
 		for i := range people.MaxGroups - 1 {
-			g, err := people.AddGroup(tx, people.Opening{Name: name("Group", i), Places: placeIDs}, l.now)
+			g, err := people.AddGroup(tx, people.Opening{Window: people.DefaultWindow, Name: name("Group", i), Places: placeIDs}, l.now)
 			if err != nil {
 				return err
 			}

@@ -100,7 +100,7 @@ func groups(t *testing.T, s *store.Store) []Group {
 
 func TestAPersonIsKeptByARandomIDAndListedByName(t *testing.T) {
 	s := open(t)
-	finance := must[Group](t)(addGroup(s, Opening{Name: "Finance"}))
+	finance := must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Finance"}))
 	until := now.Add(48 * time.Hour).Unix()
 	rauf := must[Person](t)(addPerson(s, Details{Name: "Rauf Aliyev", Email: "rauf@example.org", Groups: []string{finance.ID}, Until: until}))
 	aysel := must[Person](t)(addPerson(s, Details{Name: "aysel Karimova"}))
@@ -146,7 +146,7 @@ func TestValidEmailTakesPlainAddressesOnly(t *testing.T) {
 
 func TestAddRefusesWhatCannotBeAPerson(t *testing.T) {
 	s := open(t)
-	finance := must[Group](t)(addGroup(s, Opening{Name: "Finance"}))
+	finance := must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Finance"}))
 	must[Person](t)(addPerson(s, Details{Name: "Rauf Aliyev"}))
 	gone := strings.Repeat("a", 32)
 	for _, c := range []struct {
@@ -188,7 +188,7 @@ func TestAnEmptyListIsWrittenAsOneAndReadBack(t *testing.T) {
 	s := open(t)
 	person, group := strings.Repeat("a", 32), strings.Repeat("b", 32)
 	if err := s.Update(func(tx *bolt.Tx) error {
-		return errors.Join(putPerson(tx, Person{ID: person, Name: "Rauf", Added: now.Unix()}), putGroup(tx, Group{ID: group, Name: "Finance", Added: now.Unix()}))
+		return errors.Join(putPerson(tx, Person{ID: person, Name: "Rauf", Added: now.Unix()}), putGroup(tx, Group{ID: group, Name: "Finance", Window: DefaultWindow, Added: now.Unix()}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestAnEmptyListIsWrittenAsOneAndReadBack(t *testing.T) {
 		if p := string(tx.Bucket(store.People).Get([]byte(person))); !strings.Contains(p, `"groups":[]`) {
 			t.Error(p)
 		}
-		if g := string(tx.Bucket(store.Groups).Get([]byte(group))); !strings.Contains(g, `"places":[]`) {
+		if g := string(tx.Bucket(store.Groups).Get([]byte(group))); !strings.Contains(g, `"places":[]`) || !strings.Contains(g, `"always_open":[]`) {
 			t.Error(g)
 		}
 		return nil
@@ -204,7 +204,7 @@ func TestAnEmptyListIsWrittenAsOneAndReadBack(t *testing.T) {
 	if p := everyone(t, s); len(p) != 1 || p[0].Groups == nil || len(p[0].Groups) != 0 {
 		t.Fatalf("%+v", p)
 	}
-	if g := groups(t, s); len(g) != 1 || g[0].Places == nil || len(g[0].Places) != 0 {
+	if g := groups(t, s); len(g) != 1 || g[0].Places == nil || len(g[0].Places) != 0 || g[0].AlwaysOpen == nil || len(g[0].AlwaysOpen) != 0 {
 		t.Fatalf("%+v", g)
 	}
 }
@@ -246,8 +246,8 @@ func TestBorteKeepsAtMost1024People(t *testing.T) {
 
 func TestChangeReplacesWhatWasChosenAndKeepsAnEndThatHasPassed(t *testing.T) {
 	s := open(t)
-	finance := must[Group](t)(addGroup(s, Opening{Name: "Finance"}))
-	everyoneGroup := must[Group](t)(addGroup(s, Opening{Name: "Everyone"}))
+	finance := must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Finance"}))
+	everyoneGroup := must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Everyone"}))
 	sam := must[Person](t)(addPerson(s, Details{Name: "Sam Becker", Groups: []string{finance.ID}, Until: now.Add(time.Hour).Unix()}))
 	must[Person](t)(addPerson(s, Details{Name: "Rauf Aliyev"}))
 	change := func(at time.Time, d Details) (before, after Person, err error) {
@@ -296,7 +296,7 @@ func TestAGroupOpensPlacesToThePeopleInIt(t *testing.T) {
 	nigar := must[Person](t)(addPerson(s, Details{Name: "Nigar Rzayeva"}))
 	tural := must[Person](t)(addPerson(s, Details{Name: "Tural Mammadov"}))
 
-	support := must[Group](t)(addGroup(s, Opening{Name: "Support", Places: []string{wiki, files}, People: []string{nigar.ID, aysel.ID}}))
+	support := must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Support", Places: []string{wiki, files}, People: []string{nigar.ID, aysel.ID}}))
 	if !slices.IsSorted(support.Places) || !support.Opens(files) || !support.Opens(wiki) || support.Opens(printer) {
 		t.Fatalf("%+v", support)
 	}
@@ -319,7 +319,7 @@ func TestAGroupOpensPlacesToThePeopleInIt(t *testing.T) {
 	var after Group
 	if err := s.Update(func(tx *bolt.Tx) error {
 		var err error
-		_, wereIn, after, err = ChangeGroup(tx, support.ID, Opening{Name: "Help desk", Places: []string{printer}, People: []string{tural.ID, nigar.ID}})
+		_, wereIn, after, err = ChangeGroup(tx, support.ID, Opening{Window: DefaultWindow, Name: "Help desk", Places: []string{printer}, People: []string{tural.ID, nigar.ID}})
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -331,7 +331,7 @@ func TestAGroupOpensPlacesToThePeopleInIt(t *testing.T) {
 		t.Fatal(got)
 	}
 	// A second group leaves the first as it is.
-	finance := must[Group](t)(addGroup(s, Opening{Name: "Finance", People: []string{nigar.ID}}))
+	finance := must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Finance", People: []string{nigar.ID}}))
 	for _, p := range everyone(t, s) {
 		if p.Name == "Nigar Rzayeva" && (!p.In(finance.ID) || !p.In(support.ID) || !slices.IsSorted(p.Groups)) {
 			t.Fatalf("%+v", p)
@@ -346,25 +346,25 @@ func TestAddGroupRefusesWhatCannotBeAGroup(t *testing.T) {
 	s := open(t)
 	wiki := place(t, s, "Wiki", "10.20.2.10:443")
 	aysel := must[Person](t)(addPerson(s, Details{Name: "Aysel Karimova"}))
-	must[Group](t)(addGroup(s, Opening{Name: "Finance"}))
+	must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Finance"}))
 	gone := strings.Repeat("c", 32)
 	for _, c := range []struct {
 		o    Opening
 		want error
 	}{
-		{Opening{Name: "FINANCE"}, ErrGroupTaken},
-		{Opening{Name: ""}, ErrName},
-		{Opening{Name: "Code 123456"}, ErrName},
-		{Opening{Name: "Support", Places: []string{gone}}, ErrNoPlace},
-		{Opening{Name: "Support", People: []string{gone}}, ErrNoPerson},
-		{Opening{Name: "Support", Places: []string{wiki, wiki}}, ErrInput},
-		{Opening{Name: "Support", People: []string{aysel.ID, aysel.ID}}, ErrInput},
-		{Opening{Name: "Support", People: []string{"../" + aysel.ID[3:]}}, ErrInput},
-		{Opening{Name: "Support", Places: distinct(places.MaxPlaces + 1)}, ErrInput},
-		{Opening{Name: "Support", People: distinct(MaxPeople + 1)}, ErrInput},
+		{Opening{Window: DefaultWindow, Name: "FINANCE"}, ErrGroupTaken},
+		{Opening{Window: DefaultWindow, Name: ""}, ErrName},
+		{Opening{Window: DefaultWindow, Name: "Code 123456"}, ErrName},
+		{Opening{Window: DefaultWindow, Name: "Support", Places: []string{gone}}, ErrNoPlace},
+		{Opening{Window: DefaultWindow, Name: "Support", People: []string{gone}}, ErrNoPerson},
+		{Opening{Window: DefaultWindow, Name: "Support", Places: []string{wiki, wiki}}, ErrInput},
+		{Opening{Window: DefaultWindow, Name: "Support", People: []string{aysel.ID, aysel.ID}}, ErrInput},
+		{Opening{Window: DefaultWindow, Name: "Support", People: []string{"../" + aysel.ID[3:]}}, ErrInput},
+		{Opening{Window: DefaultWindow, Name: "Support", Places: distinct(places.MaxPlaces + 1)}, ErrInput},
+		{Opening{Window: DefaultWindow, Name: "Support", People: distinct(MaxPeople + 1)}, ErrInput},
 		// A person's ID is not a place's, nor a place's a person's.
-		{Opening{Name: "Support", Places: []string{aysel.ID}}, ErrNoPlace},
-		{Opening{Name: "Support", People: []string{wiki}}, ErrNoPerson},
+		{Opening{Window: DefaultWindow, Name: "Support", Places: []string{aysel.ID}}, ErrNoPlace},
+		{Opening{Window: DefaultWindow, Name: "Support", People: []string{wiki}}, ErrNoPerson},
 	} {
 		if _, err := addGroup(s, c.o); !errors.Is(err, c.want) {
 			t.Errorf("%+v: %v, want %v", c.o, err, c.want)
@@ -386,9 +386,9 @@ func TestAddGroupRefusesWhatCannotBeAGroup(t *testing.T) {
 func TestBorteKeepsAtMost128Groups(t *testing.T) {
 	s := open(t)
 	for i := range MaxGroups {
-		must[Group](t)(addGroup(s, Opening{Name: fmt.Sprintf("Group %d", i)}))
+		must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: fmt.Sprintf("Group %d", i)}))
 	}
-	if _, err := addGroup(s, Opening{Name: "One more"}); !errors.Is(err, ErrGroupsFull) {
+	if _, err := addGroup(s, Opening{Window: DefaultWindow, Name: "One more"}); !errors.Is(err, ErrGroupsFull) {
 		t.Fatal(err)
 	}
 }
@@ -396,8 +396,8 @@ func TestBorteKeepsAtMost128Groups(t *testing.T) {
 func TestAGroupKeepsItsOwnNameButNotAnothers(t *testing.T) {
 	s := open(t)
 	wiki := place(t, s, "Wiki", "10.20.2.10:443")
-	finance := must[Group](t)(addGroup(s, Opening{Name: "Finance"}))
-	must[Group](t)(addGroup(s, Opening{Name: "Support"}))
+	finance := must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Finance"}))
+	must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Support"}))
 	change := func(o Opening) (Group, error) {
 		var after Group
 		err := s.Update(func(tx *bolt.Tx) error {
@@ -409,11 +409,11 @@ func TestAGroupKeepsItsOwnNameButNotAnothers(t *testing.T) {
 	}
 	// The same name, or the same in another case, with a new place.
 	for _, name := range []string{"Finance", "FINANCE"} {
-		if after, err := change(Opening{Name: name, Places: []string{wiki}}); err != nil || after.Name != name || !after.Opens(wiki) {
+		if after, err := change(Opening{Window: DefaultWindow, Name: name, Places: []string{wiki}}); err != nil || after.Name != name || !after.Opens(wiki) {
 			t.Fatalf("%q: %+v %v", name, after, err)
 		}
 	}
-	if _, err := change(Opening{Name: "support"}); !errors.Is(err, ErrGroupTaken) {
+	if _, err := change(Opening{Window: DefaultWindow, Name: "support"}); !errors.Is(err, ErrGroupTaken) {
 		t.Fatal(err)
 	}
 }
@@ -422,8 +422,8 @@ func TestRemovingAGroupTakesEveryoneOutOfIt(t *testing.T) {
 	s := open(t)
 	aysel := must[Person](t)(addPerson(s, Details{Name: "Aysel Karimova"}))
 	nigar := must[Person](t)(addPerson(s, Details{Name: "Nigar Rzayeva"}))
-	finance := must[Group](t)(addGroup(s, Opening{Name: "Finance", People: []string{aysel.ID, nigar.ID}}))
-	all := must[Group](t)(addGroup(s, Opening{Name: "Everyone", People: []string{aysel.ID}}))
+	finance := must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Finance", People: []string{aysel.ID, nigar.ID}}))
+	all := must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Everyone", People: []string{aysel.ID}}))
 	var wereIn []Person
 	if err := s.Update(func(tx *bolt.Tx) error {
 		var err error
@@ -452,13 +452,15 @@ func TestRemovingAGroupTakesEveryoneOutOfIt(t *testing.T) {
 	}
 }
 
+// Removing a place takes it out of every group, and out of what each keeps
+// always open.
 func TestForgetPlaceTakesItOutOfEveryGroupThatOpensIt(t *testing.T) {
 	s := open(t)
 	files := place(t, s, "File server", "10.20.1.20:445")
 	wiki := place(t, s, "Wiki", "10.20.2.10:443")
-	must[Group](t)(addGroup(s, Opening{Name: "Finance", Places: []string{files, wiki}}))
-	must[Group](t)(addGroup(s, Opening{Name: "Everyone", Places: []string{wiki}}))
-	must[Group](t)(addGroup(s, Opening{Name: "Engineering", Places: []string{files}}))
+	must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Finance", Places: []string{files, wiki}, AlwaysOpen: []string{files, wiki}}))
+	must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Everyone", Places: []string{wiki}, AlwaysOpen: []string{wiki}}))
+	must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Engineering", Places: []string{files}}))
 	var opened []Group
 	if err := s.Update(func(tx *bolt.Tx) error { var err error; opened, err = ForgetPlace(tx, wiki); return err }); err != nil {
 		t.Fatal(err)
@@ -467,7 +469,8 @@ func TestForgetPlaceTakesItOutOfEveryGroupThatOpensIt(t *testing.T) {
 		t.Fatalf("%+v", opened)
 	}
 	for _, g := range groups(t, s) {
-		if g.Opens(wiki) || g.Name != "Everyone" && !g.Opens(files) {
+		if g.Opens(wiki) || g.Name != "Everyone" && !g.Opens(files) || g.KeepsOpen(wiki) ||
+			g.Name == "Finance" && !g.KeepsOpen(files) || g.Name != "Finance" && len(g.AlwaysOpen) != 0 {
 			t.Fatalf("%+v", g)
 		}
 	}
@@ -496,14 +499,32 @@ func TestADamagedRecordFailsTheList(t *testing.T) {
 			person + `{}`,
 			person + strings.Repeat(" ", maxRecord),
 		}},
-		{store.Groups, `{"name":"Finance","places":["` + group + `"],"added":1800000000}`, []string{
-			`{"name":"","places":[],"added":1800000000}`,
-			`{"name":"Finance","places":["` + group + `","` + id + `"],"added":1800000000}`,
-			`{"name":"Finance","places":["X"],"added":1800000000}`,
-			`{"name":"Finance","places":null,"added":1800000000}`,
-			`{"name":"Finance","added":1800000000}`,
-			`{"name":"Finance","places":[],"added":0}`,
-			`{"name":"Finance","places":[],"added":1800000000,"people":[]}`,
+		{store.Groups, `{"name":"Finance","places":["` + group + `"],"always_open":["` + group + `"],"window_hours":10,"added":1800000000}`, []string{
+			`{"name":"","places":[],"always_open":[],"window_hours":10,"added":1800000000}`,
+			`{"name":"Finance","places":["` + group + `","` + id + `"],"always_open":[],"window_hours":10,"added":1800000000}`,
+			`{"name":"Finance","places":["X"],"always_open":[],"window_hours":10,"added":1800000000}`,
+			`{"name":"Finance","places":null,"always_open":[],"window_hours":10,"added":1800000000}`,
+			`{"name":"Finance","always_open":[],"window_hours":10,"added":1800000000}`,
+			`{"name":"Finance","places":[],"always_open":[],"window_hours":10,"added":0}`,
+			`{"name":"Finance","places":[],"always_open":[],"window_hours":10,"added":1800000000,"people":[]}`,
+			// A version 1 group, which only the store's conversion reads.
+			`{"name":"Finance","places":["` + group + `"],"added":1800000000}`,
+			// Always open, but not a place the group opens.
+			`{"name":"Finance","places":[],"always_open":["` + group + `"],"window_hours":10,"added":1800000000}`,
+			`{"name":"Finance","places":["` + group + `"],"always_open":["` + id + `"],"window_hours":10,"added":1800000000}`,
+			`{"name":"Finance","places":["` + group + `"],"always_open":["` + group + `","` + group + `"],"window_hours":10,"added":1800000000}`,
+			`{"name":"Finance","places":["` + group + `"],"always_open":["X"],"window_hours":10,"added":1800000000}`,
+			`{"name":"Finance","places":["` + group + `"],"always_open":null,"window_hours":10,"added":1800000000}`,
+			`{"name":"Finance","places":["` + group + `"],"window_hours":10,"added":1800000000}`,
+			// A window not among the four, or none.
+			`{"name":"Finance","places":[],"always_open":[],"window_hours":0,"added":1800000000}`,
+			`{"name":"Finance","places":[],"always_open":[],"window_hours":2,"added":1800000000}`,
+			`{"name":"Finance","places":[],"always_open":[],"window_hours":-10,"added":1800000000}`,
+			`{"name":"Finance","places":[],"always_open":[],"window_hours":25,"added":1800000000}`,
+			`{"name":"Finance","places":[],"always_open":[],"window_hours":10.5,"added":1800000000}`,
+			`{"name":"Finance","places":[],"always_open":[],"window_hours":"10","added":1800000000}`,
+			`{"name":"Finance","places":[],"always_open":[],"window_hours":5124095576030441,"added":1800000000}`,
+			`{"name":"Finance","places":[],"always_open":[],"added":1800000000}`,
 		}},
 	} {
 		list := func(tx *bolt.Tx) error {
@@ -538,7 +559,7 @@ func TestADamagedRecordFailsTheList(t *testing.T) {
 	s := open(t)
 	_ = s.Update(func(tx *bolt.Tx) error {
 		_ = tx.Bucket(store.People).Put([]byte("short"), []byte(person))
-		return tx.Bucket(store.Groups).Put([]byte("short"), []byte(`{"name":"F","places":[],"added":1}`))
+		return tx.Bucket(store.Groups).Put([]byte("short"), []byte(`{"name":"F","places":[],"always_open":[],"window_hours":10,"added":1}`))
 	})
 	if err := s.View(func(tx *bolt.Tx) error { _, err := ByID(tx, "short"); return err }); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
@@ -567,7 +588,7 @@ func TestTwoAdminsCannotMakeOneGroupTwice(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := addGroup(s, Opening{Name: "Support"}); err == nil {
+			if _, err := addGroup(s, Opening{Window: DefaultWindow, Name: "Support"}); err == nil {
 				mu.Lock()
 				made++
 				mu.Unlock()

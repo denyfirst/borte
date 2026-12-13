@@ -683,6 +683,9 @@ func (a *adminPages) addGroup(w http.ResponseWriter, r *http.Request, in signedI
 		answer(w, http.StatusBadRequest, reply{Say: sayRead})
 		return
 	}
+	// Until the group dialog chooses them (Phase 3, step 6), a new group's
+	// window is the default and every place it opens needs a code.
+	o.Window, o.AlwaysOpen = people.DefaultWindow, []string{}
 	err := a.keep(in, "group-add", func(tx *bolt.Tx, now time.Time) (string, error) {
 		g, err := people.AddGroup(tx, o, now)
 		if err != nil {
@@ -707,6 +710,13 @@ func (a *adminPages) changeGroup(w http.ResponseWriter, r *http.Request, in sign
 		return
 	}
 	err := a.keep(in, "group-change", func(tx *bolt.Tx, _ time.Time) (string, error) {
+		// Until the group dialog chooses them (Phase 3, step 6), a change
+		// keeps the group's window and keeps always open only the places it
+		// kept open before: a place added needs a code.
+		if was, err := people.GroupByID(tx, id); err == nil {
+			o.Window = was.Window
+			o.AlwaysOpen = slices.DeleteFunc(slices.Clone(was.AlwaysOpen), func(p string) bool { return !slices.Contains(o.Places, p) })
+		}
 		before, _, after, err := people.ChangeGroup(tx, id, o)
 		if err != nil {
 			return in.admin.Name + " could not change the group " + before.Name + ": " + because(err), err

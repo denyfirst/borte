@@ -47,6 +47,9 @@ func TestOpenRefusesAFileOfAnotherShape(t *testing.T) {
 		"a newer schema": func(tx *bolt.Tx) error {
 			return tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, SchemaVersion+1))
 		},
+		"schema 0": func(tx *bolt.Tx) error {
+			return tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, 0))
+		},
 		"a schema of the wrong length": func(tx *bolt.Tx) error { return tx.Bucket(Meta).Put(keySchema, []byte{1}) },
 		"no schema":                    func(tx *bolt.Tx) error { return tx.Bucket(Meta).Delete(keySchema) },
 		"an unknown bucket": func(tx *bolt.Tx) error {
