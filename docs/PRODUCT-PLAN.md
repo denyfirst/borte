@@ -298,8 +298,13 @@ On 8 December 2026 the owner decided that Borte stays free. There is no paid
 edition and no closed module: everything Borte does is published under
 AGPL-3.0, so anyone can read and check all of it.
 
-Still open: the default unlock window (for example ten hours) and which places
-need unlocking by default.
+On 13 December 2026 the owner decided the unlock window and what needs a code:
+the admin chooses the window per group from 1, 4, 10 and 24 hours, with 10 by
+default; a place needs unlocking unless the admin keeps it always open for a
+group, and a new place needs unlocking; there is no window that never ends;
+unlocking again starts a new window; and when the window ends, the device's
+connections to those places end with it. [STATUS](STATUS.md) carries the
+steps.
 
 To find out in prototypes:
 
