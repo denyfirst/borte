@@ -28,8 +28,9 @@ Phase 1 built the kernel's side, which Phase 3 puts to use: `borte-netd`'s
 or the device's enrolment, and a new window replaces the old one
 (`TestEngineRefusesPastAndOverlongTimes`). It ends by the kernel's own
 timeout with nothing else running (`TestKernelExpiresGrantsWithoutBorteNetd`).
-Today `borted` sends no unlock and marks no grant as needing one, so every
-place stays always open until step 4 is done.
+Since the second part of step 4, `borted` marks each grant that needs a code.
+It sends no unlock until the third, so until then only always-open places
+are reached.
 
 The exit, from the [product plan](PRODUCT-PLAN.md): unlocking works with the
 official iOS and Android apps, and a window ends with `borted` stopped. The
@@ -109,6 +110,20 @@ steps, in order, each one pull request or more:
      (`TestKernelLabHoldsTheCeiling`). The state file's format is unchanged;
      an earlier `borte-netd` refuses a file holding both kinds on one
      network as damaged, and lets no one in.
+   - *Locked grants and the window done 14 December 2026:* a place needs a
+     code unless one of the person's groups keeps it always open, so groups
+     add up. `borted` sends each device an open grant and one that needs a
+     code per protocol and network, and takes each back by its kind. The
+     window is the shortest among the groups that give the person a place
+     needing a code; a group whose only such place another group keeps open
+     does not shorten it (`TestReachLocksWhatNoGroupKeepsOpen`,
+     `TestSyncSendsEachDeviceItsGrantsAndTakesBackTheRest`). A place now
+     always open, or a longer window, widens what a device reaches, and asks
+     for a fresh code (`TestScopesCountEveryPlaceAndWidenedSaysWhoGains`).
+     The record of what `borte-netd` took is read only in the bytes `borted`
+     writes (`TestADamagedSentRecordFailsSent`). A group made on the pages
+     keeps nothing always open, so its places need a code from now on; the
+     pages say which only from step 6.
 5. **The unlock page,** with the code, its limits and its audit records.
 6. **The admin pages:**
    - a group's window and its always-open places;
