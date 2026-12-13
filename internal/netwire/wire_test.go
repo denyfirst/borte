@@ -26,7 +26,7 @@ var samples = []struct {
 	{Request{Verb: Grant, Addr: device, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.0.0/16"),
 		Ports: []ceiling.PortRange{{First: 22, Last: 22}, {First: 8000, Last: 8099}}, NeedsUnlock: true}, 2 + 5 + 1 + 6 + 1 + 8 + 8 + 1},
 	{Request{Verb: RevokeGrant, Addr: device, Proto: ceiling.UDP, Network: netip.MustParsePrefix("fd20:1::/64")}, 2 + 5 + 1 + 18 + 1},
-	{Request{Verb: Unlock, Addr: device, Until: 1893456000}, 2 + 5 + 8},
+	{Request{Verb: Unlock, Key: key, Addr: device, Until: 1893456000}, 2 + 32 + 5 + 8},
 	{Request{Verb: Lock, Addr: device}, 2 + 5},
 	{Request{Verb: RotateServerKey}, 2},
 	{Request{Verb: AddWebPlace, Place: 7, Backend: netip.MustParseAddrPort("10.20.5.10:8080")}, 2 + 4 + 5 + 2},
@@ -140,7 +140,7 @@ func TestDecodeRequestRefusesMalformedInput(t *testing.T) {
 		return append(b, make([]byte, 9)...)
 	}())
 
-	refuse("unlock without an end", append(mustEncode(t, samples[6].r)[:7], make([]byte, 8)...))
+	refuse("unlock without an end", append(mustEncode(t, samples[6].r)[:39], make([]byte, 8)...))
 	revoke := mustEncode(t, samples[len(samples)-1].r) // 10.77.0.5, tcp, 10.20.0.0/16, needing an unlock
 	revoke[len(revoke)-1] = 2
 	refuse("RevokeGrant NeedsUnlock 2", revoke)
@@ -178,6 +178,7 @@ func TestEncodeRequestRefusesFieldsTheVerbDoesNotTake(t *testing.T) {
 		"unknown verb":                  {Verb: 99},
 		"AddPeer without a key":         {Verb: AddPeer, Addr: device},
 		"Unlock without an end":         {Verb: Unlock, Addr: device},
+		"Unlock without a key":          {Verb: Unlock, Addr: device, Until: 1893456000},
 		"SetExpiry before 1970":         {Verb: SetExpiry, Key: key, Until: -1},
 		"Grant with descending ports":   {Verb: Grant, Addr: device, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.0.0/16"), Ports: []ceiling.PortRange{{First: 443, Last: 443}, {First: 22, Last: 22}}},
 		"Grant with host bits":          {Verb: Grant, Addr: device, Proto: ceiling.TCP, Network: netip.PrefixFrom(netip.MustParseAddr("10.20.0.5"), 16), Ports: []ceiling.PortRange{{First: 22, Last: 22}}},

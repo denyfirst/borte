@@ -101,7 +101,7 @@ var schema = map[Verb][]field{
 	SetExpiry:       {fKey, fUntil},
 	Grant:           {fAddr, fProto, fNetwork, fPorts, fUntil, fNeedsUnlock},
 	RevokeGrant:     {fAddr, fProto, fNetwork, fNeedsUnlock},
-	Unlock:          {fAddr, fUntilRequired},
+	Unlock:          {fKey, fAddr, fUntilRequired},
 	Lock:            {fAddr},
 	RotateServerKey: {},
 	AddWebPlace:     {fPlace, fBackend},

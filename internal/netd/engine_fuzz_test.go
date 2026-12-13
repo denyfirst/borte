@@ -70,7 +70,7 @@ func fuzzRequest(op, x, y, z byte, now time.Time) netwire.Request {
 	case netwire.RevokeGrant:
 		r.Addr, r.Proto, r.Network, r.NeedsUnlock = pick(fuzzAddrs, x), []ceiling.Proto{ceiling.TCP, ceiling.UDP}[z%2], pick(fuzzNetworks, z/2), locked(x)
 	case netwire.Unlock:
-		r.Addr, r.Until = pick(fuzzAddrs, x), now.Add(time.Duration(y)*10*time.Minute).Unix()
+		r.Key, r.Addr, r.Until = keyN(z%4), pick(fuzzAddrs, x), now.Add(time.Duration(y)*10*time.Minute).Unix()
 	case netwire.Lock:
 		r.Addr = pick(fuzzAddrs, x)
 	case netwire.AddWebPlace:
@@ -126,6 +126,9 @@ func FuzzEngineHoldsTheCeiling(f *testing.F) {
 					if _, err := netwire.EncodeReply(req, r); err != nil {
 						t.Fatalf("Peers answered a page the wire refuses: %+v", r)
 					}
+				}
+				if req.Verb == netwire.Unlock && r.Status == netwire.OK && e.s.byAddr[req.Addr] != req.Key {
+					t.Fatalf("a window opened for an address another key holds: %+v", req)
 				}
 				if req.Verb == netwire.May && r.Status == netwire.OK && e.s.unlocked[req.Addr] <= clk.t.Unix() {
 					t.Fatalf("the proxy was told yes for a locked device: %+v", req)

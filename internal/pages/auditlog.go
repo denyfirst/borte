@@ -55,6 +55,8 @@ var kinds = map[string]kind{
 	"audit-download":    {"i-download", "Copy"},
 	"certificate":       {"i-lock", "Certificate"},
 	"certificate-renew": {"i-lock", "Certificate"},
+	"unlock":            {"i-lock", "Unlock"},
+	"lock":              {"i-lock", "Lock"},
 }
 
 type auditView struct {

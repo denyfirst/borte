@@ -31,6 +31,7 @@ import (
 	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/store/storetest"
+	"github.com/denyfirst/borte/internal/window"
 )
 
 var (
@@ -79,6 +80,7 @@ type lab struct {
 	netd      *fakeNetd
 	peers     []netwire.PeerInfo // borte-netd's devices, as last read
 	syncer    *grants.Syncer
+	windows   *window.Windows
 	logs      *bytes.Buffer // what the pages logged
 	log       *slog.Logger
 	// tap sees each request the lab sends and its answer.
@@ -170,6 +172,7 @@ func newLab(t *testing.T) *lab {
 func (l *lab) serve() {
 	now := func() time.Time { return l.now }
 	l.syncer = &grants.Syncer{Store: l.db, Ceiling: l.ceiling, Netd: l.netd, Now: now, Log: slog.New(slog.DiscardHandler)}
+	l.windows = &window.Windows{Store: l.db, Ceiling: l.ceiling, Netd: l.netd, Now: now, Log: l.log}
 	l.h = Guard(name, AdminRoutes(AdminConfig{Name: name, Store: l.db, Keys: l.keys, Sessions: l.sessions,
 		InSet: func(a netip.Addr, k [32]byte) bool { got, ok := l.inSet[a]; return ok && got == k },
 		Revoked: func(a netip.Addr, k [32]byte) {
@@ -178,7 +181,7 @@ func (l *lab) serve() {
 				delete(l.inSet, a)
 			}
 		},
-		Ceiling: l.ceiling, Grants: l.syncer, Peers: func() []netwire.PeerInfo { return l.peers },
+		Ceiling: l.ceiling, Grants: l.syncer, Windows: l.windows, Peers: func() []netwire.PeerInfo { return l.peers },
 		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, Now: now, Log: l.log}))
 }
 

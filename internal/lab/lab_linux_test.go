@@ -135,7 +135,7 @@ func TestKernelLabHoldsTheCeiling(t *testing.T) {
 		probe{name: "the network behind to a device, UDP", from: w.behind, to: netip.AddrPortFrom(d0.addr, 53), udp: true, at: w.svc["device0-dns"]},
 	)
 
-	if r := w.ask(netwire.Request{Verb: netwire.Unlock, Addr: d0.addr, Until: time.Now().Add(time.Minute).Unix()}); r.Status != netwire.OK {
+	if r := w.ask(netwire.Request{Verb: netwire.Unlock, Key: d0.key.PublicKey(), Addr: d0.addr, Until: time.Now().Add(time.Minute).Unix()}); r.Status != netwire.OK {
 		t.Fatalf("unlocking: %v", r.Status)
 	}
 	w.expect(t,

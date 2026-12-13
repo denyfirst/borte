@@ -71,7 +71,7 @@ func TestKernelRevokesInFourStepsForReal(t *testing.T) {
 	if r := do(grant); r.Status != netwire.OK {
 		t.Fatalf("Grant: %+v", r)
 	}
-	if r := do(netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: time.Now().Add(time.Hour).Unix()}); r.Status != netwire.OK {
+	if r := do(netwire.Request{Verb: netwire.Unlock, Key: peer.PublicKey(), Addr: dev, Until: time.Now().Add(time.Hour).Unix()}); r.Status != netwire.OK {
 		t.Fatalf("Unlock: %+v", r)
 	}
 	outside := grant

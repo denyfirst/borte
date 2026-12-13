@@ -397,8 +397,10 @@ func (e *Engine) decide(tx *state, req netwire.Request, now int64) (netwire.Repl
 		return ok, []Change{disallow(k, g)}
 
 	case netwire.Unlock:
+		// The key names the device as well as its address, so a window asked
+		// for a device that has left opens nothing for another at its address.
 		key, known := tx.byAddr[req.Addr]
-		if !known {
+		if !known || key != req.Key {
 			return notFound, nil
 		}
 		p := tx.peers[key]
