@@ -49,7 +49,11 @@ so a mockup that needed an inline style or script would break here first.
   in reach.
 
 Each page was looked at by eye at 375, 800 and 1360 pixels in light and dark,
-and `check.html` passes at every width it tries.
+and `check.html` passed at every width it tries. Under today's style
+sheet the Phase 2 mockups no longer fit in three places: their old menu
+between 761 and 960 pixels, the gate's "Everyone out" heading at 960 and
+narrower, and the longest names in `new-group.html`. The Phase 3 mockups
+pass at every width.
 
 ## The screens
 
@@ -73,6 +77,43 @@ and `check.html` passes at every width it tries.
 "Borte opens it" on the Places page is a web place, which arrives in
 Phase 4 ([ADR 0006](../docs/adr/0006-web-places.md)); until then every place
 is reached directly.
+
+## Phase 3: unlocking
+
+Phase 3 draws its pages before building any too
+([STATUS.md](../docs/STATUS.md), Phase 3, step 2), from the decisions in
+[ADR 0010](../docs/adr/0010-unlocking.md), and the owner approved them
+on 13 December 2026. The admin pages here start from
+the real pages as they are today, rendered with test data, so they keep the
+folding menu and the maker's line; only what Phase 3 adds is new. The
+person's pages are drawn for a phone first.
+
+What a person sees at the pages' name, on a device that is no admin's:
+
+| File | What it shows |
+|---|---|
+| [unlock.html](unlock.html) | Locked: the tunnel runs from the phone to the gate's lock and waits there; the places behind the code, those always open, six code boxes, and "Unlock for 10 hours" |
+| [unlocked.html](unlocked.html) | Open: the tunnel runs on through the open lock, the time left as a bar that empties, and "Unlock again"; it locks by itself even with the phone off |
+| [unlock-setup.html](unlock-setup.html) | After a setup code from afar: the key, shown once, as a button that opens the authenticator on the same phone, or as text; under "Another device", a QR code instead; then a code from it to finish |
+| [unlock-states.html](unlock-states.html) | The page's other states side by side: a setup code waits; no code and no setup code; closed after five wrong codes; nothing needs a code |
+
+A device with no person still sees the page it sees today.
+
+What the admin pages add:
+
+| File | What it shows |
+|---|---|
+| [people-locks.html](people-locks.html) | People gain a Code column: set, not set, waiting for setup, closed after wrong codes, or not needed; each opens the person's code. Each group says how long an unlock lasts, and an open lock follows a place it keeps always open |
+| [person-code.html](person-code.html) | Setting up a code in person: the key's QR code once, for two minutes, and the first code from the person's app typed into the same dialog |
+| [setup-code.html](setup-code.html) | Setting up a code from afar: a setup code shown once, good once, for a day, from the person's own devices only |
+| [code-set.html](code-set.html) | A person's code: when it was set up and last used, a wait after wrong codes that the admin can end, "Lock both devices", and "Reset code" |
+| [group-window.html](group-window.html) | A group's dialog: how long each unlock lasts (1, 4, 10 or 24 hours), and which of its places stay always open, said back in one sentence |
+| [devices-locks.html](devices-locks.html) | Each device's lock beside its state: locked, or open until a time; "Lock now" asks first and says which connections end |
+| [reach-locks.html](reach-locks.html) | "Who can reach what" marks each place that needs a code with a lock, and the sentence says which places need a code, for how long, and which are always open |
+
+At the foot of the menu, an admin device whose person has places behind a
+code shows how long they stay open; a tap unlocks them again with a fresh
+code.
 
 ## Rules the mockups keep
 

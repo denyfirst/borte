@@ -4,10 +4,12 @@
 "use strict";
 
 const pages = ["sign-in", "reach", "people", "devices", "add-device", "places", "audit",
-  "gate", "confirm", "everyone-out", "add-admin", "add-person", "new-group", "assign"];
+  "gate", "confirm", "everyone-out", "add-admin", "add-person", "new-group", "assign",
+  "unlock", "unlocked", "unlock-setup", "unlock-states", "people-locks", "person-code", "setup-code",
+  "code-set", "group-window", "devices-locks", "reach-locks"];
 const widths = [360, 390, 760, 761, 800, 900, 960, 980, 1100, 1360];
 const whole = ".cell-title, .list-head > span, .who-name, .pick-name, .fact dd, .nav a, h1, h2, h3, " +
-  ".btn, .admin-device, .chip, .until, .tag, .codes li, label, .state, .badge";
+  ".btn, .admin-device, .chip, .until, .tag, .codes li, label, .state, .badge, .lockstate, .key-text, .setup-show, .window-pick label";
 
 const out = document.getElementById("out");
 const say = (text, bad) => {
@@ -30,6 +32,9 @@ async function look(page, width) {
   const wider = d.documentElement.scrollWidth - d.documentElement.clientWidth;
   const cut = [...d.querySelectorAll(whole)].filter((e) => {
     const s = w.getComputedStyle(e);
+    // A menu of icons alone hides each label for screen readers only.
+    const label = e.querySelector(":scope > .rail-label");
+    if (label && w.getComputedStyle(label).clipPath !== "none") return false;
     return s.display !== "none" && s.fontSize !== "0px" && e.scrollWidth > e.clientWidth + 1;
   }).map((e) => e.textContent.trim().slice(0, 32));
   f.remove();

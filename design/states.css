@@ -1,0 +1,7 @@
+/* unlock-states.html: the unlock page's other states side by side, each at
+   the width a phone gives it. Layout only; every colour is borte.css's. */
+.states { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: var(--s6) var(--s5); align-items: start; max-width: 1640px; margin: 0 auto; padding: var(--s6) var(--s4); }
+.state-shot { display: grid; gap: var(--s3); margin: 0; }
+.state-shot figcaption { padding-left: var(--s1); }
+.state-shot .signin-card { max-width: 440px; }
+.state-chips { margin-top: var(--s3); margin-bottom: 0; }
