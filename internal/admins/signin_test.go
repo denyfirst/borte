@@ -195,10 +195,10 @@ func TestWrongCodesCloseSignInForLongerEachTime(t *testing.T) {
 func TestTheWaitGrowsFromFifteenMinutesToADay(t *testing.T) {
 	for n, want := range map[int]time.Duration{
 		0: 0, 1: 0, FreeWrong - 1: 0, FreeWrong: 15 * time.Minute, FreeWrong + 1: 30 * time.Minute,
-		FreeWrong + 6: 16 * time.Hour, FreeWrong + 7: LongestWait, 100: LongestWait, maxFailures: LongestWait,
+		FreeWrong + 6: 16 * time.Hour, FreeWrong + 7: LongestWait, 100: LongestWait, MaxFailures: LongestWait,
 	} {
-		if got := waitAfter(n); got != want {
-			t.Errorf("waitAfter(%d) = %v, want %v", n, got, want)
+		if got := WaitAfter(n); got != want {
+			t.Errorf("WaitAfter(%d) = %v, want %v", n, got, want)
 		}
 	}
 }

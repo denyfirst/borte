@@ -17,6 +17,7 @@ import (
 // never reads a record through the code that reads today's.
 var conversions = map[uint32]func(*bolt.Tx) error{
 	1: fromVersion1,
+	2: fromVersion2,
 }
 
 // ConvertedWindowHours is the window version 2 gives every group it
@@ -75,4 +76,11 @@ func fromVersion1(tx *bolt.Tx) error {
 		}
 	}
 	return nil
+}
+
+// fromVersion2 makes the bucket of people's codes, empty: no one had a
+// code before version 3.
+func fromVersion2(tx *bolt.Tx) error {
+	_, err := tx.CreateBucket(Codes)
+	return err
 }

@@ -77,7 +77,22 @@ steps, in order, each one pull request or more:
      6 gives the group dialog these choices, a group made on the pages gets
      the default window, and a place added to a group needs a code; nothing
      asks for a code before step 4.
-   - Next: a person's code key, setup codes and wrong codes.
+   - *Codes done 13 December 2026:* store version 3, with each person's
+     code in package `unlock`. The key is sealed for its use and its person
+     (`TestASealedKeyOpensForItsPersonAndUseAlone`). A person gets one only
+     while they have none: in an admin's dialog, where it waits two minutes
+     for its first code, or from afar with a setup code (ten letters, kept
+     only as a keyed hash, once, for a day), which shows a key once on the
+     device it was typed on (`TestAPersonSetsUpTheirCodeInPerson`,
+     `TestAPersonSetsUpTheirCodeFromAfar`,
+     `TestASetupCodeWorksOnceForItsPersonAndDay`). A code is taken once, from
+     the person's own devices, and wrong codes count across all of them by
+     the admins' rule (`TestProveTakesEachCodeOnce`,
+     `TestWrongCodesCloseUnlockingAndDouble`,
+     `TestMalformedInputIsNeitherReadNorCounted`). A reset keeps the wait,
+     and removing a person removes their code
+     (`TestResetRemovesTheCodeAndWhatWaits`). Nothing uses a code before
+     step 4.
 4. **`borted`'s grants:**
    - `borte-netd` keeping open and locked ports on one network apart;
    - the grants that need a code, from each group's choice;

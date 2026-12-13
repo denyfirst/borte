@@ -27,16 +27,18 @@ func secrets(src io.Reader) map[string]string {
 	}
 	totp := base32.StdEncoding.EncodeToString(random(20))
 	return map[string]string{
-		"a WireGuard key":     base64.StdEncoding.EncodeToString(random(32)),
-		"a preshared key":     base64.StdEncoding.EncodeToString(random(32)),
-		"a session token":     base64.RawURLEncoding.EncodeToString(random(32)),
-		"a hex key":           hex.EncodeToString(random(32)),
-		"a TOTP secret":       totp,
-		"an otpauth address":  "otpauth://totp/borte:Nigar?secret=" + totp + "&issuer=borte",
-		"a recovery code":     "7KQ4-M2XD-P9TA",
-		"a six-digit code":    "407291",
-		"a PEM private key":   "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIG\n-----END PRIVATE KEY-----",
-		"a 16-byte hex token": hex.EncodeToString(random(16)),
+		"a WireGuard key":      base64.StdEncoding.EncodeToString(random(32)),
+		"a preshared key":      base64.StdEncoding.EncodeToString(random(32)),
+		"a session token":      base64.RawURLEncoding.EncodeToString(random(32)),
+		"a hex key":            hex.EncodeToString(random(32)),
+		"a TOTP secret":        totp,
+		"an otpauth address":   "otpauth://totp/borte:Nigar?secret=" + totp + "&issuer=borte",
+		"a recovery code":      "7KQ4-M2XD-P9TA",
+		"a setup code":         "K7QFM 2XR9P",
+		"a setup code, dashed": "K7QFM-2XR9P",
+		"a six-digit code":     "407291",
+		"a PEM private key":    "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIG\n-----END PRIVATE KEY-----",
+		"a 16-byte hex token":  hex.EncodeToString(random(16)),
 	}
 }
 
@@ -66,6 +68,7 @@ func TestCleanLeavesOrdinaryTextAlone(t *testing.T) {
 		"Aysel Karimova", "Leyla's laptop", "RemovePeer", "gate.example.org", "keybash.gate.example.org",
 		"2026-12-02T09:15:00Z", "14:32:05", "12345", "1234567", "1,284 records", "65535", "TCP 22, 80, 443, 445, 631",
 		"WIREGUARD", "the chain is whole", "record 1283", "v1.5.0", "go1.27.4",
+		"TURAL ASLAN", "NIGAR QULIYEVA", "ADMIN GROUP", "BUILD SERVERS 22", "K7QFM 2XR9PA",
 		"borte-ceiling v1\nallow 10.20.0.0/16 tcp 22,443",
 		"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz", // long, but no capitals or digits
 	} {

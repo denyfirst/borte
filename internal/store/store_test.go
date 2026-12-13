@@ -63,6 +63,11 @@ func TestOpenRefusesAFileOfAnotherShape(t *testing.T) {
 		"no groups bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(Groups) },
 		"no devices bucket": func(tx *bolt.Tx) error { return tx.DeleteBucket(Devices) },
 		"no grants bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(Grants) },
+		"no codes bucket":   func(tx *bolt.Tx) error { return tx.DeleteBucket(Codes) },
+		"a codes bucket in a version 2 file": func(tx *bolt.Tx) error {
+			return tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, 2))
+		},
+		"no meta bucket": func(tx *bolt.Tx) error { return tx.DeleteBucket(Meta) },
 	} {
 		dir := storetest.Dir(t)
 		s, err := Open(dir)

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/denyfirst/borte/internal/logsafe"
 )
 
 // rfcSeed is the key of RFC 4226's and RFC 6238's SHA-1 test vectors.
@@ -221,6 +223,103 @@ func FuzzCheckTakesOnlySixDigits(f *testing.F) {
 		}
 		if len(typed) != Digits || strings.Trim(typed, "0123456789") != "" {
 			t.Fatalf("%q was taken", typed)
+		}
+	})
+}
+
+func TestSetupCodesAreRandomLettersReadBackAsTyped(t *testing.T) {
+	seen := map[byte]bool{}
+	alike := map[Setup]bool{}
+	for range 1000 {
+		s, err := NewSetup()
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := string(s)
+		if len(c) != 11 || c[5] != ' ' {
+			t.Fatalf("not two groups of five: %q", c)
+		}
+		if !strings.ContainsAny(c, "23456789") || logsafe.Clean(c) != logsafe.Withheld {
+			t.Fatalf("the log filter would not withhold %q", c)
+		}
+		if alike[s] {
+			t.Fatalf("two codes alike: %q", c)
+		}
+		alike[s] = true
+		letters, ok := ParseSetup(c)
+		if !ok || letters != strings.ReplaceAll(c, " ", "") {
+			t.Fatalf("%q read back as %q, %v", c, letters, ok)
+		}
+		for k := range len(letters) {
+			seen[letters[k]] = true
+		}
+		for _, typed := range []string{strings.ToLower(c), letters, strings.ReplaceAll(c, " ", "-"), " " + c + " ", c[:2] + " " + c[2:]} {
+			if back, ok := ParseSetup(typed); !ok || back != letters {
+				t.Fatalf("%q read back as %q, %v", typed, back, ok)
+			}
+		}
+		// A setup code is not a recovery code, nor the other way round.
+		if _, ok := ParseRecovery(c); ok {
+			t.Fatalf("%q read as a recovery code", c)
+		}
+	}
+	if len(seen) != len(recoveryAlphabet) {
+		t.Fatalf("only %d letters of %d were drawn", len(seen), len(recoveryAlphabet))
+	}
+	for c := range seen {
+		if strings.IndexByte(recoveryAlphabet, c) < 0 {
+			t.Fatalf("%q is not in the alphabet", c)
+		}
+	}
+	codes, err := NewRecovery()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ParseSetup(codes[0]); ok {
+		t.Fatalf("a recovery code read as a setup code")
+	}
+	// It never prints.
+	s, _ := NewSetup()
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%x", "%q"} {
+		for _, v := range []any{s, &s} {
+			if out := fmt.Sprintf(verb, v); strings.Contains(out, string(s)[:5]) || strings.Contains(out, fmt.Sprintf("%x", string(s)[:5])) {
+				t.Errorf("%s printed a setup code: %s", verb, out)
+			}
+		}
+	}
+}
+
+func TestSetupRefusesWhatIsNotACode(t *testing.T) {
+	for _, typed := range []string{
+		"", "K7QFM 2XR9", "K7QFM 2XR9PA", "K7QFM 2XR90", "K7QFM 2XR91", "K7QFM 2XR9O", "K7QFM 2XR9I", "k7qfm 2xr9i",
+		"K7QFM_2XR9P", "K7QFM.2XR9P", "K7QFM 2XR9Ä", "K7QFM\t2XR9P", "K7QFM 2XR9P\n", "K7QFM\x002XR9P",
+		"-----------K7QFM2XR9P", strings.Repeat(" ", 11) + "K7QFM2XR9P",
+	} {
+		if got, ok := ParseSetup(typed); ok {
+			t.Errorf("%q was read as %q", typed, got)
+		}
+	}
+}
+
+func FuzzParseSetup(f *testing.F) {
+	for _, s := range []string{"K7QFM 2XR9P", "k7qfm-2xr9p", "", "OOOOO OOOOO", "K7QFM2XR9P-"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, typed string) {
+		letters, ok := ParseSetup(typed)
+		if !ok {
+			return
+		}
+		if len(letters) != SetupLength {
+			t.Fatalf("%q read as %q", typed, letters)
+		}
+		for i := range len(letters) {
+			if strings.IndexByte(recoveryAlphabet, letters[i]) < 0 {
+				t.Fatalf("%q read as %q", typed, letters)
+			}
+		}
+		if again, ok := ParseSetup(letters); !ok || again != letters {
+			t.Fatalf("%q does not read back", letters)
 		}
 	})
 }

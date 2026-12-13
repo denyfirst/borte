@@ -33,6 +33,9 @@ func version1(t *testing.T, groups map[string]string) string {
 	defer db.Close()
 	if err := db.Update(func(tx *bolt.Tx) error {
 		for _, b := range known {
+			if since(b) > 1 {
+				continue
+			}
 			if _, err := tx.CreateBucket(b); err != nil {
 				return err
 			}
@@ -81,7 +84,8 @@ func read(t *testing.T, dir string) (uint32, map[string]map[string]string) {
 
 // A version 1 file converts whole as it opens: every group gets the default
 // window and keeps every place it opens always open, so no grant changes;
-// nothing else changes, and the file says version 2.
+// nothing else changes, and the file says version 3, with an empty bucket
+// for codes.
 func TestOpenConvertsAVersion1FileWhole(t *testing.T) {
 	dir := version1(t, map[string]string{
 		groupA: `{"name":"Finance","places":["` + placeC + `","` + placeD + `"],"added":1800000000}`,
@@ -97,8 +101,11 @@ func TestOpenConvertsAVersion1FileWhole(t *testing.T) {
 	}
 	_ = s.Close()
 	schema, after := read(t, dir)
-	if schema != 2 {
+	if schema != SchemaVersion {
 		t.Fatalf("schema %d after the conversion", schema)
+	}
+	if codes, ok := after["codes"]; !ok || len(codes) != 0 {
+		t.Fatalf("the codes bucket: %v, %v", codes, ok)
 	}
 	want := map[string]string{
 		groupA: `{"name":"Finance","places":["` + placeC + `","` + placeD + `"],"always_open":["` + placeC + `","` + placeD + `"],"window_hours":10,"added":1800000000}`,
@@ -193,5 +200,38 @@ func TestEveryEarlierVersionHasAConversion(t *testing.T) {
 		if v == 0 || v >= SchemaVersion {
 			t.Errorf("a conversion from version %d", v)
 		}
+	}
+}
+
+// A version 2 file gains an empty bucket for people's codes, and nothing
+// else changes.
+func TestOpenConvertsAVersion2FileWhole(t *testing.T) {
+	group := `{"name":"Finance","places":["` + placeC + `"],"always_open":[],"window_hours":4,"added":1800000000}`
+	dir := version1(t, nil)
+	db, err := bolt.Open(filepath.Join(dir, File), 0o600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Update(func(tx *bolt.Tx) error {
+		return errors.Join(tx.Bucket(Groups).Put([]byte(groupA), []byte(group)), tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, 2)))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	_, before := read(t, dir)
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.From() != 2 {
+		t.Errorf("found version %d", s.From())
+	}
+	_ = s.Close()
+	schema, after := read(t, dir)
+	if schema != SchemaVersion || after["groups"][groupA] != group || after["people"][personE] != before["people"][personE] {
+		t.Fatalf("schema %d, %v", schema, after)
+	}
+	if codes, ok := after["codes"]; !ok || len(codes) != 0 {
+		t.Fatalf("the codes bucket: %v, %v", codes, ok)
 	}
 }
