@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Devices · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+
+    <nav class="rail" aria-label="Borte">
+      <div class="rail-head">
+        <a class="wordmark" href="reach-locks.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+        <p class="rail-gate">gate.example.org</p>
+        <button class="rail-fold" type="button" data-rail-fold aria-expanded="true" aria-label="Fold the menu" title="Fold the menu"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-chevron"/></svg></button>
+      </div>
+      <ul class="nav">
+        <li><a href="reach-locks.html" data-tip="Who can reach what"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg><span class="rail-label">Who can reach what</span></a></li>
+        <li><a href="people-locks.html" data-tip="People"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg><span class="rail-label">People</span><span class="count">9</span></a></li>
+        <li><a href="devices-locks.html" data-tip="Devices" aria-current="page"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg><span class="rail-label">Devices</span><span class="count">10</span></a></li>
+        <li><a href="places.html" data-tip="Places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg><span class="rail-label">Places</span><span class="count">5</span></a></li>
+        <li><a href="audit.html" data-tip="Audit log"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg><span class="rail-label">Audit log</span></a></li>
+        <li><a href="gate.html" data-tip="The gate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg><span class="rail-label">The gate</span></a></li>
+      </ul>
+      <div class="rail-foot">
+        <div class="me" data-tip="Leyla Aliyeva">
+          <span class="face small" data-tint="4">LA</span>
+          <div class="me-text"><p class="me-name">Leyla Aliyeva</p><p class="me-where">Admin · <span class="mono">10.77.0.10</span></p><p class="me-clock" title="Borte signs you out after 15 minutes without a click, and after 8 hours in all."><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><span data-ends="1797178179">Signs out in 15 min</span></p><button class="me-open" type="button" title="Unlock again with a code"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg>Places open until 18:40</button></div>
+        </div>
+        <div class="segmented scheme" role="group" aria-label="Theme">
+          <button type="button" data-set-theme="system" data-tip="Auto"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-auto"/></svg><span class="rail-label">Auto</span></button>
+          <button type="button" data-set-theme="light" data-tip="Light"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-sun"/></svg><span class="rail-label">Light</span></button>
+          <button type="button" data-set-theme="dark" data-tip="Dark"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-moon"/></svg><span class="rail-label">Dark</span></button>
+        </div>
+        <button class="rail-item" type="button" data-sign-out data-tip="Sign out"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg><span class="rail-label">Sign out</span></button>
+      </div>
+    </nav>
+    <header class="topbar">
+      <a class="wordmark" href="reach-locks.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+      <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-menu"/></svg></button>
+    </header>
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <h1>Devices</h1>
+          <div class="actions">
+            <button class="btn" type="button" data-open-add><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>Add device</button>
+          </div>
+        </div>
+        <nav class="tabs" aria-label="Show">
+          <a href="devices-locks.html" aria-current="true">All <span class="count">10</span></a>
+          <a href="#"><span class="state on" aria-hidden="true"></span>Connected <span class="count">3</span></a>
+          <a href="#">No person <span class="count">3</span></a>
+          <a href="#"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg>Admin <span class="count">1</span></a>
+        </nav>
+        <div class="card list devices">
+          <div class="list-head"><span>Device</span><span>Reaches</span><span>Person</span><span>Until</span><span></span></div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind admin" title="An admin's device: it reaches these pages"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span></span><div class="cell-text"><span class="cell-title">Farid Mammadov&#39;s admin device</span><span class="meta" data-say><span class="addr">10.77.0.11</span><span class="state off">Last seen</span><span class="when">1 day ago</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip none" title="Reaches nothing until it has a person.">Nothing<span class="visually-hidden">: Reaches nothing until it has a person.</span></span></div>
+            <div class="cell-main"><span class="face small unknown">?</span><a class="cell-sub" href="people-locks.html">Assign a person</a></div>
+            <div data-until-cell><span class="label">Until</span><button class="until-edit" type="button" data-name="Farid Mammadov&#39;s admin device · 10.77.0.11" data-admin="1" aria-label="When Farid Mammadov&#39;s admin device · 10.77.0.11 stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-name="Farid Mammadov&#39;s admin device · 10.77.0.11" data-admin="1">Remove</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg></span><div class="cell-text"><span class="cell-title">Laptop</span><span class="meta" data-say><span class="state on">Connected</span><span class="when">1 min ago</span><span class="lockstate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Locked</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span><span class="chip rest" title="Intranet and Office DNS">+2<span class="visually-hidden">: Intranet and Office DNS</span></span></div>
+            <div class="cell-main"><span class="face small" data-tint="6">RM</span><span class="cell-sub">Rauf Məmmədov</span></div>
+            <div data-until-cell><span class="label">Until</span><button class="until-edit" type="button" data-name="Laptop" data-person-name="Rauf Məmmədov" data-reaches="1" aria-label="When Laptop stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-name="Laptop" data-person-name="Rauf Məmmədov">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg></span><div class="cell-text"><span class="cell-title">Phone</span><span class="meta" data-say><span class="state off">Last seen</span><span class="when">2 h ago</span><span class="lockstate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Locked</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span><span class="chip rest" title="Intranet and Office DNS">+2<span class="visually-hidden">: Intranet and Office DNS</span></span></div>
+            <div class="cell-main"><span class="face small" data-tint="6">RM</span><span class="cell-sub">Rauf Məmmədov</span></div>
+            <div data-until-cell><span class="label">Until</span><button class="until-edit" type="button" data-name="Phone" data-person-name="Rauf Məmmədov" data-reaches="1" aria-label="When Phone stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-name="Phone" data-person-name="Rauf Məmmədov">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg></span><div class="cell-text"><span class="cell-title">Laptop</span><span class="meta" data-say><span class="state off">Never connected</span><span class="lockstate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Locked</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Office DNS</span><span class="chip rest" title="Printer">+1<span class="visually-hidden">: Printer</span></span></div>
+            <div class="cell-main"><span class="face small" data-tint="2">AH</span><span class="cell-sub">Aysel Hüseynova</span></div>
+            <div data-until-cell><span class="label">Until</span><button class="until-edit" type="button" data-name="Laptop" data-person-name="Aysel Hüseynova" data-reaches="1" aria-label="When Laptop stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-name="Laptop" data-person-name="Aysel Hüseynova">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg></span><div class="cell-text"><span class="cell-title">Laptop</span><span class="meta" data-say><span class="state on">Connected</span><span class="when">2 min ago</span><button class="lockstate open" type="button" title="Lock now"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg>Open until 19:12</button></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span><span class="chip rest" title="Intranet, Office DNS and Printer">+3<span class="visually-hidden">: Intranet, Office DNS and Printer</span></span></div>
+            <div class="cell-main"><span class="face small" data-tint="6">NQ</span><span class="cell-sub">Nigar Quliyeva</span></div>
+            <div data-until-cell><span class="label">Until</span><button class="until-edit" type="button" data-name="Laptop" data-person-name="Nigar Quliyeva" data-reaches="1" aria-label="When Laptop stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-name="Laptop" data-person-name="Nigar Quliyeva">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+            <div class="lock-ask" role="group" aria-label="Lock Nigar Quliyeva's laptop now?">
+              <p>Lock Nigar Quliyeva's laptop now? Its connections to Build servers, File server and Intranet end at once, until Nigar unlocks it again with a code.</p>
+              <button class="btn secondary small" type="button">Keep open</button>
+              <button class="btn small" type="button"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Lock now</button>
+            </div>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg></span><div class="cell-text"><span class="cell-title">Laptop</span><span class="meta" data-say><span class="state off">Last seen</span><span class="when">1 day ago</span><span class="lockstate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Locked</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span></div>
+            <div class="cell-main"><span class="face small" data-tint="5">TƏ</span><span class="cell-sub">Tural Əsədov</span></div>
+            <div data-until-cell><span class="label">Until</span><button class="until-edit" type="button" data-name="Laptop" data-theirs="1797436396" data-person-name="Tural Əsədov" data-reaches="1" aria-label="When Laptop stops, change"><span class="until"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><time datetime="2026-12-16T15:53:16Z" data-local="short">16 Dec, 15:53</time></span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-name="Laptop" data-person-name="Tural Əsədov">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg></span><div class="cell-text"><span class="cell-title">Laptop</span><span class="meta" data-say><span class="state on">Connected</span><span class="when">2 min ago</span><span class="lockstate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Locked</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span><span class="chip rest" title="Intranet and Office DNS">+2<span class="visually-hidden">: Intranet and Office DNS</span></span></div>
+            <div class="cell-main"><span class="face small" data-tint="2">OA</span><span class="cell-sub">Orxan Abbasov</span></div>
+            <div data-until-cell><span class="label">Until</span><button class="until-edit" type="button" data-name="Laptop" data-person-name="Orxan Abbasov" data-reaches="1" aria-label="When Laptop stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-name="Laptop" data-person-name="Orxan Abbasov">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg></span><div class="cell-text"><span class="cell-title">Phone</span><span class="meta" data-say><span class="state off">Last seen</span><span class="when">5 days ago</span><span class="lockstate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Locked</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span><span class="chip rest" title="Intranet and Office DNS">+2<span class="visually-hidden">: Intranet and Office DNS</span></span></div>
+            <div class="cell-main"><span class="face small" data-tint="2">OA</span><span class="cell-sub">Orxan Abbasov</span></div>
+            <div data-until-cell><span class="label">Until</span><button class="until-edit" type="button" data-name="Phone" data-person-name="Orxan Abbasov" data-reaches="1" aria-label="When Phone stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-name="Phone" data-person-name="Orxan Abbasov">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg></span><div class="cell-text"><span class="cell-title">Unnamed device</span><span class="meta" data-say><span class="addr">10.77.0.27</span><span class="state off">Never connected</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip none" title="Reaches nothing until it has a person.">Nothing<span class="visually-hidden">: Reaches nothing until it has a person.</span></span></div>
+            <div class="cell-main"><span class="face small unknown">?</span><a class="cell-sub" href="people-locks.html">Assign a person</a></div>
+            <div data-until-cell><span class="label">Until</span><button class="until-edit" type="button" data-name="Unnamed device · 10.77.0.27" aria-label="When Unnamed device · 10.77.0.27 stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-name="Unnamed device · 10.77.0.27">Remove</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg></span><div class="cell-text"><span class="cell-title">Unnamed device</span><span class="meta" data-say><span class="addr">10.77.0.28</span><span class="state off">Last seen</span><span class="when">3 days ago</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip none" title="Reaches nothing until it has a person.">Nothing<span class="visually-hidden">: Reaches nothing until it has a person.</span></span></div>
+            <div class="cell-main"><span class="face small unknown">?</span><a class="cell-sub" href="people-locks.html">Assign a person</a></div>
+            <div data-until-cell><span class="label">Until</span><button class="until-edit" type="button" data-name="Unnamed device · 10.77.0.28" aria-label="When Unnamed device · 10.77.0.28 stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-name="Unnamed device · 10.77.0.28">Remove</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+        </div>
+      </div>
+
+      <footer class="colophon">
+        <p>by <span class="org">denyfirst<span class="org-stop">.</span></span></p>
+        <p>Collects nothing. What Borte knows stays on this gate.</p>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

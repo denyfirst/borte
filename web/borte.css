@@ -400,6 +400,11 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .me-where .mono { font-size: 0.74rem; color: var(--ink-soft); }
 .me-clock { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 0.74rem; color: var(--ink-faint); line-height: 1.3; }
 .me-clock .icon { flex: none; width: 12px; height: 12px; }
+/* The admin device's own window, when its person has places behind a code:
+   a tap unlocks it again with a fresh code. */
+.me-open { display: flex; align-items: center; gap: 5px; max-width: 100%; margin-top: 2px; padding: 0; font: inherit; font-size: 0.74rem; line-height: 1.3; color: var(--ok); background: none; border: 0; border-radius: 4px; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.me-open:hover { text-decoration: underline; text-underline-offset: 2px; }
+.me-open .icon { flex: none; width: 12px; height: 12px; }
 .segmented { display: inline-flex; padding: 2px; background: var(--paper-sunk); border: 1px solid var(--rule); border-radius: var(--radius); }
 .segmented button {
   height: 28px; padding: 0 10px;
@@ -1003,12 +1008,98 @@ button.remove-instead:hover { text-decoration: underline; }
 .signin-text { margin-top: var(--s3); color: var(--ink-soft); }
 .signin-text code, .signin-text .mono { font-family: var(--mono); font-size: 0.86rem; color: var(--ink); }
 
+/* ── Unlocking ──────────────────────────────────────────────────────────── */
+/* The unlock page (ADR 0010): the tunnel of a device that is no admin's goes
+   on past the gate's lock to the person's places. Locked, the dashes run up
+   to the lock in Borte blue and wait there; open, they run on through it in
+   green; while wrong codes wait, they stop in amber at a clock. */
+.passage .tunnel-lock { z-index: 1; }
+.passage .tunnel-way::after {
+  content: ""; position: absolute; left: 50%; right: 0; top: calc(50% - 1px); height: 2px;
+  background: repeating-linear-gradient(90deg, var(--edge) 0 6px, transparent 6px 12px);
+}
+.passage.open .tunnel-way::after { display: none; }
+.passage:not(.open) .tunnel-way::before { right: 50%; }
+.passage.locked .tunnel-way::before { background: repeating-linear-gradient(90deg, var(--tool) 0 6px, transparent 6px 12px); }
+.passage.locked .tunnel-lock { color: var(--tool); border-color: var(--tool); }
+.passage.waiting .tunnel-way::before { background: repeating-linear-gradient(90deg, var(--warn) 0 6px, transparent 6px 12px); animation: none; }
+.passage.waiting .tunnel-lock { color: var(--warn); border-color: var(--warn); }
+.passage .kind.places { color: var(--ink-faint); }
+.passage .kind.places .kind-mark { background: var(--tool); box-shadow: 0 0 0 2px var(--paper-sunk); }
+.passage.waiting .kind.places .kind-mark { background: var(--warn); }
+.passage.open .kind.places { color: var(--ok); }
+.passage.open .kind.places .kind-mark { background: var(--ok); }
+/* What the code opens, and what is open without it. */
+.unlock-places { display: grid; gap: var(--s2); margin-bottom: var(--s5); }
+.unlock-label { display: flex; align-items: center; gap: 6px; font-size: 0.72rem; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); }
+.unlock-label:not(:first-child) { margin-top: var(--s2); }
+.unlock-label .icon { width: 13px; height: 13px; }
+/* An open window: how much is left, as a bar that empties. */
+.window { margin-bottom: var(--s5); }
+.window-left { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
+.window-big { font-size: 1.05rem; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--ok); }
+.window .life { max-width: none; margin-top: var(--s2); }
+.code[aria-disabled="true"] input { color: var(--ink-faint); background: var(--paper-sunk); border-style: dashed; }
+/* A setup code as the person types it, and as the admin is shown it once. */
+.input.setup { height: 52px; font-family: var(--mono); font-size: 1.2rem; letter-spacing: 0.16em; text-align: center; text-transform: uppercase; }
+.setup-show { display: flex; justify-content: center; gap: 0.5em; padding: var(--s5) var(--s4); font-family: var(--mono); font-size: 1.85rem; font-weight: 600; letter-spacing: 0.12em; color: var(--ink); background: var(--paper-sunk); border-radius: var(--radius-lg); user-select: all; }
+/* A person's code key, shown once on their own device: in fours, taken
+   whole by one tap. */
+.key-text { display: block; margin-top: var(--s2); padding: var(--s3) var(--s4); font-family: var(--mono); font-size: 0.9rem; letter-spacing: 0.04em; word-spacing: 0.25em; text-align: center; color: var(--ink); background: var(--paper-sunk); border-radius: var(--radius); user-select: all; overflow-wrap: anywhere; }
+.key-text > span { display: inline-block; }
+.setup-done { display: flex; align-items: center; gap: 6px; margin-top: var(--s5); font-size: 0.84rem; font-weight: 620; color: var(--ok); }
+.setup-done + h1 { margin-top: var(--s2); }
+.signin-card h2.step { margin: var(--s5) 0 var(--s2); font-size: 1rem; }
+.setup-modes { display: flex; margin: var(--s4) 0; }
+.setup-modes a { flex: 1; justify-content: center; }
+.setup-once { margin-top: var(--s5); }
+.signin-card .signin-text + .code-label { margin-top: var(--s4); }
+/* A group's unlock window: four lengths, one chosen. */
+.window-pick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
+.window-pick label {
+  position: relative; display: grid; place-items: center; height: 44px;
+  font-weight: 620; font-variant-numeric: tabular-nums; color: var(--ink-soft);
+  background: var(--card); border: 1px solid var(--edge); border-radius: 10px; cursor: pointer;
+}
+.window-pick label:has(input:checked) { color: var(--tool); background: var(--tool-wash); border-color: var(--tool); box-shadow: inset 0 0 0 1px var(--tool); }
+.window-pick input { position: absolute; opacity: 0; pointer-events: none; }
+.window-pick label:has(input:focus-visible) { outline: 2px solid var(--tool); outline-offset: 2px; }
+/* A place a group keeps always open carries an open lock after its name. */
+.chip > .icon.chip-end { width: 13px; height: 13px; margin-left: -1px; color: var(--ink-faint); }
+.place-icon:has(.kind-mark) { position: relative; }
+.place-icon .kind-mark { right: -4px; bottom: -4px; width: 16px; height: 16px; }
+.place-icon .kind-mark .icon { width: 10px; height: 10px; }
+.group-window { display: flex; align-items: center; gap: 6px; margin-top: var(--s3); font-size: 0.8rem; color: var(--ink-soft); }
+.group-window .icon { width: 14px; height: 14px; color: var(--ink-faint); }
+/* A person's code, and a device's lock, as the lists show them. */
+.people.with-code { --cols: minmax(200px, 1.3fr) minmax(0, 1.2fr) minmax(0, 0.9fr) 150px 140px 40px; }
+.code-edit { display: inline-flex; padding: 0; font: inherit; color: inherit; background: none; border: 0; border-radius: 999px; cursor: pointer; }
+.code-edit:hover .chip { border-color: var(--tool); }
+.lockstate { display: inline-flex; align-items: center; gap: 4px; padding: 0; font: inherit; color: var(--ink-soft); background: none; border: 0; }
+.lockstate .icon { width: 13px; height: 13px; }
+.lockstate.open { color: var(--ok); }
+button.lockstate { cursor: pointer; border-radius: 4px; }
+button.lockstate:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lock-ask { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) var(--s4); background: var(--tool-wash); border-radius: var(--radius); }
+.lock-ask p { flex: 1 1 18rem; font-size: 0.86rem; color: var(--ink); }
+/* What a person's code dialog says of it. */
+.code-facts { display: grid; gap: var(--s2); margin-bottom: var(--s4); margin-top: var(--s3); }
+.code-facts .check { color: var(--ink-soft); }
+.code-facts .check.ok { color: var(--ok); }
+.code-facts + .banner { margin-bottom: var(--s4); }
+.code-once { margin-top: var(--s4); }
+.setup-facts { margin-top: var(--s3); justify-content: center; }
+
 /* ── Narrow screens ─────────────────────────────────────────────────────── */
 /* Between a phone and a wide screen: a narrower door and tighter lists. */
 @media (min-width: 761px) and (max-width: 1100px) {
   .reach { grid-template-columns: minmax(0, 1fr) 112px minmax(0, 1fr); padding: var(--s4); }
   .list-head, .list-row { gap: var(--s3); padding-left: var(--s4); padding-right: var(--s4); }
   .people { --cols: minmax(0, 1.5fr) minmax(0, 1fr) 128px 96px 32px; }
+  /* With the Code column the row has no room for Devices, which the Devices
+     page shows. */
+  .people.with-code { --cols: minmax(0, 1.5fr) minmax(0, 1fr) 132px 96px 32px; }
+  .people.with-code .list-head > span:nth-child(3), .people.with-code .list-row > :nth-child(3) { display: none; }
   .people .state { white-space: nowrap; }
   .steps { grid-template-columns: 1fr 1fr; }
   .admins { --cols: minmax(0, 1.2fr) minmax(0, 1.3fr) 124px 32px; }
@@ -1031,6 +1122,7 @@ button.remove-instead:hover { text-decoration: underline; }
   :root { --rail: 72px; }
   .page { padding-left: var(--s5); padding-right: var(--s5); }
   .people { --cols: minmax(0, 1.6fr) minmax(0, 0.9fr) 124px 88px 32px; }
+  .people.with-code { --cols: minmax(0, 1.6fr) minmax(0, 0.9fr) 132px 88px 32px; }
 }
 /* Only a screen with room for the whole menu has the fold; a narrower one
    keeps the icons, and a phone opens the menu from the top bar. */

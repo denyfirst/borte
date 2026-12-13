@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The unlock page's other states · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <link rel="stylesheet" href="states.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="states">
+    <figure class="state-shot">
+      <figcaption class="eyebrow">A setup code waits</figcaption>
+      <form class="card signin-card" action="unlock-setup.html">
+        <a class="wordmark" href="#">borte<span class="wordmark-stop">.</span></a>
+        <h1>Set up your code</h1>
+        <div class="tunnel passage locked">
+          <div class="tunnel-end">
+            <span class="kind on"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span></span>
+            <span class="tunnel-name">Nigar's phone</span>
+            <span class="tunnel-addr mono">10.77.0.14</span>
+          </div>
+          <div class="tunnel-way" aria-hidden="true"><span class="tunnel-lock"><svg class="icon"><use href="../web/icons.svg#i-lock"/></svg></span></div>
+          <div class="tunnel-end">
+            <span class="kind places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span></span>
+            <span class="tunnel-name">3 places</span>
+            <span class="tunnel-addr">need a code</span>
+          </div>
+        </div>
+        <div class="field">
+          <label for="setup">The setup code your admin gave you</label>
+          <input class="input setup" id="setup" maxlength="11" autocomplete="off" autocapitalize="characters" spellcheck="false" value="K7QFM 2X">
+        </div>
+        <button class="btn wide signin-go" type="submit">Continue</button>
+      </form>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">No code yet, and no setup code</figcaption>
+      <div class="card signin-card">
+        <a class="wordmark" href="#">borte<span class="wordmark-stop">.</span></a>
+        <h1>Ask your admin for your code</h1>
+        <div class="tunnel passage locked">
+          <div class="tunnel-end">
+            <span class="kind on"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span></span>
+            <span class="tunnel-name">Nigar's phone</span>
+            <span class="tunnel-addr mono">10.77.0.14</span>
+          </div>
+          <div class="tunnel-way" aria-hidden="true"><span class="tunnel-lock"><svg class="icon"><use href="../web/icons.svg#i-lock"/></svg></span></div>
+          <div class="tunnel-end">
+            <span class="kind places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span></span>
+            <span class="tunnel-name">3 places</span>
+            <span class="tunnel-addr">need a code</span>
+          </div>
+        </div>
+        <p class="signin-text">Your admin sets it up with you, in person or with a setup code. Until then, only these are open:</p>
+        <div class="unlock-places state-chips">
+          <div class="chips">
+            <span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Office DNS</span>
+            <span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-printer"/></svg>Printer</span>
+          </div>
+        </div>
+      </div>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">After five wrong codes in a row</figcaption>
+      <div class="card signin-card">
+        <a class="wordmark" href="#">borte<span class="wordmark-stop">.</span></a>
+        <h1>Try again at 14:35</h1>
+        <div class="tunnel passage waiting">
+          <div class="tunnel-end">
+            <span class="kind on"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span></span>
+            <span class="tunnel-name">Nigar's phone</span>
+            <span class="tunnel-addr mono">10.77.0.14</span>
+          </div>
+          <div class="tunnel-way" aria-hidden="true"><span class="tunnel-lock"><svg class="icon"><use href="../web/icons.svg#i-clock"/></svg></span></div>
+          <div class="tunnel-end">
+            <span class="kind places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span></span>
+            <span class="tunnel-name">3 places</span>
+            <span class="tunnel-addr">need your code</span>
+          </div>
+        </div>
+        <p class="signin-text">Five wrong codes in a row closed unlocking for 15 minutes. Each wrong code after that doubles the wait. Your admin can open it sooner.</p>
+        <span class="code-label" id="wait-label">The six-digit code from your authenticator app</span>
+        <div class="code" role="group" aria-labelledby="wait-label" aria-disabled="true">
+          <input inputmode="numeric" maxlength="1" aria-label="Digit 1" disabled>
+          <input inputmode="numeric" maxlength="1" aria-label="Digit 2" disabled>
+          <input inputmode="numeric" maxlength="1" aria-label="Digit 3" disabled>
+          <input inputmode="numeric" maxlength="1" aria-label="Digit 4" disabled>
+          <input inputmode="numeric" maxlength="1" aria-label="Digit 5" disabled>
+          <input inputmode="numeric" maxlength="1" aria-label="Digit 6" disabled>
+        </div>
+        <button class="btn wide signin-go" type="button" disabled>Unlock at 14:35</button>
+      </div>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Nothing needs a code</figcaption>
+      <div class="card signin-card">
+        <a class="wordmark" href="#">borte<span class="wordmark-stop">.</span></a>
+        <h1>Nothing here needs a code</h1>
+        <div class="tunnel passage open">
+          <div class="tunnel-end">
+            <span class="kind on"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span></span>
+            <span class="tunnel-name">Nigar's phone</span>
+            <span class="tunnel-addr mono">10.77.0.14</span>
+          </div>
+          <div class="tunnel-way" aria-hidden="true"><span class="tunnel-lock"><svg class="icon"><use href="../web/icons.svg#i-check"/></svg></span></div>
+          <div class="tunnel-end">
+            <span class="kind places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span></span>
+            <span class="tunnel-name">2 places</span>
+            <span class="tunnel-addr">always open</span>
+          </div>
+        </div>
+        <div class="unlock-places state-chips">
+          <div class="chips">
+            <span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Office DNS</span>
+            <span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-printer"/></svg>Printer</span>
+          </div>
+        </div>
+        <p class="signin-text">They are open whenever the tunnel is on.</p>
+      </div>
+    </figure>
+  </main>
+</body>
+</html>
