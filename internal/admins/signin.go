@@ -22,14 +22,15 @@ const (
 	FreeWrong   = 5
 	FirstWait   = 15 * time.Minute
 	LongestWait = 24 * time.Hour
-	// maxFailures is where the count stops growing; the wait is long
+	// MaxFailures is where the count stops growing; the wait is long
 	// before then.
-	maxFailures = 1 << 16
+	MaxFailures = 1 << 16
 )
 
-// waitAfter is how long sign-in stays closed after the n-th wrong code in
-// a row: nothing before FreeWrong.
-func waitAfter(n int) time.Duration {
+// WaitAfter is how long sign-in stays closed after the n-th wrong code in
+// a row: nothing before FreeWrong. A person's unlocking follows the same
+// rule (ADR 0010).
+func WaitAfter(n int) time.Duration {
 	if n < FreeWrong {
 		return 0
 	}
@@ -144,8 +145,8 @@ func Prove(tx *bolt.Tx, keys *seal.Keys, id string, use Use, p Proof, now time.T
 			r.SignedIn = now.Unix()
 		}
 	} else {
-		r.Failures = min(r.Failures+1, maxFailures)
-		if wait := waitAfter(r.Failures); wait > 0 {
+		r.Failures = min(r.Failures+1, MaxFailures)
+		if wait := WaitAfter(r.Failures); wait > 0 {
 			r.Wait = now.Add(wait).Unix()
 			a.Wait, a.Closed = time.Unix(r.Wait, 0), true
 		}

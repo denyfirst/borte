@@ -243,7 +243,7 @@ func decode(id, v []byte) (record, error) {
 	}
 	if !ValidName(r.Name) || !validDevice(r.Device) || len(r.DeviceKey) != 32 || bytes.Equal(r.DeviceKey, make([]byte, 32)) ||
 		len(r.Seed) != factor.SeedSize+seal.Overhead || r.Last < 0 || r.Added <= 0 || len(r.Recovery) > factor.RecoveryCodes ||
-		r.SignedIn < 0 || r.Failures < 0 || r.Failures > maxFailures || r.Wait < 0 {
+		r.SignedIn < 0 || r.Failures < 0 || r.Failures > MaxFailures || r.Wait < 0 {
 		return record{}, ErrRecord
 	}
 	for _, h := range r.Recovery {

@@ -265,6 +265,10 @@ func Remove(tx *bolt.Tx, id string) (Person, error) {
 	if err := unassign(tx, id); err != nil {
 		return Person{}, err
 	}
+	// Their code goes with them: package unlock keeps it under their ID.
+	if err := tx.Bucket(store.Codes).Delete([]byte(id)); err != nil {
+		return Person{}, err
+	}
 	return p, tx.Bucket(store.People).Delete([]byte(id))
 }
 

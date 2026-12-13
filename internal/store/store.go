@@ -28,15 +28,17 @@ import (
 const File = "borted.db"
 
 // SchemaVersion is the layout this code reads and writes. Version 2 gave
-// each group a window and the places it keeps always open ([ADR 0010]).
+// each group a window and the places it keeps always open, and version 3
+// each person a code ([ADR 0010]).
 //
 // [ADR 0010]: https://github.com/denyfirst/borte/blob/main/docs/adr/0010-unlocking.md
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 // Buckets this version keeps. Meta holds the schema version and the audit
 // log's head; Audit holds the log itself; Admins holds the admins,
 // Places the places, People the people, Groups the groups, Devices the
-// devices borte-netd holds and Grants what borte-netd last took for each.
+// devices borte-netd holds, Grants what borte-netd last took for each, and
+// Codes each person's code.
 var (
 	Meta    = []byte("meta")
 	Audit   = []byte("audit")
@@ -46,9 +48,23 @@ var (
 	Groups  = []byte("groups")
 	Devices = []byte("devices")
 	Grants  = []byte("grants")
+	Codes   = []byte("codes")
 )
 
-var known = [][]byte{Meta, Audit, Admins, Places, People, Groups, Devices, Grants}
+var known = [][]byte{Meta, Audit, Admins, Places, People, Groups, Devices, Grants, Codes}
+
+// added names the buckets a later version brought, and that version: a
+// file of an earlier version has none of them, and its conversion makes
+// them.
+var added = map[string]uint32{"codes": 3}
+
+// since is the version that brought bucket b.
+func since(b []byte) uint32 {
+	if v, ok := added[string(b)]; ok {
+		return v
+	}
+	return 1
+}
 
 var keySchema = []byte("schema")
 
@@ -103,16 +119,23 @@ func prepare(tx *bolt.Tx) (uint32, error) {
 			return 0, fmt.Errorf("%w: a bucket named %q", ErrSchema, n)
 		}
 	}
-	for _, k := range known {
-		if tx.Bucket(k) == nil {
-			return 0, fmt.Errorf("%w: no %s bucket", ErrSchema, k)
-		}
+	if tx.Bucket(Meta) == nil {
+		return 0, fmt.Errorf("%w: no %s bucket", ErrSchema, Meta)
 	}
 	v := tx.Bucket(Meta).Get(keySchema)
 	if len(v) != 4 || binary.BigEndian.Uint32(v) > SchemaVersion {
 		return 0, fmt.Errorf("%w: schema %x", ErrSchema, v)
 	}
 	from := binary.BigEndian.Uint32(v)
+	// Exactly the buckets of the file's own version: a bucket a later
+	// version brought is not the earlier version's to hold.
+	for _, k := range known {
+		if has, want := tx.Bucket(k) != nil, since(k) <= from; has && !want {
+			return 0, fmt.Errorf("%w: a %s bucket in a version %d file", ErrSchema, k, from)
+		} else if want && !has {
+			return 0, fmt.Errorf("%w: no %s bucket", ErrSchema, k)
+		}
+	}
 	for at := from; at < SchemaVersion; at++ {
 		convert, ok := conversions[at]
 		if !ok {

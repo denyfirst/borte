@@ -9,7 +9,8 @@
 //   - a WireGuard key or preshared key, and any other 32-byte value written
 //     in base64 or hex, such as a session token;
 //   - a TOTP secret in base32, and an otpauth:// address that carries one;
-//   - a six-digit code, and a recovery code such as 7KQ4-M2XD-P9TA;
+//   - a six-digit code, a recovery code such as 7KQ4-M2XD-P9TA, and a setup
+//     code such as K7QFM 2XR9P;
 //   - a PEM private key.
 //
 // It errs towards withholding: a run of base64 letters long enough to hold
@@ -38,6 +39,10 @@ var (
 	base32Run = regexp.MustCompile(`\b[A-Z2-7]{24,}=*`)
 	otpauth   = regexp.MustCompile(`(?i)otpauth(-migration)?://\S*`)
 	recovery  = regexp.MustCompile(`\b[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}\b`)
+	// A setup code: two groups of five letters of its alphabet, which leaves
+	// out 0, 1, I and O. Every setup code holds a digit, and only a match
+	// that does is withheld, so a name such as TURAL ASLAN passes.
+	setup     = regexp.MustCompile(`\b[2-9A-HJ-NP-Z]{5}[ -][2-9A-HJ-NP-Z]{5}\b`)
 	sixDigits = regexp.MustCompile(`(^|[^0-9])[0-9]{6}([^0-9]|$)`)
 	pem       = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(-----END [A-Z0-9 ]*PRIVATE KEY-----|$)`)
 )
@@ -86,6 +91,12 @@ func cleanOnce(s string) string {
 	s = hexRun.ReplaceAllString(s, Withheld)
 	s = base32Run.ReplaceAllString(s, Withheld)
 	s = recovery.ReplaceAllString(s, Withheld)
+	s = setup.ReplaceAllStringFunc(s, func(m string) string {
+		if strings.ContainsAny(m, "23456789") {
+			return Withheld
+		}
+		return m
+	})
 	return sixDigits.ReplaceAllString(s, "${1}"+Withheld+"${2}")
 }
 

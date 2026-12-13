@@ -169,8 +169,54 @@ func NewRecovery() (Codes, error) {
 // ParseRecovery reads a typed recovery code: its 12 letters in any case,
 // with or without the dashes and spaces between groups. It returns the
 // letters alone, in capitals, which is what borted hashes.
-func ParseRecovery(typed string) (string, bool) {
-	if len(typed) > 2*RecoveryLength {
+func ParseRecovery(typed string) (string, bool) { return parseLetters(typed, RecoveryLength) }
+
+// Setup is a person's setup code: SetupLength random letters from the
+// recovery codes' alphabet, 50 bits, written in two groups of five. An
+// admin passes it on so the person can set up their code from afar
+// ([ADR 0010]); borted keeps only its keyed hash. It never prints.
+//
+// [ADR 0010]: https://github.com/denyfirst/borte/blob/main/docs/adr/0010-unlocking.md
+type Setup string
+
+// SetupLength is a setup code's number of letters.
+const SetupLength = 10
+
+// Format keeps the code out of every log and error text.
+func (Setup) Format(w fmt.State, _ rune) { _, _ = io.WriteString(w, "[setup code redacted]") }
+
+// NewSetup makes a setup code, written as ParseSetup reads it back. It
+// holds at least one digit, as the log filter asks of a setup code before
+// it withholds one: drawing again the one code in 18 that has none costs
+// less than a tenth of a bit.
+func NewSetup() (Setup, error) {
+	for {
+		var raw [SetupLength]byte
+		if _, err := rand.Read(raw[:]); err != nil {
+			return "", err
+		}
+		var b strings.Builder
+		for i, r := range raw {
+			if i == SetupLength/2 {
+				b.WriteByte(' ')
+			}
+			b.WriteByte(recoveryAlphabet[r&31])
+		}
+		clear(raw[:])
+		if s := b.String(); strings.ContainsAny(s, "23456789") {
+			return Setup(s), nil
+		}
+	}
+}
+
+// ParseSetup reads a typed setup code as ParseRecovery reads a recovery
+// code: its ten letters in any case, with or without a space or dash.
+func ParseSetup(typed string) (string, bool) { return parseLetters(typed, SetupLength) }
+
+// parseLetters reads n letters of the alphabet, typed in any case, with
+// dashes and spaces anywhere, and nothing else.
+func parseLetters(typed string, n int) (string, bool) {
+	if len(typed) > 2*n {
 		return "", false
 	}
 	var b strings.Builder
@@ -187,7 +233,7 @@ func ParseRecovery(typed string) (string, bool) {
 		}
 		b.WriteByte(c)
 	}
-	if b.Len() != RecoveryLength {
+	if b.Len() != n {
 		return "", false
 	}
 	return b.String(), true
