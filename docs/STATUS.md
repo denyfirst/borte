@@ -1,10 +1,89 @@
 # Where Borte stands
 
-## Phase 2 — begun 2 December 2026
+## Phase 3 — begun 13 December 2026
 
-The admin pages inside the tunnel. The decisions are in
-[ADR 0007](adr/0007-admin-pages-and-sign-in.md). The steps, in order, each one
-pull request or more:
+Locking and unlocking for everyone. A device reaches the places it is granted
+only after its person types a code on the unlock page, and then only for a
+window its admin chose. Places a group keeps always open need no code. The
+decision to lock inside the tunnel, with the official apps and no client of
+our own, is in [ADR 0004](adr/0004-lock-and-unlock.md).
+
+The owner decided these on 13 December 2026:
+
+- **The window.** The admin chooses it per group: 1, 4, 10 or 24 hours, with
+  10 hours by default. The person cannot change it.
+- **What needs a code.** A place a group names needs unlocking unless the
+  admin marks it "Always open" for that group. A new place needs unlocking.
+- **No window that never ends.** A group whose people should need no code
+  has its places always open. A window that never ends would ask for a code
+  once and protect nothing after it.
+- **Unlocking again.** A person may unlock again before the window ends; the
+  new window starts then.
+- **The end.** When the window ends, the device's connections to the places
+  that need a code end with it.
+
+Phase 1 built the kernel's side, which Phase 3 puts to use: `borte-netd`'s
+`Unlock` and `Lock` verbs, grants that need an unlock, and the kernel's
+`unlocked` and `grants_locked` sets. A window is never longer than 24 hours
+or the device's enrolment, and a new window replaces the old one
+(`TestEngineRefusesPastAndOverlongTimes`). It ends by the kernel's own
+timeout with nothing else running (`TestKernelExpiresGrantsWithoutBorteNetd`).
+Today `borted` sends no unlock and marks no grant as needing one, so every
+place stays always open until step 4.
+
+The exit, from the [product plan](PRODUCT-PLAN.md): unlocking works with the
+official iOS and Android apps, and a window ends with `borted` stopped. The
+steps, in order, each one pull request or more:
+
+1. **The decisions, in ADR 0010:**
+   - how a person gets the code's key, in the same room and from afar;
+   - which window holds for a person in groups with different windows;
+   - a place that is always open for one group and needs a code for
+     another;
+   - whether an admin's own device unlocks with the admin's sign-in;
+   - the limits on wrong codes, and what the audit log records;
+   - what the unlock page shows a device whose person has no code yet.
+2. **The design, before any page,** approved by the owner, phone first:
+   - the unlock page, locked and unlocked;
+   - setting up a person's code;
+   - the group dialog's window and "Always open";
+   - what People, Devices and "Who can reach what" show of the locks.
+3. **The store:** a person's sealed code key with its last step and wrong
+   codes; a group's window and which of its places stay always open. This
+   means a new store version, with its conversion.
+4. **`borted`'s grants:**
+   - the grants that need a code, from each group's choice;
+   - the window, from the person's groups;
+   - unlocking and locking through `borte-netd`.
+5. **The unlock page,** with the code, its limits and its audit records.
+6. **The admin pages:**
+   - a group's window and its always-open places;
+   - each person's and device's lock;
+   - locking a device now.
+7. **Real phones with the owner:**
+   - the official iOS and Android apps, with their captive-portal checks;
+   - on the VM, a window that ends with `borted` stopped.
+8. **Passkeys,** for people and for admins.
+
+## Phase 2 — done 13 December 2026
+
+Begun 2 December 2026. The admin pages inside the tunnel. The decisions are in
+[ADR 0007](adr/0007-admin-pages-and-sign-in.md). Phase 2's exit holds:
+
+- The authorisation suite passes (`TestEveryRouteIsInTheExitSuite`,
+  `TestEveryPageNeedsASessionFromItsDevice`,
+  `TestEveryChangeNeedsThesePagesASessionAndItsToken`,
+  `TestEveryChangeTakesOnlyItsOwnFields`,
+  `TestEveryChangeNamesOnlyObjectsOfItsOwnKind`).
+- So do the CSP and cookie tests
+  (`TestEveryAnswerCarriesTheHeadersAndOnlyTheSessionsCookie`).
+- Only admin devices reach the admin pages
+  (`TestThePagesNameLeadsOnlyAdminDevicesToTheAdminAddress`,
+  `TestOnlyAnAdminDeviceSignsAnyoneIn`).
+- The live test on a real server and domain passed on 11 December 2026
+  (step 8).
+
+The steps, in order, each one pull request or more:
 
 1. **The design, before any page.** No page is built before its design is
    approved, so no page is redone.
