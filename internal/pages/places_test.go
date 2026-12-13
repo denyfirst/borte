@@ -315,17 +315,18 @@ func TestAPlaceOutsideANarrowerCeilingIsMarked(t *testing.T) {
 	}
 }
 
-func TestTheAdminPagesNeedTheCeilingTheSyncerTheDevicesTheSetAndTheSettings(t *testing.T) {
+func TestTheAdminPagesNeedTheCeilingTheSyncerTheWindowsTheDevicesTheSetAndTheSettings(t *testing.T) {
 	l := newLab(t)
 	full := func() AdminConfig {
 		return AdminConfig{Name: name, Store: l.db, Keys: l.keys, Sessions: l.sessions, InSet: func(netip.Addr, [32]byte) bool { return false },
-			Revoked: func(netip.Addr, [32]byte) {}, Ceiling: l.ceiling, Grants: l.syncer, Peers: func() []netwire.PeerInfo { return nil },
+			Revoked: func(netip.Addr, [32]byte) {}, Ceiling: l.ceiling, Grants: l.syncer, Windows: l.windows, Peers: func() []netwire.PeerInfo { return nil },
 			Enrol: labEnrol, Gate: labGate, Now: time.Now, Log: l.log}
 	}
 	AdminRoutes(full())
 	for part, without := range map[string]func(*AdminConfig){
 		"the ceiling":                      func(c *AdminConfig) { c.Ceiling = nil },
 		"the grants' syncer":               func(c *AdminConfig) { c.Grants = nil },
+		"the windows":                      func(c *AdminConfig) { c.Windows = nil },
 		"borte-netd's devices":             func(c *AdminConfig) { c.Peers = nil },
 		"the admin-device set":             func(c *AdminConfig) { c.InSet = nil },
 		"what leaves the admin-device set": func(c *AdminConfig) { c.Revoked = nil },

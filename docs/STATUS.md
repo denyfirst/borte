@@ -28,9 +28,9 @@ Phase 1 built the kernel's side, which Phase 3 puts to use: `borte-netd`'s
 or the device's enrolment, and a new window replaces the old one
 (`TestEngineRefusesPastAndOverlongTimes`). It ends by the kernel's own
 timeout with nothing else running (`TestKernelExpiresGrantsWithoutBorteNetd`).
-Since the second part of step 4, `borted` marks each grant that needs a code.
-It sends no unlock until the third, so until then only always-open places
-are reached.
+Since step 4, `borted` marks each grant that needs a code, and an admin's
+sign-in unlocks the device they signed in on. People unlock from step 5, on
+the unlock page.
 
 The exit, from the [product plan](PRODUCT-PLAN.md): unlocking works with the
 official iOS and Android apps, and a window ends with `borted` stopped. The
@@ -124,6 +124,20 @@ steps, in order, each one pull request or more:
      writes (`TestADamagedSentRecordFailsSent`). A group made on the pages
      keeps nothing always open, so its places need a code from now on; the
      pages say which only from step 6.
+   - *Unlocking and locking done 14 December 2026:* `borte-netd`'s `Unlock`
+     names the device by its key as well as its address, so a window opens
+     only for the device that holds both (`TestUnlockNamesTheDeviceByItsKey`,
+     and the engine's fuzz test). Package `window` opens a device's window
+     for its person's window from now, never past the person's or the
+     device's end, and ends one device's or every device of a person's; each
+     is asked of `borte-netd` in the same store transaction as its audit
+     record, and an unlock the store cannot record is locked again
+     (`TestOpenUnlocksForTheShortestWindowAndRecordsIt`,
+     `TestAnUnlockTheStoreCannotKeepIsLockedAgain`). An admin's sign-in, by a
+     code or a recovery code, unlocks the device they signed in on when it is
+     a person's; a wrong code, a device no one holds and a window
+     `borte-netd` does not open leave the sign-in as it is
+     (`TestSigningInUnlocksTheAdminsOwnDevice`).
 5. **The unlock page,** with the code, its limits and its audit records.
 6. **The admin pages:**
    - a group's window and its always-open places;

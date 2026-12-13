@@ -47,6 +47,7 @@ import (
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
+	"github.com/denyfirst/borte/internal/window"
 )
 
 func main() {
@@ -145,6 +146,7 @@ func run(cfg config, log *slog.Logger) error {
 	// borted is the only writer of grants: after each whole read of
 	// borte-netd's devices it adopts them and sends what each one lacks.
 	syncer := &grants.Syncer{Store: db, Ceiling: ceil, Netd: netd, Now: time.Now, Log: log.With("part", "grants")}
+	windows := &window.Windows{Store: db, Ceiling: ceil, Netd: netd, Now: time.Now, Log: log.With("part", "windows")}
 	adminSet.mark = syncer.Mark
 	adminSet.seen = func(ctx context.Context, peers []netwire.PeerInfo, mark uint64) {
 		keepGrants(ctx, syncer, peers, mark, log)
@@ -180,7 +182,7 @@ func run(cfg config, log *slog.Logger) error {
 	// The admin listener serves the admin pages and their sessions; the
 	// pages' listener never reads a session.
 	adminPages := pages.AdminRoutes(pages.AdminConfig{Name: cfg.Name, Store: db, Keys: keys, Sessions: sessions,
-		InSet: adminSet.holds, Revoked: adminSet.drop, Ceiling: ceil, Grants: syncer,
+		InSet: adminSet.holds, Revoked: adminSet.drop, Ceiling: ceil, Grants: syncer, Windows: windows,
 		Enrol:       pages.Enrolment{Endpoint: settings.Peer(), DNS: settings.Pages, AllowedIPs: settings.AllowedIPs, Addrs: install.DeviceAddrs(settings.Block)},
 		Gate:        pages.Gate{Block: settings.Block, Installed: settings.Installed},
 		Certificate: func(tx *bolt.Tx) pages.Cert { return certCard(tx, certs.certs.Current, pictures) },

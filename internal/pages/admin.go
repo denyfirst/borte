@@ -3,6 +3,7 @@ package pages
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,9 +21,11 @@ import (
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
+	"github.com/denyfirst/borte/internal/window"
 )
 
 // The admin pages' cookies and header. A __Host- cookie is the pages'
@@ -70,6 +73,9 @@ type AdminConfig struct {
 	// Grants keeps borte-netd's grants as the store says. Each change to
 	// people, groups, places or devices syncs them once it is kept.
 	Grants *grants.Syncer
+	// Windows opens and ends devices' unlock windows: an admin's sign-in
+	// opens the window of the device they signed in on (ADR 0010).
+	Windows *window.Windows
 	// Peers is borte-netd's devices as last read whole, for what the
 	// pages say about them; it returns nil until the first read.
 	Peers func() []netwire.PeerInfo
@@ -97,9 +103,9 @@ type adminPages struct {
 // listener serves them; the pages' listener never reads a session. They
 // do not start without the ceiling.
 func AdminRoutes(c AdminConfig) *http.ServeMux {
-	if c.Ceiling == nil || c.Grants == nil || c.Peers == nil || c.InSet == nil || c.Revoked == nil || c.Enrol.Addrs == nil ||
+	if c.Ceiling == nil || c.Grants == nil || c.Windows == nil || c.Peers == nil || c.InSet == nil || c.Revoked == nil || c.Enrol.Addrs == nil ||
 		!c.Gate.Block.IsValid() || c.Gate.Installed.IsZero() {
-		panic("the admin pages need the ceiling, the grants' syncer, borte-netd's devices, the admin-device set and the settings")
+		panic("the admin pages need the ceiling, the grants' syncer, the windows, borte-netd's devices, the admin-device set and the settings")
 	}
 	a := &adminPages{AdminConfig: c, chain: &chainCheck{}}
 	a.Origin = cmp.Or(a.Origin, "https://"+a.Name)
@@ -522,7 +528,36 @@ func (a *adminPages) signIn(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: token, Path: "/", Secure: true, HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(session.Total.Seconds())})
+	a.unlockOwn(r.Context(), ad, from, at.ByRecovery)
 	answer(w, http.StatusOK, reply{Next: "/"})
+}
+
+// unlockOwn opens the window of the device an admin signed in on, when it
+// is a person's and reaches a place that needs a code (ADR 0010). The
+// sign-in proved the admin's code on that device, bound to its address and
+// key, and a signed-in admin could keep every place always open anyway, so a
+// second code would add nothing. A window that does not open leaves the
+// sign-in as it is.
+func (a *adminPages) unlockOwn(ctx context.Context, ad admins.Admin, from netip.Addr, byRecovery bool) {
+	var own string
+	if err := a.Store.View(func(tx *bolt.Tx) error {
+		all, err := people.Devices(tx)
+		for _, d := range all {
+			if d.Addr == from && d.Key == ad.DeviceKey {
+				own = d.ID
+			}
+		}
+		return err
+	}); err != nil || own == "" {
+		return
+	}
+	how := "signing in"
+	if byRecovery {
+		how = "signing in with a recovery code"
+	}
+	if _, err := a.Windows.Open(ctx, own, window.Who{Name: ad.Name, From: from}, how); err != nil && !errors.Is(err, window.ErrNothing) {
+		a.Log.Warn("signing in did not unlock the admin's own device", "device", from.String(), "why", err.Error())
+	}
 }
 
 // signOut ends the session. It takes an empty object, as every change

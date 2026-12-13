@@ -121,7 +121,7 @@ func TestEngineEnrolsAndRevokesInFourSteps(t *testing.T) {
 	if r := do(e, ssh(dev)); r.Status != netwire.OK {
 		t.Fatalf("Grant: %+v", r)
 	}
-	if r := do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(10 * time.Hour)}); r.Status != netwire.OK {
+	if r := do(e, netwire.Request{Verb: netwire.Unlock, Key: keyN(1), Addr: dev, Until: clk.at(10 * time.Hour)}); r.Status != netwire.OK {
 		t.Fatalf("Unlock: %+v", r)
 	}
 
@@ -219,9 +219,9 @@ func TestEngineRefusesPastAndOverlongTimes(t *testing.T) {
 	grant := ssh(dev)
 	grant.Until = clk.at(0)
 	for name, r := range map[string]netwire.Request{
-		"an unlock that already ended":    {Verb: netwire.Unlock, Addr: dev, Until: clk.at(-time.Second)},
-		"an unlock ending now":            {Verb: netwire.Unlock, Addr: dev, Until: clk.at(0)},
-		"an unlock past the device's end": {Verb: netwire.Unlock, Addr: dev, Until: clk.at(9 * time.Hour)},
+		"an unlock that already ended":    {Verb: netwire.Unlock, Key: keyN(1), Addr: dev, Until: clk.at(-time.Second)},
+		"an unlock ending now":            {Verb: netwire.Unlock, Key: keyN(1), Addr: dev, Until: clk.at(0)},
+		"an unlock past the device's end": {Verb: netwire.Unlock, Key: keyN(1), Addr: dev, Until: clk.at(9 * time.Hour)},
 		"a grant ending now":              grant,
 		"an expiry in the past":           {Verb: netwire.SetExpiry, Key: keyN(1), Until: clk.at(-time.Hour)},
 	} {
@@ -230,10 +230,10 @@ func TestEngineRefusesPastAndOverlongTimes(t *testing.T) {
 		}
 	}
 	do(e, netwire.Request{Verb: netwire.SetExpiry, Key: keyN(1), Until: 0})
-	if r := do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(MaxUnlock + time.Second)}); r.Status != netwire.Invalid {
+	if r := do(e, netwire.Request{Verb: netwire.Unlock, Key: keyN(1), Addr: dev, Until: clk.at(MaxUnlock + time.Second)}); r.Status != netwire.Invalid {
 		t.Fatalf("an unlock longer than MaxUnlock: %+v", r)
 	}
-	if r := do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(MaxUnlock)}); r.Status != netwire.OK {
+	if r := do(e, netwire.Request{Verb: netwire.Unlock, Key: keyN(1), Addr: dev, Until: clk.at(MaxUnlock)}); r.Status != netwire.OK {
 		t.Fatalf("an unlock of exactly MaxUnlock: %+v", r)
 	}
 	// A shorter enrolment shortens the open window with it.
@@ -242,7 +242,7 @@ func TestEngineRefusesPastAndOverlongTimes(t *testing.T) {
 		t.Fatalf("a shorter enrolment left the unlock window: %+v, %+v", r, a.last())
 	}
 	// A second window replaces the first: the old element goes, then the new one.
-	if r := do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(time.Hour)}); r.Status != netwire.OK ||
+	if r := do(e, netwire.Request{Verb: netwire.Unlock, Key: keyN(1), Addr: dev, Until: clk.at(time.Hour)}); r.Status != netwire.OK ||
 		len(a.last()) != 2 || a.last()[0].Op != OpLock || a.last()[1].Op != OpUnlock || a.last()[1].Until != clk.at(time.Hour) {
 		t.Fatalf("a second unlock: %+v, %+v", r, a.last())
 	}
@@ -264,7 +264,7 @@ func TestMayAnswersOnlyForUnlockedGrantedDevices(t *testing.T) {
 	if r := ask(); r.Status != netwire.Refused {
 		t.Fatalf("granted but locked: %+v", r)
 	}
-	do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(10 * time.Hour)})
+	do(e, netwire.Request{Verb: netwire.Unlock, Key: keyN(1), Addr: dev, Until: clk.at(10 * time.Hour)})
 	if r := ask(); r.Status != netwire.OK || r.Until != clk.at(5*time.Hour) {
 		t.Fatalf("granted and unlocked: %+v, want until the grant ends", r)
 	}
@@ -288,7 +288,7 @@ func TestMayAnswersOnlyForUnlockedGrantedDevices(t *testing.T) {
 	if r := ask(); r.Status != netwire.Refused {
 		t.Fatalf("after Lock: %+v", r)
 	}
-	do(e, netwire.Request{Verb: netwire.Unlock, Addr: dev, Until: clk.at(time.Hour)})
+	do(e, netwire.Request{Verb: netwire.Unlock, Key: keyN(1), Addr: dev, Until: clk.at(time.Hour)})
 	do(e, netwire.Request{Verb: netwire.RemovePeer, Key: keyN(1)})
 	if r := ask(); r.Status != netwire.Refused {
 		t.Fatalf("after revocation: %+v", r)
@@ -333,7 +333,7 @@ func TestSweepEndsExpiredAccess(t *testing.T) {
 	g := ssh(long)
 	g.Until = clk.at(2 * time.Hour)
 	do(e, g)
-	do(e, netwire.Request{Verb: netwire.Unlock, Addr: long, Until: clk.at(3 * time.Hour)})
+	do(e, netwire.Request{Verb: netwire.Unlock, Key: keyN(2), Addr: long, Until: clk.at(3 * time.Hour)})
 	applied := len(a.applied)
 	if err := e.Sweep(); err != nil || len(a.applied) != applied {
 		t.Fatalf("nothing has expired yet: %v, %d changes", err, len(a.applied)-applied)
@@ -490,5 +490,34 @@ func TestOpenAndLockedGrantsOnOneNetworkStayApart(t *testing.T) {
 	}
 	if kinds[false] != 1 || kinds[true] != 1 || len(e.s.grants) != 0 {
 		t.Fatalf("removing the device took back %v (open, locked), %d grants left", kinds, len(e.s.grants))
+	}
+}
+
+// TestUnlockNamesTheDeviceByItsKey: borted names the device it unlocks by
+// its key as well as its address, so a window asked for a device opens
+// nothing for another at that address, or for one that holds another
+// address (ADR 0010).
+func TestUnlockNamesTheDeviceByItsKey(t *testing.T) {
+	e, a, clk := newTestEngine(t)
+	dev, other := netip.MustParseAddr("10.77.0.10"), netip.MustParseAddr("10.77.0.11")
+	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(1), Addr: dev})
+	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(2), Addr: other})
+	applied := len(a.applied)
+	for name, key := range map[string][32]byte{"another device's key": keyN(2), "an unknown key": keyN(9), "no key": {}} {
+		if r := do(e, netwire.Request{Verb: netwire.Unlock, Key: key, Addr: dev, Until: clk.at(time.Hour)}); r.Status != netwire.NotFound {
+			t.Fatalf("%s: %+v", name, r)
+		}
+	}
+	if _, open := e.s.unlocked[dev]; open || len(a.applied) != applied {
+		t.Fatal("a refused unlock opened a window or reached the kernel")
+	}
+	if r := do(e, netwire.Request{Verb: netwire.Unlock, Key: keyN(1), Addr: dev, Until: clk.at(time.Hour)}); r.Status != netwire.OK {
+		t.Fatalf("the device's own key: %+v", r)
+	}
+	if got := a.last(); len(got) != 1 || got[0].Op != OpUnlock || got[0].Addr != dev {
+		t.Fatalf("unlocking: %+v", got)
+	}
+	if _, open := e.s.unlocked[other]; open {
+		t.Fatal("unlocking one device opened another")
 	}
 }

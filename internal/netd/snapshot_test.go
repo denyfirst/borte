@@ -57,7 +57,7 @@ func populate(t *testing.T, e *Engine, clk *clock) {
 			Ports: []ceiling.PortRange{{First: 443, Last: 443}}},
 		{Verb: netwire.Grant, Addr: netip.MustParseAddr("10.77.0.11"), Proto: ceiling.UDP, Network: netip.MustParsePrefix("10.20.0.0/16"),
 			Ports: []ceiling.PortRange{{First: 53, Last: 53}}, Until: clk.at(24 * time.Hour)},
-		{Verb: netwire.Unlock, Addr: netip.MustParseAddr("10.77.0.10"), Until: clk.at(10 * time.Hour)},
+		{Verb: netwire.Unlock, Key: keyN(1), Addr: netip.MustParseAddr("10.77.0.10"), Until: clk.at(10 * time.Hour)},
 		{Verb: netwire.AddWebPlace, Place: 7, Backend: netip.MustParseAddrPort("10.20.5.10:8080")},
 		{Verb: netwire.GrantWebPlace, Addr: netip.MustParseAddr("10.77.0.10"), Place: 7},
 		{Verb: netwire.RemovePeer, Key: keyN(3)},
