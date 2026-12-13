@@ -36,9 +36,12 @@ const (
 	MaxEmail = 254
 	// MaxAhead is the furthest ahead a person's access may end.
 	MaxAhead = 5 * 365 * 24 * time.Hour
+	// DefaultWindow is how long one unlock lasts for a new group's people
+	// until an admin chooses: the owner's default (ADR 0010).
+	DefaultWindow = store.ConvertedWindowHours * time.Hour
 	// maxRecord bounds one stored person or group: a group opening all 256
-	// places is about 9 KiB.
-	maxRecord = 16 << 10
+	// places is about 18 KiB, with each one always open.
+	maxRecord = 24 << 10
 )
 
 var (
@@ -51,6 +54,8 @@ var (
 	ErrGroupsFull    = errors.New("no room for another group: Borte keeps at most 128")
 	ErrNotFound      = errors.New("no such person")
 	ErrGroupNotFound = errors.New("no such group")
+	ErrWindow        = errors.New("an unlock lasts 1, 4, 10 or 24 hours")
+	ErrAlwaysOpen    = errors.New("a place kept always open must be one the group opens")
 	ErrNoGroup       = errors.New("a group named is not there")
 	ErrNoPlace       = errors.New("a place named is not there")
 	ErrNoPerson      = errors.New("a person named is not there")
@@ -76,20 +81,31 @@ type Details struct {
 	Until  int64
 }
 
-// Group opens places to the people in it.
+// Windows are how long one unlock may last: the choices an admin has for a
+// group.
+var Windows = []time.Duration{time.Hour, 4 * time.Hour, 10 * time.Hour, 24 * time.Hour}
+
+// Group opens places to the people in it. A place it opens needs the
+// person's code, unless the group keeps it always open; one unlock opens
+// such places for the group's Window.
 type Group struct {
-	ID     string
-	Name   string
-	Places []string // the places it opens, by ID, sorted
-	Added  int64
+	ID         string
+	Name       string
+	Places     []string // the places it opens, by ID, sorted
+	AlwaysOpen []string // those of them it keeps always open, by ID, sorted
+	Window     time.Duration
+	Added      int64
 }
 
 // Opening is what an admin chooses for a group: its name, the places it
-// opens and the people in it.
+// opens, those of them it keeps always open, how long one unlock lasts and
+// the people in it.
 type Opening struct {
-	Name   string
-	Places []string
-	People []string
+	Name       string
+	Places     []string
+	AlwaysOpen []string
+	Window     time.Duration
+	People     []string
 }
 
 // personRecord and groupRecord are as the store keeps them, under their
@@ -103,9 +119,11 @@ type personRecord struct {
 }
 
 type groupRecord struct {
-	Name   string   `json:"name"`
-	Places []string `json:"places"`
-	Added  int64    `json:"added"`
+	Name        string   `json:"name"`
+	Places      []string `json:"places"`
+	AlwaysOpen  []string `json:"always_open"`
+	WindowHours int      `json:"window_hours"`
+	Added       int64    `json:"added"`
 }
 
 // ValidEmail reports whether s is an address Borte keeps: plain ASCII, one
@@ -288,7 +306,8 @@ func (p Person) In(group string) bool {
 }
 
 // opening checks what an admin chose for a group. The places and the
-// people must all be there.
+// people must all be there, the window one of Windows, and every place kept
+// always open one the group opens.
 func opening(tx *bolt.Tx, o Opening) (Opening, error) {
 	if !names.Valid(o.Name) {
 		return Opening{}, ErrName
@@ -296,6 +315,18 @@ func opening(tx *bolt.Tx, o Opening) (Opening, error) {
 	opens, err := ids(o.Places, places.MaxPlaces)
 	if err != nil {
 		return Opening{}, err
+	}
+	if !validWindow(o.Window) {
+		return Opening{}, ErrWindow
+	}
+	open, err := ids(o.AlwaysOpen, places.MaxPlaces)
+	if err != nil {
+		return Opening{}, err
+	}
+	for _, id := range open {
+		if _, ok := slices.BinarySearch(opens, id); !ok {
+			return Opening{}, ErrAlwaysOpen
+		}
 	}
 	for _, id := range opens {
 		if _, err := places.ByID(tx, id); errors.Is(err, places.ErrNotFound) {
@@ -313,7 +344,7 @@ func opening(tx *bolt.Tx, o Opening) (Opening, error) {
 			return Opening{}, ErrNoPerson
 		}
 	}
-	o.Places, o.People = opens, in
+	o.Places, o.AlwaysOpen, o.People = opens, open, in
 	return o, nil
 }
 
@@ -341,14 +372,14 @@ func AddGroup(tx *bolt.Tx, o Opening, now time.Time) (Group, error) {
 	if err != nil {
 		return Group{}, err
 	}
-	g := Group{ID: id, Name: o.Name, Places: o.Places, Added: now.Unix()}
+	g := Group{ID: id, Name: o.Name, Places: o.Places, AlwaysOpen: o.AlwaysOpen, Window: o.Window, Added: now.Unix()}
 	if err := putGroup(tx, g); err != nil {
 		return Group{}, err
 	}
 	return g, setMembers(tx, id, o.People)
 }
 
-// ChangeGroup replaces a group's name, places and people, and returns the
+// ChangeGroup replaces all an admin chooses for a group, and returns the
 // group and its people as they were, and the group as it is. A refusal
 // still returns the group as it was.
 func ChangeGroup(tx *bolt.Tx, id string, o Opening) (before Group, wereIn []Person, after Group, err error) {
@@ -368,7 +399,7 @@ func ChangeGroup(tx *bolt.Tx, id string, o Opening) (before Group, wereIn []Pers
 	if wereIn, err = Members(tx, id); err != nil {
 		return Group{}, nil, Group{}, err
 	}
-	after = Group{ID: id, Name: o.Name, Places: o.Places, Added: before.Added}
+	after = Group{ID: id, Name: o.Name, Places: o.Places, AlwaysOpen: o.AlwaysOpen, Window: o.Window, Added: before.Added}
 	if err := putGroup(tx, after); err != nil {
 		return Group{}, nil, Group{}, err
 	}
@@ -437,8 +468,29 @@ func (g Group) Opens(place string) bool {
 	return ok
 }
 
-// ForgetPlace takes a place out of every group that opens it, as removing
-// the place must, and returns those groups as they were.
+// KeepsOpen reports whether g keeps the place with that ID always open.
+func (g Group) KeepsOpen(place string) bool {
+	_, ok := slices.BinarySearch(g.AlwaysOpen, place)
+	return ok
+}
+
+// validWindow reports whether w is one of Windows.
+func validWindow(w time.Duration) bool { return slices.Contains(Windows, w) }
+
+// windowOf is the window of that many hours, if it is one of Windows. It
+// compares hours, so no number of hours can overflow into a window.
+func windowOf(hours int) (time.Duration, bool) {
+	for _, w := range Windows {
+		if int64(w/time.Hour) == int64(hours) {
+			return w, true
+		}
+	}
+	return 0, false
+}
+
+// ForgetPlace takes a place out of every group that opens it, and out of
+// those it keeps always open, as removing the place must, and returns those
+// groups as they were.
 func ForgetPlace(tx *bolt.Tx, place string) ([]Group, error) {
 	all, err := ListGroups(tx)
 	if err != nil {
@@ -450,7 +502,9 @@ func ForgetPlace(tx *bolt.Tx, place string) ([]Group, error) {
 			continue
 		}
 		opened = append(opened, g)
-		g.Places = slices.DeleteFunc(slices.Clone(g.Places), func(p string) bool { return p == place })
+		gone := func(p string) bool { return p == place }
+		g.Places = slices.DeleteFunc(slices.Clone(g.Places), gone)
+		g.AlwaysOpen = slices.DeleteFunc(slices.Clone(g.AlwaysOpen), gone)
 		if err := putGroup(tx, g); err != nil {
 			return nil, err
 		}
@@ -499,7 +553,8 @@ func putPerson(tx *bolt.Tx, p Person) error {
 }
 
 func putGroup(tx *bolt.Tx, g Group) error {
-	v, err := json.Marshal(groupRecord{Name: g.Name, Places: append([]string{}, g.Places...), Added: g.Added})
+	v, err := json.Marshal(groupRecord{Name: g.Name, Places: append([]string{}, g.Places...), AlwaysOpen: append([]string{}, g.AlwaysOpen...),
+		WindowHours: int(g.Window / time.Hour), Added: g.Added})
 	if err != nil {
 		return err
 	}
@@ -537,8 +592,15 @@ func decodeGroup(id, v []byte) (Group, error) {
 	if err := strict(id, v, maxRecord, &r); err != nil {
 		return Group{}, err
 	}
-	if !names.Valid(r.Name) || r.Added <= 0 || r.Places == nil || !sortedIDs(r.Places, places.MaxPlaces) {
+	window, ok := windowOf(r.WindowHours)
+	if !ok || !names.Valid(r.Name) || r.Added <= 0 || r.Places == nil || !sortedIDs(r.Places, places.MaxPlaces) ||
+		r.AlwaysOpen == nil || !sortedIDs(r.AlwaysOpen, places.MaxPlaces) {
 		return Group{}, ErrRecord
 	}
-	return Group{ID: string(id), Name: r.Name, Places: r.Places, Added: r.Added}, nil
+	for _, p := range r.AlwaysOpen {
+		if _, ok := slices.BinarySearch(r.Places, p); !ok {
+			return Group{}, ErrRecord
+		}
+	}
+	return Group{ID: string(id), Name: r.Name, Places: r.Places, AlwaysOpen: r.AlwaysOpen, Window: window, Added: r.Added}, nil
 }

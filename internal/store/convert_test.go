@@ -1,0 +1,197 @@
+package store
+
+import (
+	"encoding/binary"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/denyfirst/borte/internal/store/storetest"
+)
+
+var (
+	groupA  = strings.Repeat("a", 32)
+	groupB  = strings.Repeat("b", 32)
+	placeC  = strings.Repeat("c", 32)
+	placeD  = strings.Repeat("d", 32)
+	personE = strings.Repeat("e", 32)
+)
+
+// version1 writes a file as version 1 left it, holding the groups given as
+// version 1 wrote them, a person and an audit record, and returns its
+// directory.
+func version1(t *testing.T, groups map[string]string) string {
+	t.Helper()
+	dir := storetest.Dir(t)
+	db, err := bolt.Open(filepath.Join(dir, File), 0o600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Update(func(tx *bolt.Tx) error {
+		for _, b := range known {
+			if _, err := tx.CreateBucket(b); err != nil {
+				return err
+			}
+		}
+		for k, v := range groups {
+			if err := tx.Bucket(Groups).Put([]byte(k), []byte(v)); err != nil {
+				return err
+			}
+		}
+		return errors.Join(
+			tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, 1)),
+			tx.Bucket(People).Put([]byte(personE), []byte(person1)),
+			tx.Bucket(Audit).Put([]byte{0, 0, 0, 0, 0, 0, 0, 1}, []byte("a record")),
+		)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// person1 is a person in groupA, as versions 1 and 2 both write one.
+var person1 = `{"name":"Rauf","email":"","groups":["` + groupA + `"],"until":0,"added":1800000000}`
+
+// read returns what the file in dir holds, opened as bbolt alone: its
+// schema, and each bucket's records.
+func read(t *testing.T, dir string) (uint32, map[string]map[string]string) {
+	t.Helper()
+	db, err := bolt.Open(filepath.Join(dir, File), 0o600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var schema uint32
+	all := map[string]map[string]string{}
+	_ = db.View(func(tx *bolt.Tx) error {
+		if v := tx.Bucket(Meta).Get(keySchema); len(v) == 4 {
+			schema = binary.BigEndian.Uint32(v)
+		}
+		return tx.ForEach(func(name []byte, b *bolt.Bucket) error {
+			all[string(name)] = map[string]string{}
+			return b.ForEach(func(k, v []byte) error { all[string(name)][string(k)] = string(v); return nil })
+		})
+	})
+	return schema, all
+}
+
+// A version 1 file converts whole as it opens: every group gets the default
+// window and keeps every place it opens always open, so no grant changes;
+// nothing else changes, and the file says version 2.
+func TestOpenConvertsAVersion1FileWhole(t *testing.T) {
+	dir := version1(t, map[string]string{
+		groupA: `{"name":"Finance","places":["` + placeC + `","` + placeD + `"],"added":1800000000}`,
+		groupB: `{"name":"Front desk \u0026 \"guests\"","places":[],"added":1800000001}`,
+	})
+	_, before := read(t, dir)
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.From() != 1 {
+		t.Errorf("found version %d", s.From())
+	}
+	_ = s.Close()
+	schema, after := read(t, dir)
+	if schema != 2 {
+		t.Fatalf("schema %d after the conversion", schema)
+	}
+	want := map[string]string{
+		groupA: `{"name":"Finance","places":["` + placeC + `","` + placeD + `"],"always_open":["` + placeC + `","` + placeD + `"],"window_hours":10,"added":1800000000}`,
+		groupB: `{"name":"Front desk \u0026 \"guests\"","places":[],"always_open":[],"window_hours":10,"added":1800000001}`,
+	}
+	for k, v := range want {
+		if after["groups"][k] != v {
+			t.Errorf("group %s:\n got %s\nwant %s", k[:4], after["groups"][k], v)
+		}
+	}
+	if len(after["groups"]) != len(want) {
+		t.Errorf("%d groups", len(after["groups"]))
+	}
+	for _, b := range known {
+		if string(b) == "groups" || string(b) == "meta" {
+			continue
+		}
+		if len(after[string(b)]) != len(before[string(b)]) {
+			t.Errorf("the %s bucket changed", b)
+		}
+		for k, v := range before[string(b)] {
+			if after[string(b)][k] != v {
+				t.Errorf("the %s bucket's %q changed", b, k)
+			}
+		}
+	}
+	// Opened again, it is version 2 already and nothing changes.
+	s, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.From() != SchemaVersion {
+		t.Errorf("found version %d the second time", s.From())
+	}
+	_ = s.Close()
+	if _, again := read(t, dir); again["groups"][groupA] != want[groupA] || again["groups"][groupB] != want[groupB] {
+		t.Error("a second opening changed the groups")
+	}
+	// A new file is this version from the start.
+	s, err = Open(storetest.Dir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if s.From() != SchemaVersion {
+		t.Errorf("a new file: version %d", s.From())
+	}
+}
+
+// A group version 1 did not write stops the conversion, and the file is
+// left as it was: version 1, with every record as it was.
+func TestAConversionThatFailsLeavesTheFileAsItWas(t *testing.T) {
+	good := `{"name":"Finance","places":["` + placeC + `"],"added":1800000000}`
+	for _, bad := range []string{
+		`{"name":"Ops","places":[],"added":1800000000,"people":[]}`,
+		`{"name":"Ops","places":[],"always_open":[],"window_hours":10,"added":1800000000}`,
+		`{"name":"Ops","added":1800000000}`,
+		`{"places":[],"added":1800000000}`,
+		`{"name":"Ops","places":[],"added":"1800000000"}`,
+		`{"name":"Ops","places":[],"added":1800000000}{}`,
+		`{"name":"Ops","places":[],"added":1800000000`,
+		`["Ops"]`,
+		`null`,
+		``,
+	} {
+		dir := version1(t, map[string]string{groupA: good, groupB: bad})
+		_, before := read(t, dir)
+		if s, err := Open(dir); !errors.Is(err, ErrSchema) {
+			if s != nil {
+				_ = s.Close()
+			}
+			t.Errorf("%s: opened, %v", bad, err)
+			continue
+		}
+		schema, after := read(t, dir)
+		if schema != 1 || after["groups"][groupA] != good || after["groups"][groupB] != bad ||
+			after["people"][personE] != before["people"][personE] {
+			t.Errorf("%s: the file changed: schema %d, %v", bad, schema, after["groups"])
+		}
+	}
+}
+
+// Every version before this one has its conversion, so no file Borte wrote
+// is left behind.
+func TestEveryEarlierVersionHasAConversion(t *testing.T) {
+	for v := uint32(1); v < SchemaVersion; v++ {
+		if conversions[v] == nil {
+			t.Errorf("no conversion from version %d", v)
+		}
+	}
+	for v := range conversions {
+		if v == 0 || v >= SchemaVersion {
+			t.Errorf("a conversion from version %d", v)
+		}
+	}
+}

@@ -396,7 +396,7 @@ func TestKeepGrantsAdoptsTheDevicesAndSendsWhatTheyLack(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		g, err := people.AddGroup(tx, people.Opening{Name: "Engineering", Places: []string{pl.ID}}, now)
+		g, err := people.AddGroup(tx, people.Opening{Window: people.DefaultWindow, Name: "Engineering", Places: []string{pl.ID}}, now)
 		if err != nil {
 			return err
 		}

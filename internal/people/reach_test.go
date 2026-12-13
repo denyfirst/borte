@@ -88,8 +88,8 @@ func newReachLab(t *testing.T) reachLab {
 			return err
 		})
 	}
-	l.finance = must[Group](t)(addGroup(s, Opening{Name: "Finance", Places: []string{l.places["Files"], l.places["Web"], l.places["DNS"]}}))
-	l.everyone = must[Group](t)(addGroup(s, Opening{Name: "Everyone", Places: []string{l.places["Git"], l.places["Wiki"], l.places["Git6"], l.places["Web"]}}))
+	l.finance = must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Finance", Places: []string{l.places["Files"], l.places["Web"], l.places["DNS"]}}))
+	l.everyone = must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Everyone", Places: []string{l.places["Git"], l.places["Wiki"], l.places["Git6"], l.places["Web"]}}))
 	l.rauf = must[Person](t)(addPerson(s, Details{Name: "Rauf", Groups: []string{l.finance.ID, l.everyone.ID}, Until: now.Unix() + 3600}))
 	phone := seen(2)
 	phone.Addr = netip.MustParseAddr("fd00:77::2")
@@ -231,7 +231,7 @@ func TestReachRefusesMoreThan64RangesOnOneNetwork(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	g := must[Group](t)(addGroup(s, Opening{Name: "Many", Places: ids[:2]}))
+	g := must[Group](t)(addGroup(s, Opening{Window: DefaultWindow, Name: "Many", Places: ids[:2]}))
 	p := must[Person](t)(addPerson(s, Details{Name: "Rauf", Groups: []string{g.ID}}))
 	adopt(t, s, seen(1))
 	must[Device](t)(assign(s, devices(t, s)[0].ID, p.ID, "Laptop"))
@@ -240,7 +240,7 @@ func TestReachRefusesMoreThan64RangesOnOneNetwork(t *testing.T) {
 		t.Fatalf("%v %v", got, err)
 	}
 	if err := s.Update(func(tx *bolt.Tx) error {
-		_, _, _, err := ChangeGroup(tx, g.ID, Opening{Name: "Many", Places: ids, People: []string{p.ID}})
+		_, _, _, err := ChangeGroup(tx, g.ID, Opening{Window: DefaultWindow, Name: "Many", Places: ids, People: []string{p.ID}})
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -253,7 +253,7 @@ func TestReachRefusesMoreThan64RangesOnOneNetwork(t *testing.T) {
 		w, _ := places.ParseWhere("10.20.9.0/24:2-128")
 		r, err := places.Add(tx, c, "Range", w, now)
 		if err == nil {
-			_, _, _, err = ChangeGroup(tx, g.ID, Opening{Name: "Many", Places: append(slices.Clone(ids), r.ID), People: []string{p.ID}})
+			_, _, _, err = ChangeGroup(tx, g.ID, Opening{Window: DefaultWindow, Name: "Many", Places: append(slices.Clone(ids), r.ID), People: []string{p.ID}})
 		}
 		return err
 	})

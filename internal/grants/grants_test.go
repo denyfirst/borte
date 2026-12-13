@@ -112,7 +112,7 @@ func newLab(t *testing.T) *lab {
 			}
 			l.places[name] = p.ID
 		}
-		if l.group, err = people.AddGroup(tx, people.Opening{Name: "Engineering", Places: []string{l.places["Git"], l.places["Files"]}}, now); err != nil {
+		if l.group, err = people.AddGroup(tx, people.Opening{Window: people.DefaultWindow, Name: "Engineering", Places: []string{l.places["Git"], l.places["Files"]}}, now); err != nil {
 			return err
 		}
 		l.rauf, err = people.Add(tx, people.Details{Name: "Rauf", Groups: []string{l.group.ID}}, now)
@@ -278,7 +278,7 @@ func TestSyncSendsEachDeviceItsGrantsAndTakesBackTheRest(t *testing.T) {
 	// is sent whole, with the end.
 	end := now.Unix() + 3600
 	l.update(func(tx *bolt.Tx) error {
-		if _, _, _, err := people.ChangeGroup(tx, l.group.ID, people.Opening{Name: "Engineering", Places: []string{l.places["Git"], l.places["Web"]}, People: []string{l.rauf.ID}}); err != nil {
+		if _, _, _, err := people.ChangeGroup(tx, l.group.ID, people.Opening{Window: people.DefaultWindow, Name: "Engineering", Places: []string{l.places["Git"], l.places["Web"]}, People: []string{l.rauf.ID}}); err != nil {
 			return err
 		}
 		_, _, err := people.Change(tx, l.rauf.ID, people.Details{Name: "Rauf", Groups: []string{l.group.ID}, Until: end}, now)
@@ -337,7 +337,7 @@ func TestSyncCountsAGrantBorteNetdNoLongerHoldsAsTakenBack(t *testing.T) {
 	l.syncs(0)
 	l.netd.took()
 	l.update(func(tx *bolt.Tx) error {
-		_, _, _, err := people.ChangeGroup(tx, l.group.ID, people.Opening{Name: "Engineering", Places: []string{l.places["Git"]}, People: []string{l.rauf.ID}})
+		_, _, _, err := people.ChangeGroup(tx, l.group.ID, people.Opening{Window: people.DefaultWindow, Name: "Engineering", Places: []string{l.places["Git"]}, People: []string{l.rauf.ID}})
 		return err
 	})
 	// borte-netd swept it already: NotFound is as good as taken back.

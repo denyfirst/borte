@@ -116,6 +116,9 @@ func run(cfg config, log *slog.Logger) error {
 		return fmt.Errorf("the store: %w", err)
 	}
 	defer db.Close()
+	if from := db.From(); from != store.SchemaVersion {
+		log.Info("the store was converted, and an earlier borted cannot open it now", "from_version", from, "to_version", store.SchemaVersion)
+	}
 	checkAudit(db, log)
 	// What runs beside the listeners ends before the store closes.
 	var bg sync.WaitGroup
