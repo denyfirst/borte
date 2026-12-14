@@ -948,10 +948,12 @@
       save.disabled = false;
     };
     for (const m of modes) m.addEventListener("click", () => choose(m.dataset.mode));
-    setUpCode = (who, name, from) => {
+    // A page that changed before the dialog opened is drawn again when it
+    // closes, as is one where a code was set up or a setup code made.
+    setUpCode = (who, name, from, changedBefore = false) => {
       id = who;
       first = name.split(/\s+/)[0];
-      changed = false;
+      changed = changedBefore;
       reset();
       for (const n of setupScrim.querySelectorAll("[data-name]")) n.textContent = name;
       for (const n of setupScrim.querySelectorAll("[data-first]")) n.textContent = first;
@@ -1535,6 +1537,7 @@
     const f = addScrim.querySelector('[data-step="choose"]');
     const qrStep = addScrim.querySelector('[data-step="qr"]');
     const remoteStep = addScrim.querySelector('[data-step="remote"]');
+    const codeStep = addScrim.querySelector('[data-step="code"]');
     const eyebrow = addScrim.querySelector("[data-eyebrow]");
     const title = addScrim.querySelector("[data-title]");
     const go = f.querySelector("button[type=submit]");
@@ -1576,7 +1579,7 @@
       if (added) location.reload();
     });
     const show = (step) => {
-      for (const s of [f, qrStep, remoteStep]) s.hidden = s !== step;
+      for (const s of [f, qrStep, remoteStep, codeStep]) s.hidden = s !== step;
     };
     const chosen = () => person.selectedOptions[0];
     const tell = () => {
@@ -1647,7 +1650,7 @@
       const r = await change("/api/devices", body, go);
       go.disabled = false;
       if (r.status === 200) {
-        added = { id: r.id };
+        added = { id: r.id, person: body.person, whose: r.whose, setUp: r.set_up === true };
         eyebrow.textContent = `New device for ${r.whose}`;
         if (r.remote) {
           title.textContent = "Set this in the WireGuard app";
@@ -1674,7 +1677,29 @@
       if (moveOn(r) || r.cancelled) return;
       sayUnder(f, r.field || "", r.say || "Borte could not add that device.");
     });
-    for (const b of addScrim.querySelectorAll("[data-done]")) b.addEventListener("click", () => dialog.close());
+    // Added in person for someone whose places need a code they do not
+    // have yet, the last step offers to set it up while they are there.
+    // The QR code leaves the page first.
+    for (const b of addScrim.querySelectorAll("[data-done]")) {
+      b.addEventListener("click", () => {
+        if (b.closest('[data-step="qr"]') && added && added.setUp) {
+          wipe();
+          title.textContent = `Set up ${added.whose.split(/\s+/)[0]}'s code too?`;
+          codeStep.querySelector("[data-code-whose]").textContent = added.whose;
+          show(codeStep);
+          codeStep.querySelector("[data-code-now]").focus();
+          return;
+        }
+        dialog.close();
+      });
+    }
+    codeStep.querySelector("[data-code-now]").addEventListener("click", () => {
+      const done = added;
+      // The device is added: the page is drawn again when setting up ends.
+      added = null;
+      dialog.close();
+      setUpCode(done.person, done.whose, document.querySelector("[data-open-add]"), true);
+    });
     undo.addEventListener("click", async () => {
       undo.disabled = true;
       const r = await change("/api/devices/revoke", { id: added.id }, undo);

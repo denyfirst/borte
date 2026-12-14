@@ -148,6 +148,14 @@
           </div>
         </div>
       </div>
+      <div class="dialog-body" data-step="code" hidden>
+        <p class="dialog-text"><span data-code-whose></span>'s places need a code from an authenticator app before this device reaches them, and they have none yet. While they are here, you can set it up with them now.</p>
+        <div class="once"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg><p><strong>About a minute.</strong> Borte shows a new key as a QR code for two minutes; they scan it with an authenticator app on their phone and type the code it shows. You can also do it later, from their row on the People page.</p></div>
+        <div class="dialog-foot">
+          <button class="btn secondary" type="button" data-done>Not now</button>
+          <button class="btn" type="button" data-code-now><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg><span>Set up their code</span></button>
+        </div>
+      </div>
       <div class="dialog-body" data-step="remote" hidden>
         <p class="dialog-text">On that device, in the WireGuard app, edit the tunnel whose public key you sent, and set:</p>
         <pre class="remote" data-remote></pre>
@@ -191,6 +199,7 @@
       </form>
     </section>
   </div>
+  {{template "code-setup" .}}
 {{template "fresh"}}
 </body>
 </html>

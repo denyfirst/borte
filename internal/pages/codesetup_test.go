@@ -11,6 +11,7 @@ import (
 	"testing/cryptotest"
 
 	bolt "go.etcd.io/bbolt"
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
@@ -287,4 +288,41 @@ func TestTheCodeDialogOffersSettingUpACode(t *testing.T) {
 	if c := codeCell(t, page, "Aysel"); !strings.Contains(c, `data-setup=""`) {
 		t.Fatalf("Aysel's cell: %s", c)
 	}
+}
+
+// TestAddingADeviceInPersonOffersSettingUpTheirCode: a device added in
+// person, for someone whose places need a code they have not set up, ends
+// with the offer to set it up while they are there. Not for someone whose
+// places are all kept open, nor for one with a code, nor for a device added
+// by its public key, whose person is not there. The Devices page holds the
+// step and the setup dialog.
+func TestAddingADeviceInPersonOffersSettingUpTheirCode(t *testing.T) {
+	l := newLab(t)
+	w := newWorld(l)
+	if e := added(t, l.adding(w, w.rauf.ID, "Laptop", "")); !e.SetUp {
+		t.Fatalf("Rauf with no code: %+v", e.SetUp)
+	}
+	if e := added(t, l.adding(w, w.aysel.ID, "Laptop", "")); e.SetUp {
+		t.Fatal("Aysel needs no code, and was offered one")
+	}
+	k, err := wgtypes.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := added(t, l.adding(w, w.rauf.ID, "Tablet", k.PublicKey().String())); e.SetUp {
+		t.Fatal("a device added by its public key offered setting up a code")
+	}
+	// Git kept always open for Engineering: nothing of Rauf's needs a code.
+	l.keeps(w.token, w.csrf, "/api/groups/change", `{"id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git)+`,"open":`+strs(w.git)+`,"window":"10","people":`+strs(w.rauf.ID)+`}`)
+	if e := added(t, l.adding(w, w.rauf.ID, "Phone", "")); e.SetUp {
+		t.Fatal("Rauf with every place open was offered a code")
+	}
+	l.keeps(w.token, w.csrf, "/api/groups/change", `{"id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git)+`,"window":"10","people":`+strs(w.rauf.ID)+`}`)
+	l.giveCode(w.rauf.ID, w.laptop.ID, 0)
+	if e := added(t, l.adding(w, w.rauf.ID, "Watch", "")); e.SetUp {
+		t.Fatal("Rauf with a code was offered another")
+	}
+	page := l.page(w.token, "/devices")
+	shows(t, "the Devices page", page, `data-step="code" hidden`, "data-code-now", "Set up their code</span>",
+		`data-dialog="code-setup"`, "opens <strong>"+name+"</strong> on one of their own devices")
 }
