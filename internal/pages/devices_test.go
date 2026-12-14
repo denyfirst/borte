@@ -134,7 +134,10 @@ func TestThePeoplePageShowsTheDevicesNoOneHoldsYet(t *testing.T) {
 	rauf := l.everyone()[0]
 	page = l.page(token, "/people")
 	all := l.devices()
-	holds(t, page, "<strong>4 devices have no person yet.</strong> They reach nothing until you assign them.", "Assign them</button>", "Give 4 devices a person",
+	// Leyla's own admin device opens these pages with no person, so the
+	// banner counts the other three; the dialog still offers all four.
+	holds(t, page, "<strong>3 devices have no person yet.</strong> They reach nothing until you assign them.", "Assign them</button>", "Give 4 devices a person",
+		"it reaches no place. An admin's own device opens these pages without one; a person only adds their places.",
 		`data-device="`+all[0].ID+`"`, `<span class="cell-title">10.77.0.10</span><span class="cell-sub">Leyla Aliyeva&#39;s admin device · connected now</span>`,
 		`<span class="cell-title">10.77.0.40</span><span class="cell-sub">Enrolled in the terminal · never connected</span>`,
 		`<span class="cell-sub">Enrolled in the terminal · last seen 1 day ago</span>`,
@@ -151,6 +154,36 @@ func TestThePeoplePageShowsTheDevicesNoOneHoldsYet(t *testing.T) {
 	if n := strings.Count(page, `<button class="remove-instead" type="button" data-remove-device>Nobody knows it? Remove it instead</button>`); n != 4 {
 		t.Fatalf("%d offers to remove", n)
 	}
+}
+
+// TestAnAdminsOwnDeviceWithNoPersonIsNoWarning: an admin's own device opens
+// the admin pages with no person, so the People page does not warn of it,
+// yet still offers to give it one when the Devices page links there.
+func TestAnAdminsOwnDeviceWithNoPersonIsNoWarning(t *testing.T) {
+	l := newLab(t)
+	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
+	leyla := l.record("Leyla Aliyeva")
+	mine := netwire.PeerInfo{Key: leyla.DeviceKey, Addr: leyla.Device, Handshake: l.now.Unix() - 20}
+	l.enrol(mine)
+	page := l.page(token, "/people")
+	if strings.Contains(page, "no person yet") || strings.Contains(page, "data-open-assign") {
+		t.Fatalf("an admin's own device is a warning:\n%s", page)
+	}
+	holds(t, page, `data-dialog="assign"`, "Give a device a person",
+		"Until each has a person, it reaches no place. An admin's own device opens these pages without one; a person only adds their places.",
+		`<span class="kind admin"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg><span class="kind-mark">`,
+		`<span class="cell-title">10.77.0.10</span><span class="cell-sub">Leyla Aliyeva&#39;s admin device · connected now</span>`)
+	devices := l.page(token, "/devices")
+	holds(t, devices, `<span class="chip none" title="It opens these pages; it reaches no place until it has a person.">Nothing`, `href="/people#assign"`)
+	// A device from the terminal beside it is the only one counted, and
+	// only it is said to reach nothing at all.
+	l.enrol(mine, device(40, 0))
+	page = l.page(token, "/people")
+	holds(t, page, "<strong>1 device has no person yet.</strong> It reaches nothing until you assign it.", "Assign it</button>", "Give 2 devices a person")
+	if n := strings.Count(page, `<span class="kind admin">`); n != 1 {
+		t.Fatalf("%d rows marked as an admin's", n)
+	}
+	holds(t, l.page(token, "/devices"), `<span class="chip none" title="Reaches nothing until it has a person.">Nothing`)
 }
 
 func TestAnAdminGivesADeviceToAPersonAndItReachesTheirPlaces(t *testing.T) {

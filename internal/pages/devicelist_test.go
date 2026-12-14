@@ -224,8 +224,15 @@ func TestTheDevicesPageSaysWhenEachDeviceEnds(t *testing.T) {
 		t.Fatalf("%d %+v", code, r)
 	}
 	page := l.page(w.token, "/devices")
-	holds(t, row(t, page, w.laptop.ID), `data-own=""`, `data-theirs="`+unix(end)+`"`, `datetime="`+time.Unix(end, 0).UTC().Format(time.RFC3339)+`"`)
-	holds(t, row(t, page, w.phone.ID), `data-own="`+unix(soon)+`"`, `datetime="`+time.Unix(soon, 0).UTC().Format(time.RFC3339)+`"`)
+	// The laptop's end is Rauf's, and says so; the phone's is its own.
+	holds(t, row(t, page, w.laptop.ID), `data-own=""`, `data-theirs="`+unix(end)+`"`, `datetime="`+time.Unix(end, 0).UTC().Format(time.RFC3339)+`"`,
+		`<span class="until" title="When Rauf's access ends">`)
+	phone := row(t, page, w.phone.ID)
+	holds(t, phone, `data-own="`+unix(soon)+`"`, `datetime="`+time.Unix(soon, 0).UTC().Format(time.RFC3339)+`"`)
+	if strings.Contains(phone, "access ends") {
+		t.Fatal("a device that ends before its person says it ends with them")
+	}
+	holds(t, page, `<span>Person</span><span>Ends</span>`)
 	// Past its end, a device says so and reaches nothing.
 	l.now = time.Unix(soon, 0)
 	if _, err := l.sessions.Find(w.token, leylaAt, l.now); err != nil {

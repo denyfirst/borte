@@ -1020,7 +1020,7 @@
       person.querySelector("[data-start]").hidden = false;
       tell(person, "");
       changed = true;
-      const [a, b] = r.setup.split("-");
+      const [a, b] = r.setup.split(" ");
       const parts = setupShow.querySelectorAll("span");
       parts[0].textContent = a;
       parts[1].textContent = b ?? "";
@@ -1420,10 +1420,16 @@
         dialog.open(b, rows()[0] && parts(rows()[0]).person);
       });
     }
-    // The Devices page links here to assign one.
+    // The Devices page links here to assign one. With only admins' own
+    // devices waiting there is no banner to click, so the dialog opens itself.
     if (location.hash === "#assign") {
       history.replaceState(null, "", location.pathname);
-      document.querySelector("[data-open-assign]")?.click();
+      const banner = document.querySelector("[data-open-assign]");
+      if (banner) banner.click();
+      else {
+        tell();
+        dialog.open(null, rows()[0] && parts(rows()[0]).person);
+      }
     }
     // A device no one should hold is revoked instead of given, once its row
     // has asked: that cannot be undone.

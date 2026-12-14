@@ -26,6 +26,7 @@ const onWithin = 3 * time.Minute
 type deviceRow struct {
 	ID, Addr string
 	Sub      string // what Borte knows of it: whose admin device it is, and when it was last seen
+	Admin    bool   // an admin's own device: it opens the admin pages with no person
 }
 
 // seenNow is borte-netd's devices as last read, by key.
@@ -121,10 +122,10 @@ func heldSays(held []people.Device, seen map[[32]byte]netwire.PeerInfo, now time
 // unassignedRow says what Borte knows of a device no one holds: whose admin
 // device it is, if it is one, and when it was last seen.
 func unassignedRow(d people.Device, all []admins.Admin, seen map[[32]byte]netwire.PeerInfo, now time.Time) deviceRow {
-	who := "Enrolled in the terminal"
+	who, admin := "Enrolled in the terminal", false
 	for _, ad := range all {
 		if ad.Device == d.Addr && ad.DeviceKey == d.Key {
-			who = ad.Name + "'s admin device"
+			who, admin = ad.Name+"'s admin device", true
 		}
 	}
 	p, known := seen[d.Key]
@@ -135,7 +136,7 @@ func unassignedRow(d people.Device, all []admins.Admin, seen map[[32]byte]netwir
 	case last > 0:
 		when = "last seen " + ago(time.Unix(last, 0), now)
 	}
-	return deviceRow{ID: d.ID, Addr: d.Addr.String(), Sub: who + " · " + when}
+	return deviceRow{ID: d.ID, Addr: d.Addr.String(), Sub: who + " · " + when, Admin: admin}
 }
 
 // assignDevice gives a device a person and a name. It widens what the

@@ -62,7 +62,7 @@ func TestTheDevicesPageSaysEachDevicesLockAndLocksOneNow(t *testing.T) {
 	if row := wholeRow(t, page, w.other.ID); strings.Contains(row, "lockstate") {
 		t.Fatalf("Aysel reaches nothing, yet her device says a lock: %s", row)
 	}
-	if strings.Contains(page, "data-lock-row") {
+	if strings.Contains(page, "data-lock-row") || strings.Contains(page, "data-lock-ask") {
 		t.Fatal("a locked device asks to lock")
 	}
 
@@ -74,7 +74,10 @@ func TestTheDevicesPageSaysEachDevicesLockAndLocksOneNow(t *testing.T) {
 	l.netd.took()
 	page = l.page(w.token, "/devices")
 	laptop := wholeRow(t, page, w.laptop.ID)
-	holds(t, laptop, `<button class="lockstate open" type="button" data-lock-ask title="Lock now"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg>Open until <time datetime="`+until.UTC().Format(time.RFC3339)+`" data-local="soon">`+until.UTC().Format("15:04")+` UTC</time></button>`,
+	// The open state is only said; Lock now is a button of its own, first
+	// in the row's actions, where an admin looks for what to do.
+	holds(t, laptop, `<span class="lockstate open"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg>Open until <time datetime="`+until.UTC().Format(time.RFC3339)+`" data-local="soon">`+until.UTC().Format("15:04")+` UTC</time></span>`,
+		`<div class="row-act"><button class="btn small" type="button" data-lock-ask><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>Lock now</button><button class="btn secondary small" type="button" data-revoke="`+w.laptop.ID+`"`,
 		`<div class="lock-ask" data-lock-row role="group" aria-label="Lock Rauf's Laptop now?" hidden>`,
 		`<p>Lock Rauf&#39;s Laptop now? Its connections to Git end at once, until Rauf unlocks it again with a code.</p>`,
 		`<button class="btn secondary small" type="button" data-lock-keep>Keep open</button>`,

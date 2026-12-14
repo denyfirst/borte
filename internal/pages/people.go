@@ -103,6 +103,7 @@ type peopleView struct {
 	PeopleFull bool
 	GroupsFull bool
 	Unassigned []deviceRow // devices no one holds yet
+	Unclaimed  int         // of those, the ones that are no admin's: they reach nothing yet
 	Waiting    int         // devices whose grants borte-netd has not taken yet
 	FreshUntil int64       // when the session's last code stops counting; 0 for never
 	Windows    []windowChoice
@@ -172,7 +173,11 @@ func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request, in signe
 		seen := a.seenNow()
 		for _, d := range devices {
 			if !d.Assigned() {
-				v.Unassigned = append(v.Unassigned, unassignedRow(d, known, seen, now))
+				row := unassignedRow(d, known, seen, now)
+				v.Unassigned = append(v.Unassigned, row)
+				if !row.Admin {
+					v.Unclaimed++
+				}
 			}
 		}
 		if !in.Fresh.IsZero() {
