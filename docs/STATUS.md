@@ -190,6 +190,19 @@ steps, in order, each one pull request or more:
      malformed is refused unread
      (`TestSetupRefusesMalformedRequestsUnreadAndUncounted`). An admin makes
      setup codes from step 6.
+   - *Checked on the test VM 14 December 2026,* with the kernel tests. A lab
+     tool did what step 6's pages will: it locked the device through
+     `borte-netd`'s `Lock` and made a setup code in the store. The unlock
+     page showed the window `borte-netd` keeps; locked, it asked for the
+     admin. Given a setup code, it asked for it, refused malformed input,
+     another site and a wrong setup code, and took the right one typed in
+     lower case with dashes. The key was shown once, in that answer alone,
+     and the page loaded again held none. A wrong first code counted; the
+     right one set the code up and opened the group's window to its place
+     while another port stayed shut. Locked again, the next code opened it,
+     and a code used once was refused. The window outlived restarts of
+     `borte-netd` and `borted`, and the journal held neither the key, the
+     setup code nor a code.
 6. **The admin pages:**
    - a group's window and its always-open places;
    - each person's and device's lock;
