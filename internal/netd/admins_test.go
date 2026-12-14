@@ -276,3 +276,45 @@ func TestPeersAnswersEveryDeviceInPages(t *testing.T) {
 		t.Fatalf("a failing read: %+v", r)
 	}
 }
+
+// Peers says when each device's unlock window ends while it is open, so the
+// pages can say so: a new window replaces the old, a lock ends it, and a
+// window past its end reads as locked before the sweep takes it away.
+func TestPeersSayWhenEachWindowEnds(t *testing.T) {
+	e, _, clk := newTestEngine(t)
+	hour := enrolAt(t, e, 1, "10.77.0.10", 0)
+	short := enrolAt(t, e, 2, "10.77.0.11", 0)
+	never := enrolAt(t, e, 3, "10.77.0.12", 0)
+	unlock := func(addr netip.Addr, n byte, d time.Duration) {
+		t.Helper()
+		if r := do(e, netwire.Request{Verb: netwire.Unlock, Key: keyN(n), Addr: addr, Until: clk.at(d)}); r.Status != netwire.OK {
+			t.Fatalf("unlocking %v: %+v", addr, r)
+		}
+	}
+	windows := func() map[netip.Addr]int64 {
+		t.Helper()
+		req := netwire.Request{Verb: netwire.Peers}
+		r := do(e, req)
+		if _, err := netwire.EncodeReply(req, r); err != nil || r.Status != netwire.OK || r.More {
+			t.Fatalf("Peers: %+v, %v", r, err)
+		}
+		out := map[netip.Addr]int64{}
+		for _, p := range r.Peers {
+			out[p.Addr] = p.Unlocked
+		}
+		return out
+	}
+	unlock(hour, 1, 10*time.Hour)
+	unlock(hour, 1, time.Hour) // a new window replaces the old one
+	unlock(short, 2, 10*time.Minute)
+	if got, want := windows(), map[netip.Addr]int64{hour: clk.at(time.Hour), short: clk.at(10 * time.Minute), never: 0}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the windows: %v, want %v", got, want)
+	}
+	if r := do(e, netwire.Request{Verb: netwire.Lock, Addr: hour}); r.Status != netwire.OK {
+		t.Fatalf("locking: %+v", r)
+	}
+	clk.add(10 * time.Minute) // the short window ends now, not yet swept
+	if got, want := windows(), map[netip.Addr]int64{hour: 0, short: 0, never: 0}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after a lock and an end: %v, want %v", got, want)
+	}
+}

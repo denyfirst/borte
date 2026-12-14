@@ -146,7 +146,8 @@ func run(cfg config, log *slog.Logger) error {
 	// borted is the only writer of grants: after each whole read of
 	// borte-netd's devices it adopts them and sends what each one lacks.
 	syncer := &grants.Syncer{Store: db, Ceiling: ceil, Netd: netd, Now: time.Now, Log: log.With("part", "grants")}
-	windows := &window.Windows{Store: db, Ceiling: ceil, Netd: netd, Now: time.Now, Log: log.With("part", "windows")}
+	// Each window borte-netd takes is said on the pages at once.
+	windows := &window.Windows{Store: db, Ceiling: ceil, Netd: netd, Now: time.Now, Log: log.With("part", "windows"), Taken: adminSet.window}
 	adminSet.mark = syncer.Mark
 	adminSet.seen = func(ctx context.Context, peers []netwire.PeerInfo, mark uint64) {
 		keepGrants(ctx, syncer, peers, mark, log)

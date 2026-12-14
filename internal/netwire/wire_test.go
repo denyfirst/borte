@@ -298,7 +298,7 @@ func TestPeersRepliesComeInBoundedOrderedPages(t *testing.T) {
 	info := func(i int) PeerInfo {
 		k := key
 		k[0] = byte(i + 1)
-		return PeerInfo{Key: k, Addr: netip.AddrFrom4([4]byte{10, 77, 0, byte(10 + i)}), Until: 1893456000, Admin: i == 0,
+		return PeerInfo{Key: k, Addr: netip.AddrFrom4([4]byte{10, 77, 0, byte(10 + i)}), Until: 1893456000, Unlocked: int64(i%2) * 1764670000, Admin: i == 0,
 			Handshake: 1764633600, Received: 1 << 40, Sent: 7, Endpoint: netip.MustParseAddrPort("203.0.113.77:51820")}
 	}
 	page := func(n int) []PeerInfo {
@@ -324,10 +324,10 @@ func TestPeersRepliesComeInBoundedOrderedPages(t *testing.T) {
 		size int
 	}{
 		{first, Reply{Status: OK}, 3 + 1 + 1},
-		{first, Reply{Status: OK, Peers: page(3)}, 3 + 1 + 3*77 + 1},
-		{after, Reply{Status: OK, Peers: page(PeersPerReply), More: true}, 3 + 1 + 8*77 + 1},
-		{first, Reply{Status: OK, Peers: wide(), More: true}, 3 + 1 + 8*101 + 1},
-		{first, Reply{Status: OK, Peers: quiet}, 3 + 1 + 71 + 1},
+		{first, Reply{Status: OK, Peers: page(3)}, 3 + 1 + 3*85 + 1},
+		{after, Reply{Status: OK, Peers: page(PeersPerReply), More: true}, 3 + 1 + 8*85 + 1},
+		{first, Reply{Status: OK, Peers: wide(), More: true}, 3 + 1 + 8*109 + 1},
+		{first, Reply{Status: OK, Peers: quiet}, 3 + 1 + 79 + 1},
 		{first, Reply{Status: Failed}, 3},
 	} {
 		b, err := EncodeReply(g.req, g.r)
@@ -369,6 +369,8 @@ func TestPeersRepliesComeInBoundedOrderedPages(t *testing.T) {
 		"an unspecified endpoint":     {first, Reply{Status: OK, Peers: with(0, func(p *PeerInfo) { p.Endpoint = netip.MustParseAddrPort("0.0.0.0:51820") })}},
 		"an end past 2100":            {first, Reply{Status: OK, Peers: with(0, func(p *PeerInfo) { p.Until = MaxUntil + 1 })}},
 		"a handshake before 1970":     {first, Reply{Status: OK, Peers: with(0, func(p *PeerInfo) { p.Handshake = -1 })}},
+		"a window past 2100":          {first, Reply{Status: OK, Peers: with(1, func(p *PeerInfo) { p.Unlocked = MaxUntil + 1 })}},
+		"a window before 1970":        {first, Reply{Status: OK, Peers: with(1, func(p *PeerInfo) { p.Unlocked = -1 })}},
 		"devices on a failure":        {first, Reply{Status: Failed, Peers: page(1)}},
 		"more on a failure":           {first, Reply{Status: Failed, More: true}},
 		"devices on RemovePeer":       {remove, Reply{Status: OK, Peers: page(1)}},
@@ -382,20 +384,21 @@ func TestPeersRepliesComeInBoundedOrderedPages(t *testing.T) {
 		}
 	}
 	// Byte by byte: offsets in a one-device page are 3 the count, 4-35 the
-	// key, 36-40 the address, 41-48 the end, 49 Admin, 50-57 the handshake,
-	// 58-73 the counters, 74-80 the endpoint and 81 More.
+	// key, 36-40 the address, 41-48 the end, 49-56 the window, 57 Admin,
+	// 58-65 the handshake, 66-81 the counters, 82-88 the endpoint and 89 More.
 	one, err := EncodeReply(first, Reply{Status: OK, Peers: page(1)})
-	if err != nil || len(one) != 82 {
+	if err != nil || len(one) != 90 {
 		t.Fatalf("one device: %d bytes, %v", len(one), err)
 	}
 	for name, at := range map[string][2]int{
-		"Admin 2":                   {49, 2},
-		"More 2":                    {81, 2},
+		"Admin 2":                   {57, 2},
+		"More 2":                    {89, 2},
 		"count 9":                   {3, 9},
 		"count 0 with a device":     {3, 0},
-		"endpoint family 5":         {74, 5},
-		"no endpoint, bytes follow": {74, 0},
-		"handshake past 2100":       {50, 0xff},
+		"endpoint family 5":         {82, 5},
+		"no endpoint, bytes follow": {82, 0},
+		"handshake past 2100":       {58, 0xff},
+		"window past 2100":          {49, 0xff},
 	} {
 		b := bytes.Clone(one)
 		b[at[0]] = byte(at[1])

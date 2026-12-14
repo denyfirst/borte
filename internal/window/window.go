@@ -37,6 +37,11 @@ type Windows struct {
 	Netd    Asker
 	Now     func() time.Time
 	Log     *slog.Logger
+	// Taken, if set, hears of each window borte-netd took once the store
+	// kept its record: until when the device at addr with that key is
+	// unlocked, or 0 when it was locked. What reads borte-netd's devices
+	// then says so at once, not at the next read.
+	Taken func(addr netip.Addr, key [32]byte, until int64)
 }
 
 // Who is who asks, as the audit log names them: their name, and the tunnel
@@ -99,7 +104,15 @@ func (w *Windows) Open(ctx context.Context, device string, who Who, how string) 
 		}
 		return time.Time{}, err
 	}
+	w.taken(d, until)
 	return time.Unix(until, 0), nil
+}
+
+// taken tells Taken of a window borte-netd took.
+func (w *Windows) taken(d people.Device, until int64) {
+	if w.Taken != nil {
+		w.Taken(d.Addr, d.Key, until)
+	}
 }
 
 // relock locks a device whose unlock the store could not keep.
@@ -115,8 +128,10 @@ func (w *Windows) relock(d people.Device, why error) {
 // was open.
 func (w *Windows) Lock(ctx context.Context, device string, who Who) error {
 	now := w.Now()
-	return w.Store.Update(func(tx *bolt.Tx) error {
-		d, err := people.DeviceByID(tx, device)
+	var d people.Device
+	err := w.Store.Update(func(tx *bolt.Tx) error {
+		var err error
+		d, err = people.DeviceByID(tx, device)
 		if errors.Is(err, people.ErrNoDevice) {
 			return ErrNoDevice
 		} else if err != nil {
@@ -129,6 +144,10 @@ func (w *Windows) Lock(ctx context.Context, device string, who Who) error {
 			Say: fmt.Sprintf("%s locked %s.", who.Name, named(tx, d))})
 		return err
 	})
+	if err == nil {
+		w.taken(d, 0)
+	}
+	return err
 }
 
 // LockPerson ends the window of every device a person holds, because who

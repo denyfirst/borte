@@ -52,6 +52,10 @@ type adminDevices struct {
 	tickets uint64
 	kept    uint64    // the ticket of the read the set came from
 	dropped []dropped // after the read the set came from began
+	// windows are the unlock windows borte-netd took after the read the
+	// devices came from began, which a read that began before them does
+	// not show.
+	noted []noted
 
 	// sessions, if set, are the admin pages' sessions: each whole read
 	// ends those whose device is no longer in the set.
@@ -145,10 +149,48 @@ func (a *adminDevices) take(ticket uint64, set []adminDevice, all []netwire.Peer
 		return slices.ContainsFunc(a.dropped, func(x dropped) bool { return x.ticket > ticket && x.device == d })
 	})
 	a.dropped = slices.DeleteFunc(a.dropped, func(x dropped) bool { return x.ticket < ticket })
+	a.noted = slices.DeleteFunc(a.noted, func(x noted) bool { return x.ticket < ticket })
+	for _, x := range a.noted {
+		all = withWindow(all, x)
+	}
 	a.set.Store(&set)
 	a.all.Store(&all)
 	a.kept = ticket
 	return true
+}
+
+// noted is an unlock window borte-netd took, with the ticket it took: until
+// when the device is unlocked, or 0 for a lock.
+type noted struct {
+	ticket uint64
+	device adminDevice
+	until  int64
+}
+
+// window notes a window borte-netd took for the device at addr with that
+// public key at once, not at the next read, so the pages say so: until when
+// it is unlocked, or 0 when it was locked. A read that began before it
+// keeps it too.
+func (a *adminDevices) window(addr netip.Addr, key [32]byte, until int64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.tickets++
+	x := noted{ticket: a.tickets, device: adminDevice{addr: addr, key: key}, until: until}
+	a.noted = append(a.noted, x)
+	if all := a.all.Load(); all != nil {
+		changed := withWindow(slices.Clone(*all), x)
+		a.all.Store(&changed)
+	}
+}
+
+// withWindow puts x's window on its device in all, which it changes in
+// place: a device another key now holds at that address is left as it is.
+func withWindow(all []netwire.PeerInfo, x noted) []netwire.PeerInfo {
+	i, ok := slices.BinarySearchFunc(all, x.device.addr, func(p netwire.PeerInfo, addr netip.Addr) int { return p.Addr.Compare(addr) })
+	if ok && all[i].Key == x.device.key {
+		all[i].Unlocked = x.until
+	}
+	return all
 }
 
 // drop takes a device the admin pages revoked out of the set at once, not

@@ -295,3 +295,54 @@ func TestLockEndsWindowsAndRecordsEach(t *testing.T) {
 		t.Fatalf("%d records, want three locks", len(r))
 	}
 }
+
+// heard is one window Taken heard of.
+type heard struct {
+	addr  netip.Addr
+	key   [32]byte
+	until int64
+}
+
+// TestTakenHearsOfEachWindowBorteNetdTookAndNoOther: Taken hears of an
+// unlock and a lock once each is kept, with the device's address and key,
+// and of nothing borte-netd refused or the store could not keep.
+func TestTakenHearsOfEachWindowBorteNetdTookAndNoOther(t *testing.T) {
+	l := newLab(t)
+	var got []heard
+	l.w.Taken = func(addr netip.Addr, key [32]byte, until int64) { got = append(got, heard{addr, key, until}) }
+	expect := func(step string, want ...heard) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("%s: heard %+v, want %+v", step, got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%s: heard %+v, want %+v", step, got, want)
+			}
+		}
+		got = nil
+	}
+	if _, err := l.w.Open(context.Background(), l.laptop.ID, l.leyla, "a code"); err != nil {
+		t.Fatal(err)
+	}
+	expect("an unlock", heard{l.laptop.Addr, l.laptop.Key, now.Add(4 * time.Hour).Unix()})
+	if _, err := l.w.Open(context.Background(), l.her.ID, l.leyla, "a code"); !errors.Is(err, ErrNothing) {
+		t.Fatal(err)
+	}
+	if _, err := l.w.Open(context.Background(), l.phone.ID, Who{From: l.leyla.From}, "a code"); !errors.Is(err, audit.ErrRecord) {
+		t.Fatal(err)
+	}
+	expect("nothing to unlock, and an unlock the store could not keep")
+	if err := l.w.LockPerson(context.Background(), l.rauf.ID, l.leyla); err != nil {
+		t.Fatal(err)
+	}
+	expect("locking Rauf", heard{l.laptop.Addr, l.laptop.Key, 0}, heard{l.phone.Addr, l.phone.Key, 0})
+	l.netd.answer = func(netwire.Request) (netwire.Status, error) { return netwire.Failed, nil }
+	if _, err := l.w.Open(context.Background(), l.laptop.ID, l.leyla, "a code"); !errors.Is(err, ErrNetd) {
+		t.Fatal(err)
+	}
+	if err := l.w.Lock(context.Background(), l.laptop.ID, l.leyla); !errors.Is(err, ErrNetd) {
+		t.Fatal(err)
+	}
+	expect("what borte-netd refused")
+}
