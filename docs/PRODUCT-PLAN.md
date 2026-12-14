@@ -313,7 +313,8 @@ To find out in prototypes:
 - how the locked state meets iOS and Android captive-portal detection;
 - Android's DNS behaviour, and IPv6 leaks when the tunnel is IPv4 only;
 - nftables and conntrack through a Go library or a fixed-argument binary;
-- passkeys through a library or a narrow verifier of our own;
+- passkeys through a library or a narrow verifier of our own (decided in
+  [ADR 0011](adr/0011-passkeys.md): the Go standard library alone);
 - which common apps misbehave behind a new name, and the few place options
   they need.
 

@@ -327,7 +327,19 @@ steps, in order, each one pull request or more:
      - The People page's column is "Access ends" and the Devices page's is
        "Ends". A device whose end is its person's says so
        (`TestTheDevicesPageSaysWhenEachDeviceEnds`).
-8. **Passkeys,** for people and for admins.
+8. **Passkeys,** for people and for admins, decided in
+   [ADR 0011](adr/0011-passkeys.md). Begun 15 December 2026, at the owner's
+   request. A person unlocks with a passkey on the unlock page, and an admin
+   signs in and confirms with one; codes stay. The Go standard library
+   checks each passkey, with no new dependency. In order:
+   1. the decision, in ADR 0011;
+   2. the pages drawn, approved by the owner;
+   3. the check and the store, Go only, with store version 4;
+   4. people: the unlock page, People and the audit log;
+   5. admins: sign-in, the fresh-code dialog and the gate page;
+   6. the browser test with Chromium's virtual authenticator, and the test
+      VM;
+   7. real devices with the owner on the live gate.
 
 ## Phase 2 — done 13 December 2026
 

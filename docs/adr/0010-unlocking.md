@@ -169,8 +169,8 @@ log, and what the unlock page shows.
 
 ### Passkeys
 
-Step 8 adds passkeys for people and admins, with the same window. A later ADR
-decides them.
+Step 8 adds passkeys for people and admins, with the same window.
+[ADR 0011](0011-passkeys.md) decides them.
 
 ### Tests
 
