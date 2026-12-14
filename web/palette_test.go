@@ -418,7 +418,7 @@ func TestThePagesNeedNoInlineStyleOrScriptAndNoHTMLSink(t *testing.T) {
 			t.Errorf("%s carries an event handler", filepath.Base(f))
 		}
 		for _, tag := range script.FindAllString(html, -1) {
-			if tag != `<script src="/assets/borte.js" defer>` {
+			if tag != `<script src="{{asset "/assets/borte.js"}}" defer>` {
 				t.Errorf("%s has %s, want only the pages' script", filepath.Base(f), tag)
 			}
 		}
