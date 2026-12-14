@@ -56,6 +56,9 @@ var suite = map[string]access{
 	"POST /api/people":                    change,
 	"POST /api/people/change":             change,
 	"POST /api/people/remove":             change,
+	"POST /api/people/lock":               change,
+	"POST /api/people/code/wait":          change,
+	"POST /api/people/code/reset":         change,
 	"POST /api/groups":                    change,
 	"POST /api/groups/change":             change,
 	"POST /api/groups/remove":             change,
@@ -139,13 +142,17 @@ func newExitWorld(l *lab) exitWorld {
 	e := exitWorld{world: newWorld(l)}
 	// Leyla's admin device is Rauf's too, so it has a place to unlock.
 	l.enrol(append(l.peers, netwire.PeerInfo{Key: [32]byte{1, 9}, Addr: leylaAt, Admin: true})...)
+	var leylas string
 	for _, d := range l.devices() {
 		if d.Addr == leylaAt {
+			leylas = d.ID
 			if r := l.assign(e.world, d.ID, e.rauf.ID, "Leyla's laptop"); r.StatusCode != http.StatusOK {
 				l.t.Fatal(r.Status)
 			}
 		}
 	}
+	// Rauf has a code, and five wrong ones closed his unlocking.
+	l.giveCode(e.rauf.ID, leylas, 5)
 	// borted takes every Renew now, once its record is kept.
 	l.renew = func(record func() error) error { return record() }
 	l.serve()
@@ -180,6 +187,8 @@ func (e exitWorld) valid(l *lab, path string) string {
 		return js(t, map[string]any{"id": e.aysel.ID, "name": "Aysel", "email": "", "until": "", "groups": []string{e.eng.ID}})
 	case "/api/people/remove":
 		return js(t, map[string]any{"id": e.aysel.ID})
+	case "/api/people/lock", "/api/people/code/wait", "/api/people/code/reset":
+		return js(t, map[string]any{"id": e.rauf.ID})
 	case "/api/groups":
 		return js(t, map[string]any{"name": "Design", "places": []string{e.files}, "open": []string{e.files}, "window": "4", "people": []string{e.aysel.ID}})
 	case "/api/groups/change":
@@ -518,6 +527,9 @@ var named = []struct{ path, field, kind string }{
 	{"/api/people/change", "id", "person"},
 	{"/api/people/change", "groups", "group"},
 	{"/api/people/remove", "id", "person"},
+	{"/api/people/lock", "id", "person"},
+	{"/api/people/code/wait", "id", "person"},
+	{"/api/people/code/reset", "id", "person"},
 	{"/api/groups", "places", "place"},
 	{"/api/groups", "open", "place"},
 	{"/api/groups", "people", "person"},

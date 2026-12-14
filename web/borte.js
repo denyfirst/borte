@@ -83,34 +83,47 @@
   const hours = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   // A day long past, such as the install's, always with its year.
   const dated = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
-  for (const t of document.querySelectorAll("time[data-local]")) {
-    const d = new Date(t.dateTime);
-    if (Number.isNaN(d.getTime())) continue;
-    if (t.dataset.local === "short") {
-      t.textContent = shortly(d);
-      t.title = when.format(d);
-    } else if (t.dataset.local === "day") {
-      t.textContent = near(d) ? weekday.format(d) : shortDay(d);
-      t.title = when.format(d);
-    } else if (t.dataset.local === "ended") {
-      t.title = `Ended ${when.format(d)}`;
-    } else if (t.dataset.local === "clock") {
-      t.textContent = hours.format(d);
-      t.title = when.format(d);
-    } else if (t.dataset.local === "soon") {
-      // A time today by the clock alone, "19:12"; another by its weekday.
-      t.textContent = d.toDateString() === new Date().toDateString() ? hours.format(d) : shortWeekday.format(d);
-      t.title = when.format(d);
-    } else if (t.dataset.local === "date") {
-      t.textContent = longDay(d);
-      t.title = when.format(d);
-    } else if (t.dataset.local === "dated") {
-      t.textContent = dated.format(d);
-      t.title = when.format(d);
-    } else {
-      t.textContent = when.format(d);
+  // localize says each time under root in the reader's zone, as its
+  // data-local asks.
+  const localize = (root) => {
+    for (const t of root.querySelectorAll("time[data-local]")) {
+      const d = new Date(t.dateTime);
+      if (Number.isNaN(d.getTime())) continue;
+      if (t.dataset.local === "short") {
+        t.textContent = shortly(d);
+        t.title = when.format(d);
+      } else if (t.dataset.local === "day") {
+        t.textContent = near(d) ? weekday.format(d) : shortDay(d);
+        t.title = when.format(d);
+      } else if (t.dataset.local === "ended") {
+        t.title = `Ended ${when.format(d)}`;
+      } else if (t.dataset.local === "clock") {
+        t.textContent = hours.format(d);
+        t.title = when.format(d);
+      } else if (t.dataset.local === "soon") {
+        // A time today by the clock alone, "19:12"; another by its weekday.
+        t.textContent = d.toDateString() === new Date().toDateString() ? hours.format(d) : shortWeekday.format(d);
+        t.title = when.format(d);
+      } else if (t.dataset.local === "date") {
+        t.textContent = longDay(d);
+        t.title = when.format(d);
+      } else if (t.dataset.local === "dated") {
+        t.textContent = dated.format(d);
+        t.title = when.format(d);
+      } else if (t.dataset.local === "at") {
+        // "today at 08:51", "yesterday at 08:51", or "9 Dec at 08:51".
+        const today = new Date();
+        const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+        const day = d.toDateString() === today.toDateString() ? "today"
+          : d.toDateString() === yesterday.toDateString() ? "yesterday" : shortDay(d);
+        t.textContent = `${day} at ${hours.format(d)}`;
+        t.title = when.format(d);
+      } else {
+        t.textContent = when.format(d);
+      }
     }
-  }
+  };
+  localize(document);
 
   // The audit log: its records grouped again by the reader's own days, and
   // how long ago the chain was checked.
@@ -850,6 +863,77 @@
       said.querySelector("span").textContent = r.say || "Borte could not remove that.";
       said.hidden = false;
     });
+  }
+
+  // People: a person's code (ADR 0010). Its dialog shows what the row's own
+  // template says. "Let them try now" asks for a fresh code; locking their
+  // devices does not, nor does a reset, which asks first in its own dialog.
+  const codeScrim = document.querySelector('[data-dialog="code"]');
+  const resetScrim = document.querySelector('[data-dialog="code-reset"]');
+  if (codeScrim && resetScrim) {
+    const dialog = dialogOf(codeScrim);
+    const named = codeScrim.querySelector("[data-name]");
+    const shown = codeScrim.querySelector("[data-code-body]");
+    const said = codeScrim.querySelector("[data-say]");
+    const reset = codeScrim.querySelector("[data-code-reset]");
+    const lock = codeScrim.querySelector("[data-code-lock]");
+    const done = codeScrim.querySelector("[data-cancel]");
+    const asking = dialogOf(resetScrim);
+    const title = resetScrim.querySelector("[data-title]");
+    const text = resetScrim.querySelector("[data-text]");
+    const resetSaid = resetScrim.querySelector("[data-say]");
+    const yes = resetScrim.querySelector("[data-confirm]");
+    const no = resetScrim.querySelector("[data-cancel]");
+    let id = "";
+    let opener = null;
+    const tell = (where, say) => {
+      where.querySelector("span").textContent = say;
+      where.hidden = !say;
+    };
+    // act sends one change about the person; done, the page shows it.
+    const act = async (path, button, where) => {
+      button.disabled = true;
+      const r = await change(path, { id }, button);
+      button.disabled = false;
+      if (r.cancelled) return;
+      if (r.status === 200 || r.status === 404) {
+        location.reload();
+        return;
+      }
+      if (moveOn(r)) return;
+      tell(where, r.say || "Borte could not do that.");
+    };
+    for (const b of document.querySelectorAll("[data-code-person]")) {
+      b.addEventListener("click", () => {
+        id = b.dataset.codePerson;
+        opener = b;
+        named.textContent = b.dataset.name;
+        const facts = document.querySelector(`template[data-code-of="${CSS.escape(id)}"]`);
+        shown.replaceChildren(facts ? facts.content.cloneNode(true) : "");
+        localize(shown);
+        const tryNow = shown.querySelector("[data-code-try]");
+        tryNow?.addEventListener("click", () => act("/api/people/code/wait", tryNow, said));
+        reset.textContent = b.dataset.reset;
+        reset.hidden = !b.dataset.reset;
+        lock.querySelector("span").textContent = b.dataset.lock;
+        lock.hidden = !b.dataset.lock;
+        tell(said, "");
+        dialog.open(b, done);
+      });
+    }
+    lock.addEventListener("click", () => act("/api/people/lock", lock, said));
+    reset.addEventListener("click", () => {
+      const ending = reset.textContent !== "Reset code";
+      const name = opener.dataset.name;
+      title.textContent = (ending ? title.dataset.end : title.dataset.reset).replace("{name}", name);
+      text.textContent = ending ? text.dataset.end : text.dataset.reset;
+      yes.textContent = reset.textContent;
+      tell(resetSaid, "");
+      yes.disabled = false;
+      dialog.close();
+      asking.open(opener, no);
+    });
+    yes.addEventListener("click", () => act("/api/people/code/reset", yes, resetSaid));
   }
 
   // People: add a person, or change one. The sentence under the form says

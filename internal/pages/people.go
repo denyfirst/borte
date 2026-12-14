@@ -17,6 +17,7 @@ import (
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
 	"github.com/denyfirst/borte/internal/session"
+	"github.com/denyfirst/borte/internal/unlock"
 )
 
 // maxListJSON bounds a request that names people, groups or places by their
@@ -66,6 +67,7 @@ type personRow struct {
 	Devices  string // how many they hold and how many are on, as the row says it
 	Lit      bool   // at least one of them is on
 	Held     int
+	Code     codeRow
 }
 
 type groupCard struct {
@@ -163,6 +165,10 @@ func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request, in signe
 		if v.Waiting, err = grants.Waiting(tx, a.Ceiling, now); err != nil {
 			return err
 		}
+		codes, err := unlock.All(tx)
+		if err != nil {
+			return err
+		}
 		seen := a.seenNow()
 		for _, d := range devices {
 			if !d.Assigned() {
@@ -209,9 +215,11 @@ func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request, in signe
 		}
 		for _, p := range everyone {
 			row := personRow{ID: p.ID, Name: p.Name, Email: p.Email, face: face{initials(p.Name), tint(p.ID)}, GroupIDs: strings.Join(p.Groups, " ")}
+			var mine []people.Group
 			for _, g := range groups {
 				if p.In(g.ID) {
 					row.Groups = append(row.Groups, g.Name)
+					mine = append(mine, g)
 				}
 			}
 			var held []people.Device
@@ -222,6 +230,7 @@ func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request, in signe
 			}
 			row.Devices, row.Lit = heldSays(held, seen, now)
 			row.Held = len(held)
+			row.Code = codeOf(codes[p.ID], len(people.Behind(p, mine)) > 0, held, seen, now)
 			if p.Until != 0 {
 				row.Until = time.Unix(p.Until, 0)
 				row.Ended = p.Until <= now.Unix()
