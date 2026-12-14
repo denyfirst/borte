@@ -134,7 +134,9 @@ whose device is their name.
   that device, by its person, within the ten minutes.
 - **A handle per owner:** each person and each admin gets 32 random bytes
   the first time they add a passkey. The passkey carries that handle, never
-  an ID from the store.
+  an ID from the store. Borte asks for a true passkey, one the
+  authenticator keeps with that handle (`residentKey` required), so every
+  use names its owner.
 - **Adding, checked by `borted`:**
   - the type is `webauthn.create`, and the challenge is Borte's own: 32
     random bytes, given to that device's address (a person) or that session
@@ -152,7 +154,7 @@ whose device is their name.
     present and verified;
   - the passkey belongs to the person of the asking device, or to the admin
     of the asking admin device, and nobody else;
-  - the user handle, when the browser sends one, is that owner's;
+  - the user handle is that owner's, and a use without one is refused;
   - the signature over the authenticator data and the hash of the client
     data verifies with the stored key;
   - a passkey is synced only if it was eligible to be when it was made;
@@ -232,7 +234,7 @@ deliberate breaks in both directions:
   its own, with everything else right: type, challenge reused, expired or
   given to another address, origin, relying party hash, not present, not
   verified, wrong signature, unknown algorithm, short or long RSA key,
-  credential ID taken or too long, counter gone back, wrong user handle.
+  credential ID taken or too long, counter gone back, a user handle missing or another owner's.
 - **The store:** ten per owner, the conversion to version 4, and every path
   that removes passkeys.
 - **The requests:**
