@@ -172,7 +172,16 @@ func newLab(t *testing.T) *lab {
 func (l *lab) serve() {
 	now := func() time.Time { return l.now }
 	l.syncer = &grants.Syncer{Store: l.db, Ceiling: l.ceiling, Netd: l.netd, Now: now, Log: slog.New(slog.DiscardHandler)}
-	l.windows = &window.Windows{Store: l.db, Ceiling: l.ceiling, Netd: l.netd, Now: now, Log: l.log}
+	// Each window borte-netd takes is said in the lab's devices at once,
+	// as borted does.
+	l.windows = &window.Windows{Store: l.db, Ceiling: l.ceiling, Netd: l.netd, Now: now, Log: l.log,
+		Taken: func(addr netip.Addr, key [32]byte, until int64) {
+			for i := range l.peers {
+				if l.peers[i].Addr == addr && l.peers[i].Key == key {
+					l.peers[i].Unlocked = until
+				}
+			}
+		}}
 	l.h = Guard(name, AdminRoutes(AdminConfig{Name: name, Store: l.db, Keys: l.keys, Sessions: l.sessions,
 		InSet: func(a netip.Addr, k [32]byte) bool { got, ok := l.inSet[a]; return ok && got == k },
 		Revoked: func(a netip.Addr, k [32]byte) {
@@ -183,6 +192,13 @@ func (l *lab) serve() {
 		},
 		Ceiling: l.ceiling, Grants: l.syncer, Windows: l.windows, Peers: func() []netwire.PeerInfo { return l.peers },
 		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, Now: now, Log: l.log}))
+}
+
+// devicePages builds the pages' listener, the unlock page, over the lab's
+// store and devices.
+func (l *lab) devicePages() http.Handler {
+	return DeviceRoutes(DeviceConfig{Name: name, Store: l.db, Keys: l.keys, Ceiling: l.ceiling, Windows: l.windows,
+		Peers: func() []netwire.PeerInfo { return l.peers }, Now: func() time.Time { return l.now }, Log: l.log})
 }
 
 func (l *lab) add(who string, at netip.Addr, n byte) {
@@ -801,7 +817,7 @@ func TestTheGatesPageSaysWhatTheInternetSees(t *testing.T) {
 func TestThePagesListenerReadsNoSession(t *testing.T) {
 	l := newLab(t)
 	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
-	h := Guard(name, Routes())
+	h := Guard(name, l.devicePages())
 	for _, path := range []string{"/", "/sign-in", "/api/sign-in", "/gate", "/devices"} {
 		r := httptest.NewRequest("GET", "https://"+name+path, nil)
 		r.TLS, r.RemoteAddr = &tls.ConnectionState{ServerName: name}, leylaAt.String()+":1"

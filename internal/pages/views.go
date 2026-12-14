@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -29,6 +30,13 @@ var views = template.Must(template.New("").Funcs(template.FuncMap{
 	"dated":   func(t time.Time) string { return t.UTC().Format("2 Jan 2006") },
 	"hhmm":    func(t time.Time) string { return t.UTC().Format("15:04 UTC") },
 	"version": version,
+	// places counts places: "1 place", "3 places".
+	"places": func(n int) string {
+		if n == 1 {
+			return "1 place"
+		}
+		return strconv.Itoa(n) + " places"
+	},
 	// split cuts a fingerprint at its colons, where a line may break.
 	"split": func(s string) []string { return strings.Split(s, ":") },
 }).ParseFS(web.Templates, "templates/*.html"))

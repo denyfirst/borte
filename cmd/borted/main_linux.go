@@ -181,7 +181,7 @@ func run(cfg config, log *slog.Logger) error {
 		renewing = func(record func() error) error { return renewNow(ctx, db.View, certs.certs.Current, renewer, record) }
 	}
 	// The admin listener serves the admin pages and their sessions; the
-	// pages' listener never reads a session.
+	// pages' listener serves the unlock page, and never reads a session.
 	adminPages := pages.AdminRoutes(pages.AdminConfig{Name: cfg.Name, Store: db, Keys: keys, Sessions: sessions,
 		InSet: adminSet.holds, Revoked: adminSet.drop, Ceiling: ceil, Grants: syncer, Windows: windows,
 		Enrol:       pages.Enrolment{Endpoint: settings.Peer(), DNS: settings.Pages, AllowedIPs: settings.AllowedIPs, Addrs: install.DeviceAddrs(settings.Block)},
@@ -189,10 +189,12 @@ func run(cfg config, log *slog.Logger) error {
 		Certificate: func(tx *bolt.Tx) pages.Cert { return certCard(tx, certs.certs.Current, pictures) },
 		RenewNow:    renewing,
 		Peers:       adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages")})
+	unlockPage := pages.DeviceRoutes(pages.DeviceConfig{Name: cfg.Name, Store: db, Keys: keys, Ceiling: ceil, Windows: windows,
+		Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "unlock page")})
 	handlers := []struct {
 		listener string
 		h        http.Handler
-	}{{install.AdminListener, pages.Guard(cfg.Name, adminPages)}, {install.PagesListener, pages.Guard(cfg.Name, pages.Routes())}}
+	}{{install.AdminListener, pages.Guard(cfg.Name, adminPages)}, {install.PagesListener, pages.Guard(cfg.Name, unlockPage)}}
 	var servers []*http.Server
 	stopped := make(chan error, 5)
 	for _, l := range handlers {

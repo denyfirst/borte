@@ -1054,6 +1054,7 @@ button.remove-instead:hover { text-decoration: underline; }
 .setup-modes a { flex: 1; justify-content: center; }
 .setup-once { margin-top: var(--s5); }
 .signin-card .signin-text + .code-label { margin-top: var(--s4); }
+.signin-card .signin-text + [data-code] { margin-top: var(--s4); }
 /* A group's unlock window: four lengths, one chosen. */
 .window-pick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
 .window-pick label {

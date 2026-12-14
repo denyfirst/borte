@@ -60,17 +60,28 @@ var (
 	ErrNothing = errors.New("the device reaches no place that needs a code")
 	// ErrNetd is a change borte-netd refused.
 	ErrNetd = errors.New("borte-netd did not take the change")
+	// ErrRefused is an unlock whose proof did not hold.
+	ErrRefused = errors.New("what was to unlock the device did not hold")
 )
 
+// Proof checks what unlocks a device, such as its person's code, in the
+// transaction that unlocks it, once the device is known to reach a place
+// that needs a code. False is a proof that did not hold: nothing is
+// unlocked, and the transaction keeps what the proof wrote, such as a wrong
+// code's count and its record. An error keeps nothing.
+type Proof func(tx *bolt.Tx, d people.Device) (bool, error)
+
 // Open unlocks a device for its window from now, because who did so by how
-// ("signing in", "a code"), and returns when the window ends. A window
-// already open is replaced by the new one. If the store cannot keep the
-// record, the device is locked again: an unlock is never left unrecorded.
-func (w *Windows) Open(ctx context.Context, device string, who Who, how string) (time.Time, error) {
+// ("signing in", "typing their code"), and returns when the window ends.
+// proof, when not nil, must hold first; nil is an unlock proved already. A
+// window already open is replaced by the new one. If the store cannot keep
+// the record, the device is locked again: an unlock is never left
+// unrecorded.
+func (w *Windows) Open(ctx context.Context, device string, who Who, how string, proof Proof) (time.Time, error) {
 	now := w.Now()
 	var until int64
 	var d people.Device
-	opened := false
+	opened, refused := false, false
 	err := w.Store.Update(func(tx *bolt.Tx) error {
 		var err error
 		if d, err = people.DeviceByID(tx, device); errors.Is(err, people.ErrNoDevice) {
@@ -86,6 +97,16 @@ func (w *Windows) Open(ctx context.Context, device string, who Who, how string) 
 		if !ok || s.Window == 0 {
 			return ErrNothing
 		}
+		if proof != nil {
+			held, err := proof(tx, d)
+			if err != nil {
+				return err
+			}
+			if !held {
+				refused = true
+				return nil
+			}
+		}
 		until = now.Add(s.Window).Unix()
 		if s.Until != 0 && s.Until < until {
 			until = s.Until
@@ -95,7 +116,7 @@ func (w *Windows) Open(ctx context.Context, device string, who Who, how string) 
 		}
 		opened = true
 		_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: who.Name, Device: who.From, Action: "unlock", Outcome: audit.Done,
-			Say: fmt.Sprintf("%s unlocked %s by %s, until %s.", who.Name, named(tx, d), how, clock(until))})
+			Say: fmt.Sprintf("%s unlocked %s by %s, until %s.", who.Name, Named(tx, d), how, clock(until))})
 		return err
 	})
 	if err != nil {
@@ -103,6 +124,9 @@ func (w *Windows) Open(ctx context.Context, device string, who Who, how string) 
 			w.relock(d, err)
 		}
 		return time.Time{}, err
+	}
+	if refused {
+		return time.Time{}, ErrRefused
 	}
 	w.taken(d, until)
 	return time.Unix(until, 0), nil
@@ -141,7 +165,7 @@ func (w *Windows) Lock(ctx context.Context, device string, who Who) error {
 			return err
 		}
 		_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: who.Name, Device: who.From, Action: "lock", Outcome: audit.Done,
-			Say: fmt.Sprintf("%s locked %s.", who.Name, named(tx, d))})
+			Say: fmt.Sprintf("%s locked %s.", who.Name, Named(tx, d))})
 		return err
 	})
 	if err == nil {
@@ -183,9 +207,10 @@ func (w *Windows) ask(ctx context.Context, req netwire.Request) error {
 	return ErrNetd
 }
 
-// named names a device for a sentence: its name and whose it is, with its
-// address, or its address alone while no one holds it.
-func named(tx *bolt.Tx, d people.Device) string {
+// Named names a device for a sentence, as the audit log does: its name
+// and whose it is, with its address, or its address alone while no one
+// holds it.
+func Named(tx *bolt.Tx, d people.Device) string {
 	if p, err := people.ByID(tx, d.Person); err == nil && d.Assigned() {
 		return fmt.Sprintf("%s (%s, %s's)", d.Name, d.Addr, p.Name)
 	}

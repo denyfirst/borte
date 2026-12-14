@@ -1,0 +1,122 @@
+{{define "unlock"}}<!doctype html>
+<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}>
+<head>{{template "head" .}}</head>
+<body>
+  <main class="signin">
+    <div class="signin-box">
+{{- if or (eq .State "locked") (eq .State "open") (eq .State "waiting")}}
+      <form class="card signin-card" data-unlock{{if eq .State "waiting"}} data-until="{{.Until.Unix}}"{{end}} novalidate>
+{{- else}}
+      <div class="card signin-card">
+{{- end}}
+        <a class="wordmark" href="/">borte<span class="wordmark-stop">.</span></a>
+{{- if eq .State "open"}}
+        <h1>Open until <time datetime="{{iso .Until}}" data-local="soon">{{hhmm .Until}}</time></h1>
+{{- else if eq .State "waiting"}}
+        <h1>Try again at <time datetime="{{iso .Until}}" data-local="soon">{{hhmm .Until}}</time></h1>
+{{- else if eq .State "nocode"}}
+        <h1>Ask your admin for your code</h1>
+{{- else if eq .State "nothing"}}
+        <h1>Nothing here needs a code</h1>
+{{- else}}
+        <h1>Unlock your places</h1>
+{{- end}}
+        {{template "unlock-tunnel" .}}
+{{- if eq .State "open"}}
+        <div class="window" data-window="{{.Until.Unix}}" data-length="{{.Length}}">
+          <div class="window-left"><span class="window-big" data-left>{{.Left}}</span><span class="faint">of {{.Window}}</span></div>
+          <svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="{{.Bar}}" height="6"/></svg>
+        </div>
+{{- end}}
+{{- if eq .State "nocode"}}
+        <p class="signin-text">Your admin sets it up with you, in person or with a setup code.{{if .Open}} Until then, only these are open:{{end}}</p>
+{{- end}}
+{{- if eq .State "waiting"}}
+        <p class="signin-text">Five wrong codes in a row close unlocking for 15 minutes, and each one after that doubles the wait. Your admin can open it sooner.</p>
+{{- end}}
+{{- if or (eq .State "nocode") (eq .State "nothing")}}
+{{- with .Open}}
+        <div class="unlock-places state-chips">
+          <div class="chips">
+{{- range .}}
+            <span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg>{{.Name}}</span>
+{{- end}}
+          </div>
+        </div>
+{{- end}}
+{{- else if ne .State "waiting"}}
+        <div class="unlock-places">
+          <p class="unlock-label"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg>{{if eq .State "open"}}Open with your code{{else}}With your code{{end}}</p>
+          <div class="chips">
+{{- range .Coded}}
+            <span class="chip{{if eq $.State "open"}} ok{{end}}"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg>{{.Name}}</span>
+{{- end}}
+          </div>
+{{- with .Open}}
+          <p class="unlock-label"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg>Always open</p>
+          <div class="chips">
+{{- range .}}
+            <span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg>{{.Name}}</span>
+{{- end}}
+          </div>
+{{- end}}
+        </div>
+{{- end}}
+{{- if eq .State "nothing"}}
+        <p class="signin-text">They are open whenever the tunnel is on.</p>
+{{- end}}
+{{- if or (eq .State "locked") (eq .State "waiting") (and (eq .State "open") .Again)}}
+{{- if eq .State "open"}}
+        <button class="btn secondary wide" type="button" data-again><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg>Unlock again</button>
+{{- end}}
+        <div data-code{{if eq .State "open"}} hidden{{end}}>
+          <span class="code-label" id="code-label">The six-digit code from your authenticator app</span>
+          <div class="code" role="group" aria-labelledby="code-label"{{if eq .State "waiting"}} aria-disabled="true"{{end}}>
+            <input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1"{{if eq .State "waiting"}} disabled{{else if eq .State "locked"}} autofocus{{end}}>
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 2"{{if eq .State "waiting"}} disabled{{end}}>
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 3"{{if eq .State "waiting"}} disabled{{end}}>
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 4"{{if eq .State "waiting"}} disabled{{end}}>
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 5"{{if eq .State "waiting"}} disabled{{end}}>
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 6"{{if eq .State "waiting"}} disabled{{end}}>
+          </div>
+          <p class="signin-say" role="alert" data-say></p>
+{{- if eq .State "waiting"}}
+          <button class="btn wide signin-go" type="submit" disabled><span>Unlock at <time datetime="{{iso .Until}}" data-local="soon">{{hhmm .Until}}</time></span></button>
+{{- else}}
+          <button class="btn wide signin-go" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg><span>{{if eq .State "open"}}Unlock again{{else}}Unlock{{end}} {{if .Cut.IsZero}}for {{.Window}}{{else}}until <time datetime="{{iso .Cut}}" data-local="soon">{{hhmm .Cut}}</time>{{end}}</span></button>
+{{- end}}
+        </div>
+{{- end}}
+{{- if eq .State "open"}}
+        <p class="signin-alt faint">It locks by itself at <time datetime="{{iso .Until}}" data-local="soon">{{hhmm .Until}}</time>, even with this {{.Noun}} off.</p>
+{{- end}}
+{{- if or (eq .State "locked") (eq .State "open") (eq .State "waiting")}}
+      </form>
+{{- else}}
+      </div>
+{{- end}}
+      <p class="signin-note"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>Only inside the tunnel. The internet sees one UDP port.</p>
+      <noscript><p class="signin-note">These pages need JavaScript, and Borte serves its own.</p></noscript>
+    </div>
+  </main>
+</body>
+</html>
+{{end}}
+{{define "unlock-tunnel"}}<div class="tunnel passage {{if or (eq .State "open") (eq .State "nothing")}}open{{else if eq .State "waiting"}}waiting{{else}}locked{{end}}">
+          <div class="tunnel-end">
+            <span class="kind on"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg></span></span>
+            <span class="tunnel-name">{{.Name}}</span>
+            <span class="tunnel-addr mono">{{.Addr}}</span>
+          </div>
+          <div class="tunnel-way" aria-hidden="true"><span class="tunnel-lock"><svg class="icon"><use href="/assets/icons.svg#{{if eq .State "open"}}i-unlock{{else if eq .State "nothing"}}i-check{{else if eq .State "waiting"}}i-clock{{else}}i-lock{{end}}"/></svg></span></div>
+          <div class="tunnel-end">
+            <span class="kind places"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{if or (eq .State "open") (eq .State "nothing")}}i-check{{else}}i-lock{{end}}"/></svg></span></span>
+{{- if eq .State "nothing"}}
+            <span class="tunnel-name">{{places (len .Open)}}</span>
+            <span class="tunnel-addr">always open</span>
+{{- else}}
+            <span class="tunnel-name">{{places (len .Coded)}}</span>
+            <span class="tunnel-addr">{{if eq .State "open"}}open now{{else}}{{if eq (len .Coded) 1}}needs{{else}}need{{end}} {{if eq .State "nocode"}}a{{else}}your{{end}} code{{end}}</span>
+{{- end}}
+          </div>
+        </div>{{end}}
