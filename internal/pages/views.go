@@ -5,9 +5,11 @@ import (
 	"errors"
 	"hash/fnv"
 	"html/template"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -23,8 +25,11 @@ import (
 )
 
 // views are the admin pages, parsed once from the templates in the binary.
-// html/template escapes every value for where it stands.
-var views = template.Must(template.New("").Funcs(template.FuncMap{
+// html/template escapes every value for where it stands. Each page links
+// the static files by their versioned paths: the head through "asset", and
+// the icons wherever an icon stands.
+var views = parseViews(template.New("").Funcs(template.FuncMap{
+	"asset":   versioned,
 	"iso":     func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 	"when":    when,
 	"date":    func(t time.Time) string { return t.UTC().Format("2 January 2006") },
@@ -40,7 +45,26 @@ var views = template.Must(template.New("").Funcs(template.FuncMap{
 	},
 	// split cuts a fingerprint at its colons, where a line may break.
 	"split": func(s string) []string { return strings.Split(s, ":") },
-}).ParseFS(web.Templates, "templates/*.html"))
+}))
+
+// parseViews parses every template in the binary into t, each with its
+// icons linked by the icons' versioned path. A template that cannot be read
+// or parsed stops Borte as it starts.
+func parseViews(t *template.Template) *template.Template {
+	files, err := fs.Glob(web.Templates, "templates/*.html")
+	if err != nil || len(files) == 0 {
+		panic("no templates in the binary")
+	}
+	icons := versioned(iconsPath)
+	for _, file := range files {
+		text, err := fs.ReadFile(web.Templates, file)
+		if err != nil {
+			panic(err)
+		}
+		template.Must(t.New(path.Base(file)).Parse(strings.ReplaceAll(string(text), iconsPath+"#", icons+"#")))
+	}
+	return t
+}
 
 // version marks the step of an order running with a number, which the page
 // compares as it stands, with nothing escaped.

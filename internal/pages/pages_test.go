@@ -204,7 +204,7 @@ func TestPagesAnswerOnlyTheirOwnName(t *testing.T) {
 		}
 		resp := get(t, c, name, "/assets/borte.css")
 		body, _ := io.ReadAll(resp.Body)
-		if resp.StatusCode != http.StatusOK || !bytes.Equal(body, web.Style) {
+		if resp.StatusCode != http.StatusOK || !bytes.Equal(body, assets[stylePath].body) {
 			t.Fatalf("%s, the pages' own name: %d", proto, resp.StatusCode)
 		}
 		if want := map[string]int{"h2": 2, "http/1.1": 1}[proto]; resp.ProtoMajor != want {
@@ -267,9 +267,12 @@ func TestGuardRefusesWhatThePagesNeverTake(t *testing.T) {
 	}
 }
 
-// The static files are the embedded ones with their own types; the
-// browser keeps them but asks each time whether they changed. Nothing
-// else is served.
+// The static files are the embedded ones with their own types, the style
+// sheet and the script linking the font and the icons by their versioned
+// paths. Asked for by its own versioned path, a file may be kept for a year
+// without asking again; asked for by its plain path, or by a version that is
+// not its own, the browser keeps it but asks each time whether it changed.
+// Nothing else is served.
 func TestPagesServeOnlyTheirStaticFiles(t *testing.T) {
 	h := Guard(name, newLab(t).devicePages())
 	do := func(method, path string, edit func(*http.Request)) *httptest.ResponseRecorder {
@@ -282,11 +285,18 @@ func TestPagesServeOnlyTheirStaticFiles(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
+	font, icons := sha16(web.Font), sha16(web.Icons)
+	style := bytes.ReplaceAll(web.Style, []byte(`url("schibsted-grotesk.woff2")`), []byte(`url("schibsted-grotesk.woff2?v=`+font+`")`))
+	script := bytes.ReplaceAll(web.Script, []byte("/assets/icons.svg#"), []byte("/assets/icons.svg?v="+icons+"#"))
+	if bytes.Equal(style, web.Style) || bytes.Equal(script, web.Script) {
+		t.Fatal("the style sheet or the script no longer links the font or the icons")
+	}
 	for path, want := range map[string]struct {
 		body []byte
 		kind string
 	}{
-		"/assets/borte.css":               {web.Style, "text/css; charset=utf-8"},
+		"/assets/borte.css":               {style, "text/css; charset=utf-8"},
+		"/assets/borte.js":                {script, "text/javascript; charset=utf-8"},
 		"/assets/icons.svg":               {web.Icons, "image/svg+xml"},
 		"/assets/schibsted-grotesk.woff2": {web.Font, "font/woff2"},
 		"/favicon.svg":                    {web.Icon, "image/svg+xml"},
@@ -295,6 +305,20 @@ func TestPagesServeOnlyTheirStaticFiles(t *testing.T) {
 		if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), want.body) || w.Header().Get("Content-Type") != want.kind ||
 			w.Header().Get("Cache-Control") != "no-cache" {
 			t.Errorf("%s: %d, %s, %s", path, w.Code, w.Header().Get("Content-Type"), w.Header().Get("Cache-Control"))
+		}
+		v := sha16(want.body)
+		if got := versioned(path); got != path+"?v="+v {
+			t.Errorf("%s is linked as %s", path, got)
+		}
+		w = do(http.MethodGet, path+"?v="+v, nil)
+		if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), want.body) || w.Header().Get("Cache-Control") != "max-age=31536000, immutable" {
+			t.Errorf("%s by its version: %d, %s", path, w.Code, w.Header().Get("Cache-Control"))
+		}
+		checkHeaders(t, path+" by its version", w.Header())
+		for _, other := range []string{"v=" + strings.Repeat("0", 16), "v=" + strings.ToUpper(v), "v=" + v + "&v=" + v, "x=" + v, "v=" + v[:15], "v=" + v + "0"} {
+			if w := do(http.MethodGet, path+"?"+other, nil); w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-cache" {
+				t.Errorf("%s?%s: %d, %s", path, other, w.Code, w.Header().Get("Cache-Control"))
+			}
 		}
 		checkHeaders(t, path, w.Header())
 		etag := w.Header().Get("ETag")

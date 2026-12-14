@@ -244,6 +244,7 @@ type call struct {
 	header             map[string]string
 	bare               bool                // no same-origin headers
 	edit               func(*http.Request) // a last change to the request, as a test needs
+	raw                bool                // a page as served, its icons linked by version
 }
 
 // do sends one request as a browser on the device at from would.
@@ -275,7 +276,22 @@ func (l *lab) do(c call) *httptest.ResponseRecorder {
 	if l.tap != nil {
 		l.tap(c, r, w)
 	}
+	if !c.raw {
+		plainIcons(w)
+	}
 	return w
+}
+
+// plainIcons writes a page's icon links as their plain path, which the
+// tests of what a page says expect; TestThePagesLinkEachStaticFileByItsVersion
+// checks the versioned links themselves.
+func plainIcons(w *httptest.ResponseRecorder) {
+	if !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
+		return
+	}
+	plain := bytes.ReplaceAll(w.Body.Bytes(), []byte(versioned(iconsPath)+"#"), []byte(iconsPath+"#"))
+	w.Body.Reset()
+	w.Body.Write(plain)
 }
 
 func said(t *testing.T, w *httptest.ResponseRecorder) reply {

@@ -2,9 +2,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} · borte</title>
-  <link rel="icon" href="/favicon.svg">
-  <link rel="stylesheet" href="/assets/borte.css">
-  <script src="/assets/borte.js" defer></script>
+  <link rel="icon" href="{{asset "/favicon.svg"}}">
+  <link rel="preload" href="{{asset "/assets/schibsted-grotesk.woff2"}}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{asset "/assets/borte.css"}}">
+  <script src="{{asset "/assets/borte.js"}}" defer></script>
 {{- with .CSRF}}
   <meta name="borte-csrf" content="{{.}}">
 {{- end}}

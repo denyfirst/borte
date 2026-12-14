@@ -268,6 +268,15 @@ steps, in order, each one pull request or more:
      (`TestAnAdminMakesASetupCode`). Showing a key and making a setup code
      each need a fresh code, and the audit log records both and the setup,
      never the key or the setup code (`TestNoAnswerCarriesASecret`).
+   - *The font from the first draw, done 14 December 2026:* every page
+     preloads Schibsted Grotesk before its style sheet, and links each
+     static file by a version of its contents, which the browser keeps a
+     year without asking again; a new Borte that changes a file links it
+     anew (`TestThePagesLinkEachStaticFileByItsVersion`,
+     `TestPagesServeOnlyTheirStaticFiles`). Before, each page asked whether
+     the style sheet, and only then the font, had changed, and drew its
+     text in the system font until they answered: over a slow tunnel the
+     text changed a second later.
    - offering the setup as the last step of adding a device in person.
 7. **Real phones with the owner:**
    - the official iOS and Android apps, with their captive-portal checks;
