@@ -607,6 +607,66 @@
     return ask(path, body);
   };
 
+  // The admin's own device: a code typed here opens its places again for
+  // its person's window from now (ADR 0010). A wrong code counts, as a
+  // fresh code's does; closed, the boxes wait until Borte takes codes again.
+  const unlockScrim = document.querySelector('[data-dialog="unlock-own"]');
+  if (unlockScrim) {
+    const dialog = dialogOf(unlockScrim);
+    const f = unlockScrim.querySelector("form");
+    const said = unlockScrim.querySelector("[data-say]");
+    const go = f.querySelector("button[type=submit]");
+    const boxes = [...f.querySelectorAll(".code input")];
+    const code = codeBoxes(boxes, () => f.requestSubmit());
+    let busy = false;
+    const tell = (say) => {
+      said.querySelector("span").textContent = say;
+      said.hidden = !say;
+    };
+    for (const b of document.querySelectorAll("[data-unlock-own]")) {
+      b.addEventListener("click", () => {
+        tell("");
+        code.empty();
+        dialog.open(b, boxes.find((x) => !x.disabled));
+      });
+    }
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (busy || go.disabled) return;
+      const typed = code.digits();
+      if (!/^[0-9]{6}$/.test(typed)) {
+        tell("Type the six digits your app shows now.");
+        boxes[Math.min(typed.length, 5)].focus();
+        return;
+      }
+      busy = true;
+      go.disabled = true;
+      tell("");
+      const r = await ask("/api/unlock", { code: typed });
+      busy = false;
+      go.disabled = false;
+      if (r.status === 200) {
+        location.reload();
+        return;
+      }
+      if (moveOn(r)) return;
+      code.empty();
+      tell(r.say || "Borte did not take that code.");
+      if (r.until) {
+        code.enable(false);
+        go.disabled = true;
+        setTimeout(() => {
+          code.enable(true);
+          go.disabled = false;
+          tell("");
+          if (!unlockScrim.hidden) boxes[0].focus();
+        }, Math.max(r.until * 1000 - Date.now(), 0) + 1000);
+        return;
+      }
+      boxes[0].focus();
+    });
+  }
+
   // Everyone out: the code typed in its own dialog goes with the request.
   // Once Borte has sent everyone out, this device is out of the tunnel too,
   // so the answer never comes. While it waits, the page asks every second

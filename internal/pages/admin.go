@@ -162,6 +162,7 @@ func (a *adminPages) routes() []route {
 		a.page("GET /places", a.placesPage),
 		a.change("POST /api/sign-out", a.signOut),
 		a.change("POST /api/fresh", a.fresh),
+		a.change("POST /api/unlock", a.unlockAgain),
 		a.change("POST /api/everyone-out", a.everyoneOut),
 		a.change("POST /api/people", a.addPerson),
 		a.change("POST /api/people/change", a.changePerson),
@@ -591,6 +592,58 @@ func (a *adminPages) signOut(w http.ResponseWriter, r *http.Request, in signedIn
 	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	answer(w, http.StatusOK, reply{Next: "/sign-in"})
+}
+
+// unlockAgain opens the admin's own device for its person's window from
+// now, with a code from the sign-in key typed on these pages (ADR 0010). It
+// opens only the device the session is on, by its address and key. The
+// code is proved as a fresh code is, so a wrong one counts and closes
+// signing in by the admins' rule, and one taken makes the session fresh
+// too. A device with nothing to unlock is refused before the code is tried.
+func (a *adminPages) unlockAgain(w http.ResponseWriter, r *http.Request, in signedIn) {
+	body, ok := object(r, "code")
+	if !ok {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	var own people.Device
+	var has bool
+	if err := a.Store.View(func(tx *bolt.Tx) error {
+		own, _, has = a.ownDevice(tx, in, a.Now())
+		return nil
+	}); err != nil {
+		a.Log.Error("finding an admin's own device", "why", err.Error())
+		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
+		return
+	}
+	if !has {
+		answer(w, http.StatusConflict, reply{Say: sayNothingToUnlock})
+		return
+	}
+	_, at, err := a.prove(in.Device, admins.Confirm, admins.Proof{Code: body["code"]}, "fresh-code", func(ad admins.Admin, _ admins.Attempt) string {
+		return ad.Name + " typed a fresh code."
+	})
+	if err != nil || !at.OK {
+		a.refuse(w, at, err, false)
+		return
+	}
+	now := a.Now()
+	a.Sessions.Refresh(in.token, now)
+	switch _, err := a.Windows.Open(r.Context(), own.ID, window.Who{Name: in.admin.Name, From: in.Device}, "typing a code on the admin pages", nil); {
+	case err == nil:
+		answer(w, http.StatusOK, reply{FreshUntil: now.Add(session.FreshFor).Unix()})
+	case errors.Is(err, window.ErrNothing):
+		answer(w, http.StatusConflict, reply{Say: sayNothingToUnlock})
+	case errors.Is(err, window.ErrNoDevice):
+		answer(w, http.StatusNotFound, reply{Say: sayDeviceGone})
+	case errors.Is(err, window.ErrUnreached):
+		answer(w, http.StatusServiceUnavailable, reply{Say: sayNetd})
+	case errors.Is(err, window.ErrNetd):
+		answer(w, http.StatusBadGateway, reply{Say: sayNetdRefused})
+	default:
+		a.Log.Error("unlocking an admin's own device", "why", err.Error())
+		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
+	}
 }
 
 // fresh takes a code from the sign-in key and makes the session fresh for

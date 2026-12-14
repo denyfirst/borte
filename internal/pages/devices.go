@@ -188,8 +188,9 @@ func (a *adminPages) refusedDevice(w http.ResponseWriter, err error) {
 
 // Sentences of the devices' page and API.
 const (
-	sayOwnDevice   = "You are signed in from this device, so it cannot revoke itself here. Use another admin device, or root's terminal."
-	sayDeviceUntil = "A device's end must be after now, and within five years."
+	sayOwnDevice       = "You are signed in from this device, so it cannot revoke itself here. Use another admin device, or root's terminal."
+	sayDeviceUntil     = "A device's end must be after now, and within five years."
+	sayNothingToUnlock = "This device reaches no place that needs a code, so there is nothing to unlock."
 )
 
 // errOwnDevice is a revocation of the device the session is on.
