@@ -155,6 +155,15 @@ func portFree(port int) bool {
 // newLab starts the lab, with zones as the fake deSEC account's.
 func newLab(t *testing.T, zones ...string) *lab {
 	t.Helper()
+	return startLab(t, 0, zones...)
+}
+
+// startLab starts the lab, whose Pebble gives an order an authorization of
+// the same account already valid for its name reuse times in a hundred.
+// Pebble 2.10.3 makes a new one only when rand.Intn(100) > reuse, so 0
+// still reuses one time in a hundred, and 100 always does.
+func startLab(t *testing.T, reuse int, zones ...string) *lab {
+	t.Helper()
 	bin := os.Getenv("BORTE_PEBBLE")
 	if bin == "" {
 		t.Skip("BORTE_PEBBLE is not set: the lab needs Pebble")
@@ -224,7 +233,7 @@ func newLab(t *testing.T, zones ...string) *lab {
 		t.Fatal(err)
 	}
 	start(pebble, []string{"-config", filepath.Join(dir, "pebble.json"), "-dnsserver", l.dns.String()},
-		"PEBBLE_VA_NOSLEEP=1", "PEBBLE_WFE_NONCEREJECT=0", "PEBBLE_AUTHZREUSE=0")
+		"PEBBLE_VA_NOSLEEP=1", "PEBBLE_WFE_NONCEREJECT=0", fmt.Sprintf("PEBBLE_AUTHZREUSE=%d", reuse))
 	l.directory = fmt.Sprintf("https://127.0.0.1:%d/dir", acmePort)
 	l.manage = fmt.Sprintf("https://127.0.0.1:%d", pebbleManage)
 
@@ -459,6 +468,8 @@ func TestLabIssuesThroughAZoneAtDeSEC(t *testing.T) {
 	l := newLab(t, "borte.test")
 	j := &memJournal{}
 	i := l.issuer(j)
+	// written counts the orders that wrote the challenge record.
+	written := 0
 	for n := range 2 { // the second order finds the account the first made
 		key := newKey(t)
 		var stages []Stage
@@ -467,13 +478,20 @@ func TestLabIssuesThroughAZoneAtDeSEC(t *testing.T) {
 		if err != nil {
 			t.Fatalf("order %d: %v (%v)", n+1, err, errors.Unwrap(err))
 		}
-		if want := []Stage{StageRequest, StageToken, StageAccount, StageOrder, StageFind, StageWrite, StageVisible, StageCheck, StageRemove, StageFinish}; !slices.Equal(stages, want) {
-			t.Errorf("stages %v", stages)
-		}
-		// The lab's one name server has the record at once; the CA is told
-		// only after the wait for copies out of sight.
-		if gap := at[StageCheck].Sub(at[StageVisible]); gap < labSettle {
-			t.Errorf("the CA was told %v after the record was written: before the copies out of sight had %v", gap, labSettle)
+		switch {
+		case slices.Equal(stages, wholeOrder):
+			written++
+			// The lab's one name server has the record at once; the CA is
+			// told only after the wait for copies out of sight.
+			if gap := at[StageCheck].Sub(at[StageVisible]); gap < labSettle {
+				t.Errorf("the CA was told %v after the record was written: before the copies out of sight had %v", gap, labSettle)
+			}
+		case n == 1 && slices.Equal(stages, authorizedOrder):
+			// Pebble gave the second order the first one's authorization
+			// (see startLab); TestLabCollectsAnOrderTheCAHasAuthorizedAlready
+			// holds that path.
+		default:
+			t.Errorf("order %d: stages %v", n+1, stages)
 		}
 		leaf, err := x509.ParseCertificate(chain[0])
 		if err != nil {
@@ -503,14 +521,63 @@ func TestLabIssuesThroughAZoneAtDeSEC(t *testing.T) {
 		}
 	}
 	changes := l.desec.Changes()
-	if len(changes) != 4 {
-		t.Fatalf("deSEC took %d changes: %+v", len(changes), changes)
+	if written == 0 || len(changes) != 2*written {
+		t.Fatalf("%d orders wrote the record; deSEC took %d changes: %+v", written, len(changes), changes)
 	}
 	for n, c := range changes {
-		// Each order adds its value, then removes it.
+		// Each order that writes adds its value, then removes it.
 		if want := 1 - n%2; c.Zone != "borte.test" || c.Sub != "_acme-challenge.gate" || len(c.Records) != want {
 			t.Errorf("change %d: %+v", n, c)
 		}
+	}
+	if v := l.txtAt("_acme-challenge." + gate); len(v) != 0 {
+		t.Errorf("the record stayed: %q", v)
+	}
+	if recs, _ := j.Load(); len(recs) != 0 {
+		t.Errorf("notes stayed: %v", recs)
+	}
+}
+
+// wholeOrder is an order's stages when its name needs the challenge, and
+// authorizedOrder its stages when the CA already holds a valid
+// authorization for the name, as Let's Encrypt may for an account that
+// proved it shortly before: nothing is written, and the certificate is
+// collected at once.
+var (
+	wholeOrder      = []Stage{StageRequest, StageToken, StageAccount, StageOrder, StageFind, StageWrite, StageVisible, StageCheck, StageRemove, StageFinish}
+	authorizedOrder = []Stage{StageRequest, StageToken, StageAccount, StageOrder, StageFinish}
+)
+
+// TestLabCollectsAnOrderTheCAHasAuthorizedAlready: an account that proved
+// the name moments ago orders again, and the CA answers with that proof
+// still valid. Borte writes no record, notes nothing, and collects a
+// certificate for the new key.
+func TestLabCollectsAnOrderTheCAHasAuthorizedAlready(t *testing.T) {
+	ctx := context.Background()
+	l := startLab(t, 100, "borte.test")
+	j := &memJournal{}
+	i := l.issuer(j)
+	for n, want := range [][]Stage{wholeOrder, authorizedOrder} {
+		key := newKey(t)
+		var stages []Stage
+		chain, err := i.Issue(ctx, Order{Name: gate, Request: request(t, key, nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, func(s Stage) { stages = append(stages, s) })
+		if err != nil {
+			t.Fatalf("order %d: %v (%v)", n+1, err, errors.Unwrap(err))
+		}
+		if !slices.Equal(stages, want) {
+			t.Errorf("order %d: stages %v, want %v", n+1, stages, want)
+		}
+		leaf, err := x509.ParseCertificate(chain[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(leaf.DNSNames, []string{gate}) || !key.PublicKey.Equal(leaf.PublicKey) {
+			t.Errorf("order %d: the leaf names %v, or holds another key", n+1, leaf.DNSNames)
+		}
+	}
+	// Only the first order wrote the record, and removed it.
+	if c := l.desec.Changes(); len(c) != 2 || len(c[0].Records) != 1 || len(c[1].Records) != 0 {
+		t.Errorf("deSEC took %+v", c)
 	}
 	if v := l.txtAt("_acme-challenge." + gate); len(v) != 0 {
 		t.Errorf("the record stayed: %q", v)
