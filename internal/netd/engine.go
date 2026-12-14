@@ -245,7 +245,7 @@ func (e *Engine) Handle(_ context.Context, socket netwire.Socket, req netwire.Re
 	case netwire.RotateServerKey:
 		return e.rotate(now)
 	case netwire.Peers:
-		return e.peers(req)
+		return e.peers(req, now)
 	}
 	tx := e.s.clone()
 	reply, changes := e.decide(&tx, req, now)
@@ -518,9 +518,10 @@ func (e *Engine) may(req netwire.Request, now int64) netwire.Reply {
 }
 
 // peers answers one page of Peers: the devices after req.After in address
-// order, each with what WireGuard knows of its traffic. It changes nothing
-// and never answers a preshared key.
-func (e *Engine) peers(req netwire.Request) netwire.Reply {
+// order, each with what WireGuard knows of its traffic and when its unlock
+// window ends, if it is open now. It changes nothing and never answers a
+// preshared key.
+func (e *Engine) peers(req netwire.Request, now int64) netwire.Reply {
 	addrs := slices.SortedFunc(maps.Keys(e.s.byAddr), netip.Addr.Compare)
 	if req.After.IsValid() {
 		addrs = slices.DeleteFunc(addrs, func(a netip.Addr) bool { return a.Compare(req.After) <= 0 })
@@ -538,6 +539,9 @@ func (e *Engine) peers(req netwire.Request) netwire.Reply {
 		p, s := e.s.peers[key], stats[key]
 		info := netwire.PeerInfo{Key: key, Addr: a, Until: p.until, Admin: p.admin,
 			Handshake: min(max(s.Handshake, 0), netwire.MaxUntil), Received: s.Received, Sent: s.Sent}
+		if open := e.s.unlocked[a]; open > now {
+			info.Unlocked = open
+		}
 		if ep := netip.AddrPortFrom(s.Endpoint.Addr().Unmap(), s.Endpoint.Port()); s.Endpoint.IsValid() && ep.Port() != 0 &&
 			ep.Addr().Zone() == "" && !ep.Addr().IsUnspecified() {
 			info.Endpoint = ep

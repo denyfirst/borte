@@ -126,6 +126,15 @@ func FuzzEngineHoldsTheCeiling(f *testing.F) {
 					if _, err := netwire.EncodeReply(req, r); err != nil {
 						t.Fatalf("Peers answered a page the wire refuses: %+v", r)
 					}
+					for _, p := range r.Peers {
+						open := e.s.unlocked[p.Addr]
+						if open <= clk.t.Unix() {
+							open = 0
+						}
+						if p.Unlocked != open {
+							t.Fatalf("Peers said %v's window ends at %d, the engine %d", p.Addr, p.Unlocked, open)
+						}
+					}
 				}
 				if req.Verb == netwire.Unlock && r.Status == netwire.OK && e.s.byAddr[req.Addr] != req.Key {
 					t.Fatalf("a window opened for an address another key holds: %+v", req)

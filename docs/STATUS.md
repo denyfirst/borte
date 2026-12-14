@@ -138,7 +138,25 @@ steps, in order, each one pull request or more:
      a person's; a wrong code, a device no one holds and a window
      `borte-netd` does not open leave the sign-in as it is
      (`TestSigningInUnlocksTheAdminsOwnDevice`).
-5. **The unlock page,** with the code, its limits and its audit records.
+   - *Checked on the test VM 14 December 2026,* with the kernel tests: a
+     place that needs a code stayed shut to its person's device until an
+     admin signed in on it, then opened for the group's window while
+     another port on the same network stayed shut; the window outlived
+     restarts of `borte-netd` and `borted`, and a recovery code opened it
+     too. The journal held neither the code key nor the recovery code.
+5. **The unlock page:**
+   - what `borted` knows of each device's window;
+   - the page and its code, with the limits and the audit records;
+   - setting up a code from afar.
+   - *Each device's window done 14 December 2026:* `borte-netd`'s `Peers`
+     says until when each device's window is open, and a window past its
+     end reads as locked before the sweep takes it away
+     (`TestPeersSayWhenEachWindowEnds`, and the engine's fuzz test).
+     `borted` keeps it with the devices it reads every 30 seconds, and
+     hears of each window it opens or ends at once; a read that began
+     before keeps it (`TestTakenHearsOfEachWindowBorteNetdTookAndNoOther`,
+     `TestAWindowIsSaidAtOnceAndAnEarlierReadKeepsIt`). No page shows it
+     yet.
 6. **The admin pages:**
    - a group's window and its always-open places;
    - each person's and device's lock;

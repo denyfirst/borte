@@ -588,3 +588,62 @@ func TestTheSetSaysWhichDevicesStayEnrolled(t *testing.T) {
 		t.Fatal("a later read is not followed")
 	}
 }
+
+// A window borte-netd took is said at once, on the device that holds that
+// key at its address alone, without changing a list already handed out. A
+// read that began before it keeps it; one that began after it follows
+// borte-netd.
+func TestAWindowIsSaidAtOnceAndAnEarlierReadKeepsIt(t *testing.T) {
+	held := keyed(devicesAt("10.77.0.10", 3))
+	phone := held[1]
+	var a adminDevices
+	a.window(phone.Addr, phone.Key, 5000) // before any read: nothing to change
+	if _, _, err := a.read(context.Background(), paged(held, nil)); err != nil {
+		t.Fatal(err)
+	}
+	windows := func() []int64 {
+		var out []int64
+		for _, p := range a.peers() {
+			out = append(out, p.Unlocked)
+		}
+		return out
+	}
+	handedOut := a.peers()
+	a.window(phone.Addr, phone.Key, 6000)
+	a.window(held[2].Addr, [32]byte{9}, 7000) // another key at that address
+	if got := windows(); !slices.Equal(got, []int64{0, 6000, 0}) {
+		t.Fatalf("after the unlock: %v", got)
+	}
+	if handedOut[1].Unlocked != 0 {
+		t.Fatal("the unlock changed a list already handed out")
+	}
+
+	// A read borte-netd answers as it began, before the lock below.
+	began, answer, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		_, _, err := a.read(context.Background(), askFunc(func(ctx context.Context, req netwire.Request) (netwire.Reply, error) {
+			close(began)
+			<-answer
+			return paged(held, nil)(ctx, req)
+		}))
+		done <- err
+	}()
+	<-began
+	a.window(phone.Addr, phone.Key, 0)
+	close(answer)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := windows(); !slices.Equal(got, []int64{0, 0, 0}) {
+		t.Fatalf("a read that began before the lock: %v", got)
+	}
+	// A read that began after both follows borte-netd, and forgets them.
+	again := slices.Clone(held)
+	again[1].Unlocked = 8000
+	if _, _, err := a.read(context.Background(), paged(again, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if got := windows(); !slices.Equal(got, []int64{0, 8000, 0}) || len(a.noted) != 0 {
+		t.Fatalf("a later read: %v, %d windows kept", got, len(a.noted))
+	}
+}

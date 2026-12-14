@@ -17,7 +17,7 @@ const (
 )
 
 // PeersPerReply bounds one page of Peers, so that a reply stays well under
-// MaxMessage whatever the address families: at most 8 × 101 bytes.
+// MaxMessage whatever the address families: at most 8 × 109 bytes.
 const PeersPerReply = 8
 
 // PeerInfo is what Peers tells about one device. It holds no preshared key:
@@ -26,6 +26,7 @@ type PeerInfo struct {
 	Key       [32]byte
 	Addr      netip.Addr     // its tunnel address
 	Until     int64          // when its enrolment ends; 0 for no end
+	Unlocked  int64          // when its unlock window ends; 0 while it is locked
 	Admin     bool           // in the admin-device set
 	Handshake int64          // its latest handshake, Unix seconds; 0 for never
 	Received  uint64         // bytes from it
@@ -86,7 +87,7 @@ func validPage(req Request, peers []PeerInfo, more bool) bool {
 	last := req.After
 	for _, p := range peers {
 		if !validKey(p.Key) || !validDevice(p.Addr) || (last.IsValid() && p.Addr.Compare(last) <= 0) ||
-			p.Until < 0 || p.Until > MaxUntil || p.Handshake < 0 || p.Handshake > MaxUntil ||
+			p.Until < 0 || p.Until > MaxUntil || p.Unlocked < 0 || p.Unlocked > MaxUntil || p.Handshake < 0 || p.Handshake > MaxUntil ||
 			(p.Endpoint != netip.AddrPort{} && !validEndpoint(p.Endpoint)) {
 			return false
 		}
@@ -131,7 +132,8 @@ func EncodeReply(req Request, r Reply) ([]byte, error) {
 		for _, p := range r.Peers {
 			b = append(b, p.Key[:]...)
 			b = putAddr(b, p.Addr)
-			b = binary.BigEndian.AppendUint64(b, uint64(p.Until)) // #nosec G115 -- checked to be 0..MaxUntil.
+			b = binary.BigEndian.AppendUint64(b, uint64(p.Until))    // #nosec G115 -- checked to be 0..MaxUntil.
+			b = binary.BigEndian.AppendUint64(b, uint64(p.Unlocked)) // #nosec G115 -- checked to be 0..MaxUntil.
 			b = append(b, flag(p.Admin))
 			b = binary.BigEndian.AppendUint64(b, uint64(p.Handshake)) // #nosec G115 -- checked to be 0..MaxUntil.
 			b = binary.BigEndian.AppendUint64(b, p.Received)
@@ -226,18 +228,19 @@ func (in *reader) page() ([]PeerInfo, bool, bool) {
 		if p.Addr, ok = in.addr(); !ok {
 			return nil, false, false
 		}
-		v, ok := in.take(8 + 1 + 8 + 8 + 8)
-		if !ok || v[8] > 1 {
+		v, ok := in.take(8 + 8 + 1 + 8 + 8 + 8)
+		if !ok || v[16] > 1 {
 			return nil, false, false
 		}
-		until, handshake := binary.BigEndian.Uint64(v[0:]), binary.BigEndian.Uint64(v[9:])
-		if until > MaxUntil || handshake > MaxUntil {
+		until, unlocked, handshake := binary.BigEndian.Uint64(v[0:]), binary.BigEndian.Uint64(v[8:]), binary.BigEndian.Uint64(v[17:])
+		if until > MaxUntil || unlocked > MaxUntil || handshake > MaxUntil {
 			return nil, false, false
 		}
 		p.Until = int64(until)         // #nosec G115 -- checked to be at most MaxUntil.
+		p.Unlocked = int64(unlocked)   // #nosec G115 -- checked to be at most MaxUntil.
 		p.Handshake = int64(handshake) // #nosec G115 -- checked to be at most MaxUntil.
-		p.Admin = v[8] == 1
-		p.Received, p.Sent = binary.BigEndian.Uint64(v[17:]), binary.BigEndian.Uint64(v[25:])
+		p.Admin = v[16] == 1
+		p.Received, p.Sent = binary.BigEndian.Uint64(v[25:]), binary.BigEndian.Uint64(v[33:])
 		if len(in.b) > 0 && in.b[0] == 0 {
 			in.b = in.b[1:]
 			continue

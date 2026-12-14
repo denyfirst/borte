@@ -42,7 +42,7 @@ func FuzzDecodeReply(f *testing.F) {
 	f.Add(append([]byte{Version, byte(AddPeer), byte(OK)}, bytes.Repeat([]byte{7}, 64)...))
 	page, err := EncodeReply(Request{Verb: Peers}, Reply{Status: OK, Peers: []PeerInfo{
 		{Key: [32]byte{1}, Addr: netip.MustParseAddr("10.77.0.9"), Admin: true, Endpoint: netip.MustParseAddrPort("203.0.113.7:51820")},
-		{Key: [32]byte{2}, Addr: netip.MustParseAddr("10.77.0.10"), Until: 1893456000},
+		{Key: [32]byte{2}, Addr: netip.MustParseAddr("10.77.0.10"), Until: 1893456000, Unlocked: 1764670000},
 	}})
 	if err != nil {
 		f.Fatal(err)
