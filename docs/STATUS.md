@@ -31,8 +31,9 @@ timeout with nothing else running (`TestKernelExpiresGrantsWithoutBorteNetd`).
 Since step 4, `borted` marks each grant that needs a code, and an admin's
 sign-in unlocks the device they signed in on. Since step 5, a person unlocks
 their device with their code on the unlock page, and sets their code up
-there with a setup code; an admin makes setup codes, and sets codes up in
-person, from step 6.
+there with a setup code. Since step 6, the admin pages choose each group's
+window and the places it keeps always open, say and end each device's
+window, keep each person's code, and set a code up in person or from afar.
 
 The exit, from the [product plan](PRODUCT-PLAN.md): unlocking works with the
 official iOS and Android apps, and a window ends with `borted` stopped. The
@@ -283,6 +284,32 @@ steps, in order, each one pull request or more:
      dialog while they are there. It is not offered for someone whose
      places are all kept open, nor for one with a code, nor for a device
      added by its public key (`TestAddingADeviceInPersonOffersSettingUpTheirCode`).
+   - *Checked on the test VM 14 December 2026,* with this tree's five
+     programs, as an admin on their own device, which their person holds in
+     a group whose place needs a code:
+     - **The group's window.** It changed to 4 hours. Kept always open, the
+       place moved to `borte-netd`'s open grants and was reached with no
+       window. Needing the code again moved it back.
+     - **Lock now.** The Devices page said until when the device was open.
+       "Lock now" ended its window at once, and the menu's foot then said
+       its places were locked.
+     - **Unlock again.** It refused a wrong code. The right code opened the
+       device for the group's 10 hours.
+     - **The person's code.** After wrong codes in a row on the unlock page,
+       the People page said the code was closed, and until when. "Let them
+       try now" ended the wait, and the right code unlocked. "Lock their
+       device" locked it. "Reset code" locked it too, and the old key was
+       refused.
+     - **Setting a code up.** In person, a QR reader read the key shown as
+       a QR code. A wrong first code was refused, and the right one set the
+       code up. From afar, a setup code typed on the unlock page, on the
+       person's device, showed a key there. Its first code set the code up
+       and opened the window.
+     - **Adding a device in person.** It offered the setup for someone with
+       no code, and not for someone with one.
+     - **Static files.** Each was linked by its version and kept a year. The
+       plain path was asked for each time.
+     - **The journal.** It held no key, no setup code and no code.
 7. **Real phones with the owner:**
    - the official iOS and Android apps, with their captive-portal checks;
    - on the VM, a window that ends with `borted` stopped.
