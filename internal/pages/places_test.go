@@ -93,7 +93,7 @@ func TestThePlacesPageShowsTheCeilingAndThePlaces(t *testing.T) {
 	}
 	// Each place shows the groups that open it, and a place no group opens
 	// says so.
-	l.keeps(token, csrf, "/api/groups", `{"name":"Ops","places":`+strs(all[0].ID)+`,"people":[]}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Ops","places":`+strs(all[0].ID)+`,"people":[]}`)
 	page = l.do(call{method: "GET", path: "/places", from: leylaAt, cookie: token}).Body.String()
 	card := func(name string) string {
 		at := strings.Index(page, "<h3>"+name+"</h3>")

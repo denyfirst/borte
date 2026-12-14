@@ -31,6 +31,7 @@ type reachPerson struct {
 	face
 	Sub     string // their groups and how many devices they hold
 	Reaches string // the places they reach, by ID, separated by spaces
+	Locked  string // those of them behind their code, the same way
 	// Say is what they reach as a sentence. While Until is set it stops
 	// short of its end, which the page says in the reader's own zone.
 	Say   string
@@ -45,6 +46,7 @@ type reachPerson struct {
 type reachPlace struct {
 	ID, Name, Icon, Where string
 	Reached               bool // by the person the page chooses first
+	Locked                bool // behind that person's code
 	Outside               bool // the ceiling does not cover it, so no one reaches it
 }
 
@@ -125,7 +127,8 @@ func (a *adminPages) reachPage(w http.ResponseWriter, r *http.Request, in signed
 			row.Sub += " · " + many(len(held[p.ID]), "device", "devices", "No device")
 			reachedBy, endless, live := 0, false, 0
 			var last int64
-			var ids []string
+			var ids, open []string
+			var window time.Duration
 			for _, d := range held[p.ID] {
 				row.on = row.on || on(seen[d.Key], now)
 				if end := people.Earliest(p.Until, d.Until); end == 0 || end > now.Unix() {
@@ -137,20 +140,33 @@ func (a *adminPages) reachPage(w http.ResponseWriter, r *http.Request, in signed
 				}
 				reachedBy++
 				ids = append(ids, s.Places...)
+				open = append(open, s.Open...)
+				window = max(window, s.Window)
 				endless = endless || s.Until == 0
 				last = max(last, s.Until)
 			}
 			slices.Sort(ids)
 			ids = slices.Compact(ids)
 			row.Reaches = strings.Join(ids, " ")
+			var locked []string
+			for _, id := range ids {
+				if !slices.Contains(open, id) {
+					locked = append(locked, id)
+				}
+			}
+			row.Locked = strings.Join(locked, " ")
 			ended := p.Until != 0 && p.Until <= now.Unix()
 			switch {
 			case len(ids) > 0:
-				var names []string
+				var behind, always []string
 				for _, id := range ids {
-					names = append(names, named[id])
+					if slices.Contains(locked, id) {
+						behind = append(behind, named[id])
+					} else {
+						always = append(always, named[id])
+					}
 				}
-				row.Say = p.Name + " reaches " + list(byName(names), 240) + " from " + many(reachedBy, "device", "devices", "")
+				row.Say = p.Name + " reaches " + opensSays(byName(behind), byName(always), window, 280) + ", from " + many(reachedBy, "device", "devices", "")
 				if endless {
 					row.Say += ", with no end date."
 				} else {
@@ -199,10 +215,14 @@ func (a *adminPages) reachPage(w http.ResponseWriter, r *http.Request, in signed
 		}
 		v.People = rows
 		chosen := map[string]bool{}
+		behind := map[string]bool{}
 		if len(rows) > 0 {
 			first := rows[0]
 			for _, id := range strings.Fields(first.Reaches) {
 				chosen[id] = true
+			}
+			for _, id := range strings.Fields(first.Locked) {
+				behind[id] = true
 			}
 			v.Say, v.EndSays = first.Say, "No end"
 			if !first.Until.IsZero() {
@@ -212,7 +232,7 @@ func (a *adminPages) reachPage(w http.ResponseWriter, r *http.Request, in signed
 		}
 		for _, p := range all {
 			v.Places = append(v.Places, reachPlace{ID: p.ID, Name: p.Name, Icon: places.KindOf(p.Where).Icon, Where: p.Where.String(),
-				Reached: chosen[p.ID], Outside: places.Outside(a.Ceiling, p.Where) != ""})
+				Reached: chosen[p.ID], Locked: behind[p.ID], Outside: places.Outside(a.Ceiling, p.Where) != ""})
 		}
 		v.Tally = reachTally(v.Counts, connected)
 		return nil

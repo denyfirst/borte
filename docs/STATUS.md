@@ -204,7 +204,21 @@ steps, in order, each one pull request or more:
      `borte-netd` and `borted`, and the journal held neither the key, the
      setup code nor a code.
 6. **The admin pages:**
-   - a group's window and its always-open places;
+   - *A group's window and its always-open places done 14 December 2026:*
+     the group dialog chooses how long each unlock lasts, 1, 4, 10 or 24
+     hours with 10 first, and which of the group's places stay open with no
+     code; a place newly ticked needs one. What is chosen reaches
+     `borte-netd` as open or locked grants. The group's card says the window
+     while a place needs a code and marks each place kept always open; the
+     audit log says both; "Who can reach what" puts a lock on each place
+     behind the chosen person's code and says it in its sentence
+     (`TestAGroupChoosesHowLongAnUnlockLastsAndWhatStaysOpen`). Keeping a
+     place always open or an unlock longer waits for a fresh code, and
+     needing the code again or a shorter window never does
+     (`TestKeepingAPlaceOpenOrAnUnlockLongerNeedsAFreshCode`). A window the
+     dialog does not offer, none, or an always-open place the group does not
+     open is refused unread
+     (`TestAGroupsWindowAndOpenPlacesRefuseWhatIsNotOne`).
    - each person's and device's lock;
    - setting up a person's code, in person or with a setup code, resetting
      it, and ending a wait;
