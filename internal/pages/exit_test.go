@@ -169,9 +169,9 @@ func (e exitWorld) valid(l *lab, path string) string {
 	case "/api/people/remove":
 		return js(t, map[string]any{"id": e.aysel.ID})
 	case "/api/groups":
-		return js(t, map[string]any{"name": "Design", "places": []string{e.files}, "people": []string{e.aysel.ID}})
+		return js(t, map[string]any{"name": "Design", "places": []string{e.files}, "open": []string{e.files}, "window": "4", "people": []string{e.aysel.ID}})
 	case "/api/groups/change":
-		return js(t, map[string]any{"id": e.eng.ID, "name": "Engineering", "places": []string{e.git, e.files}, "people": []string{e.rauf.ID}})
+		return js(t, map[string]any{"id": e.eng.ID, "name": "Engineering", "places": []string{e.git, e.files}, "open": []string{e.files}, "window": "24", "people": []string{e.rauf.ID}})
 	case "/api/groups/remove":
 		return js(t, map[string]any{"id": e.eng.ID})
 	case "/api/devices":
@@ -505,9 +505,11 @@ var named = []struct{ path, field, kind string }{
 	{"/api/people/change", "groups", "group"},
 	{"/api/people/remove", "id", "person"},
 	{"/api/groups", "places", "place"},
+	{"/api/groups", "open", "place"},
 	{"/api/groups", "people", "person"},
 	{"/api/groups/change", "id", "group"},
 	{"/api/groups/change", "places", "place"},
+	{"/api/groups/change", "open", "place"},
 	{"/api/groups/change", "people", "person"},
 	{"/api/groups/remove", "id", "group"},
 	{"/api/devices", "person", "person"},
@@ -531,7 +533,7 @@ func TestEveryChangeNamesOnlyObjectsOfItsOwnKind(t *testing.T) {
 			t.Fatal(err)
 		}
 		for k := range fields {
-			if !slices.Contains([]string{"id", "person", "people", "groups", "places"}, k) {
+			if !slices.Contains([]string{"id", "person", "people", "groups", "places", "open"}, k) {
 				continue
 			}
 			if !slices.ContainsFunc(named, func(n struct{ path, field, kind string }) bool { return n.path == rt.path && n.field == k }) {

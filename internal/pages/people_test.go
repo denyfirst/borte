@@ -103,7 +103,7 @@ func TestThePeoplePageListsPeopleAndGroups(t *testing.T) {
 	l.keeps(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445"}`)
 	all := l.places()
 	files, servers := all[0], all[1]
-	l.keeps(token, csrf, "/api/groups", `{"name":"Engineering","places":`+strs(servers.ID, files.ID)+`,"people":[]}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Engineering","places":`+strs(servers.ID, files.ID)+`,"people":[]}`)
 	eng := l.groups()[0]
 	end := l.now.Add(24 * time.Hour).Unix()
 	l.keeps(token, csrf, "/api/people", `{"name":"Rauf Məmmədov","email":"rauf@example.org","groups":`+strs(eng.ID)+`,"until":""}`)
@@ -126,7 +126,7 @@ func TestThePeoplePageListsPeopleAndGroups(t *testing.T) {
 		`<h3><button class="group-open" type="button" data-group="`+eng.ID+`" data-name="Engineering"`,
 		`<div class="stack"><span class="face small" data-tint="`+strconv.Itoa(tint(rauf.ID))+`">RM</span></div>`,
 		`"/></svg>File server</span><span class="chip">`, `"/></svg>Servers</span></div>`,
-		`data-group="`+eng.ID+`" data-name="Engineering" data-places="`+strings.Join(eng.Places, " ")+`" data-people="`+rauf.ID+`" aria-label="Change Engineering">Engineering</button></h3>`,
+		`data-group="`+eng.ID+`" data-name="Engineering" data-places="`+strings.Join(eng.Places, " ")+`" data-open="" data-window="10" data-people="`+rauf.ID+`" aria-label="Change Engineering">Engineering</button></h3>`,
 		`<input type="checkbox" name="groups" value="`+eng.ID+`" data-opens="File server`+"\n"+`Servers">`,
 		`<input type="checkbox" name="places" value="`+files.ID+`" data-name="File server">`,
 		// Its ports go together, so on a narrow screen they wrap whole.
@@ -150,7 +150,7 @@ func TestThePeoplePageListsPeopleAndGroups(t *testing.T) {
 func TestAGroupCardShowsFourFacesAndCountsTheRest(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
-	l.keeps(token, csrf, "/api/groups", `{"name":"Support"}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Support"}`)
 	support := l.groups()[0]
 	for _, name := range []string{"Aysel", "Elvin", "Kamran", "Leyla", "Nigar", "Rauf"} {
 		l.keeps(token, csrf, "/api/people", `{"name":"`+name+`","groups":`+strs(support.ID)+`}`)
@@ -166,8 +166,8 @@ func TestAGroupCardShowsFourFacesAndCountsTheRest(t *testing.T) {
 func TestAnAdminAddsAPersonAndChangesThem(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
-	l.keeps(token, csrf, "/api/groups", `{"name":"Sales"}`)
-	l.keeps(token, csrf, "/api/groups", `{"name":"Engineering"}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Sales"}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Engineering"}`)
 	gs := l.groups()
 	eng, sales := gs[0], gs[1]
 	end := l.now.Add(30 * 24 * time.Hour).Unix()
@@ -217,7 +217,7 @@ func TestAnAdminAddsAPersonAndChangesThem(t *testing.T) {
 func TestAddingAPersonRefusesWhatCannotBeOne(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
-	l.keeps(token, csrf, "/api/groups", `{"name":"Engineering"}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Engineering"}`)
 	eng := l.groups()[0].ID
 	l.keeps(token, csrf, "/api/people", `{"name":"Rauf"}`)
 	now := l.now.Unix()
@@ -317,11 +317,11 @@ func TestThePagesKeepAtMost1024PeopleAnd128Groups(t *testing.T) {
 	}
 	holds(t, l.page(token, "/people"), `data-open-person>`, `data-open-group>`)
 	l.keeps(token, csrf, "/api/people", `{"name":"Aysel"}`)
-	l.keeps(token, csrf, "/api/groups", `{"name":"Ops"}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Ops"}`)
 	holds(t, l.page(token, "/people"), `data-open-person disabled>`, `data-open-group disabled>`, `<span class="rail-label">People</span><span class="count">1024</span>`)
 	for _, tc := range []struct{ path, body, say, audited string }{
 		{"/api/people", `{"name":"Kamran"}`, sayPeopleFull, "Leyla Aliyeva could not add Kamran: Borte keeps at most 1,024 people."},
-		{"/api/groups", `{"name":"Sales"}`, sayGroupsFull, "Leyla Aliyeva could not make the group Sales: Borte keeps at most 128 groups."},
+		{"/api/groups", `{"window":"10","name":"Sales"}`, sayGroupsFull, "Leyla Aliyeva could not make the group Sales: Borte keeps at most 128 groups."},
 	} {
 		w := l.change(token, csrf, tc.path, tc.body)
 		if r := said(t, w); w.Code != http.StatusConflict || r.Say != tc.say || r.Field != "" {
@@ -402,7 +402,7 @@ func TestAnAdminMakesAGroupAndChangesIt(t *testing.T) {
 	}
 	all := l.everyone()
 	aysel, narmin, rauf := all[0], all[1], all[2]
-	w := l.change(token, csrf, "/api/groups", `{"people":`+strs(rauf.ID, aysel.ID)+`,"places":`+strs(servers.ID, files.ID)+`,"name":"  Ops "}`)
+	w := l.change(token, csrf, "/api/groups", `{"window":"10","people":`+strs(rauf.ID, aysel.ID)+`,"places":`+strs(servers.ID, files.ID)+`,"name":"  Ops "}`)
 	if w.Code != http.StatusOK || said(t, w).Next != "/people" {
 		t.Fatal(w.Code, w.Body)
 	}
@@ -422,36 +422,35 @@ func TestAnAdminMakesAGroupAndChangesIt(t *testing.T) {
 	in(true, false, true)
 	rec := lastAudit(t, l)
 	if rec.Action != "group-add" || rec.Outcome != audit.Done || rec.Actor != "Leyla Aliyeva" || rec.Device != leylaAt ||
-		rec.Say != "Leyla Aliyeva made the group Ops, opening File server and Servers, with Aysel and Rauf in it." {
+		rec.Say != "Leyla Aliyeva made the group Ops, opening File server and Servers with a code, 10 hours at a time, with Aysel and Rauf in it." {
 		t.Fatalf("%+v", rec)
 	}
-	// Until the group dialog chooses them, the store does: a 4-hour window,
-	// with both places always open.
-	if err := l.db.Update(func(tx *bolt.Tx) error {
-		_, _, _, err := people.ChangeGroup(tx, g.ID, people.Opening{Name: g.Name, Places: g.Places, AlwaysOpen: g.Places, Window: 4 * time.Hour, People: []string{rauf.ID, aysel.ID}})
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	// A change replaces the name, the places and the people, and keeps the
-	// group, its window, and what it kept always open of the places it still
-	// opens.
-	l.keeps(token, csrf, "/api/groups/change", `{"id":"`+g.ID+`","name":"Operations","places":`+strs(files.ID)+`,"people":`+strs(narmin.ID, aysel.ID)+`}`)
+	// A change replaces the name, the places, those it keeps always open,
+	// how long each unlock lasts, and the people; the group stays.
+	l.keeps(token, csrf, "/api/groups/change", `{"id":"`+g.ID+`","name":"Operations","places":`+strs(files.ID)+`,"open":`+strs(files.ID)+`,"window":"4","people":`+strs(narmin.ID, aysel.ID)+`}`)
 	if h := l.groups()[0]; h.ID != g.ID || h.Name != "Operations" || !slices.Equal(h.Places, []string{files.ID}) || h.Added != g.Added ||
 		h.Window != 4*time.Hour || !slices.Equal(h.AlwaysOpen, []string{files.ID}) {
 		t.Fatalf("%+v", h)
 	}
 	in(true, true, false)
 	if rec := lastAudit(t, l); rec.Action != "group-change" || rec.Outcome != audit.Done ||
-		rec.Say != "Leyla Aliyeva changed the group Ops, now Operations, opening File server, with Aysel and Nərmin in it." {
+		rec.Say != "Leyla Aliyeva changed the group Ops, now Operations, opening File server always, with Aysel and Nərmin in it." {
 		t.Fatalf("%+v", rec)
 	}
-	// A place added back needs a code.
-	l.keeps(token, csrf, "/api/groups/change", `{"id":"`+g.ID+`","name":"Operations","places":`+strs(files.ID, servers.ID)+`,"people":`+strs(narmin.ID, aysel.ID)+`}`)
-	if h := l.groups()[0]; len(h.Places) != 2 || !slices.Equal(h.AlwaysOpen, []string{files.ID}) || h.KeepsOpen(servers.ID) || h.Window != 4*time.Hour {
+	// A place not sent as open needs a code, for the window sent.
+	l.keeps(token, csrf, "/api/groups/change", `{"id":"`+g.ID+`","name":"Operations","places":`+strs(files.ID, servers.ID)+`,"open":`+strs(files.ID)+`,"window":"24","people":`+strs(narmin.ID, aysel.ID)+`}`)
+	if h := l.groups()[0]; len(h.Places) != 2 || !slices.Equal(h.AlwaysOpen, []string{files.ID}) || h.KeepsOpen(servers.ID) || h.Window != 24*time.Hour {
 		t.Fatalf("%+v", h)
 	}
-	l.keeps(token, csrf, "/api/groups/change", `{"id":"`+g.ID+`","name":"Operations"}`)
+	if rec := lastAudit(t, l); rec.Say != "Leyla Aliyeva changed the group Operations, now opening Servers with a code, 24 hours at a time, and File server always, with Aysel and Nərmin in it." {
+		t.Fatalf("%+v", rec)
+	}
+	// Leaving "open" out leaves nothing always open.
+	l.keeps(token, csrf, "/api/groups/change", `{"id":"`+g.ID+`","name":"Operations","places":`+strs(files.ID, servers.ID)+`,"window":"24","people":`+strs(narmin.ID, aysel.ID)+`}`)
+	if h := l.groups()[0]; len(h.AlwaysOpen) != 0 || h.Window != 24*time.Hour {
+		t.Fatalf("%+v", h)
+	}
+	l.keeps(token, csrf, "/api/groups/change", `{"window":"10","id":"`+g.ID+`","name":"Operations"}`)
 	in(false, false, false)
 	if rec := lastAudit(t, l); rec.Say != "Leyla Aliyeva changed the group Operations, now opening nothing, with no one in it." {
 		t.Fatalf("%+v", rec)
@@ -465,8 +464,8 @@ func TestMakingAGroupRefusesWhatCannotBeOne(t *testing.T) {
 	files := l.places()[0].ID
 	l.keeps(token, csrf, "/api/people", `{"name":"Rauf"}`)
 	rauf := l.everyone()[0].ID
-	l.keeps(token, csrf, "/api/groups", `{"name":"Sales"}`)
-	l.keeps(token, csrf, "/api/groups", `{"name":"Ops","places":`+strs(files)+`,"people":`+strs(rauf)+`}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Sales"}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Ops","places":`+strs(files)+`,"people":`+strs(rauf)+`}`)
 	ops := l.groups()[0]
 	var places257, people1025 []string
 	for i := range people.MaxPeople + 1 {
@@ -481,31 +480,31 @@ func TestMakingAGroupRefusesWhatCannotBeOne(t *testing.T) {
 		status                 int
 		audited                string
 	}{
-		{"/api/groups", `{"name":"OPS"}`, "name", sayGroupTaken, http.StatusConflict, "Leyla Aliyeva could not make the group OPS: a group has that name already."},
-		{"/api/groups", `{"name":"Admins","places":["` + ghost + `"]}`, "", sayChoiceGone, http.StatusConflict, "Leyla Aliyeva could not make the group Admins: something chosen was gone."},
-		{"/api/groups", `{"name":"Admins","people":["` + ghost + `"]}`, "", sayChoiceGone, http.StatusConflict, "Leyla Aliyeva could not make the group Admins: something chosen was gone."},
-		{"/api/groups", `{"name":"Admins","people":["` + files + `"]}`, "", sayChoiceGone, http.StatusConflict, "Leyla Aliyeva could not make the group Admins: something chosen was gone."},
-		{"/api/groups", `{"name":"Admins","places":["` + rauf + `"]}`, "", sayChoiceGone, http.StatusConflict, "Leyla Aliyeva could not make the group Admins: something chosen was gone."},
-		{"/api/groups/change", `{"id":"` + ops.ID + `","name":"sales"}`, "name", sayGroupTaken, http.StatusConflict, "Leyla Aliyeva could not change the group Ops: a group has that name already."},
-		{"/api/groups/change", `{"id":"` + ops.ID + `","name":"Ops","people":["` + ghost + `"]}`, "", sayChoiceGone, http.StatusConflict, "Leyla Aliyeva could not change the group Ops: something chosen was gone."},
-		{"/api/groups/change", `{"id":"` + ghost + `","name":"Ops"}`, "", sayGroupGone, http.StatusNotFound, ""},
-		{"/api/groups/change", `{"id":"` + ops.ID[:31] + `","name":"Ops"}`, "", sayGroupGone, http.StatusNotFound, ""},
-		{"/api/groups/change", `{"id":"` + ops.ID + `","name":""}`, "name", sayName, http.StatusBadRequest, ""},
-		{"/api/groups", `{"name":""}`, "name", sayName, http.StatusBadRequest, ""},
-		{"/api/groups", `{"name":"Code 123456"}`, "name", sayName, http.StatusBadRequest, ""},
-		{"/api/groups", `{"name":"` + strings.Repeat("ə", 33) + `"}`, "name", sayName, http.StatusBadRequest, ""},
-		{"/api/groups", `{"name":"Admins","places":"` + files + `"}`, "", sayRead, http.StatusBadRequest, ""},
-		{"/api/groups", `{"name":"Admins","people":[1]}`, "", sayRead, http.StatusBadRequest, ""},
-		{"/api/groups", `{"name":"Admins","places":["` + files + `","` + files + `"]}`, "", sayRead, http.StatusBadRequest, ""},
-		{"/api/groups", `{"name":"Admins","places":` + strs(places257...) + `}`, "", sayRead, http.StatusBadRequest, ""},
-		{"/api/groups", `{"name":"Admins","people":` + strs(people1025...) + `}`, "", sayRead, http.StatusBadRequest, ""},
-		{"/api/groups", `{"name":"Admins","groups":[]}`, "", sayRead, http.StatusBadRequest, ""},
-		{"/api/groups", `{"name":"Admins","until":""}`, "", sayRead, http.StatusBadRequest, ""},
-		{"/api/groups", `{"name":"Admins","id":"` + ops.ID + `"}`, "", sayRead, http.StatusBadRequest, ""},
-		{"/api/groups/change", `{"name":"Admins"}`, "", sayRead, http.StatusBadRequest, ""},
-		{"/api/groups/change", `{"id":"","name":"Admins"}`, "", sayRead, http.StatusBadRequest, ""},
-		{"/api/groups", `{"name":"Admins","name":"Ops"}`, "", sayRead, http.StatusBadRequest, ""},
-		{"/api/groups", `{"name":"Admins"}[]`, "", sayRead, http.StatusBadRequest, ""},
+		{"/api/groups", `{"window":"10","name":"OPS"}`, "name", sayGroupTaken, http.StatusConflict, "Leyla Aliyeva could not make the group OPS: a group has that name already."},
+		{"/api/groups", `{"window":"10","name":"Admins","places":["` + ghost + `"]}`, "", sayChoiceGone, http.StatusConflict, "Leyla Aliyeva could not make the group Admins: something chosen was gone."},
+		{"/api/groups", `{"window":"10","name":"Admins","people":["` + ghost + `"]}`, "", sayChoiceGone, http.StatusConflict, "Leyla Aliyeva could not make the group Admins: something chosen was gone."},
+		{"/api/groups", `{"window":"10","name":"Admins","people":["` + files + `"]}`, "", sayChoiceGone, http.StatusConflict, "Leyla Aliyeva could not make the group Admins: something chosen was gone."},
+		{"/api/groups", `{"window":"10","name":"Admins","places":["` + rauf + `"]}`, "", sayChoiceGone, http.StatusConflict, "Leyla Aliyeva could not make the group Admins: something chosen was gone."},
+		{"/api/groups/change", `{"window":"10","id":"` + ops.ID + `","name":"sales"}`, "name", sayGroupTaken, http.StatusConflict, "Leyla Aliyeva could not change the group Ops: a group has that name already."},
+		{"/api/groups/change", `{"window":"10","id":"` + ops.ID + `","name":"Ops","people":["` + ghost + `"]}`, "", sayChoiceGone, http.StatusConflict, "Leyla Aliyeva could not change the group Ops: something chosen was gone."},
+		{"/api/groups/change", `{"window":"10","id":"` + ghost + `","name":"Ops"}`, "", sayGroupGone, http.StatusNotFound, ""},
+		{"/api/groups/change", `{"window":"10","id":"` + ops.ID[:31] + `","name":"Ops"}`, "", sayGroupGone, http.StatusNotFound, ""},
+		{"/api/groups/change", `{"window":"10","id":"` + ops.ID + `","name":""}`, "name", sayName, http.StatusBadRequest, ""},
+		{"/api/groups", `{"window":"10","name":""}`, "name", sayName, http.StatusBadRequest, ""},
+		{"/api/groups", `{"window":"10","name":"Code 123456"}`, "name", sayName, http.StatusBadRequest, ""},
+		{"/api/groups", `{"window":"10","name":"` + strings.Repeat("ə", 33) + `"}`, "name", sayName, http.StatusBadRequest, ""},
+		{"/api/groups", `{"window":"10","name":"Admins","places":"` + files + `"}`, "", sayRead, http.StatusBadRequest, ""},
+		{"/api/groups", `{"window":"10","name":"Admins","people":[1]}`, "", sayRead, http.StatusBadRequest, ""},
+		{"/api/groups", `{"window":"10","name":"Admins","places":["` + files + `","` + files + `"]}`, "", sayRead, http.StatusBadRequest, ""},
+		{"/api/groups", `{"window":"10","name":"Admins","places":` + strs(places257...) + `}`, "", sayRead, http.StatusBadRequest, ""},
+		{"/api/groups", `{"window":"10","name":"Admins","people":` + strs(people1025...) + `}`, "", sayRead, http.StatusBadRequest, ""},
+		{"/api/groups", `{"window":"10","name":"Admins","groups":[]}`, "", sayRead, http.StatusBadRequest, ""},
+		{"/api/groups", `{"window":"10","name":"Admins","until":""}`, "", sayRead, http.StatusBadRequest, ""},
+		{"/api/groups", `{"window":"10","name":"Admins","id":"` + ops.ID + `"}`, "", sayRead, http.StatusBadRequest, ""},
+		{"/api/groups/change", `{"window":"10","name":"Admins"}`, "", sayRead, http.StatusBadRequest, ""},
+		{"/api/groups/change", `{"window":"10","id":"","name":"Admins"}`, "", sayRead, http.StatusBadRequest, ""},
+		{"/api/groups", `{"window":"10","name":"Admins","name":"Ops"}`, "", sayRead, http.StatusBadRequest, ""},
+		{"/api/groups", `{"window":"10","name":"Admins"}[]`, "", sayRead, http.StatusBadRequest, ""},
 	} {
 		w := l.change(token, csrf, tc.path, tc.body)
 		r := said(t, w)
@@ -534,9 +533,9 @@ func TestRemovingAGroupTakesEveryoneOutOfIt(t *testing.T) {
 	l.keeps(token, csrf, "/api/people", `{"name":"Aysel"}`)
 	all := l.everyone()
 	aysel, rauf := all[0], all[1]
-	l.keeps(token, csrf, "/api/groups", `{"name":"Ops","people":`+strs(aysel.ID, rauf.ID)+`}`)
-	l.keeps(token, csrf, "/api/groups", `{"name":"Sales","people":`+strs(rauf.ID)+`}`)
-	l.keeps(token, csrf, "/api/groups", `{"name":"Empty"}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Ops","people":`+strs(aysel.ID, rauf.ID)+`}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Sales","people":`+strs(rauf.ID)+`}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Empty"}`)
 	gs := l.groups()
 	empty, ops, sales := gs[0], gs[1], gs[2]
 	if w := l.change(token, csrf, "/api/groups/remove", `{"id":"`+ops.ID+`","name":"Ops"}`); w.Code != http.StatusBadRequest {
@@ -577,9 +576,9 @@ func TestRemovingAPlaceTakesItOutOfItsGroups(t *testing.T) {
 	l.keeps(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445"}`)
 	ps := l.places()
 	files, servers := ps[0], ps[1]
-	l.keeps(token, csrf, "/api/groups", `{"name":"Ops","places":`+strs(files.ID, servers.ID)+`}`)
-	l.keeps(token, csrf, "/api/groups", `{"name":"Sales","places":`+strs(servers.ID)+`}`)
-	l.keeps(token, csrf, "/api/groups", `{"name":"Engineering","places":`+strs(files.ID)+`}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Ops","places":`+strs(files.ID, servers.ID)+`}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Sales","places":`+strs(servers.ID)+`}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Engineering","places":`+strs(files.ID)+`}`)
 	l.keeps(token, csrf, "/api/places/remove", `{"id":"`+files.ID+`"}`)
 	if rec := lastAudit(t, l); rec.Say != "Leyla Aliyeva removed the place File server, at 10.20.1.20 · TCP 445. It left Engineering and Ops." {
 		t.Fatalf("%+v", rec)
@@ -604,15 +603,15 @@ func TestPeopleChangesNeedASessionAndItsCSRFToken(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
 	l.keeps(token, csrf, "/api/people", `{"name":"Rauf"}`)
-	l.keeps(token, csrf, "/api/groups", `{"name":"Ops"}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Ops"}`)
 	rauf, ops := l.everyone()[0], l.groups()[0]
 	// Each body is one the change would take: only what is missing refuses it.
 	bodies := map[string]string{
 		"/api/people":        `{"name":"Aysel"}`,
 		"/api/people/change": `{"id":"` + rauf.ID + `","name":"Rauf M."}`,
 		"/api/people/remove": `{"id":"` + rauf.ID + `"}`,
-		"/api/groups":        `{"name":"Sales"}`,
-		"/api/groups/change": `{"id":"` + ops.ID + `","name":"Operations"}`,
+		"/api/groups":        `{"name":"Sales","window":"1"}`,
+		"/api/groups/change": `{"id":"` + ops.ID + `","name":"Operations","window":"1"}`,
 		"/api/groups/remove": `{"id":"` + ops.ID + `"}`,
 	}
 	for path, body := range bodies {
@@ -654,7 +653,7 @@ func TestPeopleChangesNeedASessionAndItsCSRFToken(t *testing.T) {
 func TestThePeoplePageEscapesWhatPeopleAndGroupsAreCalled(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
-	l.keeps(token, csrf, "/api/groups", `{"name":"<b>\"'&"}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"<b>\"'&"}`)
 	g := l.groups()[0]
 	l.keeps(token, csrf, "/api/people", `{"name":"<img src=x>\"'&","groups":["`+g.ID+`"]}`)
 	page := l.page(token, "/people")
@@ -725,8 +724,8 @@ func TestPeopleAuditSentencesFitTheLog(t *testing.T) {
 	end := unix(l.now.Add(people.MaxAhead).Unix())
 	send("/api/people", `{"name":"`+name("Person", 900)+`","groups":`+strs(groupIDs...)+`,"until":"`+end+`"}`)
 	send("/api/people/change", `{"id":"`+personIDs[0]+`","name":"`+name("Person", 901)+`","groups":`+strs(groupIDs...)+`,"until":"`+end+`"}`)
-	send("/api/groups", `{"name":"`+name("Group", 900)+`","places":`+strs(placeIDs...)+`,"people":`+strs(personIDs...)+`}`)
-	send("/api/groups/change", `{"id":"`+groupIDs[0]+`","name":"`+name("Group", 901)+`","places":`+strs(placeIDs...)+`,"people":`+strs(personIDs...)+`}`)
+	send("/api/groups", `{"window":"10","name":"`+name("Group", 900)+`","places":`+strs(placeIDs...)+`,"people":`+strs(personIDs...)+`}`)
+	send("/api/groups/change", `{"window":"10","id":"`+groupIDs[0]+`","name":"`+name("Group", 901)+`","places":`+strs(placeIDs...)+`,"people":`+strs(personIDs...)+`}`)
 	send("/api/places/remove", `{"id":"`+placeIDs[0]+`"}`)
 }
 

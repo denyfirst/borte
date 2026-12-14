@@ -60,7 +60,7 @@ func TestWhoCanReachWhatDrawsEachPersonThroughTheDoor(t *testing.T) {
 	// Aysel is in two groups that open nothing, said by name. The group
 	// whose ID comes first is named last, so an order by ID shows.
 	for _, name := range []string{"One", "Two"} {
-		l.keeps(w.token, w.csrf, "/api/groups", `{"name":"`+name+`"}`)
+		l.keeps(w.token, w.csrf, "/api/groups", `{"window":"10","name":"`+name+`"}`)
 	}
 	var two []string
 	for _, g := range l.groups() {
@@ -70,7 +70,7 @@ func TestWhoCanReachWhatDrawsEachPersonThroughTheDoor(t *testing.T) {
 	}
 	slices.Sort(two)
 	for i, name := range []string{"Visitors", "Audit"} {
-		l.keeps(w.token, w.csrf, "/api/groups/change", `{"id":"`+two[i]+`","name":"`+name+`"}`)
+		l.keeps(w.token, w.csrf, "/api/groups/change", `{"window":"10","id":"`+two[i]+`","name":"`+name+`"}`)
 	}
 	l.keeps(w.token, w.csrf, "/api/people/change", `{"id":"`+w.aysel.ID+`","name":"Aysel","groups":`+strs(two...)+`}`)
 	page := l.page(w.token, "/")
@@ -80,11 +80,11 @@ func TestWhoCanReachWhatDrawsEachPersonThroughTheDoor(t *testing.T) {
 		`<p class="tally"><a href="/people"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>2 people</a><a href="/devices"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>3 devices<span class="state on">1 on</span></a><a href="/places"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg>2 places</a></p>`,
 		`<a href="/" data-tip="Who can reach what" aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-reach"/></svg><span class="rail-label">Who can reach what</span></a>`,
 		`<a href="/gate" data-tip="The gate">`, `<span class="port" title="The one port the internet sees"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-globe"/></svg>UDP 51820</span>`,
-		`aria-pressed="true" data-reaches="`+w.git+`" data-until="" data-say="Rauf reaches Git from 2 devices, with no end date."`,
+		`aria-pressed="true" data-reaches="`+w.git+`" data-locked="`+w.git+`" data-until="" data-say="Rauf reaches Git with a code, 10 hours at a time, from 2 devices, with no end date."`,
 		`<span class="who-sub">Engineering · 2 devices</span>`, `<span class="state on">On</span>`,
-		`aria-pressed="false" data-reaches="" data-until="" data-say="Aysel holds no device yet, so they reach nothing."`,
+		`aria-pressed="false" data-reaches="" data-locked="" data-until="" data-say="Aysel holds no device yet, so they reach nothing."`,
 		`<span class="who-sub">Audit, Visitors · No device</span>`, `<span class="state off">Off</span>`,
-		`<span>Rauf reaches Git from 2 devices, with no end date.</span>`)
+		`<span>Rauf reaches Git with a code, 10 hours at a time, from 2 devices, with no end date.</span>`)
 	holds(t, whoOf(t, page, "Rauf"), `<span class="state on">On</span>`)
 	holds(t, whoOf(t, page, "Aysel"), `<span class="state off">Off</span>`)
 	// Rauf is connected, so he comes before Aysel.
@@ -119,7 +119,7 @@ func TestWhoCanReachWhatDrawsEachPersonThroughTheDoor(t *testing.T) {
 func TestWhoCanReachWhatSaysWhySomeoneReachesNothing(t *testing.T) {
 	l := newLab(t)
 	w := newWorld(l)
-	l.keeps(w.token, w.csrf, "/api/groups", `{"name":"Empty"}`)
+	l.keeps(w.token, w.csrf, "/api/groups", `{"window":"10","name":"Empty"}`)
 	var empty string
 	for _, g := range l.groups() {
 		if g.Name == "Empty" {
@@ -151,7 +151,7 @@ func TestWhoCanReachWhatSaysWhySomeoneReachesNothing(t *testing.T) {
 	}
 	l.serve()
 	page := l.page(w.token, "/")
-	holds(t, page, `data-reaches="" data-until="" data-say="Rauf reaches nothing: the gate lets none of the places their groups open through."`)
+	holds(t, page, `data-reaches="" data-locked="" data-until="" data-say="Rauf reaches nothing: the gate lets none of the places their groups open through."`)
 	holds(t, placeOf(t, page, w.git), `<span class="not">Outside the ceiling</span>`)
 	holds(t, placeOf(t, page, w.files), `<span class="not">Not reached</span>`)
 	if l.ceiling, err = ceiling.Parse([]byte(labCeiling)); err != nil {
@@ -164,7 +164,7 @@ func TestWhoCanReachWhatSaysWhySomeoneReachesNothing(t *testing.T) {
 	if code, r := l.ending(w, w.laptop.ID, unix(end.Unix())); code != http.StatusOK {
 		t.Fatalf("%d %+v", code, r)
 	}
-	holds(t, l.page(w.token, "/"), `data-reaches="`+w.git+`" data-until="`+unix(end.Unix())+`" data-say="Rauf reaches Git from 1 device"`)
+	holds(t, l.page(w.token, "/"), `data-reaches="`+w.git+`" data-locked="`+w.git+`" data-until="`+unix(end.Unix())+`" data-say="Rauf reaches Git with a code, 10 hours at a time, from 1 device"`)
 	l.now = end
 	w.token, w.csrf = l.signIn("Leyla Aliyeva", leylaAt)
 	holds(t, l.page(w.token, "/"), `data-say="Every device Rauf holds has ended, so they reach nothing."`)
@@ -193,13 +193,13 @@ func TestWhoCanReachWhatSaysWhenSomeonesReachEnds(t *testing.T) {
 	if code, r := l.ending(w, w.other.ID, unix(l.now.Add(time.Hour).Unix())); code != http.StatusOK {
 		t.Fatalf("%d %+v", code, r)
 	}
-	holds(t, l.page(w.token, "/"), `data-until="" data-say="Rauf reaches Git from 2 devices, with no end date."`)
+	holds(t, l.page(w.token, "/"), `data-until="" data-say="Rauf reaches Git with a code, 10 hours at a time, from 2 devices, with no end date."`)
 	// Rauf's access ends in thirty days: then the last of his reach does.
 	far := l.now.Add(30 * 24 * time.Hour)
 	l.keeps(w.token, w.csrf, "/api/people/change", `{"id":"`+w.rauf.ID+`","name":"Rauf","groups":`+strs(w.eng.ID)+`,"until":"`+unix(far.Unix())+`"}`)
 	page := l.page(w.token, "/")
-	holds(t, page, `aria-pressed="true" data-reaches="`+w.git+`" data-until="`+unix(far.Unix())+`" data-say="Rauf reaches Git from 2 devices"`,
-		`<span>Rauf reaches Git from 2 devices, until `+when(far)+`.</span>`)
+	holds(t, page, `aria-pressed="true" data-reaches="`+w.git+`" data-locked="`+w.git+`" data-until="`+unix(far.Unix())+`" data-say="Rauf reaches Git with a code, 10 hours at a time, from 2 devices"`,
+		`<span>Rauf reaches Git with a code, 10 hours at a time, from 2 devices, until `+when(far)+`.</span>`)
 	// So far off, his state does not say it.
 	holds(t, whoOf(t, page, "Rauf"), `<span class="state off">Off</span>`)
 	holds(t, placeOf(t, page, w.git), `<span class="until">Until `+when(far)+`</span>`)
@@ -258,7 +258,7 @@ func TestWhoCanReachWhatEscapesWhatPeopleAndPlacesAreCalled(t *testing.T) {
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
 	l.keeps(token, csrf, "/api/places", `{"name":"<i>\"'&","where":"10.20.1.5:22"}`)
 	place := l.places()[0].ID
-	l.keeps(token, csrf, "/api/groups", `{"name":"<b>\"'&","places":`+strs(place)+`}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"<b>\"'&","places":`+strs(place)+`}`)
 	l.keeps(token, csrf, "/api/people", `{"name":"<img src=x>\"'&","groups":`+strs(l.groups()[0].ID)+`}`)
 	l.enrol(device(40, 0))
 	b, _ := json.Marshal(map[string]string{"id": l.devices()[0].ID, "person": l.everyone()[0].ID, "name": "Laptop"})
@@ -290,14 +290,14 @@ func TestWhoCanReachWhatSaysManyPlacesInOneShortSentence(t *testing.T) {
 	for _, p := range l.places() {
 		ids = append(ids, p.ID)
 	}
-	l.keeps(token, csrf, "/api/groups", `{"name":"Ops","places":`+strs(ids...)+`}`)
+	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Ops","places":`+strs(ids...)+`}`)
 	l.keeps(token, csrf, "/api/people", `{"name":"Rauf","groups":`+strs(l.groups()[0].ID)+`}`)
 	l.enrol(device(40, 0))
 	l.keeps(token, csrf, "/api/devices/assign", `{"id":"`+l.devices()[0].ID+`","person":"`+l.everyone()[0].ID+`","name":"Laptop"}`)
 	page := l.page(token, "/")
 	got := says(page)
-	// The places are said by name: the first two of forty.
-	if len(got) != 1 || len(got[0]) > 400 || !strings.Contains(got[0], " more from 1 device, with no end date.") ||
+	// The places are said by name: the first few of forty.
+	if len(got) != 1 || len(got[0]) > 400 || !strings.Contains(got[0], " more with a code, 10 hours at a time, from 1 device, with no end date.") ||
 		!strings.HasPrefix(got[0], "Rauf reaches Build server in the Bakı office, third floor, rack 01, Build server in the Bakı office, third floor, rack 02, ") {
 		t.Fatalf("%d bytes: %q", len(got[0]), got)
 	}

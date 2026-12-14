@@ -91,7 +91,7 @@ func newWorld(l *lab) world {
 			w.files = p.ID
 		}
 	}
-	l.keeps(w.token, w.csrf, "/api/groups", `{"name":"Engineering","places":`+strs(w.git)+`}`)
+	l.keeps(w.token, w.csrf, "/api/groups", `{"window":"10","name":"Engineering","places":`+strs(w.git)+`}`)
 	w.eng = l.groups()[0]
 	l.keeps(w.token, w.csrf, "/api/people", `{"name":"Rauf","groups":`+strs(w.eng.ID)+`}`)
 	l.keeps(w.token, w.csrf, "/api/people", `{"name":"Aysel"}`)
@@ -312,8 +312,8 @@ func TestAChangeThatWidensWhatADeviceReachesNeedsAFreshCode(t *testing.T) {
 		return "This change widens what " + who + " reaches, so it needs a code from your authenticator app. Your last one was 11 minutes ago, and Borte asks again after ten."
 	}
 	// Until Rauf holds a device, nothing about him widens a device's reach.
-	l.keeps(w.token, w.csrf, "/api/groups/change", `{"id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git, w.files)+`,"people":`+strs(w.rauf.ID)+`}`)
-	l.keeps(w.token, w.csrf, "/api/groups/change", `{"id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git)+`,"people":`+strs(w.rauf.ID)+`}`)
+	l.keeps(w.token, w.csrf, "/api/groups/change", `{"window":"10","id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git, w.files)+`,"people":`+strs(w.rauf.ID)+`}`)
+	l.keeps(w.token, w.csrf, "/api/groups/change", `{"window":"10","id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git)+`,"people":`+strs(w.rauf.ID)+`}`)
 	// Giving him a device widens it.
 	l.refusedFresh(w, "/api/devices/assign", `{"id":"`+w.laptop.ID+`","person":"`+w.rauf.ID+`","name":"Laptop"}`, ask("Rauf"))
 	if l.devices()[0].Assigned() {
@@ -345,11 +345,11 @@ func TestAChangeThatWidensWhatADeviceReachesNeedsAFreshCode(t *testing.T) {
 	l.asked()
 	w = l.stale(w)
 	// A new place for a group Rauf is in widens his device's reach.
-	l.refusedFresh(w, "/api/groups/change", `{"id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git, w.files)+`,"people":`+strs(w.rauf.ID)+`}`, ask("Rauf"))
+	l.refusedFresh(w, "/api/groups/change", `{"window":"10","id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git, w.files)+`,"people":`+strs(w.rauf.ID)+`}`, ask("Rauf"))
 	// So does Aysel joining it, now she holds a device.
-	l.refusedFresh(w, "/api/groups/change", `{"id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git)+`,"people":`+strs(w.rauf.ID, w.aysel.ID)+`}`, ask("Aysel"))
+	l.refusedFresh(w, "/api/groups/change", `{"window":"10","id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git)+`,"people":`+strs(w.rauf.ID, w.aysel.ID)+`}`, ask("Aysel"))
 	l.refusedFresh(w, "/api/people/change", `{"id":"`+w.aysel.ID+`","name":"Aysel","groups":`+strs(w.eng.ID)+`}`, ask("Aysel"))
-	l.refusedFresh(w, "/api/groups", `{"name":"Files","places":`+strs(w.files)+`,"people":`+strs(w.aysel.ID)+`}`, ask("Aysel"))
+	l.refusedFresh(w, "/api/groups", `{"window":"10","name":"Files","places":`+strs(w.files)+`,"people":`+strs(w.aysel.ID)+`}`, ask("Aysel"))
 	// An end, then a later one: the first narrows, the second widens.
 	end := l.now.Add(24 * time.Hour).Unix()
 	l.keeps(w.token, w.csrf, "/api/people/change", `{"id":"`+w.rauf.ID+`","name":"Rauf","groups":`+strs(w.eng.ID)+`,"until":"`+unix(end)+`"}`)
@@ -361,11 +361,11 @@ func TestAChangeThatWidensWhatADeviceReachesNeedsAFreshCode(t *testing.T) {
 	l.keeps(w.token, w.csrf, "/api/people/change", `{"id":"`+w.rauf.ID+`","name":"Rauf M.","groups":`+strs(w.eng.ID)+`,"until":"`+unix(end-60)+`"}`)
 	// Narrowing never waits for a code: a place out of the group, Rauf out
 	// of it, and the group gone.
-	l.keeps(w.token, w.csrf, "/api/groups/change", `{"id":"`+w.eng.ID+`","name":"Engineering","places":[],"people":`+strs(w.rauf.ID)+`}`)
-	l.keeps(w.token, w.csrf, "/api/groups/change", `{"id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git)+`,"people":[]}`)
+	l.keeps(w.token, w.csrf, "/api/groups/change", `{"window":"10","id":"`+w.eng.ID+`","name":"Engineering","places":[],"people":`+strs(w.rauf.ID)+`}`)
+	l.keeps(w.token, w.csrf, "/api/groups/change", `{"window":"10","id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git)+`,"people":[]}`)
 	l.keeps(w.token, w.csrf, "/api/groups/remove", `{"id":"`+w.eng.ID+`"}`)
 	// Adding someone new never asks: they hold no device yet.
-	l.keeps(w.token, w.csrf, "/api/groups", `{"name":"Everyone","places":`+strs(w.git, w.files)+`}`)
+	l.keeps(w.token, w.csrf, "/api/groups", `{"window":"10","name":"Everyone","places":`+strs(w.git, w.files)+`}`)
 	l.keeps(w.token, w.csrf, "/api/people", `{"name":"Murad","groups":`+strs(l.groups()[0].ID)+`}`)
 }
 
@@ -427,11 +427,11 @@ func TestAChangeThatOpensMorePortsThanAGrantTakesIsRefused(t *testing.T) {
 			high = p.ID
 		}
 	}
-	l.keeps(w.token, w.csrf, "/api/groups/change", `{"id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git, low)+`,"people":`+strs(w.rauf.ID)+`}`)
+	l.keeps(w.token, w.csrf, "/api/groups/change", `{"window":"10","id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git, low)+`,"people":`+strs(w.rauf.ID)+`}`)
 	l.assign(w, w.laptop.ID, w.rauf.ID, "Laptop")
 	l.asked()
 	records := len(l.audit())
-	res := l.change(w.token, w.csrf, "/api/groups/change", `{"id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git, low, high)+`,"people":`+strs(w.rauf.ID)+`}`)
+	res := l.change(w.token, w.csrf, "/api/groups/change", `{"window":"10","id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git, low, high)+`,"people":`+strs(w.rauf.ID)+`}`)
 	if r := said(t, res); res.Code != http.StatusConflict || r.Say != sayPorts || r.Fresh {
 		t.Fatalf("%d %+v", res.Code, r)
 	}
@@ -440,7 +440,7 @@ func TestAChangeThatOpensMorePortsThanAGrantTakesIsRefused(t *testing.T) {
 	}
 	// Without a device, the same group is no trouble.
 	l.keeps(w.token, w.csrf, "/api/people/remove", `{"id":"`+w.rauf.ID+`"}`)
-	l.keeps(w.token, w.csrf, "/api/groups/change", `{"id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git, low, high)+`,"people":[]}`)
+	l.keeps(w.token, w.csrf, "/api/groups/change", `{"window":"10","id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git, low, high)+`,"people":[]}`)
 }
 
 func TestThePeoplePageSaysWhatBorteNetdHasNotTakenYet(t *testing.T) {
@@ -486,7 +486,7 @@ func TestAnAuditSentenceEndsWithOneFullStop(t *testing.T) {
 	l := newLab(t)
 	w := newWorld(l)
 	l.keeps(w.token, w.csrf, "/api/people", `{"name":"Rauf M."}`)
-	l.keeps(w.token, w.csrf, "/api/groups", `{"name":"Eng.","places":`+strs(w.files)+`}`)
+	l.keeps(w.token, w.csrf, "/api/groups", `{"window":"10","name":"Eng.","places":`+strs(w.files)+`}`)
 	var rauf, eng string
 	for _, p := range l.everyone() {
 		if p.Name == "Rauf M." {

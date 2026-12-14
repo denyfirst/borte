@@ -60,7 +60,7 @@ func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 	// The menu counts them too.
 	holds(t, page, `href="/devices"`, "Devices")
 	// Murad is in a group that opens nothing.
-	l.keeps(w.token, w.csrf, "/api/groups", `{"name":"Empty"}`)
+	l.keeps(w.token, w.csrf, "/api/groups", `{"window":"10","name":"Empty"}`)
 	var empty string
 	for _, g := range l.groups() {
 		if g.Name == "Empty" {
@@ -164,13 +164,13 @@ func TestRemovingADeviceAsksFirst(t *testing.T) {
 }
 
 func TestADeviceRowShowsTwoPlacesAndCountsTheRest(t *testing.T) {
-	two := []placeChip{{"Wiki", "i-globe"}, {"git", "i-terminal"}}
-	if shown, more, rest := chipsOf(two); !slices.Equal(shown, []placeChip{{"git", "i-terminal"}, {"Wiki", "i-globe"}}) || more != 0 || rest != "" {
+	two := []placeChip{{Name: "Wiki", Icon: "i-globe"}, {Name: "git", Icon: "i-terminal"}}
+	if shown, more, rest := chipsOf(two); !slices.Equal(shown, []placeChip{{Name: "git", Icon: "i-terminal"}, {Name: "Wiki", Icon: "i-globe"}}) || more != 0 || rest != "" {
 		t.Fatalf("%v %d %q", shown, more, rest)
 	}
-	four := []placeChip{{"Wiki", "i-globe"}, {"git", "i-terminal"}, {"DNS", "i-grid"}, {"files", "i-folder"}}
+	four := []placeChip{{Name: "Wiki", Icon: "i-globe"}, {Name: "git", Icon: "i-terminal"}, {Name: "DNS", Icon: "i-grid"}, {Name: "files", Icon: "i-folder"}}
 	shown, more, rest := chipsOf(four)
-	if !slices.Equal(shown, []placeChip{{"DNS", "i-grid"}, {"files", "i-folder"}}) || more != 2 || rest != "git and Wiki" {
+	if !slices.Equal(shown, []placeChip{{Name: "DNS", Icon: "i-grid"}, {Name: "files", Icon: "i-folder"}}) || more != 2 || rest != "git and Wiki" {
 		t.Fatalf("%v %d %q", shown, more, rest)
 	}
 }

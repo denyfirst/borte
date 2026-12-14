@@ -58,8 +58,12 @@ type devicesView struct {
 	FreshUntil                 int64 // when the session's last code stops counting; 0 for never
 }
 
-// placeChip is a place as a chip shows it: its icon and its name.
-type placeChip struct{ Name, Icon string }
+// placeChip is a place as a chip shows it: its icon and its name, and an
+// open lock when a group keeps it always open.
+type placeChip struct {
+	Name, Icon string
+	Open       bool
+}
 
 // chipsShown is how many places a row shows as chips before "+N".
 const chipsShown = 2

@@ -161,8 +161,9 @@
   }
 
   // Who can reach what: lines from the chosen person, through the lock on
-  // the one door, to each place they reach. Pointing at a person, focusing
-  // them or tapping them chooses them.
+  // the one door, to each place they reach, and a lock on each place behind
+  // their code. Pointing at a person, focusing them or tapping them chooses
+  // them.
   const reach = document.querySelector("[data-reach-map]");
   if (reach) {
     const svg = reach.querySelector(".reach-lines");
@@ -175,10 +176,12 @@
       const chosen = whos.find((w) => w.getAttribute("aria-pressed") === "true");
       if (!chosen) return;
       const reached = new Set((chosen.dataset.reaches || "").split(" ").filter(Boolean));
+      const locked = new Set((chosen.dataset.locked || "").split(" ").filter(Boolean));
       const until = Number(chosen.dataset.until || 0);
       const end = until > 0 ? new Date(until * 1000) : null;
       for (const p of places) {
         p.classList.toggle("is-reached", reached.has(p.dataset.place));
+        p.querySelector("[data-lock]").hidden = !locked.has(p.dataset.place);
         const u = p.querySelector(".until");
         u.textContent = end ? `Until ${shortly(end)}` : "No end";
         u.classList.toggle("no-end", !end);
@@ -712,20 +715,37 @@
   // can say beforehand that a change will ask for a code. Borte decides,
   // device by device, as ADR 0007 says: this is only the hint.
   const words = (s) => (s || "").split(" ").filter(Boolean);
-  const groupPlaces = new Map([...document.querySelectorAll("[data-group]")].map((g) => [g.dataset.group, words(g.dataset.places)]));
+  const shownGroups = new Map([...document.querySelectorAll("[data-group]")].map((g) => [g.dataset.group, {
+    places: words(g.dataset.places), open: words(g.dataset.open), window: Number(g.dataset.window || 0),
+  }]));
   const persons = new Map([...document.querySelectorAll("[data-person]")].map((p) => [p.dataset.person, {
     name: p.dataset.name, groups: words(p.dataset.groups), devices: Number(p.dataset.devices || 0), until: Number(p.dataset.until || 0),
   }]));
   const live = (until) => !until || until > Date.now() / 1000;
-  const reachOf = (groups, places = groupPlaces) => new Set(groups.flatMap((g) => places.get(g) || []));
+  // What a person in these groups reaches: the places, those always open,
+  // and the window, the shortest among the groups that give them a place
+  // needing a code (ADR 0010). over, if given, is one group as a dialog
+  // changes it.
+  const scopeOf = (groups, over) => {
+    const of = (g) => (over && over.id === g ? over : shownGroups.get(g) || { places: [], open: [], window: 0 });
+    const places = new Set(groups.flatMap((g) => of(g).places));
+    const open = new Set(groups.flatMap((g) => of(g).open));
+    let shortest = 0;
+    for (const g of groups) {
+      const c = of(g);
+      if (c.places.some((p) => !open.has(p)) && (!shortest || c.window < shortest)) shortest = c.window;
+    }
+    return { places, open, window: shortest };
+  };
   // A person who holds a device widens when they reach a place they did
-  // not, or the same places for longer.
+  // not, reach one without a code that needed one, reach the same places
+  // for longer, or stay unlocked longer each time.
   const widens = (devices, before, after) => {
     if (!devices || !live(after.until) || !after.places.size) return false;
-    const had = live(before.until) ? before.places : new Set();
-    if (!had.size) return true;
+    if (!live(before.until) || !before.places.size) return true;
     if (!after.until && before.until || after.until && before.until && after.until > before.until) return true;
-    return [...after.places].some((p) => !had.has(p));
+    if (before.window && after.window > before.window) return true;
+    return [...after.places].some((p) => !before.places.has(p)) || [...after.open].some((p) => !before.open.has(p));
   };
   const firstName = (name) => name.split(/\s+/)[0];
   const freshHint = (hint, who) => {
@@ -807,8 +827,8 @@
       date.hidden = ending() !== "date";
       const was = persons.get(id);
       const end = endChosen();
-      freshHint(hint, was && !Number.isNaN(end) && widens(was.devices, { places: reachOf(was.groups), until: was.until },
-        { places: reachOf(ticked(f, "groups").map((g) => g.value)), until: end }) ? [was.name] : []);
+      freshHint(hint, was && !Number.isNaN(end) && widens(was.devices, { ...scopeOf(was.groups), until: was.until },
+        { ...scopeOf(ticked(f, "groups").map((g) => g.value)), until: end }) ? [was.name] : []);
       const from = () => (!was?.devices ? " from each device you give them" : was.devices === 1 ? " from their device" : ` from each of their ${was.devices} devices`);
       const who = name.value.trim() || "This person";
       const groups = ticked(f, "groups");
@@ -902,8 +922,9 @@
     });
   }
 
-  // People: make a group, or change one: the places it opens and the people
-  // in it, said back in one sentence.
+  // People: make a group, or change one: the places it opens, how long each
+  // unlock lasts, which places stay open without a code, and the people in
+  // it, said back in one sentence.
   const groupScrim = document.querySelector('[data-dialog="group"]');
   if (groupScrim) {
     const dialog = dialogOf(groupScrim);
@@ -915,29 +936,53 @@
     const reach = f.querySelector("[data-reach]");
     const hint = f.querySelector("[data-fresh]");
     const name = f.elements.namedItem("name");
+    const windowPick = f.querySelector(".window-pick");
+    const openSet = f.querySelector("[data-open-set]");
     let id = "";
     let opener = null;
+    const hoursChosen = () => f.querySelector('input[name="window"]:checked')?.value || windowPick.dataset.default;
+    // Only a place the group opens can stay open without a code; a place
+    // unticked in Opens is unticked here too.
+    const showOpen = () => {
+      if (!openSet) return;
+      const picked = new Set(ticked(f, "places").map((p) => p.value));
+      for (const o of openSet.querySelectorAll('input[name="open"]')) {
+        const on = picked.has(o.value);
+        o.closest("label").hidden = !on;
+        if (!on) o.checked = false;
+      }
+      openSet.hidden = !picked.size;
+    };
     // Whose reach this group widens: each person in it after the change,
-    // with the places it opens then, against what they reached before.
+    // with what it opens then, against what they reached before.
     const widened = () => {
       const key = id || "\n";
-      const after = new Map(groupPlaces).set(key, ticked(f, "places").map((p) => p.value));
+      const over = { id: key, places: ticked(f, "places").map((p) => p.value), open: ticked(f, "open").map((p) => p.value), window: Number(hoursChosen()) };
       const inIt = new Set(ticked(f, "people").map((p) => p.value));
       const who = [];
       for (const [pid, p] of persons) {
         if (!inIt.has(pid)) continue;
         const groups = [...p.groups.filter((g) => g !== key), key];
-        if (widens(p.devices, { places: reachOf(p.groups), until: p.until }, { places: reachOf(groups, after), until: p.until })) who.push(p.name);
+        if (widens(p.devices, { ...scopeOf(p.groups), until: p.until }, { ...scopeOf(groups, over), until: p.until })) who.push(p.name);
       }
       return who;
     };
     const tell = () => {
+      showOpen();
       freshHint(hint, widened());
       const what = name.value.trim() || "This group";
-      const opens = ticked(f, "places").map((p) => p.dataset.name);
-      const who = ticked(f, "people").map((p) => p.dataset.name.split(/\s+/)[0]);
-      if (opens.length && who.length) reach.replaceChildren(strong(what), " opens ", strong(sayList(opens)), " to ", strong(sayList(who)), ".");
-      else if (opens.length) reach.replaceChildren(strong(what), " opens ", strong(sayList(opens)), " to no one yet.");
+      const picked = ticked(f, "places");
+      const open = new Set(ticked(f, "open").map((p) => p.value));
+      const locked = picked.filter((p) => !open.has(p.value)).map((p) => p.dataset.name);
+      const always = picked.filter((p) => open.has(p.value)).map((p) => p.dataset.name);
+      const n = hoursChosen();
+      const how = [];
+      if (locked.length) how.push(strong(sayList(locked)), ` with a code, ${n === "1" ? "1 hour" : `${n} hours`} at a time`);
+      if (locked.length && always.length) how.push(", and ");
+      if (always.length) how.push(strong(sayList(always)), " always");
+      const who = ticked(f, "people").map((p) => firstName(p.dataset.name));
+      if (picked.length && who.length) reach.replaceChildren(strong(sayList(who)), who.length === 1 ? " reaches " : " reach ", ...how, ".");
+      else if (picked.length) reach.replaceChildren(strong(what), " opens ", ...how, ", to no one yet.");
       else if (who.length) reach.replaceChildren(strong(what), " opens nothing yet; ", strong(sayList(who)), who.length === 1 ? " is in it." : " are in it.");
       else reach.replaceChildren(strong(what), " opens nothing yet, and no one is in it.");
     };
@@ -953,6 +998,10 @@
       const opens = from ? from.dataset.places.split(" ") : [];
       const who = from ? from.dataset.people.split(" ") : [];
       for (const p of f.querySelectorAll('input[name="places"]')) p.checked = opens.includes(p.value);
+      const open = from ? words(from.dataset.open) : [];
+      for (const p of f.querySelectorAll('input[name="open"]')) p.checked = open.includes(p.value);
+      const hours = from ? from.dataset.window : windowPick.dataset.default;
+      for (const w of f.querySelectorAll('input[name="window"]')) w.checked = w.value === hours;
       for (const p of f.querySelectorAll('input[name="people"]')) p.checked = who.includes(p.value);
       go.disabled = false;
       tell();
@@ -981,7 +1030,10 @@
       e.preventDefault();
       if (go.disabled) return;
       unsay(f);
-      const body = { name: name.value.trim(), places: ticked(f, "places").map((p) => p.value), people: ticked(f, "people").map((p) => p.value) };
+      const body = {
+        name: name.value.trim(), places: ticked(f, "places").map((p) => p.value), window: hoursChosen(),
+        open: ticked(f, "open").map((p) => p.value), people: ticked(f, "people").map((p) => p.value),
+      };
       if (!body.name) return sayUnder(f, "name", "Give the group a name.");
       if (id) body.id = id;
       go.disabled = true;
@@ -1023,7 +1075,7 @@
       submit.textContent = n === 0 ? "Assign" : `Assign ${n} device${n === 1 ? "" : "s"}`;
       hint.hidden = isFresh() || !chosen().some((row) => {
         const p = persons.get(parts(row).person.value);
-        return p && live(p.until) && reachOf(p.groups).size > 0;
+        return p && live(p.until) && scopeOf(p.groups).places.size > 0;
       });
     };
     // A name to start from, "Tural's device", unless one was typed: the

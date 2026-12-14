@@ -50,8 +50,9 @@
           <div class="groups">
 {{- range .Groups}}
             <article class="card group">
-              <div class="group-head"><h3><button class="group-open" type="button" data-group="{{.ID}}" data-name="{{.Name}}" data-places="{{.PlaceIDs}}" data-people="{{.PeopleIDs}}" aria-label="Change {{.Name}}">{{.Name}}</button></h3><div class="stack">{{range .Faces}}<span class="face small" data-tint="{{.Tint}}">{{.Initials}}</span>{{end}}{{if .More}}<span class="more-faces">+{{.More}}</span>{{end}}</div></div>
-              <div class="chips">{{range .Places}}<span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg>{{.Name}}</span>{{else}}<span class="chip none">No place yet</span>{{end}}</div>
+              <div class="group-head"><h3><button class="group-open" type="button" data-group="{{.ID}}" data-name="{{.Name}}" data-places="{{.PlaceIDs}}" data-open="{{.OpenIDs}}" data-window="{{.Hours}}" data-people="{{.PeopleIDs}}" aria-label="Change {{.Name}}">{{.Name}}</button></h3><div class="stack">{{range .Faces}}<span class="face small" data-tint="{{.Tint}}">{{.Initials}}</span>{{end}}{{if .More}}<span class="more-faces">+{{.More}}</span>{{end}}</div></div>
+              <div class="chips">{{range .Places}}<span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg>{{.Name}}{{if .Open}}<svg class="icon chip-end" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg><span class="visually-hidden">, always open</span>{{end}}</span>{{else}}<span class="chip none">No place yet</span>{{end}}</div>
+              {{with .Window}}<p class="group-window"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Each unlock lasts {{.}}</p>{{end}}
             </article>
 {{- end}}
           </div>
@@ -138,6 +139,18 @@
           <p class="hint">No places yet. Add them on the <a href="/places">Places</a> page first.</p>
 {{- end}}
         </fieldset>
+        <fieldset>
+          <legend>Each unlock lasts</legend>
+          <div class="window-pick" data-default="{{.Default}}">{{range .Windows}}<label><input type="radio" name="window" value="{{.Value}}">{{.Say}}</label>{{end}}</div>
+          <p class="hint when-hint">How long a code opens this group's places. People cannot change it.</p>
+        </fieldset>
+{{- if .Places}}
+        <fieldset data-open-set hidden>
+          <legend>Always open, no code</legend>
+          <div class="tags">{{range .Places}}<label class="tag" hidden><input type="checkbox" name="open" value="{{.ID}}" data-name="{{.Name}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>{{.Name}}</label>{{end}}</div>
+          <p class="hint when-hint">Tick only what is safe to reach without a code. A new place needs one.</p>
+        </fieldset>
+{{- end}}
         <fieldset>
           <legend>People</legend>
 {{- if .Picks}}

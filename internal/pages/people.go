@@ -72,9 +72,12 @@ type groupCard struct {
 	ID, Name  string
 	Faces     []face
 	More      int         // people beyond the faces shown
-	Places    []placeChip // the places it opens, by name
+	Places    []placeChip // the places it opens, by name; Open for those it keeps always open
 	PlaceIDs  string
+	OpenIDs   string // the places it keeps always open, for the dialog
 	PeopleIDs string
+	Hours     string // how long each unlock lasts, in hours, for the dialog
+	Window    string // and as the card says it, while a place it opens needs a code
 }
 
 type placePick struct {
@@ -100,6 +103,8 @@ type peopleView struct {
 	Unassigned []deviceRow // devices no one holds yet
 	Waiting    int         // devices whose grants borte-netd has not taken yet
 	FreshUntil int64       // when the session's last code stops counting; 0 for never
+	Windows    []windowChoice
+	Default    string // a new group's window, in hours
 }
 
 // facesShown is how many faces a group's card shows before "+N".
@@ -173,12 +178,17 @@ func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request, in signe
 		}
 		// Names are said in the order the lists keep them, by name.
 		for _, g := range groups {
-			card := groupCard{ID: g.ID, Name: g.Name, PlaceIDs: strings.Join(g.Places, " ")}
+			card := groupCard{ID: g.ID, Name: g.Name, PlaceIDs: strings.Join(g.Places, " "), OpenIDs: strings.Join(g.AlwaysOpen, " "),
+				Hours: strconv.Itoa(int(g.Window / time.Hour))}
 			var opens []string
 			for _, p := range all {
 				if g.Opens(p.ID) {
-					card.Places = append(card.Places, placeChip{Name: p.Name, Icon: places.KindOf(p.Where).Icon})
+					open := g.KeepsOpen(p.ID)
+					card.Places = append(card.Places, placeChip{Name: p.Name, Icon: places.KindOf(p.Where).Icon, Open: open})
 					opens = append(opens, p.Name)
+					if !open {
+						card.Window = hours(g.Window)
+					}
 				}
 			}
 			var in []string
@@ -221,6 +231,7 @@ func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request, in signe
 		}
 		v.PeopleFull = len(everyone) >= people.MaxPeople
 		v.GroupsFull = len(groups) >= people.MaxGroups
+		v.Windows, v.Default = windowChoices, strconv.Itoa(int(people.DefaultWindow/time.Hour))
 		return nil
 	}); err != nil {
 		a.Log.Error("reading the people", "why", err.Error())
@@ -610,17 +621,48 @@ func (a *adminPages) removePerson(w http.ResponseWriter, r *http.Request, in sig
 	answer(w, http.StatusOK, reply{Next: "/people"})
 }
 
-// groupBody reads what the group dialog sends.
+// windowChoice is one length the group dialog offers for an unlock: Value
+// as the dialog sends it, in hours, and Say as it reads.
+type windowChoice struct {
+	Value, Say string
+	Window     time.Duration
+}
+
+// windowChoices are the windows ADR 0010 allows, shortest first.
+var windowChoices = func() []windowChoice {
+	var out []windowChoice
+	for _, w := range people.Windows {
+		out = append(out, windowChoice{Value: strconv.Itoa(int(w / time.Hour)), Say: hours(w), Window: w})
+	}
+	return out
+}()
+
+// groupBody reads what the group dialog sends: its name, the places it
+// opens and those of them it keeps always open, how long an unlock lasts,
+// in hours, and its people. The window is always sent; a place left out of
+// "open" needs a code.
 func groupBody(r *http.Request, withID bool) (id string, o people.Opening, ok bool) {
-	text := []string{"name"}
+	text := []string{"name", "window"}
 	if withID {
 		text = append(text, "id")
 	}
-	f, ok := read(r, maxListJSON, text, []string{"places", "people"})
+	f, ok := read(r, maxListJSON, text, []string{"places", "open", "people"})
 	if !ok || withID != (f.text["id"] != "") || !validTyped(f.text["name"]) {
 		return "", people.Opening{}, false
 	}
-	return f.text["id"], people.Opening{Name: strings.TrimSpace(f.text["name"]), Places: f.lists["places"], People: f.lists["people"]}, true
+	o = people.Opening{Name: strings.TrimSpace(f.text["name"]), Places: f.lists["places"], AlwaysOpen: f.lists["open"], People: f.lists["people"]}
+	for _, c := range windowChoices {
+		if f.text["window"] == c.Value {
+			o.Window = c.Window
+		}
+	}
+	if o.Window == 0 {
+		return "", people.Opening{}, false
+	}
+	if o.AlwaysOpen == nil {
+		o.AlwaysOpen = []string{}
+	}
+	return f.text["id"], o, true
 }
 
 // refusedGroup answers a group the store did not take.
@@ -631,7 +673,7 @@ func (a *adminPages) refusedGroup(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, people.ErrName):
 		answer(w, http.StatusBadRequest, reply{Say: sayName, Field: "name"})
-	case errors.Is(err, people.ErrInput):
+	case errors.Is(err, people.ErrInput), errors.Is(err, people.ErrWindow), errors.Is(err, people.ErrAlwaysOpen):
 		answer(w, http.StatusBadRequest, reply{Say: sayRead})
 	case errors.Is(err, people.ErrGroupTaken):
 		answer(w, http.StatusConflict, reply{Say: sayGroupTaken, Field: "name"})
@@ -647,16 +689,33 @@ func (a *adminPages) refusedGroup(w http.ResponseWriter, err error) {
 	}
 }
 
-// groupSays is what a group opens and who is in it, as the audit log says
-// them.
+// opensSays says the places that need a code and those always open, in
+// budget bytes: "A and B with a code, 10 hours at a time, and C always".
+func opensSays(locked, open []string, window time.Duration, budget int) string {
+	tail := " with a code, " + hours(window) + " at a time"
+	switch {
+	case len(locked) > 0 && len(open) > 0:
+		return list(locked, budget/2-len(tail)) + tail + ", and " + list(open, budget/2-14) + " always"
+	case len(locked) > 0:
+		return list(locked, budget-len(tail)) + tail
+	}
+	return list(open, budget-7) + " always"
+}
+
+// groupSays is what a group opens, how, and who is in it, as the audit log
+// says them.
 func groupSays(tx *bolt.Tx, g people.Group, budget int) (string, error) {
-	var opens, in []string
+	var locked, open, in []string
 	for _, id := range g.Places {
 		p, err := places.ByID(tx, id)
 		if err != nil {
 			return "", err
 		}
-		opens = append(opens, p.Name)
+		if slices.Contains(g.AlwaysOpen, p.ID) {
+			open = append(open, p.Name)
+		} else {
+			locked = append(locked, p.Name)
+		}
 	}
 	members, err := people.Members(tx, g.ID)
 	if err != nil {
@@ -666,8 +725,8 @@ func groupSays(tx *bolt.Tx, g people.Group, budget int) (string, error) {
 		in = append(in, p.Name)
 	}
 	what, who := "opening nothing", "no one"
-	if len(opens) > 0 {
-		what = "opening " + list(byName(opens), budget/2-10)
+	if len(g.Places) > 0 {
+		what = "opening " + opensSays(byName(locked), byName(open), g.Window, budget/2-10)
 	}
 	if len(in) > 0 {
 		who = list(in, budget/2-20)
@@ -683,9 +742,6 @@ func (a *adminPages) addGroup(w http.ResponseWriter, r *http.Request, in signedI
 		answer(w, http.StatusBadRequest, reply{Say: sayRead})
 		return
 	}
-	// Until the group dialog chooses them (Phase 3, step 6), a new group's
-	// window is the default and every place it opens needs a code.
-	o.Window, o.AlwaysOpen = people.DefaultWindow, []string{}
 	err := a.keep(in, "group-add", func(tx *bolt.Tx, now time.Time) (string, error) {
 		g, err := people.AddGroup(tx, o, now)
 		if err != nil {
@@ -702,7 +758,8 @@ func (a *adminPages) addGroup(w http.ResponseWriter, r *http.Request, in signedI
 	answer(w, http.StatusOK, reply{Next: "/people"})
 }
 
-// changeGroup replaces a group's name, places and people.
+// changeGroup replaces a group's name, places, window and people. A window
+// changed applies from each device's next unlock (ADR 0010).
 func (a *adminPages) changeGroup(w http.ResponseWriter, r *http.Request, in signedIn) {
 	id, o, ok := groupBody(r, true)
 	if !ok {
@@ -710,13 +767,6 @@ func (a *adminPages) changeGroup(w http.ResponseWriter, r *http.Request, in sign
 		return
 	}
 	err := a.keep(in, "group-change", func(tx *bolt.Tx, _ time.Time) (string, error) {
-		// Until the group dialog chooses them (Phase 3, step 6), a change
-		// keeps the group's window and keeps always open only the places it
-		// kept open before: a place added needs a code.
-		if was, err := people.GroupByID(tx, id); err == nil {
-			o.Window = was.Window
-			o.AlwaysOpen = slices.DeleteFunc(slices.Clone(was.AlwaysOpen), func(p string) bool { return !slices.Contains(o.Places, p) })
-		}
 		before, _, after, err := people.ChangeGroup(tx, id, o)
 		if err != nil {
 			return in.admin.Name + " could not change the group " + before.Name + ": " + because(err), err
