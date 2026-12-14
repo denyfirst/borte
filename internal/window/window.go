@@ -62,6 +62,8 @@ var (
 	ErrNetd = errors.New("borte-netd did not take the change")
 	// ErrRefused is an unlock whose proof did not hold.
 	ErrRefused = errors.New("what was to unlock the device did not hold")
+	// ErrUnreached is borte-netd not answering at all.
+	ErrUnreached = errors.New("borte-netd could not be asked")
 )
 
 // Proof checks what unlocks a device, such as its person's code, in the
@@ -198,7 +200,7 @@ func (w *Windows) ask(ctx context.Context, req netwire.Request) error {
 	reply, err := w.Netd.Ask(ctx, req)
 	switch {
 	case err != nil:
-		return err
+		return fmt.Errorf("%w: %w", ErrUnreached, err)
 	case reply.Status == netwire.OK:
 		return nil
 	case reply.Status == netwire.NotFound:
