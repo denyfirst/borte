@@ -234,7 +234,8 @@ deliberate breaks in both directions:
   its own, with everything else right: type, challenge reused, expired or
   given to another address, origin, relying party hash, not present, not
   verified, wrong signature, unknown algorithm, short or long RSA key,
-  credential ID taken or too long, counter gone back, a user handle missing or another owner's.
+  credential ID taken or too long, counter gone back, a user handle
+  missing or another owner's.
 - **The store:** ten per owner, the conversion to version 4, and every path
   that removes passkeys.
 - **The requests:**
