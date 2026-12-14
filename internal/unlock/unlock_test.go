@@ -148,8 +148,8 @@ func TestAPersonSetsUpTheirCodeInPerson(t *testing.T) {
 	l := newLab(t)
 	var seed factor.Seed
 	l.do(func(tx *bolt.Tx) (err error) { seed, err = ShowInPerson(tx, l.keys, l.rauf, leyla, t0); return err })
-	if c := l.of(l.rauf); c.Set != 0 {
-		t.Fatalf("a key shown is a code already: %+v", c)
+	if c := l.of(l.rauf); c.Set != 0 || c.ShownOn != "" || c.ShownUntil != 0 {
+		t.Fatalf("a key shown is a code already, or waits on a device: %+v", c)
 	}
 	shown := l.raw(l.rauf)
 	if !strings.Contains(shown, `"shown_admin":"`+leyla+`"`) || strings.Contains(shown, `"key"`) {
@@ -237,7 +237,7 @@ func TestAPersonSetsUpTheirCodeFromAfar(t *testing.T) {
 		seed, a, err = UseSetup(tx, l.keys, l.rauf, l.phone, strings.ToLower(strings.ReplaceAll(string(s), " ", "-")), at)
 		return err
 	})
-	if !a.OK || seed == (factor.Seed{}) || l.of(l.rauf).SetupUntil != 0 {
+	if c := l.of(l.rauf); !a.OK || seed == (factor.Seed{}) || c.SetupUntil != 0 || c.ShownOn != l.phone || c.ShownUntil != at.Add(Afar).Unix() {
 		t.Fatalf("%+v %+v", a, l.of(l.rauf))
 	}
 	if r := l.raw(l.rauf); !strings.Contains(r, `"shown_device":"`+l.phone+`"`) || strings.Contains(r, `"setup"`) {
@@ -265,7 +265,7 @@ func TestAPersonSetsUpTheirCodeFromAfar(t *testing.T) {
 	if a, err := l.finishAfar(l.rauf, l.phone, factor.Code(seed, at), at); err != nil || !a.OK {
 		t.Fatalf("%+v %v", a, err)
 	}
-	if c := l.of(l.rauf); c.Set != at.Unix() || !c.Afar || c.Failures != 0 || c.WrongOn != "" {
+	if c := l.of(l.rauf); c.Set != at.Unix() || !c.Afar || c.Failures != 0 || c.WrongOn != "" || c.ShownOn != "" || c.ShownUntil != 0 {
 		t.Fatalf("%+v", c)
 	}
 	if r := l.raw(l.rauf); !strings.Contains(r, `"key"`) || strings.Contains(r, `"shown`) {

@@ -116,7 +116,7 @@
             <span class="tunnel-addr">always open</span>
 {{- else}}
             <span class="tunnel-name">{{places (len .Coded)}}</span>
-            <span class="tunnel-addr">{{if eq .State "open"}}open now{{else}}{{if eq (len .Coded) 1}}needs{{else}}need{{end}} {{if eq .State "nocode"}}a{{else}}your{{end}} code{{end}}</span>
+            <span class="tunnel-addr">{{if eq .State "open"}}open now{{else}}{{if eq (len .Coded) 1}}needs{{else}}need{{end}} {{if or (eq .State "nocode") .Setup}}a{{else}}your{{end}} code{{end}}</span>
 {{- end}}
           </div>
         </div>{{end}}

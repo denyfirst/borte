@@ -81,6 +81,10 @@ type Code struct {
 	Wait       int64  // no code is tried before then, Unix seconds; 0 for none
 	WrongOn    string // the device of the last wrong code, by ID
 	SetupUntil int64  // a setup code may be used until then; 0 for none
+	// ShownOn is the device a setup code showed a key on, which waits there
+	// for its first code until ShownUntil; "" for none.
+	ShownOn    string
+	ShownUntil int64
 }
 
 // Attempt is how a typed code went.
@@ -112,8 +116,12 @@ type record struct {
 }
 
 func (r record) code() Code {
-	return Code{Set: r.Set, Afar: r.Afar, Unlocked: r.Unlocked, UnlockedOn: r.UnlockedOn, Failures: r.Failures,
+	c := Code{Set: r.Set, Afar: r.Afar, Unlocked: r.Unlocked, UnlockedOn: r.UnlockedOn, Failures: r.Failures,
 		Wait: r.Wait, WrongOn: r.WrongOn, SetupUntil: r.SetupUntil}
+	if r.Shown != nil && r.ShownDevice != "" {
+		c.ShownOn, c.ShownUntil = r.ShownDevice, r.ShownUntil
+	}
+	return c
 }
 
 func (r record) empty() bool {

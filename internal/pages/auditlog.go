@@ -56,6 +56,7 @@ var kinds = map[string]kind{
 	"certificate":       {"i-lock", "Certificate"},
 	"certificate-renew": {"i-lock", "Certificate"},
 	"unlock":            {"i-lock", "Unlock"},
+	"code-setup":        {"i-key", "Code"},
 	"lock":              {"i-lock", "Lock"},
 }
 

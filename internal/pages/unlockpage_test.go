@@ -418,6 +418,8 @@ func TestUnlockRefusesMalformedRequestsUnreadAndUncounted(t *testing.T) {
 var deviceSuite = map[string]access{
 	"GET /{$}":                            open,
 	"POST /api/unlock":                    asked,
+	"POST /api/setup":                     asked,
+	"POST /api/setup/finish":              asked,
 	"GET /assets/borte.css":               open,
 	"GET /assets/icons.svg":               open,
 	"GET /assets/borte.js":                open,
