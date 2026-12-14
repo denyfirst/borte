@@ -21,6 +21,7 @@ import (
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/store"
 )
 
@@ -50,6 +51,7 @@ var suite = map[string]access{
 	"GET /places":                         page,
 	"POST /api/sign-out":                  change,
 	"POST /api/fresh":                     change,
+	"POST /api/unlock":                    change,
 	"POST /api/everyone-out":              change,
 	"POST /api/people":                    change,
 	"POST /api/people/change":             change,
@@ -135,6 +137,15 @@ type exitWorld struct {
 func newExitWorld(l *lab) exitWorld {
 	l.t.Helper()
 	e := exitWorld{world: newWorld(l)}
+	// Leyla's admin device is Rauf's too, so it has a place to unlock.
+	l.enrol(append(l.peers, netwire.PeerInfo{Key: [32]byte{1, 9}, Addr: leylaAt, Admin: true})...)
+	for _, d := range l.devices() {
+		if d.Addr == leylaAt {
+			if r := l.assign(e.world, d.ID, e.rauf.ID, "Leyla's laptop"); r.StatusCode != http.StatusOK {
+				l.t.Fatal(r.Status)
+			}
+		}
+	}
 	// borted takes every Renew now, once its record is kept.
 	l.renew = func(record func() error) error { return record() }
 	l.serve()
@@ -159,7 +170,7 @@ func (e exitWorld) valid(l *lab, path string) string {
 	l.t.Helper()
 	t := l.t
 	switch path {
-	case "/api/sign-in", "/api/fresh", "/api/everyone-out":
+	case "/api/sign-in", "/api/fresh", "/api/unlock", "/api/everyone-out":
 		return js(t, map[string]any{"code": l.code("Leyla Aliyeva")})
 	case "/api/sign-out", "/api/certificate/renew":
 		return `{}`

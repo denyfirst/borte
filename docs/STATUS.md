@@ -229,10 +229,21 @@ steps, in order, each one pull request or more:
      Anything but one device ID is refused unread, a device Borte does not
      keep is not found, and `borte-netd` down or refusing locks nothing and
      records nothing (`TestLockingADeviceRefusesWhatCannotBeLocked`).
-   - each person's and device's lock;
+   - *An admin's own window, and unlocking it again, done 14 December
+     2026:* an admin whose device is a person's, and reaches a place
+     needing that person's code, sees at the menu's foot until when their
+     places are open, or that they are locked. "Unlock again" asks for a
+     code typed then: it counts as a fresh code, a wrong one opens nothing,
+     and the right one opens that device alone for its person's window from
+     now, recorded in the audit log
+     (`TestTheMenuSaysTheAdminsOwnWindowAndUnlocksItAgain`). An admin
+     whose device has nothing to unlock, or whose address holds a device
+     with another key, sees nothing of it and is refused before the code is
+     tried. Anything but one code is refused unread, and `borte-netd` down
+     or refusing opens nothing (`TestUnlockingAgainRefusesWhatCannotBeUnlocked`).
+   - each person's lock;
    - setting up a person's code, in person or with a setup code, resetting
-     it, and ending a wait;
-   - locking a device now.
+     it, and ending a wait.
 7. **Real phones with the owner:**
    - the official iOS and Android apps, with their captive-portal checks;
    - on the VM, a window that ends with `borted` stopped.

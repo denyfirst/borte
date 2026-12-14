@@ -17,6 +17,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/web"
 )
@@ -158,6 +159,12 @@ type shell struct {
 	// Gate is "warn" or "bad" when the pages' certificate needs a look,
 	// which the menu marks beside the gate; "" otherwise.
 	Gate string
+	// Own is "open" or "locked" while the session's device reaches a place
+	// that needs its person's code, and "" otherwise. OwnUntil is when an
+	// open window ends; OwnWindow is how long an unlock lasts.
+	Own       string
+	OwnUntil  time.Time
+	OwnWindow string
 }
 
 // counts are kept apart from a page's own lists, which a field of the same
@@ -173,7 +180,36 @@ func (a *adminPages) shellFor(r *http.Request, tx *bolt.Tx, in signedIn, page, t
 	if c := a.certificate(tx); c != nil && c.Tone != "ok" {
 		s.Gate = c.Tone
 	}
+	now := a.Now()
+	if d, scope, ok := a.ownDevice(tx, in, now); ok {
+		s.Own, s.OwnWindow = "locked", hours(scope.Window)
+		if p, live := a.seenNow()[d.Key]; live && p.Unlocked > now.Unix() {
+			s.Own, s.OwnUntil = "open", time.Unix(p.Unlocked, 0)
+		}
+	}
 	return s
+}
+
+// ownDevice is the device the session is on, by its address and key, and
+// its scope as an unlock opens it. ok is true only while it is a person's
+// and reaches a place that needs their code.
+func (a *adminPages) ownDevice(tx *bolt.Tx, in signedIn, now time.Time) (people.Device, people.Scope, bool) {
+	all, err := people.Devices(tx)
+	if err != nil {
+		return people.Device{}, people.Scope{}, false
+	}
+	for _, d := range all {
+		if d.Addr != in.Device || d.Key != in.Key || !d.Assigned() {
+			continue
+		}
+		reached, err := people.Reached(tx, a.Ceiling, now)
+		if err != nil {
+			return people.Device{}, people.Scope{}, false
+		}
+		s, ok := reached[d.ID]
+		return d, s, ok && s.Window != 0
+	}
+	return people.Device{}, people.Scope{}, false
 }
 
 // certificate draws the certificate card from what borted says, in tx;

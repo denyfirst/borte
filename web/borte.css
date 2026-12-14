@@ -405,6 +405,7 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .me-open { display: flex; align-items: center; gap: 5px; max-width: 100%; margin-top: 2px; padding: 0; font: inherit; font-size: 0.74rem; line-height: 1.3; color: var(--ok); background: none; border: 0; border-radius: 4px; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .me-open:hover { text-decoration: underline; text-underline-offset: 2px; }
 .me-open .icon { flex: none; width: 12px; height: 12px; }
+.me-open.locked { color: var(--ink-soft); }
 .segmented { display: inline-flex; padding: 2px; background: var(--paper-sunk); border: 1px solid var(--rule); border-radius: var(--radius); }
 .segmented button {
   height: 28px; padding: 0 10px;
