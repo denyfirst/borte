@@ -28,6 +28,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -88,14 +89,67 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
+// labPorts is the next port freePort tries; it never hands one out twice.
+var labPorts struct {
+	sync.Mutex
+	next int
+}
+
+// lowestEphemeral is where Linux starts choosing ports on its own: for a
+// listener on port 0, and for the source of an outgoing connection.
+const lowestEphemeral = 32768
+
+// freePort finds a port, free over TCP and UDP, for one of the lab's
+// processes to listen on. They listen on it only after it is free, so it
+// is below the ports Linux chooses on its own: until they do, no test
+// server of the lab, nor any of its connections or DNS queries, can take
+// it. Once in CI, a port Linux chose took Pebble's management port before
+// Pebble could listen on it.
 func freePort(t *testing.T) int {
 	t.Helper()
-	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if b, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range"); err == nil {
+		f := strings.Fields(string(b))
+		low, err := 0, error(nil)
+		if len(f) == 2 {
+			low, err = strconv.Atoi(f[0])
+		}
+		if len(f) != 2 || err != nil || low < lowestEphemeral {
+			t.Fatalf("Linux chooses ports from %q, not from %d up as the lab needs", strings.TrimSpace(string(b)), lowestEphemeral)
+		}
+	}
+	labPorts.Lock()
+	defer labPorts.Unlock()
+	if labPorts.next == 0 {
+		n, err := rand.Int(rand.Reader, big.NewInt(8000))
+		if err != nil {
+			t.Fatal(err)
+		}
+		labPorts.next = 20000 + int(n.Int64())
+	}
+	for ; labPorts.next < lowestEphemeral; labPorts.next++ {
+		if portFree(labPorts.next) {
+			labPorts.next++
+			return labPorts.next - 1
+		}
+	}
+	t.Fatal("no free port left below the ones Linux chooses")
+	return 0
+}
+
+// portFree says whether nothing listens on port at 127.0.0.1, over TCP or
+// UDP.
+func portFree(port int) bool {
+	at := fmt.Sprintf("127.0.0.1:%d", port)
+	l, err := net.Listen("tcp4", at)
 	if err != nil {
-		t.Fatal(err)
+		return false
 	}
 	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	u, err := net.ListenPacket("udp4", at)
+	if err != nil {
+		return false
+	}
+	return u.Close() == nil
 }
 
 // newLab starts the lab, with zones as the fake deSEC account's.
