@@ -1,7 +1,8 @@
 // The pages' one script: the theme, the menu and its fold, times in the reader's own
 // zone, the session's clock, sign-out, the audit log's days, the lines of
 // "Who can reach what", the dialogs that change people, groups, devices and
-// places, "Everyone out", and the sign-in form's code boxes.
+// places, "Everyone out", the unlock page, and the sign-in form's code
+// boxes.
 // It writes text with textContent alone and builds no HTML, so the Content
 // Security Policy's Trusted Types need no policy.
 "use strict";
@@ -95,6 +96,10 @@
       t.title = `Ended ${when.format(d)}`;
     } else if (t.dataset.local === "clock") {
       t.textContent = hours.format(d);
+      t.title = when.format(d);
+    } else if (t.dataset.local === "soon") {
+      // A time today by the clock alone, "19:12"; another by its weekday.
+      t.textContent = d.toDateString() === new Date().toDateString() ? hours.format(d) : shortWeekday.format(d);
       t.title = when.format(d);
     } else if (t.dataset.local === "date") {
       t.textContent = longDay(d);
@@ -1465,6 +1470,82 @@
       if (r.cancelled) return;
       sayUnder(f, r.field || "", r.say || "Borte could not change when it stops.");
     });
+  }
+
+  // The unlock page: six boxes that send the code once the sixth digit is
+  // in, and on an open device "Unlock again" to show them. An open window
+  // counts down, and the page loads anew when it ends; closed after wrong
+  // codes, it loads anew when unlocking opens. A time already past waits a
+  // while rather than loading the page again at once.
+  const unlocking = document.querySelector("form[data-unlock]");
+  if (unlocking) {
+    const f = unlocking;
+    const part = f.querySelector("[data-code]");
+    const boxes = [...f.querySelectorAll(".code input")];
+    const said = f.querySelector("[data-say]");
+    const go = f.querySelector("button[type=submit]");
+    const again = f.querySelector("[data-again]");
+    const at = (t) => setTimeout(() => location.reload(), t > Date.now() ? t - Date.now() + 1000 : 15000);
+    const tell = (text, kind) => {
+      said.textContent = text || "";
+      if (kind) said.dataset.kind = kind;
+      else delete said.dataset.kind;
+    };
+    let busy = false;
+    const code = codeBoxes(boxes, () => f.requestSubmit());
+    if (f.dataset.until) at(Number(f.dataset.until) * 1000);
+    again?.addEventListener("click", () => {
+      again.hidden = true;
+      part.hidden = false;
+      boxes[0].focus();
+    });
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (busy || go.disabled) return;
+      const typed = code.digits();
+      if (!/^[0-9]{6}$/.test(typed)) {
+        tell("Type the six digits your app shows now.", "bad");
+        boxes[Math.min(typed.length, 5)].focus();
+        return;
+      }
+      busy = true;
+      go.disabled = true;
+      tell("");
+      const r = await ask("/api/unlock", { code: typed });
+      busy = false;
+      if (r.status === 200 || r.status === 409) {
+        location.reload();
+        return;
+      }
+      code.empty();
+      if (r.until) {
+        code.enable(false);
+        tell(`Too many wrong codes in a row, so unlocking is closed until ${clock.format(new Date(r.until * 1000))}.`, "warn");
+        at(r.until * 1000);
+        return;
+      }
+      go.disabled = false;
+      tell(r.say || "Borte could not unlock this device.", "bad");
+      boxes[0].focus();
+    });
+    const open = f.querySelector("[data-window]");
+    if (open) {
+      const ends = Number(open.dataset.window) * 1000;
+      const length = Number(open.dataset.length) * 1000;
+      const left = open.querySelector("[data-left]");
+      const bar = open.querySelector(".life-left");
+      const tick = () => {
+        const ms = Math.max(ends - Date.now(), 0);
+        const mins = Math.ceil(ms / 60000);
+        const h = Math.floor(mins / 60);
+        const m = mins % 60;
+        left.textContent = h === 0 ? `${m} min left` : m === 0 ? `${h} h left` : `${h} h ${m} min left`;
+        bar.setAttribute("width", String(Math.round(Math.min(1000, (1000 * ms) / length))));
+      };
+      tick();
+      setInterval(tick, 15000);
+      at(ends);
+    }
   }
 
   // Sign-in: six boxes that take a typed, pasted or filled-in code and send

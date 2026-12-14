@@ -29,8 +29,9 @@ or the device's enrolment, and a new window replaces the old one
 (`TestEngineRefusesPastAndOverlongTimes`). It ends by the kernel's own
 timeout with nothing else running (`TestKernelExpiresGrantsWithoutBorteNetd`).
 Since step 4, `borted` marks each grant that needs a code, and an admin's
-sign-in unlocks the device they signed in on. People unlock from step 5, on
-the unlock page.
+sign-in unlocks the device they signed in on. Since step 5, a person unlocks
+their device with their code on the unlock page; an admin sets up people's
+codes from step 6.
 
 The exit, from the [product plan](PRODUCT-PLAN.md): unlocking works with the
 official iOS and Android apps, and a window ends with `borted` stopped. The
@@ -155,11 +156,29 @@ steps, in order, each one pull request or more:
      `borted` keeps it with the devices it reads every 30 seconds, and
      hears of each window it opens or ends at once; a read that began
      before keeps it (`TestTakenHearsOfEachWindowBorteNetdTookAndNoOther`,
-     `TestAWindowIsSaidAtOnceAndAnEarlierReadKeepsIt`). No page shows it
-     yet.
+     `TestAWindowIsSaidAtOnceAndAnEarlierReadKeepsIt`). The unlock page
+     shows it.
+   - *The page and its code done 14 December 2026:* every device that is
+     no admin's sees the unlock page at the pages' name. A person's device
+     that reaches a place sees which places need their code and which are
+     always open, then until when it is open, with the time left, or until
+     when unlocking is closed. A person with no code yet is asked to see
+     their admin, one whose places are all open is told nothing needs a
+     code, and any other device sees only that it is inside the tunnel
+     (`TestTheUnlockPageSaysWhatEachDeviceMayKnow`). The right code opens
+     the window of the device it was typed on alone, and the audit log
+     records it (`TestAPersonUnlocksTheirDeviceWithTheirCode`,
+     `TestACodeUnlocksOnlyTheDeviceItCameFrom`). Wrong codes count for the
+     person across their devices and close unlocking by the admins' rule,
+     each in the audit log (`TestWrongCodesCountAcrossThePersonsDevicesAndClose`).
+     Anything malformed, or from anywhere but these pages, is refused
+     unread (`TestUnlockRefusesMalformedRequestsUnreadAndUncounted`,
+     `TestEveryDeviceRequestComesOnlyFromThesePages`).
 6. **The admin pages:**
    - a group's window and its always-open places;
    - each person's and device's lock;
+   - setting up a person's code, in person or with a setup code, resetting
+     it, and ending a wait;
    - locking a device now.
 7. **Real phones with the owner:**
    - the official iOS and Android apps, with their captive-portal checks;

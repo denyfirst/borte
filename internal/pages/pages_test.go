@@ -39,7 +39,7 @@ func start(t *testing.T, certs *Certificates) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := NewServer(Guard(name, Routes()), certs, slog.New(slog.DiscardHandler))
+	srv := NewServer(Guard(name, newLab(t).devicePages()), certs, slog.New(slog.DiscardHandler))
 	go func() { _ = srv.ServeTLS(ln, "", "") }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return ln.Addr().String()
@@ -271,7 +271,7 @@ func TestGuardRefusesWhatThePagesNeverTake(t *testing.T) {
 // browser keeps them but asks each time whether they changed. Nothing
 // else is served.
 func TestPagesServeOnlyTheirStaticFiles(t *testing.T) {
-	h := Guard(name, Routes())
+	h := Guard(name, newLab(t).devicePages())
 	do := func(method, path string, edit func(*http.Request)) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "https://"+name+path, nil)
 		r.TLS = &tls.ConnectionState{ServerName: name}
@@ -326,7 +326,7 @@ func TestPagesServeOnlyTheirStaticFiles(t *testing.T) {
 // and takes GET and HEAD alone; a request whose address cannot be read is
 // refused, and every other path is still not found.
 func TestADeviceThatIsNoAdminsSeesItIsInsideTheTunnel(t *testing.T) {
-	h := Guard(name, Routes())
+	h := Guard(name, newLab(t).devicePages())
 	do := func(method, path, from string, edit func(*http.Request)) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "https://"+name+path, nil)
 		r.TLS, r.RemoteAddr = &tls.ConnectionState{ServerName: name}, from

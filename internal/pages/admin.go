@@ -134,6 +134,10 @@ const (
 	// change routes need these pages' origin, JSON, a session from its
 	// device and the session's CSRF token.
 	change
+	// asked routes are the unlock page's API, on the pages' listener: they
+	// need these pages' origin and JSON, and no session, since a device is
+	// its tunnel address.
+	asked
 )
 
 // route is one of the admin pages' routes and who may use it.
@@ -240,8 +244,16 @@ func peer(r *http.Request) (netip.Addr, bool) {
 // request came from these pages, its Origin is exactly theirs, and it is
 // JSON, which a form on another page cannot send.
 func (a *adminPages) sameOrigin(w http.ResponseWriter, r *http.Request) bool {
+	return sameOrigin(w, r, a.Origin)
+}
+
+// sameOrigin holds a request to the API to ADR 0007's rule, for pages whose
+// origin is that: the browser says it came from them, its Origin is
+// exactly theirs, and it is JSON. A web place under the pages' name is
+// same-site, so a same-site check would not be enough.
+func sameOrigin(w http.ResponseWriter, r *http.Request, own string) bool {
 	site, origin := r.Header.Values("Sec-Fetch-Site"), r.Header.Values("Origin")
-	if len(site) != 1 || site[0] != "same-origin" || len(origin) != 1 || origin[0] != a.Origin {
+	if len(site) != 1 || site[0] != "same-origin" || len(origin) != 1 || origin[0] != own {
 		answer(w, http.StatusForbidden, reply{Say: sayOrigin})
 		return false
 	}
@@ -555,7 +567,7 @@ func (a *adminPages) unlockOwn(ctx context.Context, ad admins.Admin, from netip.
 	if byRecovery {
 		how = "signing in with a recovery code"
 	}
-	if _, err := a.Windows.Open(ctx, own, window.Who{Name: ad.Name, From: from}, how); err != nil && !errors.Is(err, window.ErrNothing) {
+	if _, err := a.Windows.Open(ctx, own, window.Who{Name: ad.Name, From: from}, how, nil); err != nil && !errors.Is(err, window.ErrNothing) {
 		a.Log.Warn("signing in did not unlock the admin's own device", "device", from.String(), "why", err.Error())
 	}
 }

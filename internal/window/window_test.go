@@ -164,7 +164,7 @@ func (l *lab) records() []audit.Record {
 // which device, how, and until when.
 func TestOpenUnlocksForTheShortestWindowAndRecordsIt(t *testing.T) {
 	l := newLab(t)
-	until, err := l.w.Open(context.Background(), l.laptop.ID, l.leyla, "signing in")
+	until, err := l.w.Open(context.Background(), l.laptop.ID, l.leyla, "signing in", nil)
 	if err != nil || !until.Equal(now.Add(4*time.Hour)) {
 		t.Fatalf("Open: %v, %v", until, err)
 	}
@@ -184,7 +184,7 @@ func TestOpenUnlocksForTheShortestWindowAndRecordsIt(t *testing.T) {
 		_, _, err := people.Change(tx, l.rauf.ID, people.Details{Name: "Rauf", Groups: l.rauf.Groups, Until: now.Add(time.Hour).Unix()}, now)
 		return err
 	})
-	if until, err := l.w.Open(context.Background(), l.phone.ID, l.leyla, "a code"); err != nil || !until.Equal(now.Add(time.Hour)) {
+	if until, err := l.w.Open(context.Background(), l.phone.ID, l.leyla, "a code", nil); err != nil || !until.Equal(now.Add(time.Hour)) {
 		t.Fatalf("Open with the person's end: %v, %v", until, err)
 	}
 	if got := l.netd.took(); len(got) != 1 || got[0].Until != now.Add(time.Hour).Unix() || got[0].Addr != l.phone.Addr {
@@ -206,7 +206,7 @@ func TestOpenAsksNothingForADeviceWithNothingToUnlock(t *testing.T) {
 		"Borte does not keep it": {strings.Repeat("c", 32), ErrNoDevice},
 		"not an ID":              {"../laptop", ErrNoDevice},
 	} {
-		if _, err := l.w.Open(context.Background(), c.device, l.leyla, "a code"); !errors.Is(err, c.want) {
+		if _, err := l.w.Open(context.Background(), c.device, l.leyla, "a code", nil); !errors.Is(err, c.want) {
 			t.Fatalf("%s: %v, want %v", name, err, c.want)
 		}
 	}
@@ -235,7 +235,7 @@ func TestOpenKeepsNothingBorteNetdRefused(t *testing.T) {
 		{0, down, down},
 	} {
 		l.netd.answer = func(netwire.Request) (netwire.Status, error) { return c.status, c.err }
-		if _, err := l.w.Open(context.Background(), l.laptop.ID, l.leyla, "a code"); !errors.Is(err, c.want) {
+		if _, err := l.w.Open(context.Background(), l.laptop.ID, l.leyla, "a code", nil); !errors.Is(err, c.want) {
 			t.Fatalf("status %d, %v: %v", c.status, c.err, err)
 		}
 		if got := l.netd.took(); len(got) != 1 || got[0].Verb != netwire.Unlock {
@@ -251,7 +251,7 @@ func TestOpenKeepsNothingBorteNetdRefused(t *testing.T) {
 // but the audit log refused its record, so the device is locked again.
 func TestAnUnlockTheStoreCannotKeepIsLockedAgain(t *testing.T) {
 	l := newLab(t)
-	if _, err := l.w.Open(context.Background(), l.laptop.ID, Who{Name: "", From: l.leyla.From}, "a code"); !errors.Is(err, audit.ErrRecord) {
+	if _, err := l.w.Open(context.Background(), l.laptop.ID, Who{Name: "", From: l.leyla.From}, "a code", nil); !errors.Is(err, audit.ErrRecord) {
 		t.Fatal(err)
 	}
 	got := l.netd.took()
@@ -322,14 +322,14 @@ func TestTakenHearsOfEachWindowBorteNetdTookAndNoOther(t *testing.T) {
 		}
 		got = nil
 	}
-	if _, err := l.w.Open(context.Background(), l.laptop.ID, l.leyla, "a code"); err != nil {
+	if _, err := l.w.Open(context.Background(), l.laptop.ID, l.leyla, "a code", nil); err != nil {
 		t.Fatal(err)
 	}
 	expect("an unlock", heard{l.laptop.Addr, l.laptop.Key, now.Add(4 * time.Hour).Unix()})
-	if _, err := l.w.Open(context.Background(), l.her.ID, l.leyla, "a code"); !errors.Is(err, ErrNothing) {
+	if _, err := l.w.Open(context.Background(), l.her.ID, l.leyla, "a code", nil); !errors.Is(err, ErrNothing) {
 		t.Fatal(err)
 	}
-	if _, err := l.w.Open(context.Background(), l.phone.ID, Who{From: l.leyla.From}, "a code"); !errors.Is(err, audit.ErrRecord) {
+	if _, err := l.w.Open(context.Background(), l.phone.ID, Who{From: l.leyla.From}, "a code", nil); !errors.Is(err, audit.ErrRecord) {
 		t.Fatal(err)
 	}
 	expect("nothing to unlock, and an unlock the store could not keep")
@@ -338,11 +338,59 @@ func TestTakenHearsOfEachWindowBorteNetdTookAndNoOther(t *testing.T) {
 	}
 	expect("locking Rauf", heard{l.laptop.Addr, l.laptop.Key, 0}, heard{l.phone.Addr, l.phone.Key, 0})
 	l.netd.answer = func(netwire.Request) (netwire.Status, error) { return netwire.Failed, nil }
-	if _, err := l.w.Open(context.Background(), l.laptop.ID, l.leyla, "a code"); !errors.Is(err, ErrNetd) {
+	if _, err := l.w.Open(context.Background(), l.laptop.ID, l.leyla, "a code", nil); !errors.Is(err, ErrNetd) {
 		t.Fatal(err)
 	}
 	if err := l.w.Lock(context.Background(), l.laptop.ID, l.leyla); !errors.Is(err, ErrNetd) {
 		t.Fatal(err)
 	}
 	expect("what borte-netd refused")
+}
+
+// TestAProofUnlocksOnlyWhenItHolds: a proof is asked only for a device with
+// a place that needs a code, in the unlock's own transaction. One that does
+// not hold unlocks nothing and asks borte-netd nothing, but what it wrote is
+// kept; one that fails keeps nothing; one that holds unlocks.
+func TestAProofUnlocksOnlyWhenItHolds(t *testing.T) {
+	l := newLab(t)
+	var asked []string
+	proof := func(held bool, fail error) Proof {
+		return func(tx *bolt.Tx, d people.Device) (bool, error) {
+			asked = append(asked, d.ID)
+			if _, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "Rauf", Device: d.Addr, Action: "unlock",
+				Outcome: audit.Refused, Say: "A wrong code for Rauf."}); err != nil {
+				return false, err
+			}
+			return held, fail
+		}
+	}
+	if _, err := l.w.Open(context.Background(), l.her.ID, l.leyla, "typing their code", proof(true, nil)); !errors.Is(err, ErrNothing) || len(asked) != 0 {
+		t.Fatalf("nothing to unlock: %v, proof asked for %v", err, asked)
+	}
+	if _, err := l.w.Open(context.Background(), l.laptop.ID, l.leyla, "typing their code", proof(false, nil)); !errors.Is(err, ErrRefused) {
+		t.Fatal(err)
+	}
+	if got := l.netd.took(); len(got) != 0 || len(asked) != 1 || asked[0] != l.laptop.ID {
+		t.Fatalf("a proof that did not hold asked %+v; the proof was asked for %v", got, asked)
+	}
+	if r := l.records(); len(r) != 1 || r[0].Outcome != audit.Refused {
+		t.Fatalf("what the proof wrote was not kept: %+v", r)
+	}
+	failed := errors.New("the store could not read the code")
+	if _, err := l.w.Open(context.Background(), l.laptop.ID, l.leyla, "typing their code", proof(true, failed)); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	if got := l.netd.took(); len(got) != 0 || len(l.records()) != 1 {
+		t.Fatalf("a failed proof asked %+v, or kept what it wrote", got)
+	}
+	until, err := l.w.Open(context.Background(), l.laptop.ID, l.leyla, "typing their code", proof(true, nil))
+	if err != nil || !until.Equal(now.Add(4*time.Hour)) {
+		t.Fatalf("a proof that held: %v, %v", until, err)
+	}
+	if got := l.netd.took(); len(got) != 1 || got[0].Verb != netwire.Unlock || got[0].Addr != l.laptop.Addr {
+		t.Fatalf("asked %+v", got)
+	}
+	if r := l.records(); len(r) != 3 || r[0].Say != "Leyla unlocked Laptop (10.77.0.11, Rauf's) by typing their code, until 1 Mar 2027 13:00 UTC." {
+		t.Fatalf("%+v", r)
+	}
 }
