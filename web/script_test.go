@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/denyfirst/borte/internal/factor"
 )
 
 // The one script runs on every page. A part that belongs to one page finds
@@ -52,5 +54,26 @@ func TestTheMapIsFoundOnlyOnItsPage(t *testing.T) {
 		if want := map[bool]int{true: 1, false: 0}[p == "templates/reach.html"]; n != want {
 			t.Errorf("%s holds data-reach-map %d times, want %d", p, n, want)
 		}
+	}
+}
+
+// borted writes a setup code as two groups of five with a space between
+// them, and the From afar dialog shows each group in a part of its own.
+// Split anywhere else, the whole code lands in the first part and breaks
+// onto two lines; the owner's phone test of 14 December 2026 saw that.
+func TestTheSetupCodeIsSplitWhereBortedSplitsIt(t *testing.T) {
+	s, err := factor.NewSetup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := strings.Split(string(s), " ")
+	if len(groups) != 2 || len(groups[0]) != factor.SetupLength/2 || len(groups[1]) != factor.SetupLength/2 {
+		t.Fatalf("a setup code is no longer two groups split by a space: %d groups", len(groups))
+	}
+	if n := strings.Count(string(Script), `r.setup.split(" ")`); n != 1 {
+		t.Fatalf("the script splits the setup code by a space %d times, want once", n)
+	}
+	if strings.Contains(string(Script), `r.setup.split("-")`) {
+		t.Fatal("the script splits the setup code by a dash, which borted never writes")
 	}
 }

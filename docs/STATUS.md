@@ -313,6 +313,20 @@ steps, in order, each one pull request or more:
 7. **Real phones with the owner:**
    - the official iOS and Android apps, with their captive-portal checks;
    - on the VM, a window that ends with `borted` stopped.
+   - *Fixed after the owner's first phone test, 14 December 2026:*
+     - "Lock now" is a button of its own, first among an open device's
+       actions. The open state is only said, and a locked device offers no
+       lock (`TestTheDevicesPageSaysEachDevicesLockAndLocksOneNow`).
+     - An admin's own device with no person is no warning on the People
+       page, since it opens the admin pages without one. The dialog still
+       offers to give it a person, and says it reaches no place until then
+       (`TestAnAdminsOwnDeviceWithNoPersonIsNoWarning`).
+     - A setup code shows as its two groups on one line. The dialog split
+       it by a dash, which `borted` never writes, so the whole code broke
+       over two lines (`TestTheSetupCodeIsSplitWhereBortedSplitsIt`).
+     - The People page's column is "Access ends" and the Devices page's is
+       "Ends". A device whose end is its person's says so
+       (`TestTheDevicesPageSaysWhenEachDeviceEnds`).
 8. **Passkeys,** for people and for admins.
 
 ## Phase 2 — done 13 December 2026

@@ -219,6 +219,9 @@ func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request, in sign
 			} else {
 				item.Title = item.Name + " · " + d.Addr.String()
 				item.Nothing = "Reaches nothing until it has a person."
+				if item.Admin {
+					item.Nothing = "It opens these pages; it reaches no place until it has a person."
+				}
 			}
 			if end != 0 {
 				item.Until = time.Unix(end, 0)

@@ -19,24 +19,24 @@
           <p><strong>borte-netd has not taken the latest change for {{.Waiting}} {{if eq .Waiting 1}}device{{else}}devices{{end}} yet.</strong> Borte tries again every 30 seconds; until then, {{if eq .Waiting 1}}it{{else}}they{{end}} may still reach what {{if eq .Waiting 1}}it{{else}}they{{end}} reached before.</p>
         </div>
 {{- end}}
-{{- with .Unassigned}}
+{{- with .Unclaimed}}
         <div class="banner warn">
           <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg>
-          <p><strong>{{if eq (len .) 1}}1 device has{{else}}{{len .}} devices have{{end}} no person yet.</strong> {{if eq (len .) 1}}It reaches{{else}}They reach{{end}} nothing until you assign {{if eq (len .) 1}}it{{else}}them{{end}}.</p>
-          <button class="btn secondary small" type="button" data-open-assign>Assign {{if eq (len .) 1}}it{{else}}them{{end}}</button>
+          <p><strong>{{if eq . 1}}1 device has{{else}}{{.}} devices have{{end}} no person yet.</strong> {{if eq . 1}}It reaches{{else}}They reach{{end}} nothing until you assign {{if eq . 1}}it{{else}}them{{end}}.</p>
+          <button class="btn secondary small" type="button" data-open-assign>Assign {{if eq . 1}}it{{else}}them{{end}}</button>
         </div>
 {{- end}}
         <section class="section" aria-label="Everyone">
 {{- if .People}}
           <div class="card list people with-code">
-            <div class="list-head"><span>Person</span><span>Groups</span><span>Devices</span><span>Code</span><span>Until</span><span></span></div>
+            <div class="list-head"><span>Person</span><span>Groups</span><span>Devices</span><span>Code</span><span>Access ends</span><span></span></div>
 {{- range .People}}
             <div class="list-row">
               <div class="cell-main"><span class="face" data-tint="{{.Tint}}">{{.Initials}}</span><div class="cell-text"><span class="cell-title">{{.Name}}</span>{{with .Email}}<span class="cell-sub">{{.}}</span>{{end}}</div></div>
               <div class="chips">{{range .Groups}}<span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>{{.}}</span>{{else}}<span class="chip none">No group</span>{{end}}</div>
               <div><span class="label">Devices</span><span class="state {{if .Lit}}on{{else}}off{{end}}">{{.Devices}}</span></div>
               <div><span class="label">Code</span>{{template "code" .}}</div>
-              <div><span class="label">Until</span>{{if .Until.IsZero}}<span class="until no-end">No end</span>{{else if .Ended}}<span class="until ended"><time datetime="{{iso .Until}}" data-local="ended" title="Ended {{when .Until}}">Ended</time></span>{{else}}<span class="until"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><time datetime="{{iso .Until}}" data-local="short">{{when .Until}}</time></span>{{end}}</div>
+              <div><span class="label">Access ends</span>{{if .Until.IsZero}}<span class="until no-end">No end</span>{{else if .Ended}}<span class="until ended"><time datetime="{{iso .Until}}" data-local="ended" title="Ended {{when .Until}}">Ended</time></span>{{else}}<span class="until"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><time datetime="{{iso .Until}}" data-local="short">{{when .Until}}</time></span>{{end}}</div>
               <button class="icon-btn row-menu" type="button" data-person="{{.ID}}" data-name="{{.Name}}" data-email="{{.Email}}" data-groups="{{.GroupIDs}}" data-devices="{{.Held}}" data-until="{{if not .Until.IsZero}}{{.Until.Unix}}{{end}}" aria-label="Change {{.Name}}" title="Change"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-more"/></svg></button>
             </div>
 {{- end}}
@@ -227,11 +227,11 @@
         <button class="icon-btn" type="button" data-cancel aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-close"/></svg></button>
       </div>
       <form class="dialog-body" data-assign-form novalidate>
-        <p class="dialog-text">Root enrolled {{if eq (len .) 1}}this one{{else}}these{{end}} in the terminal. Until each has a person, it reaches nothing. A device you leave without one waits here.</p>
+        <p class="dialog-text">Root enrolled {{if eq (len .) 1}}this one{{else}}these{{end}} in the terminal. Until each has a person, it reaches no place.{{if lt $.Unclaimed (len .)}} An admin's own device opens these pages without one; a person only adds their places.{{end}} A device you leave without one waits here.</p>
         <div class="assign">
 {{- range .}}
           <div class="assign-row" data-device="{{.ID}}">
-            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg></span><div class="cell-text"><span class="cell-title">{{.Addr}}</span><span class="cell-sub">{{.Sub}}</span></div></div>
+            <div class="cell-main"><span class="kind{{if .Admin}} admin{{end}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>{{if .Admin}}<span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg></span>{{end}}</span><div class="cell-text"><span class="cell-title">{{.Addr}}</span><span class="cell-sub">{{.Sub}}</span></div></div>
             <div class="field"><label for="assign-{{.ID}}-person">Person</label><span class="select"><select class="input" id="assign-{{.ID}}-person" name="person" required{{if not $.Picks}} disabled{{end}}><option value="" disabled selected>Choose a person</option>{{range $.Picks}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></span></div>
             <div class="field"><label for="assign-{{.ID}}-name">Device name</label><input class="input" id="assign-{{.ID}}-name" name="name" maxlength="64" placeholder="Whose device is it?" autocomplete="off"></div>
             <button class="remove-instead" type="button" data-remove-device>Nobody knows it? Remove it instead</button>

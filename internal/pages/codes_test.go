@@ -93,7 +93,7 @@ func codeCell(t *testing.T, page, name string) string {
 	}
 	row := page[at:]
 	start := strings.Index(row, `<div><span class="label">Code</span>`)
-	end := strings.Index(row, `<div><span class="label">Until</span>`)
+	end := strings.Index(row, `<div><span class="label">Access ends</span>`)
 	if start < 0 || end < start {
 		t.Fatalf("no Code cell for %s", name)
 	}
