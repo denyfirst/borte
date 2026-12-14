@@ -865,6 +865,173 @@
     });
   }
 
+  // People: setting up a person's code (ADR 0010). In person, Borte shows a
+  // new key as a QR code for two minutes, and the code the person's app
+  // then shows is typed here; from afar, Borte makes a setup code, shown
+  // once. Showing a key and making a setup code each ask for a fresh code.
+  let setUpCode = () => {};
+  const setupScrim = document.querySelector('[data-dialog="code-setup"]');
+  if (setupScrim) {
+    let timer = 0;
+    let changed = false;
+    const dialog = dialogOf(setupScrim, () => {
+      clearInterval(timer);
+      if (changed) location.reload();
+    });
+    const title = setupScrim.querySelector("[data-title]");
+    const modes = [...setupScrim.querySelectorAll("[data-mode]")];
+    const panels = [...setupScrim.querySelectorAll("[data-panel]")];
+    const person = setupScrim.querySelector('[data-panel="person"]');
+    const afar = setupScrim.querySelector('[data-panel="afar"]');
+    const show = person.querySelector("[data-show]");
+    const shown = person.querySelector("[data-shown]");
+    const svg = shown.querySelector("svg.qr-code");
+    const box = shown.querySelector("[data-qr-box]");
+    const gone = shown.querySelector("[data-qr-gone]");
+    const time = shown.querySelector("[data-qr-time]");
+    const left = shown.querySelector("[data-left]");
+    const ring = shown.querySelector(".ring .left");
+    const save = shown.querySelector("button[type=submit]");
+    const boxes = [...shown.querySelectorAll(".code input")];
+    const code = codeBoxes(boxes, () => shown.requestSubmit());
+    const make = afar.querySelector("[data-make]");
+    const made = afar.querySelector("[data-made]");
+    const setupShow = made.querySelector("[data-setup-show]");
+    const until = made.querySelector("[data-until]");
+    let id = "";
+    let first = "";
+    const tell = (panel, say) => {
+      for (const s of panel.querySelectorAll("[data-say]")) {
+        s.querySelector("span").textContent = say;
+        s.hidden = !say;
+      }
+    };
+    // The key's two minutes, on the clock and the ring; at the end the code
+    // is wiped and the dialog says so.
+    const count = (secs) => {
+      const ends = Date.now() + secs * 1000;
+      const tick = () => {
+        const s = Math.max(0, Math.round((ends - Date.now()) / 1000));
+        left.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+        ring.style.setProperty("--gone", String(113.1 * (1 - s / secs)));
+        if (s > 0) return;
+        clearInterval(timer);
+        qrDraw(svg, []);
+        box.hidden = true;
+        time.hidden = true;
+        gone.hidden = false;
+        save.disabled = true;
+      };
+      tick();
+      timer = setInterval(tick, 1000);
+    };
+    const choose = (mode) => {
+      for (const m of modes) m.setAttribute("aria-current", String(m.dataset.mode === mode));
+      for (const p of panels) p.hidden = p.dataset.panel !== mode;
+      title.textContent = (mode === "afar" ? title.dataset.afar : title.dataset.person).replace("{first}", first);
+    };
+    // Back to each panel's first step, with nothing shown.
+    const reset = () => {
+      clearInterval(timer);
+      qrDraw(svg, []);
+      code.empty();
+      for (const p of panels) {
+        p.querySelector("[data-start]").hidden = false;
+        tell(p, "");
+      }
+      shown.hidden = true;
+      made.hidden = true;
+      for (const s of setupShow.querySelectorAll("span")) s.textContent = "";
+      setupShow.removeAttribute("aria-label");
+      show.disabled = false;
+      make.disabled = false;
+      save.disabled = false;
+    };
+    for (const m of modes) m.addEventListener("click", () => choose(m.dataset.mode));
+    setUpCode = (who, name, from) => {
+      id = who;
+      first = name.split(/\s+/)[0];
+      changed = false;
+      reset();
+      for (const n of setupScrim.querySelectorAll("[data-name]")) n.textContent = name;
+      for (const n of setupScrim.querySelectorAll("[data-first]")) n.textContent = first;
+      choose("person");
+      dialog.open(from, show);
+    };
+    show.addEventListener("click", async () => {
+      show.disabled = true;
+      const r = await change("/api/people/code/show", { id }, show);
+      show.disabled = false;
+      if (r.cancelled) return;
+      if (r.status !== 200 || !Array.isArray(r.qr)) {
+        if (moveOn(r)) return;
+        tell(person, r.say || "Borte could not show a key.");
+        return;
+      }
+      person.querySelector("[data-start]").hidden = true;
+      box.hidden = false;
+      time.hidden = false;
+      gone.hidden = true;
+      shown.hidden = false;
+      qrDraw(svg, r.qr);
+      r.qr = null;
+      count(r.left);
+      boxes[0].focus();
+    });
+    shown.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (save.disabled) return;
+      const typed = code.digits();
+      if (!/^[0-9]{6}$/.test(typed)) {
+        tell(person, "Type the six digits their app shows now.");
+        boxes[Math.min(typed.length, 5)].focus();
+        return;
+      }
+      save.disabled = true;
+      const r = await ask("/api/people/code/finish", { id, code: typed });
+      save.disabled = false;
+      if (r.status === 200) {
+        changed = true;
+        dialog.close();
+        return;
+      }
+      if (moveOn(r)) return;
+      code.empty();
+      tell(person, r.say || "Borte could not check that code.");
+      boxes[0].focus();
+    });
+    make.addEventListener("click", async () => {
+      make.disabled = true;
+      const r = await change("/api/people/code/setup", { id }, make);
+      make.disabled = false;
+      if (r.cancelled) return;
+      if (r.status !== 200 || typeof r.setup !== "string") {
+        if (moveOn(r)) return;
+        tell(afar, r.say || "Borte could not make a setup code.");
+        return;
+      }
+      // A setup code ends a key shown before it.
+      clearInterval(timer);
+      qrDraw(svg, []);
+      code.empty();
+      shown.hidden = true;
+      person.querySelector("[data-start]").hidden = false;
+      tell(person, "");
+      changed = true;
+      const [a, b] = r.setup.split("-");
+      const parts = setupShow.querySelectorAll("span");
+      parts[0].textContent = a;
+      parts[1].textContent = b ?? "";
+      setupShow.setAttribute("aria-label", `Setup code ${a} ${b ?? ""}`.trim());
+      r.setup = null;
+      until.dateTime = new Date(r.until * 1000).toISOString();
+      localize(made);
+      afar.querySelector("[data-start]").hidden = true;
+      made.hidden = false;
+      made.querySelector("[data-cancel]").focus();
+    });
+  }
+
   // People: a person's code (ADR 0010). Its dialog shows what the row's own
   // template says. "Let them try now" asks for a fresh code; locking their
   // devices does not, nor does a reset, which asks first in its own dialog.
@@ -878,6 +1045,7 @@
     const reset = codeScrim.querySelector("[data-code-reset]");
     const lock = codeScrim.querySelector("[data-code-lock]");
     const done = codeScrim.querySelector("[data-cancel]");
+    const setUp = codeScrim.querySelector("[data-code-setup]");
     const asking = dialogOf(resetScrim);
     const title = resetScrim.querySelector("[data-title]");
     const text = resetScrim.querySelector("[data-text]");
@@ -917,11 +1085,17 @@
         reset.hidden = !b.dataset.reset;
         lock.querySelector("span").textContent = b.dataset.lock;
         lock.hidden = !b.dataset.lock;
+        setUp.hidden = b.dataset.setup !== "1";
+        done.classList.toggle("secondary", !setUp.hidden);
         tell(said, "");
         dialog.open(b, done);
       });
     }
     lock.addEventListener("click", () => act("/api/people/lock", lock, said));
+    setUp.addEventListener("click", () => {
+      dialog.close();
+      setUpCode(id, opener.dataset.name, opener);
+    });
     reset.addEventListener("click", () => {
       const ending = reset.textContent !== "Reset code";
       const name = opener.dataset.name;
