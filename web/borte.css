@@ -1051,10 +1051,14 @@ button.remove-instead:hover { text-decoration: underline; }
 .setup-done + h1 { margin-top: var(--s2); }
 .signin-card h2.step { margin: var(--s5) 0 var(--s2); font-size: 1rem; }
 .setup-modes { display: flex; margin: var(--s4) 0; }
-.setup-modes a { flex: 1; justify-content: center; }
+.setup-modes a, .setup-modes button { flex: 1; justify-content: center; }
 .setup-once { margin-top: var(--s5); }
 .signin-card .signin-text + .code-label { margin-top: var(--s4); }
 .signin-card .signin-text + [data-code] { margin-top: var(--s4); }
+.signin-card .signin-text + [data-finish] { margin-top: var(--s4); }
+.setup-field { margin-bottom: var(--s4); }
+.setup-qr { width: min(232px, 100%); margin: 0 auto; }
+.setup-qr + .signin-text { text-align: center; }
 /* A group's unlock window: four lengths, one chosen. */
 .window-pick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
 .window-pick label {

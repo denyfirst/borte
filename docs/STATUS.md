@@ -30,8 +30,9 @@ or the device's enrolment, and a new window replaces the old one
 timeout with nothing else running (`TestKernelExpiresGrantsWithoutBorteNetd`).
 Since step 4, `borted` marks each grant that needs a code, and an admin's
 sign-in unlocks the device they signed in on. Since step 5, a person unlocks
-their device with their code on the unlock page; an admin sets up people's
-codes from step 6.
+their device with their code on the unlock page, and sets their code up
+there with a setup code; an admin makes setup codes, and sets codes up in
+person, from step 6.
 
 The exit, from the [product plan](PRODUCT-PLAN.md): unlocking works with the
 official iOS and Android apps, and a window ends with `borted` stopped. The
@@ -174,6 +175,21 @@ steps, in order, each one pull request or more:
      Anything malformed, or from anywhere but these pages, is refused
      unread (`TestUnlockRefusesMalformedRequestsUnreadAndUncounted`,
      `TestEveryDeviceRequestComesOnlyFromThesePages`).
+   - *Setting up a code from afar done 14 December 2026:* a person with a
+     setup code types it on the unlock page from one of their own devices.
+     It is used up and shows the key for their authenticator app once, on
+     that device: as a link that opens the app, in fours, and as a QR code.
+     The app's first code, typed there within ten minutes, makes the key
+     theirs and unlocks the device; a page loaded again meanwhile asks only
+     for that code and shows no key
+     (`TestAPersonSetsUpTheirCodeFromAfarAndUnlocks`). Wrong setup codes
+     and wrong first codes count as wrong codes and close unlocking by the
+     admins' rule (`TestWrongSetupCodesAndFirstCodesCountAndClose`); a
+     setup code is tried only for the person whose device it is typed on
+     (`TestASetupCodeWorksOnlyOnThePersonsOwnDevice`), and anything
+     malformed is refused unread
+     (`TestSetupRefusesMalformedRequestsUnreadAndUncounted`). An admin makes
+     setup codes from step 6.
 6. **The admin pages:**
    - a group's window and its always-open places;
    - each person's and device's lock;

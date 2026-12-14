@@ -253,26 +253,37 @@ func (a *adminPages) addDevice(w http.ResponseWriter, r *http.Request, in signed
 		out.Remote = text
 	} else {
 		out.Left = int(ShownFor / time.Second)
-		for _, row := range rows {
-			b := make([]byte, len(row))
-			for i, dark := range row {
-				b[i] = '0'
-				if dark {
-					b[i] = '1'
-				}
-			}
-			out.QR = append(out.QR, string(b))
-		}
-		for _, row := range rows {
-			clear(row)
-		}
+		out.QR = rowsText(rows)
 	}
-	b, err := json.Marshal(out)
+	secretAnswer(w, out)
+}
+
+// rowsText writes a QR code's rows as the page draws them, dark modules as
+// 1, and clears the rows.
+func rowsText(rows [][]bool) []string {
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		b := make([]byte, len(row))
+		for i, dark := range row {
+			b[i] = '0'
+			if dark {
+				b[i] = '1'
+			}
+		}
+		out = append(out, string(b))
+		clear(row)
+	}
+	return out
+}
+
+// secretAnswer sends one of the answers that carry a secret, and clears
+// what it wrote. Guard marks every answer no-store, these with the rest.
+func secretAnswer(w http.ResponseWriter, v any) {
+	b, err := json.Marshal(v)
 	if err != nil {
 		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
 		return
 	}
-	// Guard marks every answer no-store, this one with the rest.
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(append(b, '\n'))

@@ -1,8 +1,8 @@
 // The pages' one script: the theme, the menu and its fold, times in the reader's own
 // zone, the session's clock, sign-out, the audit log's days, the lines of
 // "Who can reach what", the dialogs that change people, groups, devices and
-// places, "Everyone out", the unlock page, and the sign-in form's code
-// boxes.
+// places, "Everyone out", the unlock page and setting up a code from
+// afar, and the sign-in form's code boxes.
 // It writes text with textContent alone and builds no HTML, so the Content
 // Security Policy's Trusted Types need no policy.
 "use strict";
@@ -469,6 +469,21 @@
 
   // Six boxes that take a typed, pasted or filled-in code, a digit in each,
   // and call whole() once the sixth digit is in.
+  // qrDraw draws a QR code's rows, dark modules as 1, into an svg of one
+  // white rect and one path, with the four-module quiet zone around it.
+  const qrDraw = (svg, rows) => {
+    const size = rows.length + 8;
+    svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+    const paper = svg.querySelector("rect");
+    paper.setAttribute("width", String(size));
+    paper.setAttribute("height", String(size));
+    const runs = [];
+    rows.forEach((row, y) => {
+      for (const m of row.matchAll(/1+/g)) runs.push(`M${m.index + 4} ${y + 4}h${m[0].length}v1h-${m[0].length}z`);
+    });
+    svg.querySelector("path").setAttribute("d", runs.join(""));
+  };
+
   const codeBoxes = (boxes, whole) => {
     const digits = () => boxes.map((b) => b.value).join("");
     boxes.forEach((box, i) => {
@@ -1160,7 +1175,6 @@
     const name = f.elements.namedItem("name");
     const key = f.elements.namedItem("key");
     const svg = qrStep.querySelector("svg.qr-code");
-    const paper = svg.querySelector("rect");
     const dark = svg.querySelector("path");
     const box = qrStep.querySelector("[data-qr-box]");
     const gone = qrStep.querySelector("[data-qr-gone]");
@@ -1239,17 +1253,7 @@
     f.addEventListener("input", (e) => unsay(f, e.target.name));
     // The code's rows as Borte sent them, dark modules as 1, drawn as one
     // path with a quiet zone of four around it.
-    const draw = (rows) => {
-      const size = rows.length + 8;
-      svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
-      paper.setAttribute("width", String(size));
-      paper.setAttribute("height", String(size));
-      const runs = [];
-      rows.forEach((row, y) => {
-        for (const m of row.matchAll(/1+/g)) runs.push(`M${m.index + 4} ${y + 4}h${m[0].length}v1h-${m[0].length}z`);
-      });
-      dark.setAttribute("d", runs.join(""));
-    };
+    const draw = (rows) => qrDraw(svg, rows);
     const count = (secs) => {
       const ends = Date.now() + secs * 1000;
       const tick = () => {
@@ -1546,6 +1550,138 @@
       setInterval(tick, 15000);
       at(ends);
     }
+  }
+
+  // Setting up a code from afar: the setup code the admin gave, then the
+  // key it shows, once, as a link, as text and as a QR code, then the
+  // app's first code, which finishes and unlocks. The key leaves the page
+  // when its time is up. A page loaded while a shown key waits takes only
+  // that first code.
+  const setting = document.querySelector("form[data-setup]");
+  if (setting) {
+    const f = setting;
+    const askStep = f.querySelector('[data-step="ask"]');
+    const shownStep = f.querySelector('[data-step="shown"]');
+    const setup = f.querySelector("#setup");
+    const at = (t) => setTimeout(() => location.reload(), t > Date.now() ? t - Date.now() + 1000 : 15000);
+    // The step on show: its answer line, its button, and its code boxes.
+    let step = askStep;
+    let code = null;
+    const said = () => step.querySelector("[data-say]");
+    const go = () => step.querySelector("button[type=submit]");
+    const tell = (text, kind) => {
+      said().textContent = text || "";
+      if (kind) said().dataset.kind = kind;
+      else delete said().dataset.kind;
+    };
+    const boxesOf = (root) => [...root.querySelectorAll(".code input")];
+    if (f.dataset.setup === "key") code = codeBoxes(boxesOf(askStep), () => f.requestSubmit());
+    if (f.dataset.until) at(Number(f.dataset.until) * 1000);
+    let busy = false;
+    let gone = 0;
+    // The key leaves the page: its link, its text and its drawing.
+    const wipe = () => {
+      clearTimeout(gone);
+      const link = shownStep.querySelector("[data-link]");
+      link.removeAttribute("href");
+      shownStep.querySelector("[data-key]").replaceChildren();
+      shownStep.querySelector(".qr-code path").setAttribute("d", "");
+    };
+    const mode = (m) => {
+      for (const b of shownStep.querySelectorAll("[data-mode]")) b.setAttribute("aria-current", String(b.dataset.mode === m));
+      for (const part of shownStep.querySelectorAll("[data-for]")) part.hidden = part.dataset.for !== m;
+    };
+    const show = (r) => {
+      setup.value = "";
+      shownStep.querySelector("[data-link]").href = r.link;
+      const groups = r.key.split(" ");
+      const halves = [groups.slice(0, 4).join(" "), groups.slice(4).join(" ")].filter(Boolean).map((s) => {
+        const span = document.createElement("span");
+        span.textContent = s;
+        return span;
+      });
+      shownStep.querySelector("[data-key]").replaceChildren(...halves.flatMap((s, i) => (i ? [" ", s] : [s])));
+      qrDraw(shownStep.querySelector(".qr-code"), r.qr);
+      mode(f.dataset.mode);
+      askStep.hidden = true;
+      shownStep.hidden = false;
+      step = shownStep;
+      code = codeBoxes(boxesOf(shownStep), () => f.requestSubmit());
+      gone = setTimeout(() => {
+        wipe();
+        code.enable(false);
+        go().disabled = true;
+        tell("The key shown waits no longer. Ask your admin for a new setup code.", "warn");
+      }, r.left * 1000);
+    };
+    shownStep?.querySelector(".setup-modes")?.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-mode]");
+      if (b) mode(b.dataset.mode);
+    });
+    const closed = (r) => {
+      code?.enable(false);
+      if (setup && step === askStep) setup.disabled = true;
+      tell(`Too many wrong codes in a row, so unlocking is closed until ${clock.format(new Date(r.until * 1000))}.`, "warn");
+      at(r.until * 1000);
+    };
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (busy || go().disabled) return;
+      if (code === null) {
+        const typed = setup.value.trim();
+        if (!/^[A-Za-z0-9 -]{10,20}$/.test(typed)) {
+          tell("Type the ten letters and digits your admin gave you.", "bad");
+          setup.focus();
+          return;
+        }
+        busy = true;
+        go().disabled = true;
+        tell("");
+        const r = await ask("/api/setup", { setup: typed });
+        busy = false;
+        go().disabled = false;
+        if (r.status === 200 && r.key) {
+          show(r);
+          return;
+        }
+        if (r.status === 409) {
+          location.reload();
+          return;
+        }
+        if (r.until) {
+          go().disabled = true;
+          closed(r);
+          return;
+        }
+        tell(r.say || "Borte could not take the setup code.", "bad");
+        setup.focus();
+        return;
+      }
+      const typed = code.digits();
+      if (!/^[0-9]{6}$/.test(typed)) {
+        tell("Type the six digits your app shows now.", "bad");
+        return;
+      }
+      busy = true;
+      go().disabled = true;
+      tell("");
+      const r = await ask("/api/setup/finish", { code: typed });
+      busy = false;
+      if (r.status === 200 || r.status === 409) {
+        wipe();
+        location.reload();
+        return;
+      }
+      code.empty();
+      if (r.until) {
+        wipe();
+        closed(r);
+        return;
+      }
+      go().disabled = false;
+      tell(r.say || "Borte could not finish setting up your code.", "bad");
+      boxesOf(step)[0].focus();
+    });
   }
 
   // Sign-in: six boxes that take a typed, pasted or filled-in code and send

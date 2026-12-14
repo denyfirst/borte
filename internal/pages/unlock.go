@@ -79,6 +79,8 @@ func (p *devicePages) routes() []route {
 	rs := []route{
 		opened("GET /{$}", p.unlockPage),
 		p.asked("POST /api/unlock", p.unlock),
+		p.asked("POST /api/setup", p.useSetup),
+		p.asked("POST /api/setup/finish", p.finishSetup),
 	}
 	for path, as := range assets {
 		rs = append(rs, opened("GET "+path, as.ServeHTTP))
@@ -129,6 +131,42 @@ func (p *devicePages) holder(tx *bolt.Tx, from netip.Addr) (h held, ok bool, err
 	return held{}, false, nil
 }
 
+// heldAt reads the person's device at from in a transaction of its own. A
+// failure is logged and answered, and ok is false; so is a device that is
+// no one's here.
+func (p *devicePages) heldAt(w http.ResponseWriter, from netip.Addr) (h held, ok bool) {
+	if err := p.Store.View(func(tx *bolt.Tx) error {
+		var err error
+		h, ok, err = p.holder(tx, from)
+		return err
+	}); err != nil {
+		p.Log.Error("reading a device", "why", err.Error())
+		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
+		return held{}, false
+	}
+	if !ok {
+		answer(w, http.StatusForbidden, reply{Say: sayNoOnes})
+	}
+	return h, ok
+}
+
+// still holds when d, read again in a later transaction, is the device the
+// person held when it was found: the same address and key, and still the
+// same person's. Any other is no one's here, so no code is tried for it.
+func (h held) still(d people.Device) bool {
+	return d.ID == h.device.ID && d.Addr == h.device.Addr && d.Key == h.device.Key && d.Person == h.person.ID
+}
+
+// wrongSaid is the audit log's sentence for a wrong code of a kind, typed
+// for a person on a device, and says so when it closed their unlocking.
+func wrongSaid(kind, person, device string, at unlock.Attempt) string {
+	if at.Closed {
+		return fmt.Sprintf("A wrong %s for %s on %s, the %s in a row, so their unlocking is closed until %s.",
+			kind, person, device, ordinal(at.Wrong), clock(at.Wait))
+	}
+	return stop("A wrong " + kind + " for " + person + " on " + device)
+}
+
 // The unlock page's states.
 const (
 	stateLocked  = "locked"  // the code boxes
@@ -136,6 +174,13 @@ const (
 	stateWaiting = "waiting" // closed after wrong codes
 	stateNoCode  = "nocode"  // the person has no code yet
 	stateNothing = "nothing" // every place is always open
+	stateSetup   = "setup"   // setting up the person's code from afar
+)
+
+// What waits while a person sets up their code from afar.
+const (
+	setupCode = "code" // a setup code their admin gave them
+	setupKey  = "key"  // a key a setup code showed on this device, for its first code
 )
 
 type unlockView struct {
@@ -144,7 +189,10 @@ type unlockView struct {
 	Name  string // the device's name
 	Icon  string
 	Addr  string
-	Noun  string      // "phone" or "device": "even with this phone off"
+	Noun  string // "phone", "tablet" or "device": "even with this phone off"
+	// Setup is what waits for a person with no code: setupCode, setupKey,
+	// or "" for nothing.
+	Setup string
 	Coded []placeChip // the places that need the code, by name
 	Open  []placeChip // the places always open, by name
 	// Window is how long an unlock lasts, "10 hours"; Cut, when not zero,
@@ -210,6 +258,9 @@ func (p *devicePages) unlockPage(w http.ResponseWriter, r *http.Request) {
 		v.Name, v.Icon, v.Noun = h.device.Name, kindIcon(h.device), "device"
 		if v.Icon == "i-phone" {
 			v.Noun = "phone"
+			if n := strings.ToLower(v.Name); strings.Contains(n, "tablet") || strings.Contains(n, "ipad") {
+				v.Noun = "tablet"
+			}
 		}
 		v.Window = hours(s.Window)
 		if s.Until != 0 && s.Until < now.Add(s.Window).Unix() {
@@ -226,7 +277,19 @@ func (p *devicePages) unlockPage(w http.ResponseWriter, r *http.Request) {
 			v.Length = int64(s.Window / time.Second)
 			v.Left, v.Bar = timeLeft(left), int(min(1000, 1000*left/v.Length))
 		case code.Set == 0:
-			v.State = stateNoCode
+			if code.ShownOn == h.device.ID && code.ShownUntil > now.Unix() {
+				v.Setup = setupKey
+			} else if code.SetupUntil > now.Unix() {
+				v.Setup = setupCode
+			}
+			switch {
+			case v.Setup == "":
+				v.State = stateNoCode
+			case waiting:
+				v.State, v.Until = stateWaiting, time.Unix(code.Wait, 0)
+			default:
+				v.State = stateSetup
+			}
 		case waiting:
 			v.State, v.Until = stateWaiting, time.Unix(code.Wait, 0)
 		default:
@@ -240,6 +303,9 @@ func (p *devicePages) unlockPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name, data := "unlock", any(v)
+	if v.Setup != "" {
+		name = "unlock-setup"
+	}
 	if v.State == "" {
 		name, data = "device", deviceView{frame: frame{Title: "This device", Theme: theme(r)}, Device: from.String()}
 	}
@@ -308,59 +374,36 @@ func (p *devicePages) unlock(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusBadRequest, reply{Say: sayCode})
 		return
 	}
-	var h held
-	if err := p.Store.View(func(tx *bolt.Tx) error {
-		var err error
-		h, ok, err = p.holder(tx, from)
-		return err
-	}); err != nil {
-		p.Log.Error("reading a device to unlock", "why", err.Error())
-		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
-		return
-	}
+	h, ok := p.heldAt(w, from)
 	if !ok {
-		answer(w, http.StatusForbidden, reply{Say: sayNoOnes})
 		return
 	}
 	now := p.Now()
 	var at unlock.Attempt
 	_, err := p.Windows.Open(r.Context(), h.device.ID, window.Who{Name: h.person.Name, From: from}, "typing their code",
 		func(tx *bolt.Tx, d people.Device) (bool, error) {
-			// The device is still the one found, and still its person's.
-			if d.Addr != from || d.Key != h.device.Key || d.Person != h.person.ID {
+			if !h.still(d) {
 				return false, window.ErrNoDevice
 			}
 			var err error
 			if at, err = unlock.Prove(tx, p.Keys, d.Person, d.ID, code, now); err != nil || at.OK {
 				return at.OK, err
 			}
-			say := stop("A wrong code for " + h.person.Name + " on " + window.Named(tx, d))
-			if at.Closed {
-				say = fmt.Sprintf("A wrong code for %s on %s, the %s in a row, so their unlocking is closed until %s.",
-					h.person.Name, window.Named(tx, d), ordinal(at.Wrong), clock(at.Wait))
-			}
 			_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: h.person.Name, Device: from, Action: "unlock",
-				Outcome: audit.Refused, Say: say})
+				Outcome: audit.Refused, Say: wrongSaid("code", h.person.Name, window.Named(tx, d), at)})
 			return false, err
 		})
 	switch {
 	case err == nil:
 		answer(w, http.StatusOK, reply{Next: "/"})
-	case errors.Is(err, unlock.ErrWait) || errors.Is(err, window.ErrRefused) && at.Closed:
-		wait := max(at.Wait.Unix()-p.Now().Unix(), 1)
-		w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
-		answer(w, http.StatusTooManyRequests, reply{Say: sayUnlockUp + clock(at.Wait) + ".", Until: at.Wait.Unix()})
-	case errors.Is(err, window.ErrRefused):
-		answer(w, http.StatusUnauthorized, reply{Say: sayWrongCode})
+	case errors.Is(err, unlock.ErrWait) || errors.Is(err, window.ErrRefused):
+		p.wrongAnswer(w, err, at, sayWrongCode)
 	case errors.Is(err, unlock.ErrNoCode):
 		answer(w, http.StatusConflict, reply{Say: sayNoCode, Next: "/"})
 	case errors.Is(err, window.ErrNothing):
 		answer(w, http.StatusConflict, reply{Say: sayNothing, Next: "/"})
-	case errors.Is(err, window.ErrNoDevice), errors.Is(err, unlock.ErrDevice), errors.Is(err, unlock.ErrNoPerson):
-		answer(w, http.StatusForbidden, reply{Say: sayNoOnes})
 	default:
-		p.Log.Error("unlocking a device", "device", from.String(), "why", err.Error())
-		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
+		p.refused(w, from, "unlocking a device", err)
 	}
 }
 
