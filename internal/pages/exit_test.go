@@ -61,6 +61,7 @@ var suite = map[string]access{
 	"POST /api/devices/assign":            change,
 	"POST /api/devices/revoke":            change,
 	"POST /api/devices/end":               change,
+	"POST /api/devices/lock":              change,
 	"POST /api/places":                    change,
 	"POST /api/places/remove":             change,
 	"POST /api/certificate/renew":         change,
@@ -180,6 +181,8 @@ func (e exitWorld) valid(l *lab, path string) string {
 		return js(t, map[string]any{"id": e.laptop.ID, "person": e.aysel.ID, "name": "Laptop"})
 	case "/api/devices/revoke":
 		return js(t, map[string]any{"id": e.phone.ID})
+	case "/api/devices/lock":
+		return js(t, map[string]any{"id": e.laptop.ID})
 	case "/api/devices/end":
 		return js(t, map[string]any{"id": e.laptop.ID, "until": unix(l.now.Add(24 * time.Hour).Unix())})
 	case "/api/places":
@@ -517,6 +520,7 @@ var named = []struct{ path, field, kind string }{
 	{"/api/devices/assign", "person", "person"},
 	{"/api/devices/revoke", "id", "device"},
 	{"/api/devices/end", "id", "device"},
+	{"/api/devices/lock", "id", "device"},
 	{"/api/places/remove", "id", "place"},
 }
 

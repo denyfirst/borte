@@ -219,6 +219,16 @@ steps, in order, each one pull request or more:
      dialog does not offer, none, or an always-open place the group does not
      open is refused unread
      (`TestAGroupsWindowAndOpenPlacesRefuseWhatIsNotOne`).
+   - *A device's lock, and locking it now, done 14 December 2026:* each
+     device that reaches a place needing its person's code says on the
+     Devices page whether it is locked or open until when, as `borte-netd`
+     says. "Lock now" on one open asks first, in its row, and says which
+     connections end. It needs no fresh code, since it only narrows:
+     `borte-netd` locks the device and the audit log records it in one
+     transaction (`TestTheDevicesPageSaysEachDevicesLockAndLocksOneNow`).
+     Anything but one device ID is refused unread, a device Borte does not
+     keep is not found, and `borte-netd` down or refusing locks nothing and
+     records nothing (`TestLockingADeviceRefusesWhatCannotBeLocked`).
    - each person's and device's lock;
    - setting up a person's code, in person or with a setup code, resetting
      it, and ending a wait;

@@ -39,6 +39,21 @@ type deviceItem struct {
 	Own       int64 // its own end, for the dialog; 0 for none
 	Theirs    int64 // its person's end; 0 for none
 	Connected bool
+	// Lock is "locked" or "open" for a device that reaches a place needing
+	// its person's code, and "" for any other. While open, OpenUntil is
+	// when its window ends, and LockAsk what locking it now would end.
+	Lock      string
+	OpenUntil time.Time
+	LockAsk   string
+}
+
+// firstName is the first word of a person's name, as a sentence calls
+// them a second time.
+func firstName(name string) string {
+	if f := strings.Fields(name); len(f) > 0 {
+		return f[0]
+	}
+	return name
 }
 
 // ownerPick is a person the Add device dialog offers.
@@ -176,6 +191,20 @@ func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request, in sign
 				var reached []placeChip
 				for _, id := range scopes[d.ID].Places {
 					reached = append(reached, named[id])
+				}
+				if s := scopes[d.ID]; len(s.Places) > 0 && s.Window != 0 {
+					item.Lock = "locked"
+					if live && p.Unlocked > now.Unix() {
+						var behind []string
+						for _, id := range s.Places {
+							if !slices.Contains(s.Open, id) {
+								behind = append(behind, named[id].Name)
+							}
+						}
+						item.Lock, item.OpenUntil = "open", time.Unix(p.Unlocked, 0)
+						item.LockAsk = "Lock " + owner.Name + "'s " + d.Name + " now? Its connections to " + list(byName(behind), 200) +
+							" end at once, until " + firstName(owner.Name) + " unlocks it again with a code."
+					}
 				}
 				switch {
 				case len(reached) > 0:

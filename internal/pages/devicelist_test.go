@@ -36,7 +36,7 @@ func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 	page := l.page(w.token, "/devices")
 	// Each row says its state as a mark and how long ago, the places it
 	// reaches as chips, and nothing as a chip that says why.
-	holds(t, row(t, page, w.laptop.ID), "#i-laptop", `<span class="cell-title">Laptop</span>`, `<span class="state off">Never connected</span></span>`,
+	holds(t, row(t, page, w.laptop.ID), "#i-laptop", `<span class="cell-title">Laptop</span>`, `<span class="state off">Never connected</span><span class="lockstate">`,
 		`"/></svg>Git</span>`, `<span class="cell-sub">Rauf</span>`, `<span class="until no-end">No end</span>`, ">Lost device<")
 	holds(t, row(t, page, w.phone.ID), "#i-phone", "Rauf&#39;s phone",
 		`<span class="state on">Connected</span><span class="when">now</span><span class="from" title="Connects from 203.0.113.9">203.0.113.9</span>`)

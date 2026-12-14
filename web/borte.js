@@ -1443,6 +1443,39 @@
     say.hidden = false;
   }
 
+  // Devices: one open with its person's code locks now, once its row has
+  // asked. Its connections to the places that need the code end at once,
+  // until its person unlocks it again (ADR 0010).
+  for (const b of document.querySelectorAll("[data-lock-ask]")) {
+    const row = b.closest("[data-row]");
+    const asking = row.querySelector("[data-lock-row]");
+    const keep = asking.querySelector("[data-lock-keep]");
+    const yes = asking.querySelector("[data-lock-yes]");
+    const say = row.querySelector("[data-row-say]");
+    const show = (open) => {
+      asking.hidden = !open;
+      b.setAttribute("aria-expanded", String(open));
+      (open ? keep : b).focus();
+    };
+    b.setAttribute("aria-expanded", "false");
+    b.addEventListener("click", () => show(asking.hidden));
+    keep.addEventListener("click", () => show(false));
+    yes.addEventListener("click", async () => {
+      say.hidden = true;
+      yes.disabled = true;
+      const r = await change("/api/devices/lock", { id: yes.dataset.lockYes }, yes);
+      if (r.status === 200 || r.status === 404) {
+        location.reload();
+        return;
+      }
+      if (moveOn(r)) return;
+      yes.disabled = false;
+      if (r.cancelled) return;
+      say.querySelector("span").textContent = r.say || "Borte could not lock that device.";
+      say.hidden = false;
+    });
+  }
+
   // Devices: give one an end of its own, or take it away. It stops at the
   // earlier of that and its person's end.
   const endScrim = document.querySelector('[data-dialog="device-end"]');

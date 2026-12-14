@@ -14,6 +14,7 @@ import (
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/session"
+	"github.com/denyfirst/borte/internal/window"
 )
 
 // onWithin is how recent a device's latest handshake is while it is
@@ -306,6 +307,32 @@ func (a *adminPages) revokeDevice(w http.ResponseWriter, r *http.Request, in sig
 	a.Sessions.Keep(func(s session.Session) bool { return s.Device != d.Addr || s.Key != d.Key })
 	a.Revoked(d.Addr, d.Key)
 	answer(w, http.StatusOK, reply{})
+}
+
+// lockDevice ends a device's window now: its connections to the places
+// that need a code end at once, until its person unlocks it again with a
+// code. Locking only narrows what a device reaches, so it never waits for a
+// fresh code (ADR 0010). borte-netd locks it before the audit log records
+// it, in one transaction.
+func (a *adminPages) lockDevice(w http.ResponseWriter, r *http.Request, in signedIn) {
+	body, ok := object(r, "id")
+	if !ok {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	switch err := a.Windows.Lock(r.Context(), body["id"], window.Who{Name: in.admin.Name, From: in.Device}); {
+	case err == nil:
+		answer(w, http.StatusOK, reply{})
+	case errors.Is(err, window.ErrNoDevice):
+		answer(w, http.StatusNotFound, reply{Say: sayDeviceGone})
+	case errors.Is(err, window.ErrUnreached):
+		answer(w, http.StatusServiceUnavailable, reply{Say: sayNetd})
+	case errors.Is(err, window.ErrNetd):
+		answer(w, http.StatusBadGateway, reply{Say: sayNetdRefused})
+	default:
+		a.Log.Error("locking a device", "why", err.Error())
+		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
+	}
 }
 
 // endDevice gives a device its own end, or takes it away. borte-netd
