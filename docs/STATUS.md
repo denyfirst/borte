@@ -255,7 +255,20 @@ steps, in order, each one pull request or more:
      (`TestResettingACodeLocksTheirDevicesAndRecordsIt`). "Lock both
      devices" locks each device they hold and no one else's
      (`TestLockingAPersonLocksEachDeviceTheyHold`).
-   - setting up a person's code, in person or with a setup code.
+   - *Setting up a person's code, done 14 December 2026:* a person with
+     no code, or one waiting, has "Set up their code" in their code
+     dialog. In person, the admin's dialog shows a new key as a QR code
+     alone, for two minutes, and takes the first code it gives; a wrong
+     one changes nothing, another admin's dialog cannot finish it, and a
+     key or setup code made after it ends it
+     (`TestAnAdminSetsUpACodeInPerson`,
+     `TestAKeyShownWaitsTwoMinutesAndOnlyTheLastOne`). From afar, it makes
+     a setup code, shown once, good once for a day from the person's own
+     devices; a new one ends the one before
+     (`TestAnAdminMakesASetupCode`). Showing a key and making a setup code
+     each need a fresh code, and the audit log records both and the setup,
+     never the key or the setup code (`TestNoAnswerCarriesASecret`).
+   - offering the setup as the last step of adding a device in person.
 7. **Real phones with the owner:**
    - the official iOS and Android apps, with their captive-portal checks;
    - on the VM, a window that ends with `borted` stopped.

@@ -110,7 +110,11 @@ func TestThePeoplePageSaysEachPersonsCode(t *testing.T) {
 	l := newLab(t)
 	w := newWorld(l)
 	button := func(state, reset, lock string) string {
-		return `<button class="code-edit" type="button" data-code-person="` + w.rauf.ID + `" data-name="Rauf" data-reset="` + reset + `" data-lock="` + lock + `" aria-label="Rauf's code">` + state + `</button><template data-code-of="` + w.rauf.ID + `">`
+		setup := "1"
+		if reset == "Reset code" {
+			setup = ""
+		}
+		return `<button class="code-edit" type="button" data-code-person="` + w.rauf.ID + `" data-name="Rauf" data-reset="` + reset + `" data-lock="` + lock + `" data-setup="` + setup + `" aria-label="Rauf's code">` + state + `</button><template data-code-of="` + w.rauf.ID + `">`
 	}
 	icon := func(name string) string {
 		return `<svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#` + name + `"/></svg>`

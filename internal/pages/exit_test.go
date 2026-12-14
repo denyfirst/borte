@@ -23,6 +23,7 @@ import (
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/store"
+	"github.com/denyfirst/borte/internal/unlock"
 )
 
 // The exit suite of Phase 2 (ADR 0001, ADR 0007). It walks every route the
@@ -59,6 +60,9 @@ var suite = map[string]access{
 	"POST /api/people/lock":               change,
 	"POST /api/people/code/wait":          change,
 	"POST /api/people/code/reset":         change,
+	"POST /api/people/code/show":          change,
+	"POST /api/people/code/finish":        change,
+	"POST /api/people/code/setup":         change,
 	"POST /api/groups":                    change,
 	"POST /api/groups/change":             change,
 	"POST /api/groups/remove":             change,
@@ -135,6 +139,7 @@ func TestEveryRouteIsInTheExitSuite(t *testing.T) {
 type exitWorld struct {
 	world
 	kamal, kamalCSRF string
+	ayselKey         factor.Seed // shown in Leyla's dialog
 }
 
 func newExitWorld(l *lab) exitWorld {
@@ -153,6 +158,14 @@ func newExitWorld(l *lab) exitWorld {
 	}
 	// Rauf has a code, and five wrong ones closed his unlocking.
 	l.giveCode(e.rauf.ID, leylas, 5)
+	// A key for Aysel's code waits in Leyla's dialog.
+	if err := l.db.Update(func(tx *bolt.Tx) error {
+		var err error
+		e.ayselKey, err = unlock.ShowInPerson(tx, l.keys, e.aysel.ID, l.record("Leyla Aliyeva").ID, l.now)
+		return err
+	}); err != nil {
+		l.t.Fatal(err)
+	}
 	// borted takes every Renew now, once its record is kept.
 	l.renew = func(record func() error) error { return record() }
 	l.serve()
@@ -189,6 +202,10 @@ func (e exitWorld) valid(l *lab, path string) string {
 		return js(t, map[string]any{"id": e.aysel.ID})
 	case "/api/people/lock", "/api/people/code/wait", "/api/people/code/reset":
 		return js(t, map[string]any{"id": e.rauf.ID})
+	case "/api/people/code/show", "/api/people/code/setup":
+		return js(t, map[string]any{"id": e.aysel.ID})
+	case "/api/people/code/finish":
+		return js(t, map[string]any{"id": e.aysel.ID, "code": factor.Code(e.ayselKey, l.now)})
 	case "/api/groups":
 		return js(t, map[string]any{"name": "Design", "places": []string{e.files}, "open": []string{e.files}, "window": "4", "people": []string{e.aysel.ID}})
 	case "/api/groups/change":
@@ -530,6 +547,9 @@ var named = []struct{ path, field, kind string }{
 	{"/api/people/lock", "id", "person"},
 	{"/api/people/code/wait", "id", "person"},
 	{"/api/people/code/reset", "id", "person"},
+	{"/api/people/code/show", "id", "person"},
+	{"/api/people/code/finish", "id", "person"},
+	{"/api/people/code/setup", "id", "person"},
 	{"/api/groups", "places", "place"},
 	{"/api/groups", "open", "place"},
 	{"/api/groups", "people", "person"},
@@ -621,9 +641,13 @@ type swept struct {
 	// csrf are the sessions' CSRF tokens: only their pages may carry one.
 	csrf []string
 	// secrets may be nowhere: sign-in keys, recovery codes, the sealing
-	// key, preshared keys.
+	// key, preshared keys, and the key shown for a person's code, which goes
+	// out only as a QR code.
 	secrets []string
-	logs    []byte
+	// setups are the setup codes made: only the answer that made one may
+	// carry it.
+	setups []string
+	logs   []byte
 }
 
 // forms are the ways a secret may be written.
@@ -643,6 +667,10 @@ func sweep(t *testing.T) swept {
 		label := "setting up"
 		l.tap = func(_ call, r *http.Request, w *httptest.ResponseRecorder) {
 			s.answers = append(s.answers, answered{route: rt, label: label, req: r, w: w})
+			var made setupMade
+			if r.URL.Path == "/api/people/code/setup" && w.Code == http.StatusOK && json.Unmarshal(w.Body.Bytes(), &made) == nil {
+				s.setups = append(s.setups, made.Setup, strings.ReplaceAll(made.Setup, "-", ""))
+			}
 			for _, c := range w.Result().Cookies() {
 				if c.Name == SessionCookie && c.Value != "" {
 					s.tokens = append(s.tokens, c.Value)
@@ -660,6 +688,8 @@ func sweep(t *testing.T) swept {
 				s.secrets = append(s.secrets, c, strings.ReplaceAll(c, "-", ""), strings.ToLower(c))
 			}
 		}
+		s.secrets = append(s.secrets, forms(e.ayselKey[:])...)
+		s.secrets = append(s.secrets, e.ayselKey.Text(), strings.ToLower(e.ayselKey.Text()))
 		s.secrets = append(s.secrets, forms(labPSK[:])...)
 		s.secrets = append(s.secrets, forms(bytes.Repeat([]byte{7}, 32))...)
 		at := func(l string) { label = l }
@@ -724,6 +754,12 @@ func TestNoAnswerCarriesASecret(t *testing.T) {
 				t.Errorf("%s: the answer carries a secret", label)
 			}
 		}
+		made := a.req.URL.Path == "/api/people/code/setup" && a.w.Code == http.StatusOK
+		for _, setup := range s.setups {
+			if strings.Contains(body, setup) && !made {
+				t.Errorf("%s: the answer carries a setup code", label)
+			}
+		}
 		for _, token := range s.tokens {
 			if strings.Contains(body, token) {
 				t.Errorf("%s: the answer carries a session's token", label)
@@ -749,7 +785,10 @@ func TestNoAnswerCarriesASecret(t *testing.T) {
 			}
 		}
 	}
-	for _, secret := range append(append(slices.Clone(s.secrets), s.tokens...), s.csrf...) {
+	if len(s.setups) == 0 {
+		t.Fatal("the sweep made no setup code")
+	}
+	for _, secret := range append(append(append(slices.Clone(s.secrets), s.tokens...), s.csrf...), s.setups...) {
 		if bytes.Contains(s.logs, []byte(secret)) {
 			t.Fatalf("the log carries a secret:\n%s", s.logs)
 		}
@@ -797,9 +836,14 @@ func TestEveryAnswerCarriesTheHeadersAndOnlyTheSessionsCookie(t *testing.T) {
 		d := json.NewDecoder(bytes.NewReader(a.w.Body.Bytes()))
 		d.DisallowUnknownFields()
 		var err error
-		if a.req.URL.Path == "/api/devices" && a.w.Code == http.StatusOK {
+		switch ok := a.w.Code == http.StatusOK; {
+		case ok && a.req.URL.Path == "/api/devices":
 			err = d.Decode(&enrolled{})
-		} else {
+		case ok && a.req.URL.Path == "/api/people/code/show":
+			err = d.Decode(&keyShown{})
+		case ok && a.req.URL.Path == "/api/people/code/setup":
+			err = d.Decode(&setupMade{})
+		default:
 			err = d.Decode(&reply{})
 		}
 		if err != nil || d.More() {

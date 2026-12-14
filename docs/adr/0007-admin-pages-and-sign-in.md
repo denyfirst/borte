@@ -217,7 +217,9 @@ protocol and network, so whoever sends grants must send whole port lists.
     session may touch.
   - No answer carries a secret, except the one enrolment answer that holds a
     new device's configuration. That answer is sent once, with
-    `Cache-Control: no-store`.
+    `Cache-Control: no-store`. [ADR 0010](0010-unlocking.md) adds two more,
+    each sent once in the same way: the key shown for a person's code, as a
+    QR code alone, and a setup code.
 - **The pages are framework-free** HTML, CSS and JavaScript embedded in the
   binary. Schibsted Grotesk is served by Borte itself, and nothing loads
   from elsewhere.
