@@ -241,9 +241,21 @@ steps, in order, each one pull request or more:
      with another key, sees nothing of it and is refused before the code is
      tried. Anything but one code is refused unread, and `borte-netd` down
      or refusing opens nothing (`TestUnlockingAgainRefusesWhatCannotBeUnlocked`).
-   - each person's lock;
-   - setting up a person's code, in person or with a setup code, resetting
-     it, and ending a wait.
+   - *A person's code on the People page, done 14 December 2026:* a Code
+     column says whether each person's code is set, not set, waiting for
+     its setup, or closed after wrong codes until when, and "Not needed"
+     for someone none of whose groups' places needs one. Each opens a
+     dialog that says when the code was set up and how, when it last
+     unlocked and on which device, what closed it, and nothing secret
+     (`TestThePeoplePageSaysEachPersonsCode`). "Let them try now" ends a
+     wait only with a fresh code, and the audit log says so
+     (`TestEndingAWaitNeedsAFreshCodeAndRecordsIt`). "Reset code" asks
+     first, needs no fresh code, removes the code or the setup code
+     waiting, then locks every device the person holds
+     (`TestResettingACodeLocksTheirDevicesAndRecordsIt`). "Lock both
+     devices" locks each device they hold and no one else's
+     (`TestLockingAPersonLocksEachDeviceTheyHold`).
+   - setting up a person's code, in person or with a setup code.
 7. **Real phones with the owner:**
    - the official iOS and Android apps, with their captive-portal checks;
    - on the VM, a window that ends with `borted` stopped.

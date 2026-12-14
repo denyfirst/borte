@@ -259,6 +259,19 @@ func Reached(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string]Scope, 
 	return out, nil
 }
 
+// Behind returns the places a person's groups open that need the person's
+// code, by ID, sorted: those no group of theirs keeps always open (ADR
+// 0010). It counts every place, inside the ceiling or not, and whatever the
+// person's end, as the People page says whether they need a code.
+func Behind(p Person, groups []Group) []string {
+	e := everything{groups: make(map[string]Group, len(groups))}
+	for _, g := range groups {
+		e.groups[g.ID] = g
+	}
+	all, open := e.opened(p)
+	return slices.DeleteFunc(all, func(id string) bool { return contains(open, id) })
+}
+
 // Scopes returns each device's scope, by device ID. A device that reaches
 // nothing has none. Unlike Reach it counts every place, inside the ceiling
 // or not, so it never misses a widening.

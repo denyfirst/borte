@@ -175,3 +175,31 @@ func TestConvertingVersion1KeepsEveryPlaceAlwaysOpen(t *testing.T) {
 		t.Errorf("%+v", p)
 	}
 }
+
+// A person needs their code for the places their groups open that no group
+// of theirs keeps always open: groups add up, a group they are not in
+// counts for nothing, and a group that names a place no longer there adds
+// nothing it does not name.
+func TestBehindIsWhatNoGroupOfTheirsKeepsOpen(t *testing.T) {
+	groups := []Group{
+		{ID: "g1", Places: []string{"git", "files", "dns"}, AlwaysOpen: []string{"dns"}, Window: time.Hour},
+		{ID: "g2", Places: []string{"files", "wiki"}, AlwaysOpen: []string{"files", "wiki"}, Window: 4 * time.Hour},
+		{ID: "g3", Places: []string{"vault"}, AlwaysOpen: []string{}, Window: 10 * time.Hour},
+	}
+	for _, c := range []struct {
+		in   []string
+		want []string
+	}{
+		{nil, nil},
+		{[]string{"g1"}, []string{"files", "git"}},
+		{[]string{"g2"}, nil},
+		{[]string{"g1", "g2"}, []string{"git"}},
+		{[]string{"g2", "g3"}, []string{"vault"}},
+		{[]string{"g1", "g2", "g3"}, []string{"git", "vault"}},
+		{[]string{"gone"}, nil},
+	} {
+		if got := Behind(Person{ID: "p", Groups: c.in}, groups); !slices.Equal(got, c.want) {
+			t.Errorf("%v: %v, want %v", c.in, got, c.want)
+		}
+	}
+}

@@ -294,6 +294,36 @@ func TestLockEndsWindowsAndRecordsEach(t *testing.T) {
 	if r := l.records(); len(r) != 3 {
 		t.Fatalf("%d records, want three locks", len(r))
 	}
+	// Locking a person passes over a device borte-netd no longer holds, and
+	// still locks the next; any other failure stops there.
+	l.netd.took()
+	l.netd.answer = func(r netwire.Request) (netwire.Status, error) {
+		if r.Addr == l.laptop.Addr {
+			return netwire.NotFound, nil
+		}
+		return netwire.OK, nil
+	}
+	if err := l.w.LockPerson(context.Background(), l.rauf.ID, l.leyla); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.netd.took(); len(got) != 2 || got[1].Addr != l.phone.Addr {
+		t.Fatalf("passing over the laptop asked %+v", got)
+	}
+	if r := l.records(); len(r) != 4 || r[0].Say != "Leyla locked Phone ("+l.phone.Addr.String()+", Rauf's)." {
+		t.Fatalf("%+v", r[0])
+	}
+	l.netd.answer = func(r netwire.Request) (netwire.Status, error) {
+		if r.Addr == l.laptop.Addr {
+			return netwire.Failed, nil
+		}
+		return netwire.OK, nil
+	}
+	if err := l.w.LockPerson(context.Background(), l.rauf.ID, l.leyla); !errors.Is(err, ErrNetd) {
+		t.Fatal(err)
+	}
+	if got := l.netd.took(); len(got) != 1 {
+		t.Fatalf("a refusal did not stop locking Rauf: asked %+v", got)
+	}
 }
 
 // heard is one window Taken heard of.

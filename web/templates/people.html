@@ -28,13 +28,14 @@
 {{- end}}
         <section class="section" aria-label="Everyone">
 {{- if .People}}
-          <div class="card list people">
-            <div class="list-head"><span>Person</span><span>Groups</span><span>Devices</span><span>Until</span><span></span></div>
+          <div class="card list people with-code">
+            <div class="list-head"><span>Person</span><span>Groups</span><span>Devices</span><span>Code</span><span>Until</span><span></span></div>
 {{- range .People}}
             <div class="list-row">
               <div class="cell-main"><span class="face" data-tint="{{.Tint}}">{{.Initials}}</span><div class="cell-text"><span class="cell-title">{{.Name}}</span>{{with .Email}}<span class="cell-sub">{{.}}</span>{{end}}</div></div>
               <div class="chips">{{range .Groups}}<span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>{{.}}</span>{{else}}<span class="chip none">No group</span>{{end}}</div>
               <div><span class="label">Devices</span><span class="state {{if .Lit}}on{{else}}off{{end}}">{{.Devices}}</span></div>
+              <div><span class="label">Code</span>{{template "code" .}}</div>
               <div><span class="label">Until</span>{{if .Until.IsZero}}<span class="until no-end">No end</span>{{else if .Ended}}<span class="until ended"><time datetime="{{iso .Until}}" data-local="ended" title="Ended {{when .Until}}">Ended</time></span>{{else}}<span class="until"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><time datetime="{{iso .Until}}" data-local="short">{{when .Until}}</time></span>{{end}}</div>
               <button class="icon-btn row-menu" type="button" data-person="{{.ID}}" data-name="{{.Name}}" data-email="{{.Email}}" data-groups="{{.GroupIDs}}" data-devices="{{.Held}}" data-until="{{if not .Until.IsZero}}{{.Until.Unix}}{{end}}" aria-label="Change {{.Name}}" title="Change"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-more"/></svg></button>
             </div>
@@ -170,6 +171,35 @@
       </form>
     </section>
   </div>
+  <div class="scrim" data-dialog="code" hidden>
+    <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="code-title">
+      <div class="dialog-body">
+        <span class="dialog-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg></span>
+        <h2 id="code-title"><span data-name></span>'s code</h2>
+        <div data-code-body></div>
+        <p class="check bad" data-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        <div class="dialog-foot">
+          <button class="btn danger-outline" type="button" data-code-reset hidden></button>
+          <button class="btn secondary" type="button" data-code-lock hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg><span></span></button>
+          <button class="btn" type="button" data-cancel>Done</button>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="scrim" data-dialog="code-reset" hidden>
+    <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="code-reset-title" aria-describedby="code-reset-text">
+      <div class="dialog-body">
+        <span class="dialog-mark bad"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg></span>
+        <h2 id="code-reset-title" data-title data-reset="Reset {name}'s code?" data-end="End {name}'s setup code?"></h2>
+        <p class="dialog-text" id="code-reset-text" data-text data-reset="Their devices lock at once. They unlock again only with a new code, which you set up with them." data-end="It stops working at once, and their devices lock. You can make a new one."></p>
+        <p class="check bad" data-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        <div class="dialog-foot">
+          <button class="btn secondary" type="button" data-cancel>Keep</button>
+          <button class="btn danger" type="button" data-confirm></button>
+        </div>
+      </div>
+    </section>
+  </div>
   <div class="scrim" data-dialog="remove" hidden>
     <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-text">
       <div class="dialog-body">
@@ -229,3 +259,19 @@
 </body>
 </html>
 {{end}}
+
+{{define "code"}}
+{{- with .Code}}{{if .State}}<button class="code-edit" type="button" data-code-person="{{$.ID}}" data-name="{{$.Name}}" data-reset="{{.Reset}}" data-lock="{{.Lock}}" aria-label="{{$.Name}}'s code">
+{{- if eq .State "closed"}}<span class="chip warn"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Closed until <time datetime="{{iso .Closed}}" data-local="soon">{{hhmm .Closed}}</time></span>
+{{- else if eq .State "set"}}<span class="chip ok"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg>Set</span>
+{{- else if eq .State "waiting"}}<span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Waiting for setup</span>
+{{- else}}<span class="chip none">Not set</span>{{end}}</button><template data-code-of="{{$.ID}}"><div class="code-facts">
+{{- if not .Set.IsZero}}<p class="check ok"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg><span>Set up on <time datetime="{{iso .Set}}" data-local="date">{{date .Set}}</time>, {{.How}}</span></p>
+{{- if .Unlocked.IsZero}}<p class="check"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg><span>Not used to unlock yet</span></p>
+{{- else}}<p class="check"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg><span>Last unlocked <time datetime="{{iso .Unlocked}}" data-local="at">{{when .Unlocked}}</time>{{with .UnlockedOn}}, on {{.}}{{end}}</span></p>{{end}}
+{{- else if not .Shown.IsZero}}<p class="check"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><span>A setup code showed their key{{with .ShownOn}} on {{.}}{{end}}. It waits for its first code until <time datetime="{{iso .Shown}}" data-local="soon">{{hhmm .Shown}}</time></span></p>
+{{- else if not .Setup.IsZero}}<p class="check"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><span>A setup code waits for them, good until <time datetime="{{iso .Setup}}" data-local="short">{{when .Setup}}</time></span></p>
+{{- else}}<p class="check"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg><span>No code yet</span></p>{{end}}</div>
+{{- if not .Closed.IsZero}}<div class="banner warn"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><p><strong>Closed until <time datetime="{{iso .Closed}}" data-local="soon">{{hhmm .Closed}}</time>.</strong> {{.Wrong}}</p><button class="btn secondary small" type="button" data-code-try>Let them try now</button></div>{{end}}</template>
+{{- else}}<span class="faint" title="None of their groups' places needs a code">Not needed</span>{{end}}{{end}}
+{{- end}}

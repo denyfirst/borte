@@ -177,7 +177,8 @@ func (w *Windows) Lock(ctx context.Context, device string, who Who) error {
 }
 
 // LockPerson ends the window of every device a person holds, because who
-// asked. It stops at the first device it cannot lock.
+// asked. A device borte-netd or the store no longer holds has no window to
+// end, so it is passed over; any other failure stops it there.
 func (w *Windows) LockPerson(ctx context.Context, person string, who Who) error {
 	var held []people.Device
 	if err := w.Store.View(func(tx *bolt.Tx) error {
@@ -188,7 +189,7 @@ func (w *Windows) LockPerson(ctx context.Context, person string, who Who) error 
 		return err
 	}
 	for _, d := range held {
-		if err := w.Lock(ctx, d.ID, who); err != nil {
+		if err := w.Lock(ctx, d.ID, who); err != nil && !errors.Is(err, ErrNoDevice) {
 			return err
 		}
 	}
