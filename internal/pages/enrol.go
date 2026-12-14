@@ -18,6 +18,7 @@ import (
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/qrcode"
+	"github.com/denyfirst/borte/internal/unlock"
 	"github.com/denyfirst/borte/internal/wgconf"
 )
 
@@ -76,6 +77,9 @@ type enrolled struct {
 	QR     []string `json:"qr,omitempty"`     // the code's rows, dark modules as 1
 	Remote string   `json:"remote,omitempty"` // by public key: what its owner types
 	Left   int      `json:"left,omitempty"`   // seconds the page shows the code
+	// SetUp says the person was there to scan the code, and their places
+	// need a code they have not set up: the dialog offers it next.
+	SetUp bool `json:"set_up,omitempty"`
 }
 
 // publicKey reads a WireGuard public key as the app shows it: canonical
@@ -134,6 +138,7 @@ func (a *adminPages) addDevice(w http.ResponseWriter, r *http.Request, in signed
 
 	var d people.Device
 	var whose string
+	var setUp bool
 	var tries []netip.Addr
 	var rows [][]bool
 	var text string
@@ -173,6 +178,9 @@ func (a *adminPages) addDevice(w http.ResponseWriter, r *http.Request, in signed
 		if err == nil {
 			whose = p.Name
 			d, err = people.Enrol(tx, people.Device{Key: public, Addr: tries[0], Person: p.ID, Name: name}, now)
+		}
+		if err == nil {
+			setUp, err = needsSetUp(tx, p)
 		}
 		if err != nil {
 			return in.admin.Name + " could not add a device for someone: " + because(err), err
@@ -254,6 +262,7 @@ func (a *adminPages) addDevice(w http.ResponseWriter, r *http.Request, in signed
 	} else {
 		out.Left = int(ShownFor / time.Second)
 		out.QR = rowsText(rows)
+		out.SetUp = setUp
 	}
 	secretAnswer(w, out)
 }
@@ -331,4 +340,28 @@ func (a *adminPages) refusedChange(w http.ResponseWriter, err error, doing strin
 		a.Log.Error(doing, "why", err.Error())
 		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
 	}
+}
+
+// needsSetUp says whether a person has no code set up while some place of
+// theirs is behind one: a device added for them then reaches nothing that
+// needs a code until they have one.
+func needsSetUp(tx *bolt.Tx, p people.Person) (bool, error) {
+	groups, err := people.ListGroups(tx)
+	if err != nil {
+		return false, err
+	}
+	var mine []people.Group
+	for _, g := range groups {
+		if p.In(g.ID) {
+			mine = append(mine, g)
+		}
+	}
+	if len(people.Behind(p, mine)) == 0 {
+		return false, nil
+	}
+	c, err := unlock.Of(tx, p.ID)
+	if err != nil {
+		return false, err
+	}
+	return c.Set == 0, nil
 }

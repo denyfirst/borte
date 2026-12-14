@@ -277,7 +277,12 @@ steps, in order, each one pull request or more:
      the style sheet, and only then the font, had changed, and drew its
      text in the system font until they answered: over a slow tunnel the
      text changed a second later.
-   - offering the setup as the last step of adding a device in person.
+   - *The setup offered after adding a device, done 14 December 2026:* a
+     device added in person, for someone whose places need a code they have
+     not set up, ends with "Set up their code too?", which opens the same
+     dialog while they are there. It is not offered for someone whose
+     places are all kept open, nor for one with a code, nor for a device
+     added by its public key (`TestAddingADeviceInPersonOffersSettingUpTheirCode`).
 7. **Real phones with the owner:**
    - the official iOS and Android apps, with their captive-portal checks;
    - on the VM, a window that ends with `borted` stopped.
