@@ -343,7 +343,10 @@ steps, in order, each one pull request or more:
       minutes of unlocking a device, unlocks with it there and on their
       other devices, and removes it, each in the audit log, held by the
       unlock page's passkey rows of
-      [SECURITY-INVARIANTS](SECURITY-INVARIANTS.md); People comes next;
+      [SECURITY-INVARIANTS](SECURITY-INVARIANTS.md). People is *done 15
+      December 2026:* the Code column counts a person's passkeys, their
+      code dialog lists them and says which one last unlocked, an admin
+      removes one there, and a reset says it removes them;
    5. admins: sign-in, the fresh-code dialog and the gate page;
    6. the browser test with Chromium's virtual authenticator, and the test
       VM;

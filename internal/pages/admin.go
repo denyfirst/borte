@@ -170,6 +170,7 @@ func (a *adminPages) routes() []route {
 		a.change("POST /api/people/lock", a.lockPerson),
 		a.change("POST /api/people/code/wait", a.endWait),
 		a.change("POST /api/people/code/reset", a.resetCode),
+		a.change("POST /api/people/passkey/remove", a.removePasskey),
 		a.change("POST /api/people/code/show", a.showKey),
 		a.change("POST /api/people/code/finish", a.finishKey),
 		a.change("POST /api/people/code/setup", a.makeSetup),
