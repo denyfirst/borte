@@ -136,9 +136,11 @@ func TestConvertingVersion1KeepsEveryPlaceAlwaysOpen(t *testing.T) {
 				return err
 			}
 		}
-		// Version 1 had no bucket for codes.
-		if err := tx.DeleteBucket(store.Codes); err != nil {
-			return err
+		// Version 1 had no bucket for codes or passkeys.
+		for _, b := range [][]byte{store.Codes, store.Passkeys, store.PasskeyHandles} {
+			if err := tx.DeleteBucket(b); err != nil {
+				return err
+			}
 		}
 		return tx.Bucket(store.Meta).Put([]byte("schema"), binary.BigEndian.AppendUint32(nil, 1))
 	}); err != nil {

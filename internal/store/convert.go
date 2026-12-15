@@ -18,6 +18,7 @@ import (
 var conversions = map[uint32]func(*bolt.Tx) error{
 	1: fromVersion1,
 	2: fromVersion2,
+	3: fromVersion3,
 }
 
 // ConvertedWindowHours is the window version 2 gives every group it
@@ -82,5 +83,15 @@ func fromVersion1(tx *bolt.Tx) error {
 // code before version 3.
 func fromVersion2(tx *bolt.Tx) error {
 	_, err := tx.CreateBucket(Codes)
+	return err
+}
+
+// fromVersion3 makes the buckets of passkeys and their owners' handles,
+// empty: no one had a passkey before version 4.
+func fromVersion3(tx *bolt.Tx) error {
+	if _, err := tx.CreateBucket(Passkeys); err != nil {
+		return err
+	}
+	_, err := tx.CreateBucket(PasskeyHandles)
 	return err
 }

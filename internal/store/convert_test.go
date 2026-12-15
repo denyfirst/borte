@@ -84,8 +84,8 @@ func read(t *testing.T, dir string) (uint32, map[string]map[string]string) {
 
 // A version 1 file converts whole as it opens: every group gets the default
 // window and keeps every place it opens always open, so no grant changes;
-// nothing else changes, and the file says version 3, with an empty bucket
-// for codes.
+// nothing else changes, and the file says this version, with empty buckets
+// for codes and passkeys.
 func TestOpenConvertsAVersion1FileWhole(t *testing.T) {
 	dir := version1(t, map[string]string{
 		groupA: `{"name":"Finance","places":["` + placeC + `","` + placeD + `"],"added":1800000000}`,
@@ -104,8 +104,10 @@ func TestOpenConvertsAVersion1FileWhole(t *testing.T) {
 	if schema != SchemaVersion {
 		t.Fatalf("schema %d after the conversion", schema)
 	}
-	if codes, ok := after["codes"]; !ok || len(codes) != 0 {
-		t.Fatalf("the codes bucket: %v, %v", codes, ok)
+	for _, b := range []string{"codes", "passkeys", "passkey_handles"} {
+		if got, ok := after[b]; !ok || len(got) != 0 {
+			t.Fatalf("the %s bucket: %v, %v", b, got, ok)
+		}
 	}
 	want := map[string]string{
 		groupA: `{"name":"Finance","places":["` + placeC + `","` + placeD + `"],"always_open":["` + placeC + `","` + placeD + `"],"window_hours":10,"added":1800000000}`,
@@ -233,5 +235,62 @@ func TestOpenConvertsAVersion2FileWhole(t *testing.T) {
 	}
 	if codes, ok := after["codes"]; !ok || len(codes) != 0 {
 		t.Fatalf("the codes bucket: %v, %v", codes, ok)
+	}
+}
+
+// A version 3 file gains empty buckets for passkeys and their owners'
+// handles, and nothing else changes: not a person, a group or a code.
+func TestOpenConvertsAVersion3FileWhole(t *testing.T) {
+	group := `{"name":"Finance","places":["` + placeC + `"],"always_open":[],"window_hours":4,"added":1800000000}`
+	code := `{"key":"c2VhbGVk","set":1800000000}`
+	dir := version1(t, nil)
+	db, err := bolt.Open(filepath.Join(dir, File), 0o600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Update(func(tx *bolt.Tx) error {
+		codes, err := tx.CreateBucket(Codes)
+		if err != nil {
+			return err
+		}
+		return errors.Join(codes.Put([]byte(personE), []byte(code)), tx.Bucket(Groups).Put([]byte(groupA), []byte(group)),
+			tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, 3)))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	_, before := read(t, dir)
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.From() != 3 {
+		t.Errorf("found version %d", s.From())
+	}
+	_ = s.Close()
+	schema, after := read(t, dir)
+	if schema != SchemaVersion {
+		t.Fatalf("schema %d", schema)
+	}
+	for _, b := range []string{"passkeys", "passkey_handles"} {
+		if got, ok := after[b]; !ok || len(got) != 0 {
+			t.Errorf("the %s bucket: %v, %v", b, got, ok)
+		}
+	}
+	for name, records := range before {
+		if name == "meta" {
+			continue
+		}
+		if len(after[name]) != len(records) {
+			t.Errorf("the %s bucket changed", name)
+		}
+		for k, v := range records {
+			if after[name][k] != v {
+				t.Errorf("the %s bucket's %q changed", name, k)
+			}
+		}
+	}
+	if after["codes"][personE] != code || after["groups"][groupA] != group {
+		t.Error("a code or a group changed")
 	}
 }

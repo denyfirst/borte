@@ -56,16 +56,32 @@ func TestOpenRefusesAFileOfAnotherShape(t *testing.T) {
 			_, err := tx.CreateBucket([]byte("from-a-later-version"))
 			return err
 		},
-		"no audit bucket":   func(tx *bolt.Tx) error { return tx.DeleteBucket(Audit) },
-		"no admins bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(Admins) },
-		"no places bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(Places) },
-		"no people bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(People) },
-		"no groups bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(Groups) },
-		"no devices bucket": func(tx *bolt.Tx) error { return tx.DeleteBucket(Devices) },
-		"no grants bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(Grants) },
-		"no codes bucket":   func(tx *bolt.Tx) error { return tx.DeleteBucket(Codes) },
+		"no audit bucket":    func(tx *bolt.Tx) error { return tx.DeleteBucket(Audit) },
+		"no admins bucket":   func(tx *bolt.Tx) error { return tx.DeleteBucket(Admins) },
+		"no places bucket":   func(tx *bolt.Tx) error { return tx.DeleteBucket(Places) },
+		"no people bucket":   func(tx *bolt.Tx) error { return tx.DeleteBucket(People) },
+		"no groups bucket":   func(tx *bolt.Tx) error { return tx.DeleteBucket(Groups) },
+		"no devices bucket":  func(tx *bolt.Tx) error { return tx.DeleteBucket(Devices) },
+		"no grants bucket":   func(tx *bolt.Tx) error { return tx.DeleteBucket(Grants) },
+		"no codes bucket":    func(tx *bolt.Tx) error { return tx.DeleteBucket(Codes) },
+		"no passkeys bucket": func(tx *bolt.Tx) error { return tx.DeleteBucket(Passkeys) },
+		"no passkey handles bucket": func(tx *bolt.Tx) error {
+			return tx.DeleteBucket(PasskeyHandles)
+		},
 		"a codes bucket in a version 2 file": func(tx *bolt.Tx) error {
+			if err := errors.Join(tx.DeleteBucket(Passkeys), tx.DeleteBucket(PasskeyHandles)); err != nil {
+				return err
+			}
 			return tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, 2))
+		},
+		"passkey buckets in a version 3 file": func(tx *bolt.Tx) error {
+			return tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, 3))
+		},
+		"a passkeys bucket alone in a version 3 file": func(tx *bolt.Tx) error {
+			if err := tx.DeleteBucket(PasskeyHandles); err != nil {
+				return err
+			}
+			return tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, 3))
 		},
 		"no meta bucket": func(tx *bolt.Tx) error { return tx.DeleteBucket(Meta) },
 	} {

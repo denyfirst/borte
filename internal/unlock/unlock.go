@@ -36,6 +36,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/store"
@@ -349,10 +350,13 @@ func Prove(tx *bolt.Tx, keys *seal.Keys, person, device, code string, now time.T
 	return Attempt{OK: true}, keep(tx, person, r)
 }
 
-// Reset removes a person's code: its key, a setup code waiting and a key
-// shown. Wrong codes and their wait stay, so a reset does not open
+// Reset removes a person's code: its key, a setup code waiting, a key
+// shown, and their passkeys, since a reset is for a lost factor
+// ([ADR 0011]). Wrong codes and their wait stay, so a reset does not open
 // unlocking. It returns the code as it was, and ErrNoCode when there was
 // nothing to remove.
+//
+// [ADR 0011]: https://github.com/denyfirst/borte/blob/main/docs/adr/0011-passkeys.md
 func Reset(tx *bolt.Tx, person string) (Code, error) {
 	r, err := load(tx, person)
 	if err != nil {
@@ -365,6 +369,9 @@ func Reset(tx *bolt.Tx, person string) (Code, error) {
 	r.Key, r.Last, r.Set, r.Afar, r.Unlocked, r.UnlockedOn = nil, 0, 0, false, 0, ""
 	r.Setup, r.SetupUntil = nil, 0
 	r.endShown()
+	if _, err := passkey.RemoveAll(tx, passkey.Person(person)); err != nil {
+		return Code{}, err
+	}
 	return before, keep(tx, person, r)
 }
 
