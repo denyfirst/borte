@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your passkeys · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+
+    <nav class="rail" aria-label="Borte">
+      <div class="rail-head">
+        <a class="wordmark" href="reach-locks.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+        <p class="rail-gate">gate.example.org</p>
+        <button class="rail-fold" type="button" data-rail-fold aria-expanded="true" aria-label="Fold the menu" title="Fold the menu"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-chevron"/></svg></button>
+      </div>
+      <ul class="nav">
+        <li><a href="reach-locks.html" data-tip="Who can reach what"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg><span class="rail-label">Who can reach what</span></a></li>
+        <li><a href="people-locks.html" data-tip="People"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg><span class="rail-label">People</span><span class="count">9</span></a></li>
+        <li><a href="devices-locks.html" data-tip="Devices"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg><span class="rail-label">Devices</span><span class="count">11</span></a></li>
+        <li><a href="places.html" data-tip="Places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg><span class="rail-label">Places</span><span class="count">5</span></a></li>
+        <li><a href="audit.html" data-tip="Audit log"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg><span class="rail-label">Audit log</span></a></li>
+        <li><a href="gate.html" data-tip="The gate" aria-current="page"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg><span class="rail-label">The gate</span></a></li>
+      </ul>
+      <div class="rail-foot">
+        <div class="me" data-tip="Leyla Aliyeva">
+          <span class="face small" data-tint="2">LA</span>
+          <div class="me-text"><p class="me-name">Leyla Aliyeva</p><p class="me-where">Admin · <span class="mono">10.77.0.10</span></p><p class="me-clock" title="Borte signs you out after 15 minutes without a click, and after 8 hours in all."><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><span data-ends="1797280481">Signs out in 15 min</span></p><button class="me-open" type="button" data-unlock-own title="Unlock again with a code"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg>Places open until <time datetime="2026-12-15T06:19:41Z" data-local="soon">06:19 UTC</time></button></div>
+        </div>
+        <div class="segmented scheme" role="group" aria-label="Theme">
+          <button type="button" data-set-theme="system" data-tip="Auto"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-auto"/></svg><span class="rail-label">Auto</span></button>
+          <button type="button" data-set-theme="light" data-tip="Light"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-sun"/></svg><span class="rail-label">Light</span></button>
+          <button type="button" data-set-theme="dark" data-tip="Dark"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-moon"/></svg><span class="rail-label">Dark</span></button>
+        </div>
+        <button class="rail-item" type="button" data-sign-out data-tip="Sign out"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg><span class="rail-label">Sign out</span></button>
+      </div>
+    </nav>
+    <header class="topbar">
+      <a class="wordmark" href="reach-locks.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+      <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-menu"/></svg></button>
+    </header>
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <h1>The gate</h1>
+        </div>
+        <dl class="card facts">
+          <div class="fact"><dt><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg>The internet sees</dt><dd><span class="mono">gate.example.org</span><span class="port" title="The one port the internet sees"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-keyhole"/></svg>UDP 51820</span></dd></div>
+          <div class="fact"><dt><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg>Tunnel addresses</dt><dd><span class="mono">10.77.0.0/24</span></dd></div>
+          <div class="fact"><dt><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>These pages</dt><dd><span class="mono">gate.example.org</span></dd></div>
+          <div class="fact"><dt><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Installed</dt><dd><time datetime="2026-11-30T09:41:07Z" data-local="dated">30 Nov 2026</time><span class="fact-sub">by root</span></dd></div>
+        </dl>
+        <section class="section">
+          <div class="section-head"><h2>Admins</h2></div>
+          <div class="card list admins">
+            <div class="list-head"><span>Admin</span><span>Admin device</span><span>Recovery codes</span><span></span></div>
+            <div class="list-row">
+              <div class="cell-main"><span class="face" data-tint="4">FM</span><div class="cell-text"><span class="cell-title">Farid Mammadov</span><span class="meta"><span class="state off">Never signed in</span></span></div></div>
+              <div><span class="label">Admin device</span><div class="admin-devices"><span class="admin-device"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg>10.77.0.11</span></div></div>
+              <div><span class="label">Recovery codes</span><span class="codes-left" title="10 of 10 recovery codes left"><span class="pips" aria-hidden="true"><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i></span>10 left</span></div>
+              <span></span>
+            </div>
+            <div class="list-row">
+              <div class="cell-main"><span class="face" data-tint="2">LA</span><div class="cell-text"><span class="cell-title">Leyla Aliyeva</span><span class="meta"><span class="state on">Signed in</span><span class="when">now</span><button class="passkey-own" type="button"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg>2 passkeys</button></span></div></div>
+              <div><span class="label">Admin device</span><div class="admin-devices"><span class="admin-device is-here" title="You are signed in from this device"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg>10.77.0.10<span class="here">· this one</span></span></div></div>
+              <div><span class="label">Recovery codes</span><span class="codes-left" title="10 of 10 recovery codes left"><span class="pips" aria-hidden="true"><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i></span>10 left</span></div>
+              <span></span>
+            </div>
+            <div class="list-row">
+              <div class="cell-main"><span class="face" data-tint="6">NƏ</span><div class="cell-text"><span class="cell-title">Nərmin Əliyeva</span><span class="meta"><span class="state off">Never signed in</span><span class="passkey-count" title="Nərmin Əliyeva has 1 passkey"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg>1 passkey</span></span></div></div>
+              <div><span class="label">Admin device</span><div class="admin-devices"><span class="admin-device"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg>10.77.0.12</span><span class="state warn">Not in the admin-device set</span></div></div>
+              <div><span class="label">Recovery codes</span><span class="codes-left" title="10 of 10 recovery codes left"><span class="pips" aria-hidden="true"><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i><i class="left"></i></span>10 left</span></div>
+              <span></span>
+            </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>Lost every admin device or every code? Root runs <code>sudo borte admin add</code> on the server. There is no other way in.</span></p>
+          </div>
+        </section>
+        <section class="section">
+          <div class="section-head"><h2>Certificate</h2></div>
+          <div class="card cert" data-tone="ok">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span>
+            <div class="cert-body">
+              <h3>Valid until <time datetime="2027-02-14T20:19:41Z" data-local="date">14 February 2027</time><span class="cert-left">61 days left</span></h3>
+              <svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="688" height="6"/></svg>
+              <p class="chips cert-chips">
+                <span class="chip">From Let&#39;s Encrypt</span>
+                <span class="chip ok"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>Renews on its own</span>
+                <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg>Next try <time datetime="2027-01-21T20:19:41Z" data-local="date">21 January 2027</time></span>
+              </p>
+              <p class="check bad" data-renew-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+              <dl class="cert-facts">
+                <dt>Names</dt><dd class="mono">gate.example.org</dd>
+                <dt>Proved by</dt><dd>A DNS record at <span class="mono">_acme-challenge.gate.example.org</span> or where its CNAME leads, written with root's deSEC token and removed after the check</dd>
+                <dt>Key</dt><dd>ECDSA P-256, made on this server and never sent anywhere</dd>
+                <dt>SHA-256</dt><dd class="mono fingerprint">50:<wbr>33:<wbr>89:<wbr>BB:<wbr>77:<wbr>FA:<wbr>7A:<wbr>B4:<wbr>C0:<wbr>58:<wbr>4D:<wbr>11:<wbr>20:<wbr>A8:<wbr>BE:<wbr>38:<wbr>24:<wbr>D1:<wbr>5D:<wbr>C8:<wbr>C9:<wbr>2E:<wbr>64:<wbr>51:<wbr>C1:<wbr>E7:<wbr>6A:<wbr>C9:<wbr>87:<wbr>4A:<wbr>BD:<wbr>8E</dd>
+                <dt>CAA record</dt><dd><span class="faint">Optional, at your DNS host: only Borte's Let&#39;s Encrypt account may issue for this name, and only by DNS.</span><code class="caa">gate.example.org. CAA 0 issue &#34;letsencrypt.org; validationmethods=dns-01; accounturi=…&#34;</code></dd>
+              </dl>
+            </div>
+            <div class="actions">
+              <button class="btn secondary small" type="button" data-renew>Renew now</button>
+            </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>To use a certificate of your own instead, root runs <code>sudo borte certificate --chain FILE --key FILE</code> on the server, and Borte stops renewing. These pages never take a private key.</span></p>
+          </div>
+        </section>
+        <section class="section">
+          <div class="card worst-day">
+            <span class="tile bad"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg></span>
+            <div>
+              <h3>Everyone out</h3>
+              <p>For the day the server's key may have leaked: every device leaves at once, and the server gets a new key.</p>
+            </div>
+            <button class="btn danger-outline" type="button" data-everyone-out><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg>Everyone out…</button>
+          </div>
+        </section>
+      </div>
+
+      <footer class="colophon">
+        <p>by <span class="org">denyfirst<span class="org-stop">.</span></span></p>
+        <p>Collects nothing. What Borte knows stays on this gate.</p>
+      </footer>
+    </main>
+  </div>
+  <div class="scrim">
+    <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="passkeys-title" aria-describedby="passkeys-text">
+      <div class="dialog-body">
+        <span class="dialog-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg></span>
+        <h2 id="passkeys-title">Your passkeys</h2>
+        <p class="dialog-text" id="passkeys-text">A passkey signs you in on this admin device, and confirms a change where Borte asks for a fresh code. Your code and recovery codes keep working.</p>
+        <ul class="passkey-list">
+          <li class="passkey-row">
+            <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg></span>
+            <div class="cell-text"><span class="cell-title">Leyla's laptop</span><span class="cell-sub">This device only · added 12 Dec · used today</span></div>
+            <button class="btn secondary small" type="button">Remove</button>
+          </li>
+          <li class="passkey-row">
+            <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg></span>
+            <div class="cell-text"><span class="cell-title">iPhone</span><span class="cell-sub">Synced · added 14 Dec · not used yet</span></div>
+            <button class="btn secondary small" type="button">Remove</button>
+          </li>
+        </ul>
+        <div class="passkeys">
+          <div class="passkey-add">
+            <div class="field">
+              <label for="passkey-name">Name a new one</label>
+              <input class="input" id="passkey-name" maxlength="40" autocomplete="off" value="Security key">
+            </div>
+            <button class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>Add</button>
+          </div>
+        </div>
+        <div class="dialog-foot">
+          <p class="fresh"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg><span>Adding or removing one asks for a fresh code first.</span></p>
+          <a class="btn" href="gate.html">Done</a>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

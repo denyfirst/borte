@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Passkeys: the other states · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <link rel="stylesheet" href="states.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="states">
+    <figure class="state-shot">
+      <figcaption class="eyebrow">A passkey that is not theirs</figcaption>
+      <form class="card signin-card" action="passkey-unlock.html">
+        <a class="wordmark" href="#">borte<span class="wordmark-stop">.</span></a>
+        <h1>Unlock your places</h1>
+        <div class="tunnel passage locked">
+          <div class="tunnel-end">
+            <span class="kind on"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span></span>
+            <span class="tunnel-name">Nigar's phone</span>
+            <span class="tunnel-addr mono">10.77.0.14</span>
+          </div>
+          <div class="tunnel-way" aria-hidden="true"><span class="tunnel-lock"><svg class="icon"><use href="../web/icons.svg#i-lock"/></svg></span></div>
+          <div class="tunnel-end">
+            <span class="kind places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span></span>
+            <span class="tunnel-name">3 places</span>
+            <span class="tunnel-addr">need unlocking</span>
+          </div>
+        </div>
+        <button class="btn wide signin-go passkey-go" type="submit"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg>Unlock with a passkey</button>
+        <p class="signin-say" role="alert">That passkey does not unlock this phone. Choose another, or type your code. 4 more wrong tries close unlocking for 15 minutes.</p>
+        <p class="or"><span>or type your code</span></p>
+        <span class="code-label" id="code-label-1">The six-digit code from your authenticator app</span>
+        <div class="code" role="group" aria-labelledby="code-label-1">
+          <input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 2">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 3">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 4">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 5">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 6">
+        </div>
+        <button class="btn secondary wide signin-code" type="button"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg>Unlock with the code</button>
+      </form>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Open, after the ten minutes</figcaption>
+      <div class="card signin-card">
+        <a class="wordmark" href="#">borte<span class="wordmark-stop">.</span></a>
+        <h1>Open until 19:12</h1>
+        <div class="window">
+          <div class="window-left"><span class="window-big">6 h 40 min left</span><span class="faint">of 10 hours</span></div>
+          <svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="667" height="6"/></svg>
+        </div>
+        <a class="btn secondary wide" href="passkey-unlock.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg>Unlock again for 10 hours</a>
+        <section class="passkeys" aria-label="Your passkeys">
+          <p class="unlock-label"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg>Your passkeys</p>
+          <ul class="passkey-list">
+            <li class="passkey-row">
+              <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg></span>
+              <div class="cell-text"><span class="cell-title">Nigar's phone</span><span class="cell-sub">Synced · added today · used today</span></div>
+            </li>
+            <li class="passkey-row">
+              <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg></span>
+              <div class="cell-text"><span class="cell-title">Work laptop</span><span class="cell-sub">This device only · added 12 Dec · used yesterday</span></div>
+            </li>
+          </ul>
+          <p class="fresh"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-info"/></svg><span>To add or remove a passkey, unlock again on this phone.</span></p>
+        </section>
+      </div>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Removing one's own, asked first</figcaption>
+      <div class="card signin-card">
+        <a class="wordmark" href="#">borte<span class="wordmark-stop">.</span></a>
+        <h1>Open until 19:12</h1>
+        <section class="passkeys" aria-label="Your passkeys">
+          <p class="unlock-label"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg>Your passkeys</p>
+          <ul class="passkey-list">
+            <li class="passkey-row">
+              <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg></span>
+              <div class="cell-text"><span class="cell-title">Nigar's phone</span><span class="cell-sub">Synced · added today · used today</span></div>
+              <button class="btn secondary small" type="button">Remove</button>
+            </li>
+            <li class="lock-ask" role="group" aria-label="Remove the passkey Work laptop?">
+              <p>Remove <strong>Work laptop</strong>? It stops unlocking your devices at once. Your password manager may still list it; delete it there too.</p>
+              <button class="btn secondary small" type="button">Keep</button>
+              <button class="btn danger small" type="button">Remove</button>
+            </li>
+          </ul>
+        </section>
+      </div>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">A fresh code, or a passkey</figcaption>
+      <section class="dialog narrow" role="dialog" aria-labelledby="fresh-title" aria-describedby="fresh-text">
+        <form class="dialog-body" action="passkey-admins.html">
+          <span class="dialog-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span>
+          <h2 id="fresh-title">Confirm it is you</h2>
+          <p class="dialog-text" id="fresh-text">Giving <strong>Finance</strong> to Rauf Məmmədov widens their reach. Your last check was 24 minutes ago, and Borte asks again after ten.</p>
+          <button class="btn wide" type="submit"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg>Use a passkey</button>
+          <p class="or"><span>or type your code</span></p>
+          <span class="code-label" id="fresh-label">The six-digit code from your authenticator app</span>
+          <div class="code small" role="group" aria-labelledby="fresh-label">
+            <input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1">
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 2">
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 3">
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 4">
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 5">
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 6">
+          </div>
+          <div class="dialog-foot">
+            <button class="btn secondary" type="button">Cancel</button>
+            <button class="btn secondary" type="button"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>Confirm with the code</button>
+          </div>
+        </form>
+      </section>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">An admin's own places, unlocked again</figcaption>
+      <section class="dialog narrow" role="dialog" aria-labelledby="own-title" aria-describedby="own-text">
+        <form class="dialog-body" action="passkey-admins.html">
+          <span class="dialog-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg></span>
+          <h2 id="own-title">Unlock again</h2>
+          <p class="dialog-text" id="own-text">Your passkey or a code opens your places on this device for up to 10 hours from now, in place of the window open now. Signing out leaves them open.</p>
+          <button class="btn wide" type="submit"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg>Unlock with a passkey</button>
+          <p class="or"><span>or type your code</span></p>
+          <span class="code-label" id="own-label">The six-digit code from your authenticator app</span>
+          <div class="code small" role="group" aria-labelledby="own-label">
+            <input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1">
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 2">
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 3">
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 4">
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 5">
+            <input inputmode="numeric" autocomplete="off" aria-label="Digit 6">
+          </div>
+          <div class="dialog-foot">
+            <button class="btn secondary" type="button">Cancel</button>
+            <button class="btn secondary" type="button"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg>Unlock with the code</button>
+          </div>
+        </form>
+      </section>
+    </figure>
+  </main>
+</body>
+</html>

@@ -1097,6 +1097,43 @@ button.lockstate:hover { text-decoration: underline; text-underline-offset: 3px;
 .setup-facts { margin-top: var(--s3); justify-content: center; }
 
 /* ── Narrow screens ─────────────────────────────────────────────────────── */
+/* ── Passkeys ───────────────────────────────────────────────────────────── */
+/* ADR 0011: a passkey first where its owner has one, and the code under it,
+   apart by a quiet "or". A page that cannot use passkeys shows neither. */
+.signin-hint { margin-top: var(--s2); font-size: 0.82rem; line-height: 1.45; color: var(--ink-soft); text-align: center; text-wrap: balance; }
+.or { display: flex; align-items: center; gap: var(--s3); margin: var(--s5) 0 var(--s4); font-size: 0.8rem; color: var(--ink-soft); }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+.signin-code { margin-top: var(--s4); }
+/* The passkey comes straight after what it unlocks or signs in. */
+.signin-go.passkey-go { margin-top: 0; }
+/* A person's own passkeys, under the open window: the offer while the ten
+   minutes after unlocking last, then the list. */
+.passkeys { display: grid; gap: var(--s4); margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--rule); }
+.passkey-offer { display: flex; align-items: flex-start; gap: var(--s3); }
+.passkey-offer .dialog-mark { flex: none; width: 40px; height: 40px; margin: 0; border-radius: 12px; }
+.passkey-offer h2 { font-size: 1rem; }
+.passkey-offer p { margin-top: 2px; font-size: 0.88rem; line-height: 1.45; color: var(--ink-soft); }
+.passkeys .unlock-label { margin-bottom: calc(-1 * var(--s2)); }
+.passkey-list { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.passkey-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s3); padding: var(--s3); background: var(--paper-sunk); border-radius: var(--radius); }
+.passkey-row .kind { color: var(--tool); background: var(--card); }
+.passkey-row .cell-title { overflow-wrap: anywhere; }
+/* Removing one asks first in its place: the question whole, the answers under it. */
+.passkey-list .lock-ask { justify-content: flex-end; }
+.passkey-list .lock-ask p { flex-basis: 100%; }
+.dialog .passkeys { margin-top: var(--s4); padding-top: var(--s4); }
+.passkey-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--s2); }
+/* How many passkeys someone has, after their code's state. */
+.chip-more { display: inline-flex; align-items: center; gap: 3px; margin-left: 3px; padding-left: 7px; border-left: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+.chip > .chip-more .icon { width: 13px; height: 13px; }
+.passkey-count { display: inline-flex; align-items: center; gap: 6px; font-size: 0.86rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.meta .passkey-count { gap: 4px; font-size: inherit; }
+.meta .passkey-count .icon { width: 13px; height: 13px; }
+/* One's own passkeys open from one's own row. */
+.passkey-own { display: inline-flex; align-items: center; gap: 4px; padding: 0; font: inherit; color: var(--link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; background: none; border: 0; cursor: pointer; }
+.passkey-own:hover { text-decoration-thickness: 2px; }
+.passkey-own .icon { width: 13px; height: 13px; }
+
 /* Between a phone and a wide screen: a narrower door and tighter lists. */
 @media (min-width: 761px) and (max-width: 1100px) {
   .reach { grid-template-columns: minmax(0, 1fr) 112px minmax(0, 1fr); padding: var(--s4); }
@@ -1128,7 +1165,7 @@ button.lockstate:hover { text-decoration: underline; text-underline-offset: 3px;
   :root { --rail: 72px; }
   .page { padding-left: var(--s5); padding-right: var(--s5); }
   .people { --cols: minmax(0, 1.6fr) minmax(0, 0.9fr) 124px 88px 32px; }
-  .people.with-code { --cols: minmax(0, 1.6fr) minmax(0, 0.9fr) 132px 88px 32px; }
+  .people.with-code { --cols: minmax(0, 1.6fr) minmax(0, 0.9fr) 132px 100px 32px; }
 }
 /* Only a screen with room for the whole menu has the fold; a narrower one
    keeps the icons, and a phone opens the menu from the top bar. */

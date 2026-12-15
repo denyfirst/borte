@@ -6,7 +6,8 @@
 const pages = ["sign-in", "reach", "people", "devices", "add-device", "places", "audit",
   "gate", "confirm", "everyone-out", "add-admin", "add-person", "new-group", "assign",
   "unlock", "unlocked", "unlock-setup", "unlock-states", "people-locks", "person-code", "setup-code",
-  "code-set", "group-window", "devices-locks", "reach-locks"];
+  "code-set", "group-window", "devices-locks", "reach-locks",
+  "passkey-unlock", "passkey-add", "passkey-states", "passkey-sign-in", "passkey-person", "passkey-admins"];
 const widths = [360, 390, 760, 761, 800, 900, 960, 980, 1100, 1360];
 const whole = ".cell-title, .list-head > span, .who-name, .pick-name, .fact dd, .nav a, h1, h2, h3, " +
   ".btn, .admin-device, .chip, .until, .tag, .codes li, label, .state, .badge, .lockstate, .key-text, .setup-show, .window-pick label";
