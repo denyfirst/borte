@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -207,13 +208,19 @@ func (p *devicePages) beginUnlock(w http.ResponseWriter, r *http.Request) {
 
 // ask makes a challenge of kind for the device h holds and answers with it.
 func (p *devicePages) ask(w http.ResponseWriter, h held, kind passkey.Kind, a passkeyAsk) {
-	ch, err := p.Passkeys.Make(holderOf(h.device), kind)
+	askPasskey(w, p.Passkeys, p.Log, holderOf(h.device), kind, a)
+}
+
+// askPasskey makes a challenge of kind for holder and answers with it, and
+// with what a says besides.
+func askPasskey(w http.ResponseWriter, challenges *passkey.Challenges, log *slog.Logger, holder string, kind passkey.Kind, a passkeyAsk) {
+	ch, err := challenges.Make(holder, kind)
 	if errors.Is(err, passkey.ErrBusy) {
 		w.Header().Set("Retry-After", "60")
 		answer(w, http.StatusTooManyRequests, reply{Say: sayPasskeysBusy})
 		return
 	} else if err != nil {
-		p.Log.Error("making a passkey challenge", "why", err.Error())
+		log.Error("making a passkey challenge", "why", err.Error())
 		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
 		return
 	}

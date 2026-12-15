@@ -4,7 +4,7 @@
 <body>
   <div class="shell">
 {{template "rail" .}}
-    <main class="page">
+    <main class="page" data-fresh-until="{{.FreshUntil}}">
       <div class="page-inner">
         <div class="page-head">
           <h1>The gate</h1>
@@ -25,7 +25,9 @@
 {{- if not .Closed.IsZero}}<span class="state bad">Sign-in closed</span><span class="when">until <time datetime="{{iso .Closed}}" data-local="clock">{{hhmm .Closed}}</time></span>
 {{- else if .Now}}<span class="state on">Signed in</span><span class="when">now</span>
 {{- else if not .SignedIn.IsZero}}<span class="state off">Signed in</span><span class="when" title="{{when .SignedIn}}">{{.Ago}}</span>
-{{- else}}<span class="state off">Never signed in</span>{{end}}</span></div></div>
+{{- else}}<span class="state off">Never signed in</span>{{end}}
+{{- if .Here}}<button class="passkey-own" type="button" data-own-passkeys data-passkey-only hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>{{with .Passkeys}}{{.}} passkey{{if ne . 1}}s{{end}}{{else}}Add a passkey{{end}}</button>
+{{- else if .Passkeys}}<span class="passkey-count" title="{{.Name}} has {{.Passkeys}} passkey{{if ne .Passkeys 1}}s{{end}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>{{.Passkeys}} passkey{{if ne .Passkeys 1}}s{{end}}</span>{{end}}</span></div></div>
               <div><span class="label">Admin device</span><div class="admin-devices">
 {{- if .Here}}<span class="admin-device is-here" title="You are signed in from this device"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>{{.Device}}<span class="here">· this one</span></span>
 {{- else}}<span class="admin-device"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>{{.Device}}</span>{{end}}
@@ -119,6 +121,49 @@
 {{template "colophon"}}
     </main>
   </div>
+  <div class="scrim" data-dialog="own-passkeys" hidden>
+    <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="passkeys-title" aria-describedby="passkeys-text">
+      <div class="dialog-body">
+        <span class="dialog-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg></span>
+        <h2 id="passkeys-title">Your passkeys</h2>
+        <p class="dialog-text" id="passkeys-text">A passkey signs you in on this admin device, and confirms a change where Borte asks for a fresh code. Your code and recovery codes keep working.</p>
+{{- with .Mine.Keys}}
+        <ul class="passkey-list">
+{{- range .}}
+          <li class="passkey-row">
+            <span class="kind"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg></span>
+            <div class="cell-text"><span class="cell-title">{{.Name}}</span><span class="cell-sub">{{if .Synced}}Synced{{else}}This device only{{end}} · added <time datetime="{{iso .Added}}" data-local="on">{{dated .Added}}</time> · {{if .Used.IsZero}}not used yet{{else}}used <time datetime="{{iso .Used}}" data-local="on">{{dated .Used}}</time>{{end}}</span></div>
+            <button class="btn secondary small" type="button" data-passkey-remove>Remove</button>
+          </li>
+          <li class="lock-ask" role="group" aria-label="Remove the passkey {{.Name}}?" data-passkey-ask="{{.ID}}" hidden>
+            <p>Remove <strong>{{.Name}}</strong>? It stops signing you in at once. Your password manager may still list it; delete it there too.</p>
+            <button class="btn secondary small" type="button" data-passkey-keep>Keep</button>
+            <button class="btn danger small" type="button" data-passkey-gone>Remove</button>
+          </li>
+{{- end}}
+        </ul>
+{{- end}}
+        <div class="passkeys">
+{{- if .Mine.Full}}
+          <p class="fresh"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>You have ten passkeys, as many as Borte keeps. Remove one to add another.</span></p>
+{{- else}}
+          <div class="passkey-add">
+            <div class="field">
+              <label for="passkey-name">Name a new one</label>
+              <input class="input" id="passkey-name" maxlength="40" autocomplete="off" spellcheck="false" value="{{.Mine.Suggest}}" data-passkey-name>
+            </div>
+            <button class="btn" type="button" data-passkey-add><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg>Add</button>
+          </div>
+{{- end}}
+        </div>
+        <p class="check bad" data-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        <div class="dialog-foot">
+          <p class="fresh"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg><span>Adding or removing one asks for a fresh code first.</span></p>
+          <button class="btn" type="button" data-cancel>Done</button>
+        </div>
+      </div>
+    </section>
+  </div>
   <div class="scrim" data-dialog="everyone-out" hidden>
     <section class="dialog medium" role="dialog" aria-modal="true" aria-labelledby="out-title">
       <div class="dialog-head">
@@ -159,6 +204,7 @@
       </div>
     </section>
   </div>
+{{template "fresh"}}
 </body>
 </html>
 {{end}}

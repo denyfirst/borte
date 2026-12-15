@@ -347,7 +347,10 @@ steps, in order, each one pull request or more:
       December 2026:* the Code column counts a person's passkeys, their
       code dialog lists them and says which one last unlocked, an admin
       removes one there, and a reset says it removes them;
-   5. admins: sign-in, the fresh-code dialog and the gate page;
+   5. admins: the gate page, sign-in and the fresh-code dialog. The gate
+      page is *done 15 December 2026:* an admin adds and removes their own
+      passkeys there behind a fresh code, each in the audit log; their row
+      counts them, and other admins see only how many;
    6. the browser test with Chromium's virtual authenticator, and the test
       VM;
    7. real devices with the owner on the live gate.

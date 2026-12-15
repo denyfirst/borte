@@ -424,6 +424,29 @@
     return { open, close };
   };
 
+  // A passkey's Remove asks first, in its own row: the row gives way to the
+  // question, and Keep brings the row back. For a click on the question's
+  // Remove it returns that button; for any other click, null.
+  const passkeyAsked = (e) => {
+    const asking = e.target.closest("[data-passkey-remove]");
+    if (asking) {
+      const row = asking.closest("li");
+      row.hidden = true;
+      row.nextElementSibling.hidden = false;
+      row.nextElementSibling.querySelector("[data-passkey-keep]").focus();
+      return null;
+    }
+    const keep = e.target.closest("[data-passkey-keep]");
+    if (keep) {
+      const q = keep.closest("li");
+      q.hidden = true;
+      q.previousElementSibling.hidden = false;
+      q.previousElementSibling.querySelector("[data-passkey-remove]").focus();
+      return null;
+    }
+    return e.target.closest("[data-passkey-gone]");
+  };
+
   // Places: add one with the form.
   const addPlace = document.querySelector("form[data-add-place]");
   if (addPlace) {
@@ -1104,23 +1127,7 @@
     // A person's passkeys (ADR 0011): removing one asks first, in its own
     // row, and needs no fresh code, since it only narrows.
     shown.addEventListener("click", async (e) => {
-      const asking = e.target.closest("[data-passkey-remove]");
-      if (asking) {
-        const row = asking.closest("li");
-        row.hidden = true;
-        row.nextElementSibling.hidden = false;
-        row.nextElementSibling.querySelector("[data-passkey-keep]").focus();
-        return;
-      }
-      const keep = e.target.closest("[data-passkey-keep]");
-      if (keep) {
-        const q = keep.closest("li");
-        q.hidden = true;
-        q.previousElementSibling.hidden = false;
-        q.previousElementSibling.querySelector("[data-passkey-remove]").focus();
-        return;
-      }
-      const gone = e.target.closest("[data-passkey-gone]");
+      const gone = passkeyAsked(e);
       if (!gone) return;
       gone.disabled = true;
       const r = await change("/api/people/passkey/remove", { id, passkey: gone.closest("li").dataset.passkeyAsk }, gone);
@@ -1994,11 +2001,13 @@
     });
   }
 
-  // addPasskey asks Borte for a challenge and the person's handle, the
+  // addPasskey asks Borte for a challenge and the holder's handle, the
   // browser for a new passkey that keeps that handle and checks the
-  // person's fingerprint, face or PIN, and Borte to keep it under name.
-  async function addPasskey(name) {
-    const begin = await ask("/api/passkey/add/begin", {});
+  // holder's fingerprint, face or PIN, and Borte to keep it under name.
+  // send carries both requests to path's begin and to path: ask on the
+  // unlock page, a change behind a fresh code on the gate page.
+  async function addPasskey(name, path, send) {
+    const begin = await send(path + "/begin", {});
     if (!begin.challenge) return begin;
     let made;
     try {
@@ -2020,9 +2029,79 @@
     const r = made.response;
     const key = typeof r.getPublicKey === "function" ? r.getPublicKey() : null;
     if (!key) return { status: 0, say: "This browser cannot give Borte the new passkey's key. Try another browser." };
-    return ask("/api/passkey/add", {
+    return send(path, {
       name, id: toB64(made.rawId), client: toB64(r.clientDataJSON), auth: toB64(r.getAuthenticatorData()),
       key: toB64(key), alg: String(r.getPublicKeyAlgorithm()),
+    });
+  }
+
+  // The admin's own passkeys on the gate page (ADR 0011): listed in their
+  // own dialog, added under the name they give and removed asked first in
+  // the row, each behind a fresh code. After a change the page loads anew
+  // and opens the dialog again, so the list is what Borte keeps.
+  const ownScrim = document.querySelector('[data-dialog="own-passkeys"]');
+  const ownOpener = document.querySelector("[data-own-passkeys]");
+  if (ownScrim && ownOpener && passkeysHere) {
+    const dialog = dialogOf(ownScrim);
+    const said = ownScrim.querySelector("[data-say]");
+    const name = ownScrim.querySelector("[data-passkey-name]");
+    const add = ownScrim.querySelector("[data-passkey-add]");
+    const tell = (say) => {
+      said.querySelector("span").textContent = say;
+      said.hidden = !say;
+    };
+    const show = () => {
+      tell("");
+      dialog.open(ownOpener, name || ownScrim.querySelector("[data-cancel]"));
+    };
+    const again = () => {
+      history.replaceState(null, "", "#passkeys");
+      location.reload();
+    };
+    ownOpener.addEventListener("click", show);
+    if (location.hash === "#passkeys") {
+      history.replaceState(null, "", location.pathname);
+      show();
+    }
+    const adding = async () => {
+      const given = name.value.trim();
+      if (!given || [...given].length > 40) {
+        tell("A passkey's name is 1 to 40 letters, digits and spaces, on one line.");
+        name.focus();
+        return;
+      }
+      add.disabled = true;
+      tell("");
+      const r = await addPasskey(given, "/api/passkeys/add", (path, body) => change(path, body, add));
+      add.disabled = false;
+      if (!r || r.cancelled) return;
+      if (r.status === 200) {
+        again();
+        return;
+      }
+      if (moveOn(r)) return;
+      tell(r.say || "Borte could not add that passkey.");
+    };
+    add?.addEventListener("click", adding);
+    name?.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      adding();
+    });
+    ownScrim.addEventListener("click", async (e) => {
+      const gone = passkeyAsked(e);
+      if (!gone) return;
+      gone.disabled = true;
+      tell("");
+      const r = await change("/api/passkeys/remove", { passkey: gone.closest("li").dataset.passkeyAsk }, gone);
+      gone.disabled = false;
+      if (r.cancelled) return;
+      if (r.status === 200 || r.status === 404) {
+        again();
+        return;
+      }
+      if (moveOn(r)) return;
+      tell(r.say || "Borte could not remove that passkey.");
     });
   }
 
@@ -2121,7 +2200,7 @@
         }
         add.disabled = true;
         note("");
-        const r = await addPasskey(given);
+        const r = await addPasskey(given, "/api/passkey/add", ask);
         add.disabled = false;
         if (!r) return;
         if (r.status === 200 || r.next) {
@@ -2139,23 +2218,7 @@
         adding();
       });
       kept.addEventListener("click", async (e) => {
-        const asking = e.target.closest("[data-passkey-remove]");
-        if (asking) {
-          const row = asking.closest("li");
-          row.hidden = true;
-          row.nextElementSibling.hidden = false;
-          row.nextElementSibling.querySelector("[data-passkey-keep]").focus();
-          return;
-        }
-        const keep = e.target.closest("[data-passkey-keep]");
-        if (keep) {
-          const q = keep.closest("li");
-          q.hidden = true;
-          q.previousElementSibling.hidden = false;
-          q.previousElementSibling.querySelector("[data-passkey-remove]").focus();
-          return;
-        }
-        const gone = e.target.closest("[data-passkey-gone]");
+        const gone = passkeyAsked(e);
         if (!gone) return;
         gone.disabled = true;
         note("");

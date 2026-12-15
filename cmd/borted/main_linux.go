@@ -181,6 +181,9 @@ func run(cfg config, log *slog.Logger) error {
 		pictures = renewer
 		renewing = func(record func() error) error { return renewNow(ctx, db.View, certs.certs.Current, renewer, record) }
 	}
+	// One set of passkey challenges for both listeners, so its bound holds
+	// for all of them.
+	passkeys := passkey.NewChallenges(time.Now)
 	// The admin listener serves the admin pages and their sessions; the
 	// pages' listener serves the unlock page, and never reads a session.
 	adminPages := pages.AdminRoutes(pages.AdminConfig{Name: cfg.Name, Store: db, Keys: keys, Sessions: sessions,
@@ -189,10 +192,7 @@ func run(cfg config, log *slog.Logger) error {
 		Gate:        pages.Gate{Block: settings.Block, Installed: settings.Installed},
 		Certificate: func(tx *bolt.Tx) pages.Cert { return certCard(tx, certs.certs.Current, pictures) },
 		RenewNow:    renewing,
-		Peers:       adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages")})
-	// One set of passkey challenges for both listeners, so its bound holds
-	// for all of them.
-	passkeys := passkey.NewChallenges(time.Now)
+		Peers:       adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages"), Passkeys: passkeys})
 	unlockPage := pages.DeviceRoutes(pages.DeviceConfig{Name: cfg.Name, Store: db, Keys: keys, Ceiling: ceil, Windows: windows,
 		Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "unlock page"), Passkeys: passkeys})
 	handlers := []struct {
