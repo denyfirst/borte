@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A person's passkeys · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+
+    <nav class="rail" aria-label="Borte">
+      <div class="rail-head">
+        <a class="wordmark" href="reach-locks.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+        <p class="rail-gate">gate.example.org</p>
+        <button class="rail-fold" type="button" data-rail-fold aria-expanded="true" aria-label="Fold the menu" title="Fold the menu"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-chevron"/></svg></button>
+      </div>
+      <ul class="nav">
+        <li><a href="reach-locks.html" data-tip="Who can reach what"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg><span class="rail-label">Who can reach what</span></a></li>
+        <li><a href="people-locks.html" data-tip="People" aria-current="page"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg><span class="rail-label">People</span><span class="count">9</span></a></li>
+        <li><a href="devices-locks.html" data-tip="Devices"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg><span class="rail-label">Devices</span><span class="count">11</span></a></li>
+        <li><a href="places.html" data-tip="Places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg><span class="rail-label">Places</span><span class="count">5</span></a></li>
+        <li><a href="audit.html" data-tip="Audit log"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg><span class="rail-label">Audit log</span></a></li>
+        <li><a href="gate.html" data-tip="The gate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg><span class="rail-label">The gate</span></a></li>
+      </ul>
+      <div class="rail-foot">
+        <div class="me" data-tip="Leyla Aliyeva">
+          <span class="face small" data-tint="2">LA</span>
+          <div class="me-text"><p class="me-name">Leyla Aliyeva</p><p class="me-where">Admin · <span class="mono">10.77.0.10</span></p><p class="me-clock" title="Borte signs you out after 15 minutes without a click, and after 8 hours in all."><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><span data-ends="1797280481">Signs out in 15 min</span></p><button class="me-open" type="button" data-unlock-own title="Unlock again with a code"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg>Places open until <time datetime="2026-12-15T06:19:41Z" data-local="soon">06:19 UTC</time></button></div>
+        </div>
+        <div class="segmented scheme" role="group" aria-label="Theme">
+          <button type="button" data-set-theme="system" data-tip="Auto"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-auto"/></svg><span class="rail-label">Auto</span></button>
+          <button type="button" data-set-theme="light" data-tip="Light"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-sun"/></svg><span class="rail-label">Light</span></button>
+          <button type="button" data-set-theme="dark" data-tip="Dark"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-moon"/></svg><span class="rail-label">Dark</span></button>
+        </div>
+        <button class="rail-item" type="button" data-sign-out data-tip="Sign out"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg><span class="rail-label">Sign out</span></button>
+      </div>
+    </nav>
+    <header class="topbar">
+      <a class="wordmark" href="reach-locks.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+      <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-menu"/></svg></button>
+    </header>
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <h1>People</h1>
+          <div class="actions">
+            <button class="btn secondary" type="button" data-open-group><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>New group</button>
+            <button class="btn" type="button" data-open-person><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>Add person</button>
+          </div>
+        </div>
+        <div class="banner warn">
+          <svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg>
+          <p><strong>1 device has no person yet.</strong> It reaches nothing until you assign it.</p>
+          <button class="btn secondary small" type="button" data-open-assign>Assign it</button>
+        </div>
+        <section class="section" aria-label="Everyone">
+          <div class="card list people with-code">
+            <div class="list-head"><span>Person</span><span>Groups</span><span>Devices</span><span>Code</span><span>Access ends</span><span></span></div>
+            <div class="list-row">
+              <div class="cell-main"><span class="face" data-tint="6">AH</span><div class="cell-text"><span class="cell-title">Aysel Hüseynova</span><span class="cell-sub">aysel@example.org</span></div></div>
+              <div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Finance</span></div>
+              <div><span class="label">Devices</span><span class="state off">1 device</span></div>
+              <div><span class="label">Code</span><button class="code-edit" type="button" data-name="Aysel Hüseynova" data-setup="1" aria-label="Aysel Hüseynova's code"><span class="chip none">Not set</span></button><template><div class="code-facts"><p class="check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg><span>No code yet</span></p></div></template></div>
+              <div><span class="label">Access ends</span><span class="until no-end">No end</span></div>
+              <button class="icon-btn row-menu" type="button" data-name="Aysel Hüseynova" data-email="aysel@example.org" data-devices="1" aria-label="Change Aysel Hüseynova" title="Change"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+            </div>
+            <div class="list-row">
+              <div class="cell-main"><span class="face" data-tint="1">EH</span><div class="cell-text"><span class="cell-title">Elvin Hacıyev</span></div></div>
+              <div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Contractors</span></div>
+              <div><span class="label">Devices</span><span class="state off">No device</span></div>
+              <div><span class="label">Code</span><button class="code-edit" type="button" data-name="Elvin Hacıyev" data-setup="1" aria-label="Elvin Hacıyev's code"><span class="chip none">Not set</span></button><template><div class="code-facts"><p class="check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg><span>No code yet</span></p></div></template></div>
+              <div><span class="label">Access ends</span><span class="until ended"><time datetime="2026-12-13T20:18:20Z" data-local="ended" title="Ended 13 Dec 2026, 20:18 UTC">Ended</time></span></div>
+              <button class="icon-btn row-menu" type="button" data-name="Elvin Hacıyev" data-devices="0" data-until="1797193100" aria-label="Change Elvin Hacıyev" title="Change"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+            </div>
+            <div class="list-row">
+              <div class="cell-main"><span class="face" data-tint="5">KR</span><div class="cell-text"><span class="cell-title">Kamran Rzayev</span></div></div>
+              <div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Engineering</span></div>
+              <div><span class="label">Devices</span><span class="state off">No device</span></div>
+              <div><span class="label">Code</span><button class="code-edit" type="button" data-name="Kamran Rzayev" data-setup="1" aria-label="Kamran Rzayev's code"><span class="chip none">Not set</span></button><template><div class="code-facts"><p class="check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg><span>No code yet</span></p></div></template></div>
+              <div><span class="label">Access ends</span><span class="until no-end">No end</span></div>
+              <button class="icon-btn row-menu" type="button" data-name="Kamran Rzayev" data-devices="0" aria-label="Change Kamran Rzayev" title="Change"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+            </div>
+            <div class="list-row">
+              <div class="cell-main"><span class="face" data-tint="6">LK</span><div class="cell-text"><span class="cell-title">Leyla Kərimova</span></div></div>
+              <div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Engineering</span></div>
+              <div><span class="label">Devices</span><span class="state on">1 device, on</span></div>
+              <div><span class="label">Code</span><button class="code-edit" type="button" data-name="Leyla Kərimova" data-lock="Lock their device" data-setup="1" aria-label="Leyla Kərimova's code"><span class="chip none">Not set</span></button><template><div class="code-facts"><p class="check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg><span>No code yet</span></p></div></template></div>
+              <div><span class="label">Access ends</span><span class="until no-end">No end</span></div>
+              <button class="icon-btn row-menu" type="button" data-name="Leyla Kərimova" data-devices="1" aria-label="Change Leyla Kərimova" title="Change"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+            </div>
+            <div class="list-row">
+              <div class="cell-main"><span class="face" data-tint="6">NQ</span><div class="cell-text"><span class="cell-title">Nigar Quliyeva</span></div></div>
+              <div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Engineering</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Finance</span></div>
+              <div><span class="label">Devices</span><span class="state on">1 device, on</span></div>
+              <div><span class="label">Code</span><button class="code-edit" type="button" data-name="Nigar Quliyeva" data-reset="Reset code" data-lock="Lock their device" aria-label="Nigar Quliyeva's code and 2 passkeys"><span class="chip ok"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg>Set<span class="chip-more" title="2 passkeys"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg>2</span></span></button><template><div class="code-facts"><p class="check ok"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg><span>Set up on <time datetime="2026-12-14T20:17:20Z" data-local="date">14 December 2026</time>, in person</span></p><p class="check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg><span>Not used to unlock yet</span></p></div></template></div>
+              <div><span class="label">Access ends</span><span class="until no-end">No end</span></div>
+              <button class="icon-btn row-menu" type="button" data-name="Nigar Quliyeva" data-devices="1" aria-label="Change Nigar Quliyeva" title="Change"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+            </div>
+            <div class="list-row">
+              <div class="cell-main"><span class="face" data-tint="5">OA</span><div class="cell-text"><span class="cell-title">Orxan Abbasov</span><span class="cell-sub">orxan@example.org</span></div></div>
+              <div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Engineering</span></div>
+              <div><span class="label">Devices</span><span class="state on">2 devices, 1 on</span></div>
+              <div><span class="label">Code</span><button class="code-edit" type="button" data-name="Orxan Abbasov" data-reset="Reset code" aria-label="Orxan Abbasov's code"><span class="chip warn"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg>Closed until <time datetime="2026-12-14T20:33:20Z" data-local="soon">20:33 UTC</time></span></button><template><div class="code-facts"><p class="check ok"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg><span>Set up on <time datetime="2026-12-14T20:17:20Z" data-local="date">14 December 2026</time>, in person</span></p><p class="check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg><span>Not used to unlock yet</span></p></div><div class="banner warn"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><p><strong>Closed until <time datetime="2026-12-14T20:33:20Z" data-local="soon">20:33 UTC</time>.</strong> Five wrong codes in a row, the last from Phone.</p><button class="btn secondary small" type="button" data-code-try>Let them try now</button></div></template></div>
+              <div><span class="label">Access ends</span><span class="until no-end">No end</span></div>
+              <button class="icon-btn row-menu" type="button" data-name="Orxan Abbasov" data-email="orxan@example.org" data-devices="2" aria-label="Change Orxan Abbasov" title="Change"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+            </div>
+            <div class="list-row">
+              <div class="cell-main"><span class="face" data-tint="6">RM</span><div class="cell-text"><span class="cell-title">Rauf Məmmədov</span><span class="cell-sub">rauf@example.org</span></div></div>
+              <div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Engineering</span></div>
+              <div><span class="label">Devices</span><span class="state on">2 devices, 1 on</span></div>
+              <div><span class="label">Code</span><button class="code-edit" type="button" data-name="Rauf Məmmədov" data-reset="Reset code" aria-label="Rauf Məmmədov's code and 1 passkey"><span class="chip ok"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg>Set<span class="chip-more" title="1 passkey"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg>1</span></span></button><template><div class="code-facts"><p class="check ok"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg><span>Set up on <time datetime="2026-12-14T20:17:20Z" data-local="date">14 December 2026</time>, in person</span></p><p class="check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg><span>Not used to unlock yet</span></p></div></template></div>
+              <div><span class="label">Access ends</span><span class="until no-end">No end</span></div>
+              <button class="icon-btn row-menu" type="button" data-name="Rauf Məmmədov" data-email="rauf@example.org" data-devices="2" aria-label="Change Rauf Məmmədov" title="Change"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+            </div>
+            <div class="list-row">
+              <div class="cell-main"><span class="face" data-tint="5">SN</span><div class="cell-text"><span class="cell-title">Səbinə Nəsibova</span></div></div>
+              <div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Front desk</span></div>
+              <div><span class="label">Devices</span><span class="state off">1 device</span></div>
+              <div><span class="label">Code</span><span class="faint" title="None of their groups' places needs a code">Not needed</span></div>
+              <div><span class="label">Access ends</span><span class="until no-end">No end</span></div>
+              <button class="icon-btn row-menu" type="button" data-name="Səbinə Nəsibova" data-devices="1" aria-label="Change Səbinə Nəsibova" title="Change"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+            </div>
+            <div class="list-row">
+              <div class="cell-main"><span class="face" data-tint="5">TƏ</span><div class="cell-text"><span class="cell-title">Tural Əsədov</span><span class="cell-sub">tural@contractor.example</span></div></div>
+              <div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Contractors</span></div>
+              <div><span class="label">Devices</span><span class="state off">1 device</span></div>
+              <div><span class="label">Code</span><button class="code-edit" type="button" data-name="Tural Əsədov" data-reset="End setup code" data-setup="1" aria-label="Tural Əsədov's code"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg>Waiting for setup</span></button><template><div class="code-facts"><p class="check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><span>A setup code waits for them, good until <time datetime="2026-12-15T20:18:20Z" data-local="short">15 Dec 2026, 20:18 UTC</time></span></p></div></template></div>
+              <div><span class="label">Access ends</span><span class="until"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><time datetime="2026-12-17T20:18:20Z" data-local="short">17 Dec 2026, 20:18 UTC</time></span></div>
+              <button class="icon-btn row-menu" type="button" data-name="Tural Əsədov" data-email="tural@contractor.example" data-devices="1" data-until="1797538700" aria-label="Change Tural Əsədov" title="Change"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-more"/></svg></button>
+            </div>
+          </div>
+        </section>
+        <section class="section" id="groups" aria-labelledby="groups-title">
+          <div class="section-head"><h2 id="groups-title">Groups <span class="count">4</span></h2></div>
+          <div class="groups">
+            <article class="card group">
+              <div class="group-head"><h3><button class="group-open" type="button" data-name="Contractors" data-window="1" aria-label="Change Contractors">Contractors</button></h3><div class="stack"><span class="face small" data-tint="1">EH</span><span class="face small" data-tint="5">TƏ</span></div></div>
+              <div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span></div>
+              <p class="group-window"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg>Each unlock lasts 1 hour</p>
+            </article>
+            <article class="card group">
+              <div class="group-head"><h3><button class="group-open" type="button" data-name="Engineering" data-window="10" aria-label="Change Engineering">Engineering</button></h3><div class="stack"><span class="face small" data-tint="5">KR</span><span class="face small" data-tint="6">LK</span><span class="face small" data-tint="6">NQ</span><span class="face small" data-tint="5">OA</span><span class="more-faces">+1</span></div></div>
+              <div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg>Intranet</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Office DNS<svg class="icon chip-end" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg><span class="visually-hidden">, always open</span></span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-printer"/></svg>Printer<svg class="icon chip-end" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg><span class="visually-hidden">, always open</span></span></div>
+              <p class="group-window"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg>Each unlock lasts 10 hours</p>
+            </article>
+            <article class="card group">
+              <div class="group-head"><h3><button class="group-open" type="button" data-name="Finance" data-window="4" aria-label="Change Finance">Finance</button></h3><div class="stack"><span class="face small" data-tint="6">AH</span><span class="face small" data-tint="6">NQ</span></div></div>
+              <div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Office DNS<svg class="icon chip-end" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg><span class="visually-hidden">, always open</span></span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-printer"/></svg>Printer<svg class="icon chip-end" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg><span class="visually-hidden">, always open</span></span></div>
+              <p class="group-window"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg>Each unlock lasts 4 hours</p>
+            </article>
+            <article class="card group">
+              <div class="group-head"><h3><button class="group-open" type="button" data-name="Front desk" data-window="24" aria-label="Change Front desk">Front desk</button></h3><div class="stack"><span class="face small" data-tint="5">SN</span></div></div>
+              <div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-printer"/></svg>Printer<svg class="icon chip-end" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg><span class="visually-hidden">, always open</span></span></div>
+              
+            </article>
+          </div>
+        </section>
+      </div>
+
+      <footer class="colophon">
+        <p>by <span class="org">denyfirst<span class="org-stop">.</span></span></p>
+        <p>Collects nothing. What Borte knows stays on this gate.</p>
+      </footer>
+    </main>
+  </div>
+  
+
+
+  <div class="scrim">
+    <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="code-title">
+      <div class="dialog-body">
+        <span class="dialog-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg></span>
+        <h2 id="code-title">Nigar Quliyeva's code</h2>
+        <div class="code-facts">
+          <p class="check ok"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg><span>Set up on 14 December, in person</span></p>
+          <p class="check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg><span>Last unlocked today at 08:51, on Phone, with the passkey iPhone</span></p>
+        </div>
+        <div class="passkeys">
+          <p class="unlock-label"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg>Passkeys</p>
+          <ul class="passkey-list">
+            <li class="passkey-row">
+              <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg></span>
+              <div class="cell-text"><span class="cell-title">iPhone</span><span class="cell-sub">Synced · added 14 Dec · used today</span></div>
+              <button class="btn secondary small" type="button">Remove</button>
+            </li>
+            <li class="lock-ask" role="group" aria-label="Remove the passkey Work laptop?">
+              <p>Remove <strong>Work laptop</strong>? It stops unlocking at once. A window open now stays open until it ends or you lock it.</p>
+              <button class="btn secondary small" type="button">Keep</button>
+              <button class="btn danger small" type="button">Remove</button>
+            </li>
+          </ul>
+          <p class="fresh"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-info"/></svg><span>Only Nigar adds a passkey, on the unlock page, from one of their own devices.</span></p>
+        </div>
+        <div class="dialog-foot">
+          <button class="btn danger-outline" type="button">Reset code</button>
+          <button class="btn secondary" type="button"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Lock their device</button>
+          <a class="btn" href="people-locks.html">Done</a>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

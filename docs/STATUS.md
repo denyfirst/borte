@@ -332,8 +332,9 @@ steps, in order, each one pull request or more:
    request. A person unlocks with a passkey on the unlock page, and an admin
    signs in and confirms with one; codes stay. The Go standard library
    checks each passkey, with no new dependency. In order:
-   1. the decision, in ADR 0011;
-   2. the pages drawn, approved by the owner;
+   1. the decision, in ADR 0011; *done 15 December 2026;*
+   2. the pages drawn, approved by the owner; *done 15 December 2026,* in
+      [design/](../design/README.md#phase-3-passkeys);
    3. the check and the store, Go only, with store version 4;
    4. people: the unlock page, People and the audit log;
    5. admins: sign-in, the fresh-code dialog and the gate page;

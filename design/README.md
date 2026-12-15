@@ -51,9 +51,9 @@ so a mockup that needed an inline style or script would break here first.
 Each page was looked at by eye at 375, 800 and 1360 pixels in light and dark,
 and `check.html` passed at every width it tries. Under today's style
 sheet the Phase 2 mockups no longer fit in three places: their old menu
-between 761 and 960 pixels, the gate's "Everyone out" heading at 960 and
-narrower, and the longest names in `new-group.html`. The Phase 3 mockups
-pass at every width.
+between 761 and 960 pixels, the gate's "Everyone out" heading at every
+width, and the longest names in `new-group.html`. The Phase 3 mockups,
+passkeys included, pass at every width.
 
 ## The screens
 
@@ -114,6 +114,28 @@ What the admin pages add:
 At the foot of the menu, an admin device whose person has places behind a
 code shows how long they stay open; a tap unlocks them again with a fresh
 code.
+
+## Phase 3: passkeys
+
+Step 8 draws its pages before building any
+([STATUS.md](../docs/STATUS.md), Phase 3, step 8), from the decisions in
+[ADR 0011](../docs/adr/0011-passkeys.md), and the owner approved them on
+15 December 2026. As before, the admin pages start from the real pages
+rendered with test data, and the person's pages are drawn for a phone first.
+Wherever a passkey is offered, it comes first, and the code stays under it
+after "or type your code". A browser that cannot use passkeys is offered
+none, and sees the pages as they are today.
+
+| File | What it shows |
+|---|---|
+| [passkey-unlock.html](passkey-unlock.html) | Locked, for a person with a passkey: "Unlock with a passkey" under the places, and the code boxes under it |
+| [passkey-add.html](passkey-add.html) | Open, within ten minutes of unlocking: "Skip the code next time", a name for the new passkey, "Add a passkey", and the person's passkeys with Remove |
+| [passkey-states.html](passkey-states.html) | A passkey that is not theirs; open after the ten minutes, when the list has no Remove; removing one's own, asked first; the fresh-code dialog and an admin's "Unlock again", each with "Use a passkey" first |
+| [passkey-sign-in.html](passkey-sign-in.html) | An admin signs in with a passkey, the code and a recovery code still under it |
+| [passkey-person.html](passkey-person.html) | People: a key and a count of passkeys in the Code column; the person's code dialog lists their passkeys, and removing one asks first in its row |
+| [passkey-admins.html](passkey-admins.html) | The gate: each admin's passkeys in their name's line, one's own as a button; one's own passkeys in a dialog, to add and remove behind a fresh code |
+
+The passkey's icon is a person with a key.
 
 ## Rules the mockups keep
 
