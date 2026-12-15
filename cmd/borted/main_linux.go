@@ -41,6 +41,7 @@ import (
 	"github.com/denyfirst/borte/internal/netclient"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/pages"
+	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/privfile"
 	"github.com/denyfirst/borte/internal/renew"
 	"github.com/denyfirst/borte/internal/resolver"
@@ -189,8 +190,11 @@ func run(cfg config, log *slog.Logger) error {
 		Certificate: func(tx *bolt.Tx) pages.Cert { return certCard(tx, certs.certs.Current, pictures) },
 		RenewNow:    renewing,
 		Peers:       adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages")})
+	// One set of passkey challenges for both listeners, so its bound holds
+	// for all of them.
+	passkeys := passkey.NewChallenges(time.Now)
 	unlockPage := pages.DeviceRoutes(pages.DeviceConfig{Name: cfg.Name, Store: db, Keys: keys, Ceiling: ceil, Windows: windows,
-		Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "unlock page")})
+		Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "unlock page"), Passkeys: passkeys})
 	handlers := []struct {
 		listener string
 		h        http.Handler

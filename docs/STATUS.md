@@ -338,7 +338,12 @@ steps, in order, each one pull request or more:
    3. the check and the store, Go only, with store version 4; *done 15
       December 2026,* in `internal/passkey`, held by the passkey rows of
       [SECURITY-INVARIANTS](SECURITY-INVARIANTS.md);
-   4. people: the unlock page, People and the audit log;
+   4. people: the unlock page, People and the audit log. The unlock page
+      is *done 15 December 2026:* a person adds a passkey within ten
+      minutes of unlocking a device, unlocks with it there and on their
+      other devices, and removes it, each in the audit log, held by the
+      unlock page's passkey rows of
+      [SECURITY-INVARIANTS](SECURITY-INVARIANTS.md); People comes next;
    5. admins: sign-in, the fresh-code dialog and the gate page;
    6. the browser test with Chromium's virtual authenticator, and the test
       VM;

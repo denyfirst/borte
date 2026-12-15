@@ -59,6 +59,8 @@ var kinds = map[string]kind{
 	"code-setup":        {"i-key", "Code"},
 	"code-wait":         {"i-key", "Code"},
 	"code-reset":        {"i-key", "Code"},
+	"passkey-add":       {"i-passkey", "Passkey"},
+	"passkey-remove":    {"i-passkey", "Passkey"},
 	"lock":              {"i-lock", "Lock"},
 }
 

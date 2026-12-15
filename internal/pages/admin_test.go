@@ -27,6 +27,7 @@ import (
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
@@ -198,7 +199,8 @@ func (l *lab) serve() {
 // store and devices.
 func (l *lab) devicePages() http.Handler {
 	return DeviceRoutes(DeviceConfig{Name: name, Store: l.db, Keys: l.keys, Ceiling: l.ceiling, Windows: l.windows,
-		Peers: func() []netwire.PeerInfo { return l.peers }, Now: func() time.Time { return l.now }, Log: l.log})
+		Peers: func() []netwire.PeerInfo { return l.peers }, Now: func() time.Time { return l.now }, Log: l.log,
+		Passkeys: passkey.NewChallenges(func() time.Time { return l.now })})
 }
 
 func (l *lab) add(who string, at netip.Addr, n byte) {

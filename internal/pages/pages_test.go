@@ -172,7 +172,8 @@ var wantHeaders = map[string]string{
 	"Cross-Origin-Resource-Policy": "same-origin",
 	"Cross-Origin-Embedder-Policy": "require-corp",
 	"Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), " +
-		"bluetooth=(), display-capture=(), clipboard-read=(), browsing-topics=()",
+		"bluetooth=(), display-capture=(), clipboard-read=(), browsing-topics=(), " +
+		"publickey-credentials-get=(self), publickey-credentials-create=(self)",
 	"X-Frame-Options": "DENY",
 }
 

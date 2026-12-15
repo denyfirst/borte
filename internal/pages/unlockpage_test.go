@@ -16,6 +16,7 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
 	"github.com/denyfirst/borte/internal/unlock"
@@ -34,6 +35,7 @@ type unlockLab struct {
 	phone, laptop, his, tabs people.Device
 	lale, idris, free        people.Device
 	seeds                    map[string]factor.Seed // by person ID
+	challenges               *passkey.Challenges
 	// meanwhile runs once, at the unlock handler's first look at the
 	// clock: after it found the device and before it opens the window.
 	meanwhile func()
@@ -52,8 +54,9 @@ var (
 func newUnlockLab(t *testing.T) *unlockLab {
 	t.Helper()
 	u := &unlockLab{lab: newLab(t), seeds: map[string]factor.Seed{}}
+	u.challenges = passkey.NewChallenges(func() time.Time { return u.now })
 	u.pages = Guard(name, DeviceRoutes(DeviceConfig{Name: name, Store: u.db, Keys: u.keys, Ceiling: u.ceiling, Windows: u.windows,
-		Peers: func() []netwire.PeerInfo { return u.peers }, Now: u.clock, Log: u.log}))
+		Peers: func() []netwire.PeerInfo { return u.peers }, Now: u.clock, Log: u.log, Passkeys: u.challenges}))
 	at := []netip.Addr{phoneAt, laptopAt, hisAt, sonaAt, laleAt, idrisAt, freeAt}
 	if err := u.db.Update(func(tx *bolt.Tx) error {
 		ids := map[string]string{}
@@ -420,6 +423,11 @@ var deviceSuite = map[string]access{
 	"POST /api/unlock":                    asked,
 	"POST /api/setup":                     asked,
 	"POST /api/setup/finish":              asked,
+	"POST /api/passkey/unlock/begin":      asked,
+	"POST /api/passkey/unlock":            asked,
+	"POST /api/passkey/add/begin":         asked,
+	"POST /api/passkey/add":               asked,
+	"POST /api/passkey/remove":            asked,
 	"GET /assets/borte.css":               open,
 	"GET /assets/icons.svg":               open,
 	"GET /assets/borte.js":                open,

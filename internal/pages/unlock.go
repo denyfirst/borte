@@ -18,6 +18,7 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
 	"github.com/denyfirst/borte/internal/seal"
@@ -48,10 +49,14 @@ type DeviceConfig struct {
 	// Origin is what a request's Origin must be. It is https:// and the
 	// name unless set, which only tests do.
 	Origin string
+	// Passkeys are the passkey challenges waiting, in borted's memory,
+	// shared with the admin pages so their bound holds for both.
+	Passkeys *passkey.Challenges
 }
 
 type devicePages struct {
 	DeviceConfig
+	party passkey.Party // where passkeys are made and used: the name, at Origin
 }
 
 // DeviceRoutes returns the pages' listener's routes: the static files, the
@@ -59,11 +64,13 @@ type devicePages struct {
 // device is its tunnel address, which WireGuard ties to its key. Every
 // other path is not found. They do not start without what the page needs.
 func DeviceRoutes(c DeviceConfig) *http.ServeMux {
-	if c.Name == "" || c.Store == nil || c.Keys == nil || c.Ceiling == nil || c.Windows == nil || c.Peers == nil || c.Now == nil || c.Log == nil {
-		panic("the unlock page needs its name, the store, the keys, the ceiling, the windows, borte-netd's devices, a clock and a log")
+	if c.Name == "" || c.Store == nil || c.Keys == nil || c.Ceiling == nil || c.Windows == nil || c.Peers == nil || c.Now == nil || c.Log == nil ||
+		c.Passkeys == nil {
+		panic("the unlock page needs its name, the store, the keys, the ceiling, the windows, borte-netd's devices, a clock, a log and the passkey challenges")
 	}
 	p := &devicePages{DeviceConfig: c}
 	p.Origin = cmp.Or(p.Origin, "https://"+p.Name)
+	p.party = passkey.Party{Name: p.Name, Origin: p.Origin}
 	mux := http.NewServeMux()
 	for _, rt := range p.routes() {
 		mux.HandleFunc(rt.pattern, rt.h)
@@ -81,6 +88,11 @@ func (p *devicePages) routes() []route {
 		p.asked("POST /api/unlock", p.unlock),
 		p.asked("POST /api/setup", p.useSetup),
 		p.asked("POST /api/setup/finish", p.finishSetup),
+		p.asked("POST /api/passkey/unlock/begin", p.beginUnlock),
+		p.asked("POST /api/passkey/unlock", p.unlockByPasskey),
+		p.asked("POST /api/passkey/add/begin", p.beginAdd),
+		p.asked("POST /api/passkey/add", p.addPasskey),
+		p.asked("POST /api/passkey/remove", p.removePasskey),
 	}
 	for path, as := range assets {
 		rs = append(rs, opened("GET "+path, as.ServeHTTP))
@@ -207,6 +219,34 @@ type unlockView struct {
 	Left   string
 	Bar    int
 	Length int64
+	// Passkeys are the person's, oldest first. AddUntil, when not zero, is
+	// until when they may add or remove one here, and Suggest the name the
+	// field offers for a new one; Full says they have as many as Borte
+	// keeps.
+	Passkeys []passkeyRow
+	AddUntil time.Time
+	Suggest  string
+	Full     bool
+}
+
+// passkeyRow is one of a person's passkeys as the unlock page lists it.
+type passkeyRow struct {
+	ID, Name    string
+	Synced      bool
+	Added, Used time.Time // Used is zero until it is first used
+}
+
+// suggestName is the name the page offers for a new passkey: the person's
+// and the device's word, "Nigar's phone", or the device's own name when
+// that is too long.
+func suggestName(person string, d people.Device) string {
+	if n := person + "'s " + nounOf(d); passkey.ValidName(n) {
+		return n
+	}
+	if passkey.ValidName(d.Name) {
+		return d.Name
+	}
+	return ""
 }
 
 // unlockPage is what a device that is no admin's sees at the pages' name.
@@ -255,13 +295,23 @@ func (p *devicePages) unlockPage(w http.ResponseWriter, r *http.Request) {
 		}
 		byChipName(v.Coded)
 		byChipName(v.Open)
-		v.Name, v.Icon, v.Noun = h.device.Name, kindIcon(h.device), "device"
-		if v.Icon == "i-phone" {
-			v.Noun = "phone"
-			if n := strings.ToLower(v.Name); strings.Contains(n, "tablet") || strings.Contains(n, "ipad") {
-				v.Noun = "tablet"
-			}
+		v.Name, v.Icon, v.Noun = h.device.Name, kindIcon(h.device), nounOf(h.device)
+		keys, err := passkey.List(tx, passkey.Person(h.person.ID))
+		if err != nil {
+			return err
 		}
+		for _, k := range keys {
+			row := passkeyRow{ID: b64.EncodeToString(k.ID), Name: k.Name, Synced: k.Synced, Added: time.Unix(k.Added, 0)}
+			if k.Used != 0 {
+				row.Used = time.Unix(k.Used, 0)
+			}
+			v.Passkeys = append(v.Passkeys, row)
+		}
+		v.Full = len(keys) >= passkey.Max
+		if h.peer.Unlocked > now.Unix() {
+			v.AddUntil = unlock.MayAddUntil(code, h.device.ID, now)
+		}
+		v.Suggest = suggestName(h.person.Name, h.device)
 		v.Window = hours(s.Window)
 		if s.Until != 0 && s.Until < now.Add(s.Window).Unix() {
 			v.Cut = time.Unix(s.Until, 0)
@@ -354,7 +404,7 @@ const (
 	sayNoOnes   = "Borte keeps this device as no one's, so it has nothing to unlock."
 	sayNoCode   = "You have no code yet. Your admin sets it up with you."
 	sayNothing  = "Nothing here needs a code now."
-	sayUnlockUp = "Too many wrong codes in a row, so unlocking is closed until "
+	sayUnlockUp = "Too many wrong tries in a row, so unlocking is closed until "
 )
 
 // unlock takes the code typed on a person's device and opens that device's
