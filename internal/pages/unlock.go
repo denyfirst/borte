@@ -236,6 +236,15 @@ type passkeyRow struct {
 	Added, Used time.Time // Used is zero until it is first used
 }
 
+// rowOf is a passkey as the lists say it: nothing of its key.
+func rowOf(k passkey.Passkey) passkeyRow {
+	row := passkeyRow{ID: b64.EncodeToString(k.ID), Name: k.Name, Synced: k.Synced, Added: time.Unix(k.Added, 0)}
+	if k.Used != 0 {
+		row.Used = time.Unix(k.Used, 0)
+	}
+	return row
+}
+
 // suggestName is the name the page offers for a new passkey: the person's
 // and the device's word, "Nigar's phone", or the device's own name when
 // that is too long.
@@ -301,11 +310,7 @@ func (p *devicePages) unlockPage(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		for _, k := range keys {
-			row := passkeyRow{ID: b64.EncodeToString(k.ID), Name: k.Name, Synced: k.Synced, Added: time.Unix(k.Added, 0)}
-			if k.Used != 0 {
-				row.Used = time.Unix(k.Used, 0)
-			}
-			v.Passkeys = append(v.Passkeys, row)
+			v.Passkeys = append(v.Passkeys, rowOf(k))
 		}
 		v.Full = len(keys) >= passkey.Max
 		if h.peer.Unlocked > now.Unix() {

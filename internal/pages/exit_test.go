@@ -60,6 +60,7 @@ var suite = map[string]access{
 	"POST /api/people/lock":               change,
 	"POST /api/people/code/wait":          change,
 	"POST /api/people/code/reset":         change,
+	"POST /api/people/passkey/remove":     change,
 	"POST /api/people/code/show":          change,
 	"POST /api/people/code/finish":        change,
 	"POST /api/people/code/setup":         change,
@@ -140,6 +141,7 @@ type exitWorld struct {
 	world
 	kamal, kamalCSRF string
 	ayselKey         factor.Seed // shown in Leyla's dialog
+	raufsPasskey     []byte      // the ID of a passkey Rauf keeps
 }
 
 func newExitWorld(l *lab) exitWorld {
@@ -158,6 +160,8 @@ func newExitWorld(l *lab) exitWorld {
 	}
 	// Rauf has a code, and five wrong ones closed his unlocking.
 	l.giveCode(e.rauf.ID, leylas, 5)
+	// Rauf keeps a passkey.
+	e.raufsPasskey = l.givePasskey(e.rauf.ID, "Rauf's phone")
 	// A key for Aysel's code waits in Leyla's dialog.
 	if err := l.db.Update(func(tx *bolt.Tx) error {
 		var err error
@@ -202,6 +206,8 @@ func (e exitWorld) valid(l *lab, path string) string {
 		return js(t, map[string]any{"id": e.aysel.ID})
 	case "/api/people/lock", "/api/people/code/wait", "/api/people/code/reset":
 		return js(t, map[string]any{"id": e.rauf.ID})
+	case "/api/people/passkey/remove":
+		return js(t, map[string]any{"id": e.rauf.ID, "passkey": b64.EncodeToString(e.raufsPasskey)})
 	case "/api/people/code/show", "/api/people/code/setup":
 		return js(t, map[string]any{"id": e.aysel.ID})
 	case "/api/people/code/finish":
@@ -547,6 +553,7 @@ var named = []struct{ path, field, kind string }{
 	{"/api/people/lock", "id", "person"},
 	{"/api/people/code/wait", "id", "person"},
 	{"/api/people/code/reset", "id", "person"},
+	{"/api/people/passkey/remove", "id", "person"},
 	{"/api/people/code/show", "id", "person"},
 	{"/api/people/code/finish", "id", "person"},
 	{"/api/people/code/setup", "id", "person"},

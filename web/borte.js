@@ -1101,6 +1101,38 @@
       });
     }
     lock.addEventListener("click", () => act("/api/people/lock", lock, said));
+    // A person's passkeys (ADR 0011): removing one asks first, in its own
+    // row, and needs no fresh code, since it only narrows.
+    shown.addEventListener("click", async (e) => {
+      const asking = e.target.closest("[data-passkey-remove]");
+      if (asking) {
+        const row = asking.closest("li");
+        row.hidden = true;
+        row.nextElementSibling.hidden = false;
+        row.nextElementSibling.querySelector("[data-passkey-keep]").focus();
+        return;
+      }
+      const keep = e.target.closest("[data-passkey-keep]");
+      if (keep) {
+        const q = keep.closest("li");
+        q.hidden = true;
+        q.previousElementSibling.hidden = false;
+        q.previousElementSibling.querySelector("[data-passkey-remove]").focus();
+        return;
+      }
+      const gone = e.target.closest("[data-passkey-gone]");
+      if (!gone) return;
+      gone.disabled = true;
+      const r = await change("/api/people/passkey/remove", { id, passkey: gone.closest("li").dataset.passkeyAsk }, gone);
+      gone.disabled = false;
+      if (r.cancelled) return;
+      if (r.status === 200 || r.status === 404) {
+        location.reload();
+        return;
+      }
+      if (moveOn(r)) return;
+      tell(said, r.say || "Borte could not remove that passkey.");
+    });
     setUp.addEventListener("click", () => {
       dialog.close();
       setUpCode(id, opener.dataset.name, opener);
@@ -1109,7 +1141,7 @@
       const ending = reset.textContent !== "Reset code";
       const name = opener.dataset.name;
       title.textContent = (ending ? title.dataset.end : title.dataset.reset).replace("{name}", name);
-      text.textContent = ending ? text.dataset.end : text.dataset.reset;
+      text.textContent = ending ? text.dataset.end : Number(opener.dataset.passkeys) > 0 ? text.dataset.resetPasskeys : text.dataset.reset;
       yes.textContent = reset.textContent;
       tell(resetSaid, "");
       yes.disabled = false;

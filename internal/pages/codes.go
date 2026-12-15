@@ -16,19 +16,21 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/unlock"
 	"github.com/denyfirst/borte/internal/window"
 )
 
 const (
-	sayNoWait         = "They can try codes now already."
-	sayNothingToReset = "They have no code, and no setup code waits for them."
-	sayHoldsNone      = "They hold no device, so there is nothing to lock."
-	sayLockUnreached  = "borte-netd did not answer, so their devices may still be open. Try again in a moment."
-	sayLockRefused    = "borte-netd refused to lock their devices, so they may still be open. Root can see why: journalctl -u borte-netd"
-	sayResetUnreached = "Their code is reset, but borte-netd did not answer, so their devices may still be open. Lock them on the Devices page."
-	sayResetRefused   = "Their code is reset, but borte-netd refused to lock their devices, so they may still be open. Lock them on the Devices page."
+	sayNoWait           = "They can try codes now already."
+	sayNothingToReset   = "They have no code, and no setup code waits for them."
+	sayHoldsNone        = "They hold no device, so there is nothing to lock."
+	sayLockUnreached    = "borte-netd did not answer, so their devices may still be open. Try again in a moment."
+	sayLockRefused      = "borte-netd refused to lock their devices, so they may still be open. Root can see why: journalctl -u borte-netd"
+	sayResetUnreached   = "Their code is reset, but borte-netd did not answer, so their devices may still be open. Lock them on the Devices page."
+	sayResetRefused     = "Their code is reset, but borte-netd refused to lock their devices, so they may still be open. Lock them on the Devices page."
+	sayTheirPasskeyGone = "That passkey is gone already."
 )
 
 // What a person's code is, as the Code column says it.
@@ -42,24 +44,28 @@ const (
 // codeRow is a person's code as the People page says it, and as their code
 // dialog does: nothing secret.
 type codeRow struct {
-	State      string    // codeSet, codeNone, codeWaiting or codeClosed; "" when no place of theirs needs a code and they have none
-	Closed     time.Time // unlocking is closed until then; zero for open
-	Wrong      string    // what closed it, as a sentence
-	Set        time.Time // when the code was set up; zero for none
-	How        string    // "in person" or "from afar"
-	Unlocked   time.Time // their last unlock; zero for none since
-	UnlockedOn string    // on which device, by name; "" when it is gone
-	Setup      time.Time // a setup code may be used until then; zero for none
-	Shown      time.Time // a key a setup code showed waits for its first code until then
-	ShownOn    string    // on which device, by name
-	Reset      string    // the reset button's words; "" when there is nothing to reset
-	Lock       string    // the lock button's words; "" when none of their devices is open
+	State        string       // codeSet, codeNone, codeWaiting or codeClosed; "" when no place of theirs needs a code and they have none
+	Closed       time.Time    // unlocking is closed until then; zero for open
+	Wrong        string       // what closed it, as a sentence
+	Set          time.Time    // when the code was set up; zero for none
+	How          string       // "in person" or "from afar"
+	Unlocked     time.Time    // their last unlock; zero for none since
+	UnlockedOn   string       // on which device, by name; "" when it is gone
+	UnlockedWith string       // with which passkey, by name; "" for the code, or a passkey gone since
+	Passkeys     []passkeyRow // their passkeys, as they keep them
+	Setup        time.Time    // a setup code may be used until then; zero for none
+	Shown        time.Time    // a key a setup code showed waits for its first code until then
+	ShownOn      string       // on which device, by name
+	Reset        string       // the reset button's words; "" when there is nothing to reset
+	Lock         string       // the lock button's words; "" when none of their devices is open
 }
 
-// codeOf says a person's code. needs is whether some place their groups open
-// needs it; held are the devices they hold, and seen what borte-netd says
-// of each.
-func codeOf(c unlock.Code, needs bool, held []people.Device, seen map[[32]byte]netwire.PeerInfo, now time.Time) codeRow {
+// codeOf says a person's code and passkeys. needs is whether some place
+// their groups open needs it; held are the devices they hold, seen what
+// borte-netd says of each, and keys their passkeys. A passkey used in the
+// second of their last unlock made it, since a passkey's use and the unlock
+// it makes are kept together.
+func codeOf(c unlock.Code, needs bool, held []people.Device, seen map[[32]byte]netwire.PeerInfo, keys []passkey.Passkey, now time.Time) codeRow {
 	named := func(id string) string {
 		for _, d := range held {
 			if d.ID == id {
@@ -79,6 +85,14 @@ func codeOf(c unlock.Code, needs bool, held []people.Device, seen map[[32]byte]n
 		}
 		if c.Unlocked != 0 {
 			v.Unlocked, v.UnlockedOn = time.Unix(c.Unlocked, 0), named(c.UnlockedOn)
+			for _, k := range keys {
+				if k.Used == c.Unlocked {
+					v.UnlockedWith = k.Name
+				}
+			}
+		}
+		for _, k := range keys {
+			v.Passkeys = append(v.Passkeys, rowOf(k))
 		}
 	} else {
 		if c.SetupUntil > now.Unix() {
@@ -195,13 +209,22 @@ func (a *adminPages) resetCode(w http.ResponseWriter, r *http.Request, in signed
 		if err != nil {
 			return err
 		}
+		keys, err := passkey.List(tx, passkey.Person(p.ID))
+		if err != nil {
+			return err
+		}
 		before, err := unlock.Reset(tx, p.ID)
 		if err != nil {
 			return err
 		}
 		say := in.admin.Name + " reset " + p.Name + "'s code."
-		if before.Set == 0 {
+		switch {
+		case before.Set == 0:
 			say = in.admin.Name + " ended " + p.Name + "'s setup code."
+		case len(keys) == 1:
+			say = in.admin.Name + " reset " + p.Name + "'s code, which removed their passkey " + keys[0].Name + "."
+		case len(keys) > 1:
+			say = fmt.Sprintf("%s reset %s's code, which removed their %d passkeys.", in.admin.Name, p.Name, len(keys))
 		}
 		_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: "code-reset", Outcome: audit.Done, Say: say})
 		return err
@@ -226,6 +249,44 @@ func (a *adminPages) resetCode(w http.ResponseWriter, r *http.Request, in signed
 	default:
 		a.Log.Error("locking the devices of a person whose code was reset", "why", err.Error())
 		answer(w, http.StatusBadGateway, reply{Say: sayResetRefused})
+	}
+}
+
+// removePasskey removes one of a person's passkeys: the way to shut out a
+// lost phone's (ADR 0011). It only narrows what they reach, so it asks for
+// no fresh code; the page asks first, in the passkey's row. A window open
+// stays open until it ends or an admin locks it.
+func (a *adminPages) removePasskey(w http.ResponseWriter, r *http.Request, in signedIn) {
+	body, ok := object(r, "id", "passkey")
+	id, named := decodeField(body, "passkey", 1, passkey.IDMax)
+	if !ok || !named {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	now := a.Now()
+	err := a.Store.Update(func(tx *bolt.Tx) error {
+		p, err := people.ByID(tx, body["id"])
+		if err != nil {
+			return err
+		}
+		k, err := passkey.Remove(tx, passkey.Person(p.ID), id)
+		if err != nil {
+			return err
+		}
+		_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: "passkey-remove", Outcome: audit.Done,
+			Say: fmt.Sprintf("%s removed %s's passkey %s.", in.admin.Name, p.Name, k.Name)})
+		return err
+	})
+	switch {
+	case err == nil:
+		answer(w, http.StatusOK, reply{})
+	case errors.Is(err, people.ErrNotFound):
+		answer(w, http.StatusNotFound, reply{Say: sayPersonGone})
+	case errors.Is(err, passkey.ErrNotFound):
+		answer(w, http.StatusNotFound, reply{Say: sayTheirPasskeyGone})
+	default:
+		a.Log.Error("removing a person's passkey", "why", err.Error())
+		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
 	}
 }
 

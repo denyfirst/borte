@@ -14,6 +14,7 @@ import (
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/grants"
+	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
 	"github.com/denyfirst/borte/internal/session"
@@ -235,7 +236,11 @@ func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request, in signe
 			}
 			row.Devices, row.Lit = heldSays(held, seen, now)
 			row.Held = len(held)
-			row.Code = codeOf(codes[p.ID], len(people.Behind(p, mine)) > 0, held, seen, now)
+			keys, err := passkey.List(tx, passkey.Person(p.ID))
+			if err != nil {
+				return err
+			}
+			row.Code = codeOf(codes[p.ID], len(people.Behind(p, mine)) > 0, held, seen, keys, now)
 			if p.Until != 0 {
 				row.Until = time.Unix(p.Until, 0)
 				row.Ended = p.Until <= now.Unix()
