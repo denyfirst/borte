@@ -318,6 +318,9 @@ func FinishAfar(tx *bolt.Tx, keys *seal.Keys, person, device, code string, now t
 	if err := r.set(keys, person, seed, step, true, now); err != nil {
 		return Attempt{}, err
 	}
+	// The first code was typed on this device, which it then unlocks, so
+	// it counts as an unlock there: the person may add a passkey at once.
+	r.Unlocked, r.UnlockedOn = now.Unix(), device
 	return Attempt{OK: true}, keep(tx, person, r)
 }
 
@@ -348,6 +351,51 @@ func Prove(tx *bolt.Tx, keys *seal.Keys, person, device, code string, now time.T
 	r.Last, r.Unlocked, r.UnlockedOn = step, now.Unix(), device
 	r.right()
 	return Attempt{OK: true}, keep(tx, person, r)
+}
+
+// ProvePasskey checks a passkey used to unlock device, one of the person's
+// ([ADR 0011]): check says whether it is right, with nil, or refused, with
+// passkey.ErrRefused or passkey.ErrCounter. A passkey is taken only from a
+// person whose code is set up, and while unlocking is closed check is not
+// run at all. A refused passkey counts as a wrong code, by the same rule;
+// a right one keeps this unlock, as a right code does. Any other error from
+// check is returned as it is, and nothing is counted.
+func ProvePasskey(tx *bolt.Tx, keys *seal.Keys, person, device string, now time.Time, check func() error) (Attempt, error) {
+	r, err := begin(tx, keys, person, device, now)
+	if err != nil {
+		return Attempt{Wrong: r.Failures, Wait: waitOf(r)}, err
+	}
+	if r.Key == nil {
+		return Attempt{}, ErrNoCode
+	}
+	switch err := check(); {
+	case errors.Is(err, passkey.ErrRefused) || errors.Is(err, passkey.ErrCounter):
+		a := r.wrong(device, now)
+		return a, keep(tx, person, r)
+	case err != nil:
+		return Attempt{}, err
+	}
+	r.Unlocked, r.UnlockedOn = now.Unix(), device
+	r.right()
+	return Attempt{OK: true}, keep(tx, person, r)
+}
+
+// AddWithin is how long after unlocking a device with the code or a passkey
+// its person may add or remove a passkey on it ([ADR 0011]).
+const AddWithin = 10 * time.Minute
+
+// MayAddUntil returns until when the person whose code is c may add or
+// remove a passkey on device: AddWithin after their last unlock, when it
+// was on that device. Zero means not now.
+func MayAddUntil(c Code, device string, now time.Time) time.Time {
+	if c.Set == 0 || c.Unlocked == 0 || c.UnlockedOn != device || c.Unlocked > now.Unix() {
+		return time.Time{}
+	}
+	until := time.Unix(c.Unlocked, 0).Add(AddWithin)
+	if !now.Before(until) {
+		return time.Time{}
+	}
+	return until
 }
 
 // Reset removes a person's code: its key, a setup code waiting, a key

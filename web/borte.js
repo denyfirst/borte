@@ -110,6 +110,13 @@
       } else if (t.dataset.local === "dated") {
         t.textContent = dated.format(d);
         t.title = when.format(d);
+      } else if (t.dataset.local === "on") {
+        // "today", "yesterday", or "9 Dec".
+        const today = new Date();
+        const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+        t.textContent = d.toDateString() === today.toDateString() ? "today"
+          : d.toDateString() === yesterday.toDateString() ? "yesterday" : shortDay(d);
+        t.title = when.format(d);
       } else if (t.dataset.local === "at") {
         // "today at 08:51", "yesterday at 08:51", or "9 Dec at 08:51".
         const today = new Date();
@@ -1915,6 +1922,78 @@
   // counts down, and the page loads anew when it ends; closed after wrong
   // codes, it loads anew when unlocking opens. A time already past waits a
   // while rather than loading the page again at once.
+  // Passkeys (ADR 0011) are offered only where the browser has them; a page
+  // that cannot use them says nothing of them. Every value goes to Borte
+  // as base64url, as WebAuthn's own JSON writes it.
+  const passkeysHere = typeof window.PublicKeyCredential === "function" && !!navigator.credentials;
+  if (passkeysHere) {
+    for (const el of document.querySelectorAll("[data-passkey-only]")) el.hidden = false;
+  }
+  const toB64 = (buf) => {
+    let s = "";
+    for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  };
+  const fromB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const listed = (ids) => (ids || []).map((id) => ({ type: "public-key", id: fromB64(id) }));
+
+  // usePasskey asks Borte for a challenge, the browser for one of the
+  // person's passkeys, and Borte to check it. A prompt the person cancels
+  // sends nothing and counts nothing: the answer is null.
+  async function usePasskey() {
+    const begin = await ask("/api/passkey/unlock/begin", {});
+    if (!begin.challenge) return begin;
+    let got;
+    try {
+      got = await navigator.credentials.get({
+        publicKey: {
+          challenge: fromB64(begin.challenge), rpId: location.hostname, allowCredentials: listed(begin.ids),
+          userVerification: "required", timeout: 120000,
+        },
+      });
+    } catch {
+      return null;
+    }
+    if (!got) return null;
+    const r = got.response;
+    return ask("/api/passkey/unlock", {
+      id: toB64(got.rawId), client: toB64(r.clientDataJSON), auth: toB64(r.authenticatorData),
+      signature: toB64(r.signature), handle: r.userHandle ? toB64(r.userHandle) : "",
+    });
+  }
+
+  // addPasskey asks Borte for a challenge and the person's handle, the
+  // browser for a new passkey that keeps that handle and checks the
+  // person's fingerprint, face or PIN, and Borte to keep it under name.
+  async function addPasskey(name) {
+    const begin = await ask("/api/passkey/add/begin", {});
+    if (!begin.challenge) return begin;
+    let made;
+    try {
+      made = await navigator.credentials.create({
+        publicKey: {
+          challenge: fromB64(begin.challenge),
+          rp: { id: location.hostname, name: "Borte" },
+          user: { id: fromB64(begin.handle), name: begin.user, displayName: begin.user },
+          pubKeyCredParams: [-8, -7, -257].map((alg) => ({ type: "public-key", alg })),
+          authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
+          attestation: "none", excludeCredentials: listed(begin.ids), timeout: 300000,
+        },
+      });
+    } catch (e) {
+      if (e && e.name === "InvalidStateError") return { status: 409, say: "This device keeps one of your passkeys already." };
+      return null;
+    }
+    if (!made) return null;
+    const r = made.response;
+    const key = typeof r.getPublicKey === "function" ? r.getPublicKey() : null;
+    if (!key) return { status: 0, say: "This browser cannot give Borte the new passkey's key. Try another browser." };
+    return ask("/api/passkey/add", {
+      name, id: toB64(made.rawId), client: toB64(r.clientDataJSON), auth: toB64(r.getAuthenticatorData()),
+      key: toB64(key), alg: String(r.getPublicKeyAlgorithm()),
+    });
+  }
+
   const unlocking = document.querySelector("form[data-unlock]");
   if (unlocking) {
     const f = unlocking;
@@ -1932,10 +2011,43 @@
     let busy = false;
     const code = codeBoxes(boxes, () => f.requestSubmit());
     if (f.dataset.until) at(Number(f.dataset.until) * 1000);
+    const byPasskey = f.querySelector("[data-passkey-unlock]");
     again?.addEventListener("click", () => {
       again.hidden = true;
       part.hidden = false;
-      boxes[0].focus();
+      (byPasskey && passkeysHere ? byPasskey : boxes[0]).focus();
+    });
+    // settle shows Borte's answer to a code or a passkey: the page anew
+    // when it unlocked or has changed, closed until a time, or why not.
+    const settle = (r, otherwise) => {
+      if (r.status === 200 || r.status === 409) {
+        location.reload();
+        return;
+      }
+      code.empty();
+      if (r.until) {
+        code.enable(false);
+        if (byPasskey) byPasskey.disabled = true;
+        tell(`Too many wrong tries in a row, so unlocking is closed until ${clock.format(new Date(r.until * 1000))}.`, "warn");
+        at(r.until * 1000);
+        return;
+      }
+      go.disabled = false;
+      if (byPasskey) byPasskey.disabled = false;
+      tell(r.say || otherwise, "bad");
+    };
+    byPasskey?.addEventListener("click", async () => {
+      if (busy || byPasskey.disabled) return;
+      busy = true;
+      byPasskey.disabled = true;
+      tell("");
+      const r = await usePasskey();
+      busy = false;
+      if (!r) {
+        byPasskey.disabled = false;
+        return;
+      }
+      settle(r, "Borte could not unlock this device with that passkey.");
     });
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1951,21 +2063,79 @@
       tell("");
       const r = await ask("/api/unlock", { code: typed });
       busy = false;
-      if (r.status === 200 || r.status === 409) {
-        location.reload();
-        return;
-      }
-      code.empty();
-      if (r.until) {
-        code.enable(false);
-        tell(`Too many wrong codes in a row, so unlocking is closed until ${clock.format(new Date(r.until * 1000))}.`, "warn");
-        at(r.until * 1000);
-        return;
-      }
-      go.disabled = false;
-      tell(r.say || "Borte could not unlock this device.", "bad");
-      boxes[0].focus();
+      settle(r, "Borte could not unlock this device.");
+      if (r.status !== 200 && r.status !== 409 && !r.until) boxes[0].focus();
     });
+    // The person's passkeys on an open device: add one within the ten
+    // minutes, under the name they give it, or remove one, asked first in
+    // its row.
+    const kept = f.querySelector("[data-passkeys]");
+    if (kept) {
+      const said = kept.querySelector("[data-passkey-say]");
+      const name = kept.querySelector("[data-passkey-name]");
+      const add = kept.querySelector("[data-passkey-add]");
+      const note = (text) => {
+        if (!said) return;
+        said.textContent = text || "";
+        if (text) said.dataset.kind = "bad";
+        else delete said.dataset.kind;
+      };
+      const adding = async () => {
+        const given = name.value.trim();
+        if (!given || [...given].length > 40) {
+          note("A passkey's name is 1 to 40 letters, digits and spaces, on one line.");
+          name.focus();
+          return;
+        }
+        add.disabled = true;
+        note("");
+        const r = await addPasskey(given);
+        add.disabled = false;
+        if (!r) return;
+        if (r.status === 200 || r.next) {
+          location.reload();
+          return;
+        }
+        note(r.say || "Borte could not add that passkey.");
+      };
+      add?.addEventListener("click", adding);
+      // The name's field is inside the unlock form: Enter adds, and never
+      // sends the code boxes.
+      name?.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        adding();
+      });
+      kept.addEventListener("click", async (e) => {
+        const asking = e.target.closest("[data-passkey-remove]");
+        if (asking) {
+          const row = asking.closest("li");
+          row.hidden = true;
+          row.nextElementSibling.hidden = false;
+          row.nextElementSibling.querySelector("[data-passkey-keep]").focus();
+          return;
+        }
+        const keep = e.target.closest("[data-passkey-keep]");
+        if (keep) {
+          const q = keep.closest("li");
+          q.hidden = true;
+          q.previousElementSibling.hidden = false;
+          q.previousElementSibling.querySelector("[data-passkey-remove]").focus();
+          return;
+        }
+        const gone = e.target.closest("[data-passkey-gone]");
+        if (!gone) return;
+        gone.disabled = true;
+        note("");
+        const r = await ask("/api/passkey/remove", { id: gone.closest("li").dataset.passkeyAsk });
+        if (r.status === 200 || r.next) {
+          location.reload();
+          return;
+        }
+        gone.disabled = false;
+        note(r.say || "Borte could not remove that passkey.");
+      });
+    }
     const open = f.querySelector("[data-window]");
     if (open) {
       const ends = Number(open.dataset.window) * 1000;
@@ -2055,7 +2225,7 @@
     const closed = (r) => {
       code?.enable(false);
       if (setup && step === askStep) setup.disabled = true;
-      tell(`Too many wrong codes in a row, so unlocking is closed until ${clock.format(new Date(r.until * 1000))}.`, "warn");
+      tell(`Too many wrong tries in a row, so unlocking is closed until ${clock.format(new Date(r.until * 1000))}.`, "warn");
       at(r.until * 1000);
     };
     f.addEventListener("submit", async (e) => {
