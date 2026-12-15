@@ -19,6 +19,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/web"
@@ -166,7 +167,8 @@ type adminRow struct {
 	RecoveryLeft   int
 	// Codes has one mark for each recovery code an admin is given, true
 	// for each one left, so the page draws how many are gone.
-	Codes []bool
+	Codes    []bool
+	Passkeys int // how many passkeys they have
 }
 
 // shell is what every signed-in page's frame shows: the menu, with how many
@@ -247,10 +249,12 @@ func (a *adminPages) certificate(tx *bolt.Tx) *certView {
 
 type gateView struct {
 	shell
-	Facts  gateFacts
-	Admins []adminRow
-	Out    outView
-	Cert   *certView
+	Facts      gateFacts
+	Admins     []adminRow
+	Mine       ownPasskeys // the signed-in admin's own passkeys
+	FreshUntil int64       // when the session's last code stops counting; 0 for never
+	Out        outView
+	Cert       *certView
 }
 
 // gateFacts are the gate's page's first row, beside the pages' name.
@@ -266,13 +270,25 @@ func (a *adminPages) gate(w http.ResponseWriter, r *http.Request, in signedIn) {
 	var all []admins.Admin
 	v := gateView{Facts: gateFacts{Block: a.Gate.Block, Installed: a.Gate.Installed}}
 	v.Facts.Host, v.Facts.Port, _ = net.SplitHostPort(a.Enrol.Endpoint)
+	var counts map[string]int
 	if err := a.Store.View(func(tx *bolt.Tx) error {
 		var err error
-		all, err = admins.List(tx)
+		if all, err = admins.List(tx); err != nil {
+			return err
+		}
+		if counts, err = passkey.Count(tx, true); err != nil {
+			return err
+		}
+		if v.Mine, err = ownOf(tx, in); err != nil {
+			return err
+		}
+		if !in.Fresh.IsZero() {
+			v.FreshUntil = in.FreshUntil().Unix()
+		}
 		v.shell = a.shellFor(r, tx, in, "gate", "The gate")
 		v.Cert = a.certificate(tx)
 		v.Out = outSays(v.Counts.Devices)
-		return err
+		return nil
 	}); err != nil {
 		a.Log.Error("reading the admins", "why", err.Error())
 		plain(w, http.StatusInternalServerError, "Borte could not read its admins.")
@@ -282,7 +298,7 @@ func (a *adminPages) gate(w http.ResponseWriter, r *http.Request, in signedIn) {
 	for _, ad := range all {
 		row := adminRow{Name: ad.Name, Initials: initials(ad.Name), Tint: tint(ad.ID), Device: ad.Device.String(),
 			Here: ad.ID == in.admin.ID, InSet: a.InSet(ad.Device, ad.DeviceKey), Now: a.Sessions.Open(ad.ID, now),
-			RecoveryLeft: min(ad.RecoveryLeft, factor.RecoveryCodes)}
+			RecoveryLeft: min(ad.RecoveryLeft, factor.RecoveryCodes), Passkeys: counts[ad.ID]}
 		if ad.SignedIn > 0 {
 			row.SignedIn = time.Unix(ad.SignedIn, 0)
 			row.Ago = lately(row.SignedIn, now)

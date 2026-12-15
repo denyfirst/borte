@@ -21,6 +21,7 @@ import (
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/session"
@@ -84,6 +85,9 @@ type AdminConfig struct {
 	// Origin is what a request's Origin must be. It is https:// and the
 	// name unless set, which only tests and the design server do.
 	Origin string
+	// Passkeys holds the passkey challenges borted gives, shared with the
+	// unlock page's.
+	Passkeys *passkey.Challenges
 }
 
 // Gate is what the gate's page says of the gate besides the pages' name and
@@ -96,6 +100,7 @@ type Gate struct {
 type adminPages struct {
 	AdminConfig
 	chain *chainCheck
+	party passkey.Party // where passkeys are made and used: the name, at Origin
 }
 
 // AdminRoutes returns the admin page's routes: the pages' static files, the
@@ -103,12 +108,13 @@ type adminPages struct {
 // listener serves them; the pages' listener never reads a session. They
 // do not start without the ceiling.
 func AdminRoutes(c AdminConfig) *http.ServeMux {
-	if c.Ceiling == nil || c.Grants == nil || c.Windows == nil || c.Peers == nil || c.InSet == nil || c.Revoked == nil || c.Enrol.Addrs == nil ||
+	if c.Ceiling == nil || c.Grants == nil || c.Windows == nil || c.Peers == nil || c.Passkeys == nil || c.InSet == nil || c.Revoked == nil || c.Enrol.Addrs == nil ||
 		!c.Gate.Block.IsValid() || c.Gate.Installed.IsZero() {
-		panic("the admin pages need the ceiling, the grants' syncer, the windows, borte-netd's devices, the admin-device set and the settings")
+		panic("the admin pages need the ceiling, the grants' syncer, the windows, borte-netd's devices, the passkey challenges, the admin-device set and the settings")
 	}
 	a := &adminPages{AdminConfig: c, chain: &chainCheck{}}
 	a.Origin = cmp.Or(a.Origin, "https://"+a.Name)
+	a.party = passkey.Party{Name: a.Name, Origin: a.Origin}
 	mux := http.NewServeMux()
 	for _, rt := range a.routes() {
 		mux.HandleFunc(rt.pattern, rt.h)
@@ -185,6 +191,9 @@ func (a *adminPages) routes() []route {
 		a.change("POST /api/places", a.addPlace),
 		a.change("POST /api/places/remove", a.removePlace),
 		a.change("POST /api/certificate/renew", a.renewNow),
+		a.change("POST /api/passkeys/add/begin", a.beginOwnAdd),
+		a.change("POST /api/passkeys/add", a.addOwn),
+		a.change("POST /api/passkeys/remove", a.removeOwn),
 	}
 	for path, as := range assets {
 		rs = append(rs, opened("GET "+path, as.ServeHTTP))

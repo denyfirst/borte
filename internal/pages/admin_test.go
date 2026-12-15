@@ -69,6 +69,7 @@ type lab struct {
 	db        *store.Store
 	keys      *seal.Keys
 	sessions  *session.Store
+	passkeys  *passkey.Challenges // shared by the admin pages and the unlock page, as in borted
 	h         http.Handler
 	now       time.Time
 	inSet     map[netip.Addr][32]byte
@@ -156,6 +157,7 @@ func newLab(t *testing.T) *lab {
 	l := &lab{t: t, db: db, keys: keys, sessions: &session.Store{}, now: t0, inSet: map[netip.Addr][32]byte{},
 		seeds: map[string]factor.Seed{}, ids: map[string]string{}, codes: map[string]factor.Codes{}, netd: &fakeNetd{}}
 	l.enrolment, l.gate = labEnrol, labGate
+	l.passkeys = passkey.NewChallenges(func() time.Time { return l.now })
 	l.logs = &bytes.Buffer{}
 	l.log = slog.New(slog.NewTextHandler(l.logs, nil))
 	l.ceiling, err = ceiling.Parse([]byte(labCeiling))
@@ -192,7 +194,7 @@ func (l *lab) serve() {
 			}
 		},
 		Ceiling: l.ceiling, Grants: l.syncer, Windows: l.windows, Peers: func() []netwire.PeerInfo { return l.peers },
-		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, Now: now, Log: l.log}))
+		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, Now: now, Log: l.log, Passkeys: l.passkeys}))
 }
 
 // devicePages builds the pages' listener, the unlock page, over the lab's
@@ -200,7 +202,7 @@ func (l *lab) serve() {
 func (l *lab) devicePages() http.Handler {
 	return DeviceRoutes(DeviceConfig{Name: name, Store: l.db, Keys: l.keys, Ceiling: l.ceiling, Windows: l.windows,
 		Peers: func() []netwire.PeerInfo { return l.peers }, Now: func() time.Time { return l.now }, Log: l.log,
-		Passkeys: passkey.NewChallenges(func() time.Time { return l.now })})
+		Passkeys: l.passkeys})
 }
 
 func (l *lab) add(who string, at netip.Addr, n byte) {
@@ -776,7 +778,7 @@ func TestTheGatesPageShowsEachAdminsSignInAndCodesAsMarks(t *testing.T) {
 	}
 	closed := l.now.Add(admins.FirstWait).UTC()
 	for who, want := range map[string][]string{
-		"Leyla Aliyeva": {`<span class="meta"><span class="state on">Signed in</span><span class="when">now</span></span>`, codes("", 10) + "10 left</span>"},
+		"Leyla Aliyeva": {`<span class="meta"><span class="state on">Signed in</span><span class="when">now</span><button class="passkey-own" type="button" data-own-passkeys data-passkey-only hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>Add a passkey</button></span>`, codes("", 10) + "10 left</span>"},
 		"Kamal": {`<span class="meta"><span class="state off">Signed in</span><span class="when" title="` + when(kamalIn) + `">2 h ago</span></span>`,
 			codes(" warn", 3) + "3 left</span>"},
 		"Nərmin": {`<span class="meta"><span class="state bad">Sign-in closed</span><span class="when">until <time datetime="` + closed.Format(time.RFC3339) +

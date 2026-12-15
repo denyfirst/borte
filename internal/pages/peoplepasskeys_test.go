@@ -22,10 +22,16 @@ import (
 // synced, and returns its ID.
 func (l *lab) givePasskey(person, keyName string) []byte {
 	l.t.Helper()
+	return l.keepPasskey(passkey.Person(person), keyName)
+}
+
+// keepPasskey keeps a synced passkey for owner, as made for a challenge
+// Borte gave, and returns its ID.
+func (l *lab) keepPasskey(owner passkey.Owner, keyName string) []byte {
+	l.t.Helper()
 	auth := passkeytest.New(labParty, passkey.ES256, true)
 	var id []byte
 	if err := l.db.Update(func(tx *bolt.Tx) error {
-		owner := passkey.Person(person)
 		handle, err := passkey.Handle(tx, owner)
 		if err != nil {
 			return err

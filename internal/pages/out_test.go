@@ -327,7 +327,10 @@ func TestTheGatesPageAsksBeforeEveryoneOut(t *testing.T) {
 		`<h2 id="out-title" data-title>Send every device out?</h2>`, "<strong>Every device leaves at once,</strong> this one too",
 		"To go on, the six-digit code from your authenticator app", "Keep everyone in", "Send everyone out",
 		"root runs <code>sudo borte admin add</code> on the server, and each admin gets a new sign-in key.")
-	if n := strings.Count(page, `inputmode="numeric"`); n != 6 {
+	// Six boxes in its own dialog; the fresh code's dialog has its own.
+	dialog := page[strings.Index(page, `data-dialog="everyone-out"`):]
+	dialog = dialog[:strings.Index(dialog, `data-dialog="fresh"`)]
+	if n := strings.Count(dialog, `inputmode="numeric"`); n != 6 {
 		t.Fatalf("%d code boxes", n)
 	}
 	l.enrol(device(40, 0))

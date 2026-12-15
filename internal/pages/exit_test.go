@@ -22,6 +22,8 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/passkey"
+	"github.com/denyfirst/borte/internal/passkey/passkeytest"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/unlock"
 )
@@ -75,6 +77,9 @@ var suite = map[string]access{
 	"POST /api/places":                    change,
 	"POST /api/places/remove":             change,
 	"POST /api/certificate/renew":         change,
+	"POST /api/passkeys/add/begin":        change,
+	"POST /api/passkeys/add":              change,
+	"POST /api/passkeys/remove":           change,
 }
 
 // served is a route as the suite calls it.
@@ -142,6 +147,8 @@ type exitWorld struct {
 	kamal, kamalCSRF string
 	ayselKey         factor.Seed // shown in Leyla's dialog
 	raufsPasskey     []byte      // the ID of a passkey Rauf keeps
+	leylasPasskey    []byte      // the ID of a passkey of Leyla's own
+	ownAdd           string      // a new passkey of Leyla's, for a challenge her session holds
 }
 
 func newExitWorld(l *lab) exitWorld {
@@ -162,6 +169,8 @@ func newExitWorld(l *lab) exitWorld {
 	l.giveCode(e.rauf.ID, leylas, 5)
 	// Rauf keeps a passkey.
 	e.raufsPasskey = l.givePasskey(e.rauf.ID, "Rauf's phone")
+	// Leyla keeps a passkey of her own.
+	e.leylasPasskey = l.keepPasskey(passkey.Admin(l.record("Leyla Aliyeva").ID), "Leyla's key")
 	// A key for Aysel's code waits in Leyla's dialog.
 	if err := l.db.Update(func(tx *bolt.Tx) error {
 		var err error
@@ -177,6 +186,7 @@ func newExitWorld(l *lab) exitWorld {
 	// Each code works once, so the changes that ask for one get a new one.
 	l.now = l.now.Add(factor.Step * time.Second)
 	l.netd.took()
+	e.ownAdd = l.ownCreation(e.token, e.csrf, leylaAt, passkeytest.New(labParty, passkey.ES256, false), "A new key")
 	return e
 }
 
@@ -206,6 +216,12 @@ func (e exitWorld) valid(l *lab, path string) string {
 		return js(t, map[string]any{"id": e.aysel.ID})
 	case "/api/people/lock", "/api/people/code/wait", "/api/people/code/reset":
 		return js(t, map[string]any{"id": e.rauf.ID})
+	case "/api/passkeys/add/begin":
+		return `{}`
+	case "/api/passkeys/add":
+		return e.ownAdd
+	case "/api/passkeys/remove":
+		return js(t, map[string]any{"passkey": b64.EncodeToString(e.leylasPasskey)})
 	case "/api/people/passkey/remove":
 		return js(t, map[string]any{"id": e.rauf.ID, "passkey": b64.EncodeToString(e.raufsPasskey)})
 	case "/api/people/code/show", "/api/people/code/setup":
@@ -590,6 +606,11 @@ func TestEveryChangeNamesOnlyObjectsOfItsOwnKind(t *testing.T) {
 			if !slices.Contains([]string{"id", "person", "people", "groups", "places", "open"}, k) {
 				continue
 			}
+			// A new passkey's own ID names no object: only its owner's list
+			// holds it, and TestAnAdminChangesOnlyTheirOwnPasskeys tries that.
+			if rt.path == "/api/passkeys/add" && k == "id" {
+				continue
+			}
 			if !slices.ContainsFunc(named, func(n struct{ path, field, kind string }) bool { return n.path == rt.path && n.field == k }) {
 				t.Errorf("%s names an object in %q, which the suite does not try", rt, k)
 			}
@@ -850,6 +871,8 @@ func TestEveryAnswerCarriesTheHeadersAndOnlyTheSessionsCookie(t *testing.T) {
 			err = d.Decode(&keyShown{})
 		case ok && a.req.URL.Path == "/api/people/code/setup":
 			err = d.Decode(&setupMade{})
+		case ok && a.req.URL.Path == "/api/passkeys/add/begin":
+			err = d.Decode(&passkeyAsk{})
 		default:
 			err = d.Decode(&reply{})
 		}
