@@ -250,7 +250,7 @@ func adminFresh(in signedIn, what string, now time.Time) error {
 	if in.IsFresh(now) {
 		return nil
 	}
-	return &notFresh{say: what + " needs a code from your authenticator app. " + lastCode(in.Session, now)}
+	return &notFresh{say: what + " needs a fresh check. " + lastCode(in.Session, now)}
 }
 
 // revokeDevice revokes a device in borte-netd's four steps: out of the

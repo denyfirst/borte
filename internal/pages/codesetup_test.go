@@ -77,7 +77,7 @@ func TestAnAdminSetsUpACodeInPerson(t *testing.T) {
 	l.netd.took()
 	l.stale(w)
 	before, records := l.objects(), len(l.all())
-	l.refusedFresh(w, "/api/people/code/show", body, "Showing a key for someone's code needs a code from your authenticator app. Your last one was 11 minutes ago, and Borte asks again after ten.")
+	l.refusedFresh(w, "/api/people/code/show", body, "Showing a key for someone's code needs a fresh check. Your last check was 11 minutes ago, and Borte asks again after ten.")
 	l.untouched("a stale session", before, records)
 	l.freshAgain(w)
 
@@ -200,7 +200,7 @@ func TestAnAdminMakesASetupCode(t *testing.T) {
 	body := `{"id":"` + w.rauf.ID + `"}`
 	l.netd.took()
 	l.stale(w)
-	l.refusedFresh(w, "/api/people/code/setup", body, "Making a setup code needs a code from your authenticator app. Your last one was 11 minutes ago, and Borte asks again after ten.")
+	l.refusedFresh(w, "/api/people/code/setup", body, "Making a setup code needs a fresh check. Your last check was 11 minutes ago, and Borte asks again after ten.")
 	if c := l.codeOfPerson(w.rauf.ID); c.SetupUntil != 0 {
 		t.Fatalf("a stale session made a setup code: %+v", c)
 	}

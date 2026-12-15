@@ -350,7 +350,15 @@ steps, in order, each one pull request or more:
    5. admins: the gate page, sign-in and the fresh-code dialog. The gate
       page is *done 15 December 2026:* an admin adds and removes their own
       passkeys there behind a fresh code, each in the audit log; their row
-      counts them, and other admins see only how many;
+      counts them, and other admins see only how many. Sign-in and the
+      dialogs are *done 15 December 2026:* an admin signs in with their
+      passkey on their admin device, and uses it wherever a code proves it
+      is them: the fresh-code dialog, "Unlock again" and "Everyone out",
+      which asks every time. A refused passkey counts as a wrong code, and
+      a browser without passkeys shows the code alone. Held by the admin
+      passkey rows of [SECURITY-INVARIANTS](SECURITY-INVARIANTS.md)
+      (`TestAnAdminSignsInWithTheirPasskey`,
+      `TestAnAdminUsesOnlyTheirOwnPasskeys`);
    6. the browser test with Chromium's virtual authenticator, and the test
       VM;
    7. real devices with the owner on the live gate.

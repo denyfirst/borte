@@ -303,27 +303,39 @@ func (p *devicePages) unlockByPasskey(w http.ResponseWriter, r *http.Request) {
 // the passkey is the owner's; and it checks. A use that checks is noted
 // with its counter. A refusal says why, in words for the audit log.
 func (p *devicePages) checkUse(tx *bolt.Tx, d people.Device, owner passkey.Owner, ch []byte, a passkey.Assertion, now time.Time) (string, error) {
-	if !p.Passkeys.Take(holderOf(d), passkey.Using, ch) {
-		return whyChallenge, passkey.ErrRefused
+	_, why, err := checkPasskeyUse(tx, p.Passkeys, p.party, holderOf(d), whyChallenge, owner, ch, a, now)
+	return why, err
+}
+
+// checkPasskeyUse checks a passkey used for holder, as owner's: the
+// challenge is one Borte gave holder to use a passkey, and is taken now
+// whatever follows; the passkey is the owner's, under its ID and with the
+// owner's handle; and it checks. A use that checks is noted with its
+// counter, and the passkey is returned. A refusal says why, in words for
+// the audit log: notGiven when the challenge was not holder's.
+func checkPasskeyUse(tx *bolt.Tx, challenges *passkey.Challenges, party passkey.Party, holder, notGiven string, owner passkey.Owner,
+	ch []byte, a passkey.Assertion, now time.Time) (passkey.Passkey, string, error) {
+	if !challenges.Take(holder, passkey.Using, ch) {
+		return passkey.Passkey{}, notGiven, passkey.ErrRefused
 	}
 	k, err := passkey.Get(tx, owner, a.ID)
 	if errors.Is(err, passkey.ErrNotFound) {
-		return whyNotTheirs, passkey.ErrRefused
+		return passkey.Passkey{}, whyNotTheirs, passkey.ErrRefused
 	} else if err != nil {
-		return "", err
+		return passkey.Passkey{}, "", err
 	}
 	handle, err := passkey.HandleOf(tx, owner)
 	if err != nil {
-		return "", err
+		return passkey.Passkey{}, "", err
 	}
-	count, err := passkey.CheckAssertion(p.party, ch, handle, k, a)
+	count, err := passkey.CheckAssertion(party, ch, handle, k, a)
 	switch {
 	case errors.Is(err, passkey.ErrCounter):
-		return whyCounterBack, err
+		return passkey.Passkey{}, whyCounterBack, err
 	case err != nil:
-		return whyDidNotCheck, passkey.ErrRefused
+		return passkey.Passkey{}, whyDidNotCheck, passkey.ErrRefused
 	}
-	return "", passkey.Used(tx, owner, a.ID, count, now)
+	return k, "", passkey.Used(tx, owner, a.ID, count, now)
 }
 
 // mayChange holds while the person may add or remove a passkey on the

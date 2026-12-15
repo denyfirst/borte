@@ -29,7 +29,12 @@ func (l *lab) givePasskey(person, keyName string) []byte {
 // Borte gave, and returns its ID.
 func (l *lab) keepPasskey(owner passkey.Owner, keyName string) []byte {
 	l.t.Helper()
-	auth := passkeytest.New(labParty, passkey.ES256, true)
+	return l.keepPasskeyOf(owner, keyName, passkeytest.New(labParty, passkey.ES256, true))
+}
+
+// keepPasskeyOf keeps a passkey auth makes for owner, and returns its ID.
+func (l *lab) keepPasskeyOf(owner passkey.Owner, keyName string, auth *passkeytest.Authenticator) []byte {
+	l.t.Helper()
 	var id []byte
 	if err := l.db.Update(func(tx *bolt.Tx) error {
 		handle, err := passkey.Handle(tx, owner)

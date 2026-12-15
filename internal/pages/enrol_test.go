@@ -283,7 +283,7 @@ func TestADeviceForSomeoneWhoReachesPlacesNeedsAFreshCode(t *testing.T) {
 	l := newLab(t)
 	w := l.stale(newWorld(l))
 	l.netd.took()
-	ask := "This change widens what Rauf reaches, so it needs a code from your authenticator app. Your last one was 11 minutes ago, and Borte asks again after ten."
+	ask := "This change widens what Rauf reaches, so it needs a fresh check. Your last check was 11 minutes ago, and Borte asks again after ten."
 	l.refusedFresh(w, "/api/devices", `{"person":"`+w.rauf.ID+`","name":"Laptop","key":""}`, ask)
 	// Aysel reaches nothing, so her device asks for no code.
 	if e := added(t, l.adding(w, w.aysel.ID, "Phone", "")); e.Addr != "10.77.0.4" {

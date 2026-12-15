@@ -117,6 +117,8 @@ type signInView struct {
 	Device string
 	Until  int64 // sign-in is closed until then, Unix seconds
 	Say    string
+	// Passkeys says the admin keeps a passkey, which the page offers first.
+	Passkeys bool
 }
 
 // signInPage is the sign-in page, which names the admin by the device it is
@@ -135,7 +137,11 @@ func (a *adminPages) signInPage(w http.ResponseWriter, r *http.Request) {
 	var ad admins.Admin
 	err := a.Store.View(func(tx *bolt.Tx) error {
 		var err error
-		ad, err = a.deviceAdmin(tx, from)
+		if ad, err = a.deviceAdmin(tx, from); err != nil {
+			return err
+		}
+		kept, err := passkey.List(tx, passkey.Admin(ad.ID))
+		v.Passkeys = len(kept) > 0
 		return err
 	})
 	switch {
@@ -150,7 +156,7 @@ func (a *adminPages) signInPage(w http.ResponseWriter, r *http.Request) {
 	v.Admin = ad.Name
 	if now := a.Now(); ad.Wait > now.Unix() {
 		v.Until = ad.Wait
-		v.Say = "Too many wrong codes in a row, so sign-in is closed until " + clock(time.Unix(ad.Wait, 0)) + "."
+		v.Say = "Too many wrong tries in a row, so sign-in is closed until " + clock(time.Unix(ad.Wait, 0)) + "."
 	}
 	a.render(w, http.StatusOK, "sign-in", v)
 }
@@ -191,6 +197,9 @@ type shell struct {
 	Own       string
 	OwnUntil  time.Time
 	OwnWindow string
+	// Passkeys says the admin keeps a passkey, which the dialogs that ask
+	// for a code offer first (ADR 0011).
+	Passkeys bool
 }
 
 // counts are kept apart from a page's own lists, which a field of the same
@@ -205,6 +214,9 @@ func (a *adminPages) shellFor(r *http.Request, tx *bolt.Tx, in signedIn, page, t
 		Ends: ends.Unix(), Left: int((ends.Sub(a.Now()) + time.Minute - 1) / time.Minute), Counts: counts{People: tx.Bucket(store.People).Stats().KeyN, Devices: tx.Bucket(store.Devices).Stats().KeyN, Places: tx.Bucket(store.Places).Stats().KeyN}}
 	if c := a.certificate(tx); c != nil && c.Tone != "ok" {
 		s.Gate = c.Tone
+	}
+	if kept, err := passkey.List(tx, passkey.Admin(in.admin.ID)); err == nil {
+		s.Passkeys = len(kept) > 0
 	}
 	now := a.Now()
 	if d, scope, ok := a.ownDevice(tx, in, now); ok {

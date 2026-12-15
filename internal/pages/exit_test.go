@@ -40,6 +40,8 @@ import (
 var suite = map[string]access{
 	"GET /sign-in":                        open,
 	"POST /api/sign-in":                   open,
+	"POST /api/sign-in/passkey/begin":     open,
+	"POST /api/sign-in/passkey":           open,
 	"GET /assets/borte.css":               open,
 	"GET /assets/icons.svg":               open,
 	"GET /assets/borte.js":                open,
@@ -80,6 +82,10 @@ var suite = map[string]access{
 	"POST /api/passkeys/add/begin":        change,
 	"POST /api/passkeys/add":              change,
 	"POST /api/passkeys/remove":           change,
+	"POST /api/passkeys/use/begin":        change,
+	"POST /api/fresh/passkey":             change,
+	"POST /api/unlock/passkey":            change,
+	"POST /api/everyone-out/passkey":      change,
 }
 
 // served is a route as the suite calls it.
@@ -145,10 +151,12 @@ func TestEveryRouteIsInTheExitSuite(t *testing.T) {
 type exitWorld struct {
 	world
 	kamal, kamalCSRF string
-	ayselKey         factor.Seed // shown in Leyla's dialog
-	raufsPasskey     []byte      // the ID of a passkey Rauf keeps
-	leylasPasskey    []byte      // the ID of a passkey of Leyla's own
-	ownAdd           string      // a new passkey of Leyla's, for a challenge her session holds
+	ayselKey         factor.Seed                // shown in Leyla's dialog
+	raufsPasskey     []byte                     // the ID of a passkey Rauf keeps
+	leylasPasskey    []byte                     // the ID of a passkey of Leyla's own
+	ownAdd           string                     // a new passkey of Leyla's, for a challenge her session holds
+	leylasAuth       *passkeytest.Authenticator // keeps Leyla's passkey
+	used             map[string]string          // Leyla's passkey used, by path, each for its own challenge
 }
 
 func newExitWorld(l *lab) exitWorld {
@@ -170,7 +178,9 @@ func newExitWorld(l *lab) exitWorld {
 	// Rauf keeps a passkey.
 	e.raufsPasskey = l.givePasskey(e.rauf.ID, "Rauf's phone")
 	// Leyla keeps a passkey of her own.
-	e.leylasPasskey = l.keepPasskey(passkey.Admin(l.record("Leyla Aliyeva").ID), "Leyla's key")
+	e.leylasAuth = passkeytest.New(labParty, passkey.ES256, false)
+	e.leylasPasskey = l.keepPasskeyOf(passkey.Admin(l.record("Leyla Aliyeva").ID), "Leyla's key", e.leylasAuth)
+	e.used = map[string]string{}
 	// A key for Aysel's code waits in Leyla's dialog.
 	if err := l.db.Update(func(tx *bolt.Tx) error {
 		var err error
@@ -216,8 +226,12 @@ func (e exitWorld) valid(l *lab, path string) string {
 		return js(t, map[string]any{"id": e.aysel.ID})
 	case "/api/people/lock", "/api/people/code/wait", "/api/people/code/reset":
 		return js(t, map[string]any{"id": e.rauf.ID})
-	case "/api/passkeys/add/begin":
+	case "/api/passkeys/add/begin", "/api/passkeys/use/begin", "/api/sign-in/passkey/begin":
 		return `{}`
+	case "/api/sign-in/passkey":
+		return e.use(l, path, call{method: "POST", path: "/api/sign-in/passkey/begin", from: leylaAt, body: `{}`})
+	case "/api/fresh/passkey", "/api/unlock/passkey", "/api/everyone-out/passkey":
+		return e.use(l, path, e.asLeyla("/api/passkeys/use/begin", `{}`))
 	case "/api/passkeys/add":
 		return e.ownAdd
 	case "/api/passkeys/remove":
@@ -251,6 +265,23 @@ func (e exitWorld) valid(l *lab, path string) string {
 	}
 	t.Fatalf("no valid body for %s", path)
 	return ""
+}
+
+// use is Leyla's passkey used for path, as her page sends it, for a
+// challenge begin asks for. It is made the first time path asks for it in
+// a world, so a world holds only the challenges its tests use.
+func (e exitWorld) use(l *lab, path string, begin call) string {
+	l.t.Helper()
+	if body, ok := e.used[path]; ok {
+		return body
+	}
+	w := l.do(begin)
+	var b begun
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &b) != nil {
+		l.t.Fatalf("beginning to use a passkey for %s: %d %s", path, w.Code, w.Body)
+	}
+	e.used[path] = assertionBody(e.leylasAuth.Get(unb64(l.t, b.Challenge), e.leylasPasskey))
+	return e.used[path]
 }
 
 // asLeyla is a change as Leyla's page sends it.
@@ -611,6 +642,11 @@ func TestEveryChangeNamesOnlyObjectsOfItsOwnKind(t *testing.T) {
 			if rt.path == "/api/passkeys/add" && k == "id" {
 				continue
 			}
+			// A used passkey's ID names one of the admin's own, and
+			// TestAnAdminUsesOnlyTheirOwnPasskeys tries another's.
+			if strings.HasSuffix(rt.path, "/passkey") && k == "id" {
+				continue
+			}
 			if !slices.ContainsFunc(named, func(n struct{ path, field, kind string }) bool { return n.path == rt.path && n.field == k }) {
 				t.Errorf("%s names an object in %q, which the suite does not try", rt, k)
 			}
@@ -776,7 +812,7 @@ func TestNoAnswerCarriesASecret(t *testing.T) {
 		label := a.route.String() + " " + a.label
 		body := a.w.Body.String()
 		html := strings.HasPrefix(a.w.Header().Get("Content-Type"), "text/html")
-		signIn := a.req.URL.Path == "/api/sign-in" && a.w.Code == http.StatusOK
+		signIn := (a.req.URL.Path == "/api/sign-in" || a.req.URL.Path == "/api/sign-in/passkey") && a.w.Code == http.StatusOK
 		for _, secret := range s.secrets {
 			if strings.Contains(body, secret) {
 				t.Errorf("%s: the answer carries a secret", label)
@@ -847,11 +883,11 @@ func TestEveryAnswerCarriesTheHeadersAndOnlyTheSessionsCookie(t *testing.T) {
 		}
 		cookies := h.Values("Set-Cookie")
 		switch {
-		case a.req.URL.Path == "/api/sign-in" && a.w.Code == http.StatusOK:
+		case (a.req.URL.Path == "/api/sign-in" || a.req.URL.Path == "/api/sign-in/passkey") && a.w.Code == http.StatusOK:
 			if len(cookies) != 1 || !set.MatchString(cookies[0]) {
 				t.Errorf("%s: the session's cookie is %q", label, cookies)
 			}
-		case (a.req.URL.Path == "/api/sign-out" || a.req.URL.Path == "/api/everyone-out") && a.w.Code == http.StatusOK:
+		case (a.req.URL.Path == "/api/sign-out" || a.req.URL.Path == "/api/everyone-out" || a.req.URL.Path == "/api/everyone-out/passkey") && a.w.Code == http.StatusOK:
 			if len(cookies) != 1 || cookies[0] != cleared {
 				t.Errorf("%s: the cookie is cleared as %q", label, cookies)
 			}
@@ -871,7 +907,7 @@ func TestEveryAnswerCarriesTheHeadersAndOnlyTheSessionsCookie(t *testing.T) {
 			err = d.Decode(&keyShown{})
 		case ok && a.req.URL.Path == "/api/people/code/setup":
 			err = d.Decode(&setupMade{})
-		case ok && a.req.URL.Path == "/api/passkeys/add/begin":
+		case ok && slices.Contains([]string{"/api/passkeys/add/begin", "/api/passkeys/use/begin", "/api/sign-in/passkey/begin"}, a.req.URL.Path):
 			err = d.Decode(&passkeyAsk{})
 		default:
 			err = d.Decode(&reply{})

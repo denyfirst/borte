@@ -732,7 +732,7 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
 .pager { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s3); margin-top: var(--s5); }
 
 /* ── A dialog over the page ─────────────────────────────────────────────── */
-.scrim { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: var(--s5); background: var(--scrim); }
+.scrim { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: var(--s5); background: var(--scrim); }
 .dialog {
   width: min(760px, 100%); max-height: calc(100vh - 48px); overflow: auto;
   background: var(--card); border: 1px solid var(--rule); border-radius: 18px; box-shadow: var(--shadow-lg);

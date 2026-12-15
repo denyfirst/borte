@@ -50,6 +50,12 @@ func (a *adminPages) everyoneOut(w http.ResponseWriter, r *http.Request, in sign
 		a.refuse(w, at, err, false)
 		return
 	}
+	a.everyoneOutNow(w, in)
+}
+
+// everyoneOutNow sends everyone out, once the admin proved it is them in
+// the dialog, and ends every session.
+func (a *adminPages) everyoneOutNow(w http.ResponseWriter, in signedIn) {
 	if err := a.Grants.Devices(func() error { return a.sendOut(in) }); err != nil {
 		a.refusedChange(w, err, "sending everyone out")
 		return

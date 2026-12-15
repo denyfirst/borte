@@ -232,7 +232,7 @@ func TestEndingAWaitNeedsAFreshCodeAndRecordsIt(t *testing.T) {
 	l.netd.took()
 	body := `{"id":"` + w.rauf.ID + `"}`
 	l.stale(w)
-	l.refusedFresh(w, "/api/people/code/wait", body, "Letting someone try codes again needs a code from your authenticator app. Your last one was 11 minutes ago, and Borte asks again after ten.")
+	l.refusedFresh(w, "/api/people/code/wait", body, "Letting someone try codes again needs a fresh check. Your last check was 11 minutes ago, and Borte asks again after ten.")
 	if c := l.codeOfPerson(w.rauf.ID); c.Wait != wait || c.Failures != 5 {
 		t.Fatalf("a stale session ended the wait: %+v", c)
 	}

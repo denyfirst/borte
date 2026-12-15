@@ -278,6 +278,65 @@
     return { ...data, status: res.status };
   }
 
+  // Passkeys (ADR 0011) are offered only where the browser has them; a page
+  // that cannot use them says nothing of them, and the code's button is the
+  // dialog's own again. Every value goes to Borte as base64url, as
+  // WebAuthn's own JSON writes it.
+  const passkeysHere = typeof window.PublicKeyCredential === "function" && !!navigator.credentials;
+  if (passkeysHere) {
+    for (const el of document.querySelectorAll("[data-passkey-only]")) el.hidden = false;
+  } else {
+    for (const b of document.querySelectorAll("[data-code-second]")) {
+      if (b.classList.contains("danger-outline")) b.classList.replace("danger-outline", "danger");
+      if (b.classList.contains("signin-code")) b.classList.replace("signin-code", "signin-go");
+      b.classList.remove("secondary");
+    }
+  }
+  const toB64 = (buf) => {
+    let s = "";
+    for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  };
+  const fromB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const listed = (ids) => (ids || []).map((id) => ({ type: "public-key", id: fromB64(id) }));
+
+  // passkeyFor asks Borte at begin for a challenge, and the browser for
+  // one of the passkeys Borte lists, checking the holder's fingerprint,
+  // face or PIN. It returns what to send Borte as { body }, Borte's answer
+  // as { refused } when it gave no challenge, or null when the prompt was
+  // cancelled: then nothing is sent and nothing counts.
+  async function passkeyFor(begin) {
+    const b = await ask(begin, {});
+    if (!b.challenge) return { refused: b };
+    let got;
+    try {
+      got = await navigator.credentials.get({
+        publicKey: {
+          challenge: fromB64(b.challenge), rpId: location.hostname, allowCredentials: listed(b.ids),
+          userVerification: "required", timeout: 120000,
+        },
+      });
+    } catch {
+      return null;
+    }
+    if (!got) return null;
+    const r = got.response;
+    return {
+      body: {
+        id: toB64(got.rawId), client: toB64(r.clientDataJSON), auth: toB64(r.authenticatorData),
+        signature: toB64(r.signature), handle: r.userHandle ? toB64(r.userHandle) : "",
+      },
+    };
+  }
+
+  // usePasskey uses a passkey for a challenge from begin, and sends it to
+  // path: Borte's answer, or null when the prompt was cancelled.
+  async function usePasskey(begin, path) {
+    const p = await passkeyFor(begin);
+    if (!p) return null;
+    return p.refused || ask(path, p.body);
+  }
+
   // The session's clock. When it runs out, the sign-in page.
   const ends = document.querySelector("[data-ends]");
   if (ends) {
@@ -595,12 +654,58 @@
       said.querySelector("span").textContent = say;
       said.hidden = !say;
     };
+    // A passkey, where the admin keeps one and the browser has them, is
+    // offered first and counts as a fresh code (ADR 0011).
+    const byPasskey = passkeysHere ? f.querySelector("[data-passkey-use]") : null;
+    const hold = (on) => {
+      busy = on;
+      go.disabled = on;
+      if (byPasskey) byPasskey.disabled = on;
+    };
     confirmFresh = (say, from) => new Promise((resolve) => {
       done = resolve;
       text.textContent = say;
       tell("");
       code.empty();
-      dialog.open(from, boxes.find((b) => !b.disabled));
+      dialog.open(from, byPasskey && !byPasskey.disabled ? byPasskey : boxes.find((b) => !b.disabled));
+    });
+    // settle shows Borte's answer to a code or a passkey.
+    const settle = (r, otherwise) => {
+      hold(false);
+      if (r.status === 200) {
+        if (page && r.fresh_until) page.dataset.freshUntil = String(r.fresh_until);
+        finish(true);
+        dialog.close();
+        return;
+      }
+      if (moveOn(r)) return;
+      code.empty();
+      tell(r.say || otherwise);
+      if (r.until) {
+        // Closed until a time: everything waits, then opens on its own.
+        code.enable(false);
+        hold(true);
+        setTimeout(() => {
+          code.enable(true);
+          hold(false);
+          tell("");
+          if (!freshScrim.hidden) (byPasskey || boxes[0]).focus();
+        }, Math.max(r.until * 1000 - Date.now(), 0) + 1000);
+        return;
+      }
+      boxes[0].focus();
+    };
+    byPasskey?.addEventListener("click", async () => {
+      if (busy || byPasskey.disabled) return;
+      hold(true);
+      tell("");
+      const r = await usePasskey("/api/passkeys/use/begin", "/api/fresh/passkey");
+      if (!r) {
+        hold(false);
+        byPasskey.focus();
+        return;
+      }
+      settle(r, "Borte did not take that passkey.");
     });
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -611,34 +716,9 @@
         boxes[Math.min(typed.length, 5)].focus();
         return;
       }
-      busy = true;
-      go.disabled = true;
+      hold(true);
       tell("");
-      const r = await ask("/api/fresh", { code: typed });
-      busy = false;
-      go.disabled = false;
-      if (r.status === 200) {
-        if (page && r.fresh_until) page.dataset.freshUntil = String(r.fresh_until);
-        finish(true);
-        dialog.close();
-        return;
-      }
-      if (moveOn(r)) return;
-      code.empty();
-      tell(r.say || "Borte did not take that code.");
-      if (r.until) {
-        // Closed until a time: the boxes wait, then open on their own.
-        code.enable(false);
-        go.disabled = true;
-        setTimeout(() => {
-          code.enable(true);
-          go.disabled = false;
-          tell("");
-          if (!freshScrim.hidden) boxes[0].focus();
-        }, Math.max(r.until * 1000 - Date.now(), 0) + 1000);
-        return;
-      }
-      boxes[0].focus();
+      settle(await ask("/api/fresh", { code: typed }), "Borte did not take that code.");
     });
   }
   // One change to the API, sent once more after a fresh code when Borte
@@ -666,13 +746,54 @@
       said.querySelector("span").textContent = say;
       said.hidden = !say;
     };
+    const byPasskey = passkeysHere ? f.querySelector("[data-passkey-use]") : null;
+    const hold = (on) => {
+      busy = on;
+      go.disabled = on;
+      if (byPasskey) byPasskey.disabled = on;
+    };
     for (const b of document.querySelectorAll("[data-unlock-own]")) {
       b.addEventListener("click", () => {
         tell("");
         code.empty();
-        dialog.open(b, boxes.find((x) => !x.disabled));
+        dialog.open(b, byPasskey && !byPasskey.disabled ? byPasskey : boxes.find((x) => !x.disabled));
       });
     }
+    // settle shows Borte's answer to a code or a passkey.
+    const settle = (r, otherwise) => {
+      hold(false);
+      if (r.status === 200) {
+        location.reload();
+        return;
+      }
+      if (moveOn(r)) return;
+      code.empty();
+      tell(r.say || otherwise);
+      if (r.until) {
+        code.enable(false);
+        hold(true);
+        setTimeout(() => {
+          code.enable(true);
+          hold(false);
+          tell("");
+          if (!unlockScrim.hidden) (byPasskey || boxes[0]).focus();
+        }, Math.max(r.until * 1000 - Date.now(), 0) + 1000);
+        return;
+      }
+      boxes[0].focus();
+    };
+    byPasskey?.addEventListener("click", async () => {
+      if (busy || byPasskey.disabled) return;
+      hold(true);
+      tell("");
+      const r = await usePasskey("/api/passkeys/use/begin", "/api/unlock/passkey");
+      if (!r) {
+        hold(false);
+        byPasskey.focus();
+        return;
+      }
+      settle(r, "Borte did not take that passkey.");
+    });
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (busy || go.disabled) return;
@@ -682,31 +803,9 @@
         boxes[Math.min(typed.length, 5)].focus();
         return;
       }
-      busy = true;
-      go.disabled = true;
+      hold(true);
       tell("");
-      const r = await ask("/api/unlock", { code: typed });
-      busy = false;
-      go.disabled = false;
-      if (r.status === 200) {
-        location.reload();
-        return;
-      }
-      if (moveOn(r)) return;
-      code.empty();
-      tell(r.say || "Borte did not take that code.");
-      if (r.until) {
-        code.enable(false);
-        go.disabled = true;
-        setTimeout(() => {
-          code.enable(true);
-          go.disabled = false;
-          tell("");
-          if (!unlockScrim.hidden) boxes[0].focus();
-        }, Math.max(r.until * 1000 - Date.now(), 0) + 1000);
-        return;
-      }
-      boxes[0].focus();
+      settle(await ask("/api/unlock", { code: typed }), "Borte did not take that code.");
     });
   }
 
@@ -732,9 +831,12 @@
       said.querySelector("span").textContent = say;
       said.hidden = !say;
     };
+    // A passkey, used in this dialog every time, goes as a code does.
+    const byPasskey = passkeysHere ? f.querySelector("[data-passkey-use]") : null;
     const hold = (on) => {
       busy = on;
       go.disabled = on;
+      if (byPasskey) byPasskey.disabled = on;
       code.enable(!on);
       for (const c of cancels) c.disabled = on;
       waiting.hidden = !on;
@@ -745,7 +847,7 @@
           tell("");
           code.empty();
         }
-        dialog.open(b, boxes.find((x) => !x.disabled));
+        dialog.open(b, byPasskey && !byPasskey.disabled ? byPasskey : boxes.find((x) => !x.disabled));
       });
     }
     const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -772,19 +874,32 @@
       outScrim.hidden = false;
       gone.focus();
     };
-    f.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (busy) return;
-      const typed = code.digits();
-      if (!/^[0-9]{6}$/.test(typed)) {
-        tell("Type the six digits your app shows now.");
-        boxes[Math.min(typed.length, 5)].focus();
+    // refused shows why Borte sent no one out; closed, everything waits,
+    // then opens on its own.
+    const refused = (r) => {
+      hold(false);
+      code.empty();
+      tell(r.say || "Borte could not send everyone out.");
+      if (r.until) {
+        hold(true);
+        waiting.hidden = true;
+        for (const c of cancels) c.disabled = false;
+        setTimeout(() => {
+          hold(false);
+          tell("");
+          if (!outScrim.hidden) (byPasskey || boxes[0]).focus();
+        }, Math.max(r.until * 1000 - Date.now(), 0) + 1000);
         return;
       }
+      boxes[0].focus();
+    };
+    // sendOut sends body to path and waits for the answer, or for Borte to
+    // stop answering this device.
+    const sendOut = async (path, body) => {
       tell("");
       hold(true);
       let r = null;
-      const sent = ask("/api/everyone-out", { code: typed }).then((answer) => { r = answer; });
+      const sent = ask(path, body).then((answer) => { r = answer; });
       let silent = 0;
       while (!r && silent < 2) {
         await Promise.race([sent, wait(1500)]);
@@ -795,22 +910,36 @@
         return;
       }
       if (moveOn(r)) return;
-      hold(false);
-      code.empty();
-      tell(r.say || "Borte could not send everyone out.");
-      if (r.until) {
-        // Closed until a time: the boxes wait, then open on their own.
-        code.enable(false);
-        go.disabled = true;
-        setTimeout(() => {
-          code.enable(true);
-          go.disabled = false;
-          tell("");
-          if (!outScrim.hidden) boxes[0].focus();
-        }, Math.max(r.until * 1000 - Date.now(), 0) + 1000);
+      refused(r);
+    };
+    byPasskey?.addEventListener("click", async () => {
+      if (busy || byPasskey.disabled) return;
+      tell("");
+      byPasskey.disabled = true;
+      busy = true;
+      const p = await passkeyFor("/api/passkeys/use/begin");
+      busy = false;
+      byPasskey.disabled = false;
+      if (!p) {
+        byPasskey.focus();
         return;
       }
-      boxes[0].focus();
+      if (p.refused) {
+        if (!moveOn(p.refused)) refused(p.refused);
+        return;
+      }
+      await sendOut("/api/everyone-out/passkey", p.body);
+    });
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      const typed = code.digits();
+      if (!/^[0-9]{6}$/.test(typed)) {
+        tell("Type the six digits your app shows now.");
+        boxes[Math.min(typed.length, 5)].focus();
+        return;
+      }
+      await sendOut("/api/everyone-out", { code: typed });
     });
   }
 
@@ -1961,45 +2090,6 @@
   // counts down, and the page loads anew when it ends; closed after wrong
   // codes, it loads anew when unlocking opens. A time already past waits a
   // while rather than loading the page again at once.
-  // Passkeys (ADR 0011) are offered only where the browser has them; a page
-  // that cannot use them says nothing of them. Every value goes to Borte
-  // as base64url, as WebAuthn's own JSON writes it.
-  const passkeysHere = typeof window.PublicKeyCredential === "function" && !!navigator.credentials;
-  if (passkeysHere) {
-    for (const el of document.querySelectorAll("[data-passkey-only]")) el.hidden = false;
-  }
-  const toB64 = (buf) => {
-    let s = "";
-    for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
-    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  };
-  const fromB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-  const listed = (ids) => (ids || []).map((id) => ({ type: "public-key", id: fromB64(id) }));
-
-  // usePasskey asks Borte for a challenge, the browser for one of the
-  // person's passkeys, and Borte to check it. A prompt the person cancels
-  // sends nothing and counts nothing: the answer is null.
-  async function usePasskey() {
-    const begin = await ask("/api/passkey/unlock/begin", {});
-    if (!begin.challenge) return begin;
-    let got;
-    try {
-      got = await navigator.credentials.get({
-        publicKey: {
-          challenge: fromB64(begin.challenge), rpId: location.hostname, allowCredentials: listed(begin.ids),
-          userVerification: "required", timeout: 120000,
-        },
-      });
-    } catch {
-      return null;
-    }
-    if (!got) return null;
-    const r = got.response;
-    return ask("/api/passkey/unlock", {
-      id: toB64(got.rawId), client: toB64(r.clientDataJSON), auth: toB64(r.authenticatorData),
-      signature: toB64(r.signature), handle: r.userHandle ? toB64(r.userHandle) : "",
-    });
-  }
 
   // addPasskey asks Borte for a challenge and the holder's handle, the
   // browser for a new passkey that keeps that handle and checks the
@@ -2152,7 +2242,7 @@
       busy = true;
       byPasskey.disabled = true;
       tell("");
-      const r = await usePasskey();
+      const r = await usePasskey("/api/passkey/unlock/begin", "/api/passkey/unlock");
       busy = false;
       if (!r) {
         byPasskey.disabled = false;
@@ -2383,8 +2473,9 @@
     });
   }
 
-  // Sign-in: six boxes that take a typed, pasted or filled-in code and send
-  // it once the sixth digit is in, or one recovery code.
+  // Sign-in: a passkey, where the admin keeps one and the browser has them;
+  // six boxes that take a typed, pasted or filled-in code and send it once
+  // the sixth digit is in; or one recovery code.
   const form = document.querySelector("form[data-sign-in]");
   if (!form) return;
   const boxes = [...form.querySelectorAll(".code input")];
@@ -2393,6 +2484,11 @@
   const go = form.querySelector("button[type=submit]");
   const ways = form.querySelectorAll("[data-way]");
   const swap = form.querySelector("[data-switch]");
+  const byPasskey = passkeysHere ? form.querySelector("[data-passkey-use]") : null;
+  // The code's button says "with the code" beside a passkey; for a
+  // recovery code it is the one way, and says "Sign in".
+  const goSays = go.textContent;
+  const goSecond = go.classList.contains("secondary");
   let way = "code";
   let busy = false;
   let closed = false;
@@ -2409,21 +2505,49 @@
     code.enable(on);
     recovery.disabled = !on;
     go.disabled = !on;
+    if (byPasskey) byPasskey.disabled = !on;
   };
+  const first = () => (way === "code" ? byPasskey || boxes[0] : recovery);
 
   // Closed until a time: everything waits, then opens on its own.
   const closeUntil = (until) => {
     const at = new Date(until * 1000);
     closed = true;
     enable(false);
-    tell(`Too many wrong codes in a row, so sign-in is closed until ${clock.format(at)}.`, "warn");
+    tell(`Too many wrong tries in a row, so sign-in is closed until ${clock.format(at)}.`, "warn");
     setTimeout(() => {
       closed = false;
       enable(true);
       tell("");
-      (way === "code" ? boxes[0] : recovery).focus();
+      first().focus();
     }, Math.max(at.getTime() - Date.now(), 0) + 1000);
   };
+
+  byPasskey?.addEventListener("click", async () => {
+    if (busy || closed) return;
+    busy = true;
+    byPasskey.disabled = true;
+    go.disabled = true;
+    tell("");
+    const r = await usePasskey("/api/sign-in/passkey/begin", "/api/sign-in/passkey");
+    busy = false;
+    byPasskey.disabled = false;
+    go.disabled = false;
+    if (!r) {
+      byPasskey.focus();
+      return;
+    }
+    if (r.status === 200) {
+      location.assign(r.next || "/");
+      return;
+    }
+    if (r.until) {
+      closeUntil(r.until);
+      return;
+    }
+    tell(r.say || "Borte could not sign you in with that passkey.", "bad");
+    byPasskey.focus();
+  });
 
   async function send(e) {
     e?.preventDefault();
@@ -2469,9 +2593,16 @@
     way = way === "code" ? "recovery" : "code";
     for (const w of ways) w.hidden = w.dataset.way !== way;
     swap.textContent = way === "code" ? "Use a recovery code instead" : "Use the code from your app instead";
+    go.textContent = way === "code" ? goSays : "Sign in";
+    if (goSecond) {
+      go.classList.toggle("secondary", way === "code");
+      go.classList.toggle("signin-code", way === "code");
+      go.classList.toggle("signin-go", way !== "code");
+    }
     tell("");
-    if (!closed) (way === "code" ? boxes[0] : recovery).focus();
+    if (!closed) first().focus();
   });
 
   if (form.dataset.until) closeUntil(Number(form.dataset.until));
+  else first().focus();
 })();

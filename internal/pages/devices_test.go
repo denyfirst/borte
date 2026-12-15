@@ -342,7 +342,7 @@ func TestAChangeThatWidensWhatADeviceReachesNeedsAFreshCode(t *testing.T) {
 	l := newLab(t)
 	w := l.stale(newWorld(l))
 	ask := func(who string) string {
-		return "This change widens what " + who + " reaches, so it needs a code from your authenticator app. Your last one was 11 minutes ago, and Borte asks again after ten."
+		return "This change widens what " + who + " reaches, so it needs a fresh check. Your last check was 11 minutes ago, and Borte asks again after ten."
 	}
 	// Until Rauf holds a device, nothing about him widens a device's reach.
 	l.keeps(w.token, w.csrf, "/api/groups/change", `{"window":"10","id":"`+w.eng.ID+`","name":"Engineering","places":`+strs(w.git, w.files)+`,"people":`+strs(w.rauf.ID)+`}`)
@@ -419,7 +419,7 @@ func TestARecoverySignInAsksForAFreshCodeAtOnce(t *testing.T) {
 	w.csrf = regexp.MustCompile(`<meta name="borte-csrf" content="([^"]+)">`).FindStringSubmatch(page)[1]
 	holds(t, page, `data-fresh-until="0"`)
 	l.refusedFresh(w, "/api/devices/assign", `{"id":"`+w.laptop.ID+`","person":"`+w.rauf.ID+`","name":"Laptop"}`,
-		"This change widens what Rauf reaches, so it needs a code from your authenticator app. You signed in with a recovery code, which does not count.")
+		"This change widens what Rauf reaches, so it needs a fresh check. You signed in with a recovery code, which does not count.")
 	l.now = l.now.Add(factor.Step * time.Second)
 	// A recovery code is not a fresh code.
 	if res := l.change(w.token, w.csrf, "/api/fresh", `{"recovery":"`+l.codes["Leyla Aliyeva"][3]+`"}`); res.Code != http.StatusBadRequest {
