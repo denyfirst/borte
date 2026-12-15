@@ -28,35 +28,40 @@ import (
 const File = "borted.db"
 
 // SchemaVersion is the layout this code reads and writes. Version 2 gave
-// each group a window and the places it keeps always open, and version 3
-// each person a code ([ADR 0010]).
+// each group a window and the places it keeps always open, version 3 each
+// person a code ([ADR 0010]), and version 4 people and admins their
+// passkeys ([ADR 0011]).
 //
 // [ADR 0010]: https://github.com/denyfirst/borte/blob/main/docs/adr/0010-unlocking.md
-const SchemaVersion = 3
+// [ADR 0011]: https://github.com/denyfirst/borte/blob/main/docs/adr/0011-passkeys.md
+const SchemaVersion = 4
 
 // Buckets this version keeps. Meta holds the schema version and the audit
 // log's head; Audit holds the log itself; Admins holds the admins,
 // Places the places, People the people, Groups the groups, Devices the
-// devices borte-netd holds, Grants what borte-netd last took for each, and
-// Codes each person's code.
+// devices borte-netd holds, Grants what borte-netd last took for each,
+// Codes each person's code, Passkeys every passkey's public key under its
+// owner, and PasskeyHandles each owner's handle.
 var (
-	Meta    = []byte("meta")
-	Audit   = []byte("audit")
-	Admins  = []byte("admins")
-	Places  = []byte("places")
-	People  = []byte("people")
-	Groups  = []byte("groups")
-	Devices = []byte("devices")
-	Grants  = []byte("grants")
-	Codes   = []byte("codes")
+	Meta           = []byte("meta")
+	Audit          = []byte("audit")
+	Admins         = []byte("admins")
+	Places         = []byte("places")
+	People         = []byte("people")
+	Groups         = []byte("groups")
+	Devices        = []byte("devices")
+	Grants         = []byte("grants")
+	Codes          = []byte("codes")
+	Passkeys       = []byte("passkeys")
+	PasskeyHandles = []byte("passkey_handles")
 )
 
-var known = [][]byte{Meta, Audit, Admins, Places, People, Groups, Devices, Grants, Codes}
+var known = [][]byte{Meta, Audit, Admins, Places, People, Groups, Devices, Grants, Codes, Passkeys, PasskeyHandles}
 
 // added names the buckets a later version brought, and that version: a
 // file of an earlier version has none of them, and its conversion makes
 // them.
-var added = map[string]uint32{"codes": 3}
+var added = map[string]uint32{"codes": 3, "passkeys": 4, "passkey_handles": 4}
 
 // since is the version that brought bucket b.
 func since(b []byte) uint32 {

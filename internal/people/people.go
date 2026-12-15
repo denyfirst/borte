@@ -24,6 +24,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/logsafe"
 	"github.com/denyfirst/borte/internal/names"
+	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/places"
 	"github.com/denyfirst/borte/internal/store"
 )
@@ -266,7 +267,11 @@ func Remove(tx *bolt.Tx, id string) (Person, error) {
 		return Person{}, err
 	}
 	// Their code goes with them: package unlock keeps it under their ID.
+	// So do their passkeys and their handle.
 	if err := tx.Bucket(store.Codes).Delete([]byte(id)); err != nil {
+		return Person{}, err
+	}
+	if err := passkey.Forget(tx, passkey.Person(id)); err != nil {
 		return Person{}, err
 	}
 	return p, tx.Bucket(store.People).Delete([]byte(id))

@@ -28,6 +28,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/names"
+	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/store"
 )
@@ -211,11 +212,14 @@ func ByName(tx *bolt.Tx, name string) (Admin, error) {
 	return Admin{}, ErrNotFound
 }
 
-// Remove removes the admin with that ID.
+// Remove removes the admin with that ID, with their passkeys and handle.
 func Remove(tx *bolt.Tx, id string) error {
 	b := tx.Bucket(store.Admins)
 	if b.Get([]byte(id)) == nil {
 		return ErrNotFound
+	}
+	if err := passkey.Forget(tx, passkey.Admin(id)); err != nil {
+		return err
 	}
 	return b.Delete([]byte(id))
 }

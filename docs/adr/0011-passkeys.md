@@ -180,8 +180,10 @@ whose device is their name.
 
 - **A new store version, 4.** Its conversion only adds two buckets, so it
   cannot cut anyone off, and like every conversion it is one way.
-- **`passkeys`,** keyed by credential ID, holds for each passkey:
-  - whose it is: a person or an admin, and their ID;
+- **`passkeys`,** keyed by its owner and credential ID, holds for each
+  passkey:
+  - whose it is: a person or an admin, and their ID, in the key, so one
+    owner's passkeys are read together and never as another's;
   - its name, its algorithm and its public key;
   - Synced or This device only, and its counter;
   - when it was added and last used.

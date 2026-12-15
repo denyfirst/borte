@@ -335,7 +335,9 @@ steps, in order, each one pull request or more:
    1. the decision, in ADR 0011; *done 15 December 2026;*
    2. the pages drawn, approved by the owner; *done 15 December 2026,* in
       [design/](../design/README.md#phase-3-passkeys);
-   3. the check and the store, Go only, with store version 4;
+   3. the check and the store, Go only, with store version 4; *done 15
+      December 2026,* in `internal/passkey`, held by the passkey rows of
+      [SECURITY-INVARIANTS](SECURITY-INVARIANTS.md);
    4. people: the unlock page, People and the audit log;
    5. admins: sign-in, the fresh-code dialog and the gate page;
    6. the browser test with Chromium's virtual authenticator, and the test
