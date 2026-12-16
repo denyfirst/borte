@@ -983,9 +983,12 @@ button.remove-instead:hover { text-decoration: underline; }
 .signin-device .kind.barred .kind-mark { background: var(--bad); }
 /* A device that is no admin's, seen from inside the tunnel: the device, in
    green with a check, and the gate in Borte blue, joined by the tunnel with
-   its lock, the dashes running from the device to the gate. */
-.tunnel { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--s2); margin: var(--s4) 0 var(--s5); padding: var(--s4) var(--s3); background: var(--paper-sunk); border-radius: var(--radius); }
-.tunnel-end { display: grid; justify-items: center; gap: 2px; min-width: 96px; text-align: center; }
+   its lock, the dashes running from the device to the gate. Both ends are
+   as wide as each other whatever they are called, and a long name or an
+   IPv6 address breaks onto lines of its own, so the lock stays between
+   them and never less than 64px of tunnel. */
+.tunnel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(64px, 0.9fr) minmax(0, 1fr); align-items: start; gap: var(--s2); margin: var(--s4) 0 var(--s5); padding: var(--s4) var(--s3); background: var(--paper-sunk); border-radius: var(--radius); }
+.tunnel-end { display: grid; justify-items: center; gap: 2px; min-width: 0; text-align: center; overflow-wrap: anywhere; }
 .tunnel .kind { width: 44px; height: 44px; margin-bottom: var(--s2); background: var(--card); border-radius: 12px; box-shadow: 0 0 0 1px var(--rule), var(--shadow); }
 .tunnel .kind .icon { width: 22px; height: 22px; }
 .tunnel .kind .kind-mark .icon { width: 11px; height: 11px; }

@@ -406,8 +406,12 @@ steps, in order, each one pull request or more:
       shows on the admin's page. Neither a check nor a page loaded by
       itself counts as a click, so an admin page left open still signs
       out after 15 minutes idle (`TestBrowserAPageKeepsUpWithTheGate`,
-      `TestNoCheckOrPageLoadedByItselfKeepsASessionOpen`). The live gate,
-      then Windows Hello and an iPhone, come next.
+      `TestNoCheckOrPageLoadedByItselfKeepsASessionOpen`). The owner saw
+      it work on the phone. The phone also showed that a long device name
+      pushed the tunnel's lock aside on the unlock page: both ends are now
+      as wide as each other and a long name breaks onto lines inside its
+      own (`TestBrowserALongNameKeepsTheTunnelWhole`). Windows Hello and an
+      iPhone come next.
 
 ## Phase 2 — done 13 December 2026
 
