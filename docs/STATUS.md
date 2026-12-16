@@ -360,7 +360,19 @@ steps, in order, each one pull request or more:
       (`TestAnAdminSignsInWithTheirPasskey`,
       `TestAnAdminUsesOnlyTheirOwnPasskeys`);
    6. the browser test with Chromium's virtual authenticator, and the test
-      VM;
+      VM. The browser test is *done 16 December 2026:* CI drives the pages
+      in Chrome over its DevTools protocol, at a laptop's size and a
+      phone's. A person adds a passkey, unlocks two devices with it and
+      removes it. An admin adds one, signs in with it, answers a fresh
+      check, unlocks again and sends everyone out. A browser without
+      passkeys sees the code alone
+      (`TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt`,
+      `TestBrowserAnAdminSignsInAndConfirmsWithAPasskey`,
+      `TestBrowserWithoutPasskeysOffersTheCodeAlone`). It found that a
+      page whose clock is some 24 days or more behind the gate's loaded again
+      and again, waiting for a time further ahead than a browser can; it
+      now waits as long as it can
+      (`TestBrowserAPageWaitsForATimeFarAheadOfItsClock`);
    7. real devices with the owner on the live gate.
 
 ## Phase 2 — done 13 December 2026

@@ -55,8 +55,7 @@ func newUnlockLab(t *testing.T) *unlockLab {
 	t.Helper()
 	u := &unlockLab{lab: newLab(t), seeds: map[string]factor.Seed{}}
 	u.challenges = passkey.NewChallenges(func() time.Time { return u.now })
-	u.pages = Guard(name, DeviceRoutes(DeviceConfig{Name: name, Store: u.db, Keys: u.keys, Ceiling: u.ceiling, Windows: u.windows,
-		Peers: func() []netwire.PeerInfo { return u.peers }, Now: u.clock, Log: u.log, Passkeys: u.challenges}))
+	u.pages = u.unlockPagesAt(name, "")
 	at := []netip.Addr{phoneAt, laptopAt, hisAt, sonaAt, laleAt, idrisAt, freeAt}
 	if err := u.db.Update(func(tx *bolt.Tx) error {
 		ids := map[string]string{}
@@ -156,6 +155,14 @@ func newUnlockLab(t *testing.T) *unlockLab {
 	u.now = u.now.Add(factor.Step * time.Second)
 	u.netd.took()
 	return u
+}
+
+// unlockPagesAt builds the pages' listener, the unlock page, over the
+// lab's store at host, whose pages' origin is origin, or https:// and host
+// when it is empty.
+func (u *unlockLab) unlockPagesAt(host, origin string) http.Handler {
+	return Guard(host, DeviceRoutes(DeviceConfig{Name: host, Origin: origin, Store: u.db, Keys: u.keys, Ceiling: u.ceiling, Windows: u.windows,
+		Peers: func() []netwire.PeerInfo { return u.peers }, Now: u.clock, Log: u.log, Passkeys: u.challenges}))
 }
 
 // clock is the lab's time, after what runs meanwhile.

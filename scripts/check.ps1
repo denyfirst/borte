@@ -5,6 +5,16 @@ param([switch]$Analysis)
 # Linux and Windows as CI runs them.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+# The browser tests drive Edge or Chrome where one is installed, unless
+# BORTE_BROWSER names a browser already.
+$browser = $null
+if (-not $env:BORTE_BROWSER) {
+    $browser = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+        "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+        "$env:ProgramFiles\Google\Chrome\Application\chrome.exe") |
+        Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+    if ($browser) { $env:BORTE_BROWSER = $browser }
+}
 Push-Location $root
 try {
     $unformatted = @(gofmt -l cmd internal web)
@@ -50,4 +60,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'govulncheck failed' }
     }
 }
-finally { Pop-Location }
+finally {
+    Pop-Location
+    if ($browser) { Remove-Item Env:BORTE_BROWSER }
+}

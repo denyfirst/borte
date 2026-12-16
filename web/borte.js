@@ -11,6 +11,12 @@
   const root = document.documentElement;
   const csrf = document.querySelector('meta[name="borte-csrf"]')?.content || "";
 
+  // later runs fn after ms, waiting at most as long as setTimeout can: a
+  // time Borte gave that lies further ahead, as a clock far behind Borte's
+  // sees it, would else run fn at once, and a page that loads anew at that
+  // time would load again and again.
+  const later = (fn, ms) => setTimeout(fn, Math.min(Math.max(ms, 0), 2147483647));
+
   // Theme: the system's, or one chosen here and kept in a cookie of these
   // pages alone, so the server draws the next page in it.
   const themes = document.querySelectorAll("[data-set-theme]");
@@ -385,7 +391,7 @@
   const renew = document.querySelector("[data-renew]");
   if (renew) {
     const said = document.querySelector("[data-renew-say]");
-    const at = (t) => setTimeout(() => location.reload(), t > Date.now() ? t - Date.now() + 1000 : 15000);
+    const at = (t) => later(() => location.reload(), t > Date.now() ? t - Date.now() + 1000 : 15000);
     if (renew.dataset.from) at(Number(renew.dataset.from) * 1000);
     renew.addEventListener("click", async () => {
       renew.disabled = true;
@@ -685,7 +691,7 @@
         // Closed until a time: everything waits, then opens on its own.
         code.enable(false);
         hold(true);
-        setTimeout(() => {
+        later(() => {
           code.enable(true);
           hold(false);
           tell("");
@@ -772,7 +778,7 @@
       if (r.until) {
         code.enable(false);
         hold(true);
-        setTimeout(() => {
+        later(() => {
           code.enable(true);
           hold(false);
           tell("");
@@ -884,7 +890,7 @@
         hold(true);
         waiting.hidden = true;
         for (const c of cancels) c.disabled = false;
-        setTimeout(() => {
+        later(() => {
           hold(false);
           tell("");
           if (!outScrim.hidden) (byPasskey || boxes[0]).focus();
@@ -2203,7 +2209,7 @@
     const said = f.querySelector("[data-say]");
     const go = f.querySelector("button[type=submit]");
     const again = f.querySelector("[data-again]");
-    const at = (t) => setTimeout(() => location.reload(), t > Date.now() ? t - Date.now() + 1000 : 15000);
+    const at = (t) => later(() => location.reload(), t > Date.now() ? t - Date.now() + 1000 : 15000);
     const tell = (text, kind) => {
       said.textContent = text || "";
       if (kind) said.dataset.kind = kind;
@@ -2352,7 +2358,7 @@
     const askStep = f.querySelector('[data-step="ask"]');
     const shownStep = f.querySelector('[data-step="shown"]');
     const setup = f.querySelector("#setup");
-    const at = (t) => setTimeout(() => location.reload(), t > Date.now() ? t - Date.now() + 1000 : 15000);
+    const at = (t) => later(() => location.reload(), t > Date.now() ? t - Date.now() + 1000 : 15000);
     // The step on show: its answer line, its button, and its code boxes.
     let step = askStep;
     let code = null;
@@ -2515,7 +2521,7 @@
     closed = true;
     enable(false);
     tell(`Too many wrong tries in a row, so sign-in is closed until ${clock.format(at)}.`, "warn");
-    setTimeout(() => {
+    later(() => {
       closed = false;
       enable(true);
       tell("");
