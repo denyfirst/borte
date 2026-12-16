@@ -410,8 +410,12 @@ steps, in order, each one pull request or more:
       it work on the phone. The phone also showed that a long device name
       pushed the tunnel's lock aside on the unlock page: both ends are now
       as wide as each other and a long name breaks onto lines inside its
-      own (`TestBrowserALongNameKeepsTheTunnelWhole`). Windows Hello and an
-      iPhone come next.
+      own (`TestBrowserALongNameKeepsTheTunnelWhole`). The phone also showed
+      "Add a passkey" as one more section after the code, with a name to
+      type: the Passkey tile now sets one up, the code still first, and
+      once the code unlocks, one tap saves a passkey under the device's
+      name (`TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt`). Windows
+      Hello and an iPhone come next.
 
 ## Phase 2 — done 13 December 2026
 

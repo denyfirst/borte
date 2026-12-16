@@ -2388,7 +2388,7 @@
         if (text) said.dataset.kind = "bad";
         else delete said.dataset.kind;
       };
-      if (keepWish) add.focus();
+      if (keepWish) add.focus({ preventScroll: true });
       add.addEventListener("click", async () => {
         add.disabled = true;
         note("");
