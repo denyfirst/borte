@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open: save a passkey for next time · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="signin">
+    <div class="signin-box">
+      <div class="card signin-card">
+        <a class="wordmark" href="#">borte<span class="wordmark-stop">.</span></a>
+        <h1>Open until 19:12</h1>
+        <div class="tunnel passage open">
+          <div class="tunnel-end">
+            <span class="kind on"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span></span>
+            <span class="tunnel-name">Nigar's phone</span>
+            <span class="tunnel-addr mono">10.77.0.14</span>
+          </div>
+          <div class="tunnel-way" aria-hidden="true"><span class="tunnel-lock"><svg class="icon"><use href="../web/icons.svg#i-unlock"/></svg></span></div>
+          <div class="tunnel-end">
+            <span class="kind places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span></span>
+            <span class="tunnel-name">3 places</span>
+            <span class="tunnel-addr">open now</span>
+          </div>
+        </div>
+        <section class="keep-passkey" aria-labelledby="keep-title">
+          <span class="keep-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg></span>
+          <div class="keep-text">
+            <p class="keep-title" id="keep-title">Next time, just your fingerprint or face</p>
+            <p class="keep-sub">Saved on this phone as “Nigar's phone”</p>
+          </div>
+          <a class="btn wide" href="passkey-unlocked.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg>Save a passkey</a>
+          <a class="keep-later" href="unlocked.html">Not now</a>
+        </section>
+        <div class="window">
+          <div class="window-left"><span class="window-big">10 h left</span><span class="faint">of 10 hours</span></div>
+          <svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="1000" height="6"/></svg>
+        </div>
+        <a class="btn secondary wide" href="passkey-setup-choose.html"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg>Unlock again for 10 hours</a>
+      </div>
+      <p class="signin-note"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Only inside the tunnel. The internet sees one UDP port.</p>
+    </div>
+  </main>
+</body>
+</html>

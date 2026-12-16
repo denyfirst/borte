@@ -163,6 +163,45 @@ person's passkeys, with Remove for the ten minutes, and offers none to add.
 
 The code's icon is a card of three dots.
 
+### Setting up a passkey from its tile
+
+On the owner's phone, "Add a passkey" waited in a section of its own under
+the open window, after the code, and read as one more thing to do. These
+pages, drawn on 16 December 2026, fold the setup into the Passkey tile.
+The code still comes first, once, because a passkey made without it would
+let whoever holds the phone skip the code for good. The page cannot know
+whether this phone already holds a passkey, so the tile says only what it
+knows.
+A person with no passkey sees "Set up with your code" under the tile;
+choosing it opens the six boxes in a panel under the passkey's own tile,
+with a line saying what follows. Once the code opens the page, one card
+under the tunnel offers "Save a passkey", named after the device, and
+"Not now" puts it away; a phone asks for that tap before it shows its own
+prompt. A person whose passkeys are all on other devices, or who cancels the
+phone's prompt, sees the same panel with "No passkey on this phone yet?".
+
+| File | What it shows |
+|---|---|
+| [passkey-setup-choose.html](passkey-setup-choose.html) | Locked, for a person with no passkey: the Passkey tile says "Set up with your code" |
+| [passkey-setup-code.html](passkey-setup-code.html) | That tile chosen: the six boxes open under it, after a line saying the fingerprint or face saves a passkey next |
+| [passkey-setup-none.html](passkey-setup-none.html) | A person with a passkey on another device, or who cancelled: the same panel, "No passkey on this phone yet?" |
+| [passkey-setup-save.html](passkey-setup-save.html) | Open after the code: one card under the tunnel, "Save a passkey" under the device's name, and "Not now" |
+
+### The tunnel's light on Devices
+
+"Connected" read as if the device had signed in to Borte; it means only
+that WireGuard on the device spoke to the gate within the last three
+minutes. The Devices page now says "Tunnel on" there, and lights the
+device's tile in green, with a ring going out from it every few seconds,
+beside its lock: "Tunnel on · Locked" is a device whose tunnel works but
+whose person has not unlocked. A device whose tunnel is off says "Tunnel
+off" and when it was last seen. The ring stands still for anyone who asks
+their system for less motion.
+
+| File | What it shows |
+|---|---|
+| [devices-tunnel.html](devices-tunnel.html) | Devices from the real page: three tunnels on, one locked, one open until a time; the rest off with when they were last seen, and the "Tunnel on" filter |
+
 ## Rules the mockups keep
 
 - One colour for Borte (blue), and green, amber and red only for how
