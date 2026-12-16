@@ -502,19 +502,19 @@ func freshSay(s session.Session, whose []string, now time.Time) string {
 	case len(whose) <= 3:
 		what = "what " + list(whose, 200) + " reach"
 	}
-	return "This change widens " + what + ", so it needs a code from your authenticator app. " + lastCode(s, now)
+	return "This change widens " + what + ", so it needs a fresh check. " + lastCode(s, now)
 }
 
-// lastCode says when the session's last code was typed, and why it no
-// longer counts.
+// lastCode says when the admin last proved it is them in the session, with
+// a code or a passkey, and why that no longer counts.
 func lastCode(s session.Session, now time.Time) string {
 	if s.Fresh.IsZero() {
 		return "You signed in with a recovery code, which does not count."
 	}
 	if ago := int(now.Sub(s.Fresh) / time.Minute); ago < 60 {
-		return "Your last one was " + strconv.Itoa(ago) + " minutes ago, and Borte asks again after ten."
+		return "Your last check was " + strconv.Itoa(ago) + " minutes ago, and Borte asks again after ten."
 	}
-	return "Your last one was over an hour ago, and Borte asks again after ten minutes."
+	return "Your last check was over an hour ago, and Borte asks again after ten minutes."
 }
 
 // refusedReach answers a change keep would not keep for what it does to

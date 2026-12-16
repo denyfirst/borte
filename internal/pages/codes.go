@@ -161,7 +161,7 @@ func (a *adminPages) endWait(w http.ResponseWriter, r *http.Request, in signedIn
 	}
 	now := a.Now()
 	if !in.IsFresh(now) {
-		answer(w, http.StatusForbidden, reply{Say: "Letting someone try codes again needs a code from your authenticator app. " + lastCode(in.Session, now), Fresh: true})
+		answer(w, http.StatusForbidden, reply{Say: "Letting someone try codes again needs a fresh check. " + lastCode(in.Session, now), Fresh: true})
 		return
 	}
 	err := a.Store.Update(func(tx *bolt.Tx) error {
@@ -358,7 +358,7 @@ func codeFresh(w http.ResponseWriter, in signedIn, what string, now time.Time) b
 	if in.IsFresh(now) {
 		return true
 	}
-	answer(w, http.StatusForbidden, reply{Say: what + " needs a code from your authenticator app. " + lastCode(in.Session, now), Fresh: true})
+	answer(w, http.StatusForbidden, reply{Say: what + " needs a fresh check. " + lastCode(in.Session, now), Fresh: true})
 	return false
 }
 

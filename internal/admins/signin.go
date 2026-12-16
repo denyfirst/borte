@@ -3,12 +3,14 @@ package admins
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/store"
 )
@@ -139,6 +141,13 @@ func Prove(tx *bolt.Tx, keys *seal.Keys, id string, use Use, p Proof, now time.T
 		}
 	}
 
+	return settle(b, id, r, a, use, now)
+}
+
+// settle keeps how an attempt went on the admin's record: a right one
+// opens sign-in again and starts the count anew, and notes a sign-in; a
+// wrong one counts, and closes sign-in by the rule above.
+func settle(b *bolt.Bucket, id string, r record, a Attempt, use Use, now time.Time) (Attempt, error) {
 	if a.OK {
 		r.Failures, r.Wait = 0, 0
 		if use == SignIn {
@@ -152,7 +161,7 @@ func Prove(tx *bolt.Tx, keys *seal.Keys, id string, use Use, p Proof, now time.T
 		}
 	}
 	a.Wrong, a.RecoveryLeft = r.Failures, len(r.Recovery)
-	v, err = json.Marshal(r)
+	v, err := json.Marshal(r)
 	if err != nil {
 		return Attempt{}, err
 	}
@@ -160,6 +169,40 @@ func Prove(tx *bolt.Tx, keys *seal.Keys, id string, use Use, p Proof, now time.T
 		return Attempt{}, err
 	}
 	return a, nil
+}
+
+// ProvePasskey checks a passkey an admin used to sign in or to confirm
+// ([ADR 0011]), in the transaction that keeps what it changes: check says
+// whether it is right, with nil, or refused, with passkey.ErrRefused or
+// passkey.ErrCounter. While sign-in is closed check is not run, nothing is
+// written, and the error is ErrWait. A refused passkey counts as a wrong
+// code, by the same rule; a right one counts as a right code. Any other
+// error from check is returned as it is, and nothing is counted.
+//
+// [ADR 0011]: https://github.com/denyfirst/borte/blob/main/docs/adr/0011-passkeys.md
+func ProvePasskey(tx *bolt.Tx, id string, use Use, now time.Time, check func() error) (Attempt, error) {
+	b := tx.Bucket(store.Admins)
+	v := b.Get([]byte(id))
+	if v == nil {
+		return Attempt{}, ErrNotFound
+	}
+	r, err := decode([]byte(id), v)
+	if err != nil {
+		return Attempt{}, err
+	}
+	if now.Unix() < r.Wait {
+		return Attempt{Wrong: r.Failures, Wait: time.Unix(r.Wait, 0)}, ErrWait
+	}
+	if (use != SignIn && use != Confirm) || now.Unix() <= 0 {
+		return Attempt{}, ErrInput
+	}
+	switch err := check(); {
+	case errors.Is(err, passkey.ErrRefused) || errors.Is(err, passkey.ErrCounter):
+		return settle(b, id, r, Attempt{}, use, now)
+	case err != nil:
+		return Attempt{}, err
+	}
+	return settle(b, id, r, Attempt{OK: true}, use, now)
 }
 
 // validCode is six decimal digits, the only form a sign-in code takes.

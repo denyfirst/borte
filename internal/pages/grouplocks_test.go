@@ -130,7 +130,7 @@ func TestKeepingAPlaceOpenOrAnUnlockLongerNeedsAFreshCode(t *testing.T) {
 	}
 	l.asked()
 	w = l.stale(w)
-	ask := "This change widens what Rauf reaches, so it needs a code from your authenticator app. Your last one was 11 minutes ago, and Borte asks again after ten."
+	ask := "This change widens what Rauf reaches, so it needs a fresh check. Your last check was 11 minutes ago, and Borte asks again after ten."
 	group := func(open []string, window string) string {
 		return `{"id":"` + w.eng.ID + `","name":"Engineering","places":` + strs(w.git) + `,"open":` + strs(open...) + `,"window":"` + window + `","people":` + strs(w.rauf.ID) + `}`
 	}

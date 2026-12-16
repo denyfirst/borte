@@ -187,7 +187,7 @@ func TestAnAdminDeviceNeedsAFreshCodeAndCannotRevokeItself(t *testing.T) {
 	}
 	// Another admin's device asks for a fresh code first.
 	w = l.stale(w)
-	ask := "Revoking 10.77.0.11, an admin device, needs a code from your authenticator app. Your last one was 11 minutes ago, and Borte asks again after ten."
+	ask := "Revoking 10.77.0.11, an admin device, needs a fresh check. Your last check was 11 minutes ago, and Borte asks again after ten."
 	l.refusedFresh(w, "/api/devices/revoke", `{"id":"`+theirs+`"}`, ask)
 	// So does one borte-netd counts as an admin device, whoever it is.
 	l.enrol(append(l.peers, netwire.PeerInfo{Key: [32]byte{7, 7}, Addr: netip.MustParseAddr("10.77.0.77"), Admin: true})...)
@@ -198,7 +198,7 @@ func TestAnAdminDeviceNeedsAFreshCodeAndCannotRevokeItself(t *testing.T) {
 		}
 	}
 	l.refusedFresh(w, "/api/devices/revoke", `{"id":"`+flagged+`"}`,
-		"Revoking 10.77.0.77, an admin device, needs a code from your authenticator app. Your last one was 11 minutes ago, and Borte asks again after ten.")
+		"Revoking 10.77.0.77, an admin device, needs a fresh check. Your last check was 11 minutes ago, and Borte asks again after ten.")
 	if _, ok := l.device(theirs); !ok || len(l.revoked) != 0 {
 		t.Fatal("revoked without a code, or out of the admin-device set:", l.revoked)
 	}
@@ -345,7 +345,7 @@ func TestADeviceTakesAnEndOfItsOwn(t *testing.T) {
 	if code, r := l.ending(w, w.laptop.ID, unix(end)); code != http.StatusOK {
 		t.Fatalf("%d %+v", code, r)
 	}
-	ask := "This change widens what Rauf reaches, so it needs a code from your authenticator app. Your last one was 11 minutes ago, and Borte asks again after ten."
+	ask := "This change widens what Rauf reaches, so it needs a fresh check. Your last check was 11 minutes ago, and Borte asks again after ten."
 	l.netd.took()
 	l.refusedFresh(w, "/api/devices/end", `{"id":"`+w.laptop.ID+`","until":"`+unix(end+60)+`"}`, ask)
 	l.refusedFresh(w, "/api/devices/end", `{"id":"`+w.laptop.ID+`","until":""}`, ask)
@@ -430,7 +430,7 @@ func TestADevicesEndRefusesWhatCannotBeOne(t *testing.T) {
 	w = l.stale(w)
 	l.netd.took()
 	l.refusedFresh(w, "/api/devices/end", `{"id":"`+kamal+`","until":"`+unix(l.now.Unix()+60)+`"}`,
-		"Changing when 10.77.0.11, an admin device, ends needs a code from your authenticator app. Your last one was 11 minutes ago, and Borte asks again after ten.")
+		"Changing when 10.77.0.11, an admin device, ends needs a fresh check. Your last check was 11 minutes ago, and Borte asks again after ten.")
 }
 
 func TestDeviceChangesNeedASessionAndItsCSRFToken(t *testing.T) {

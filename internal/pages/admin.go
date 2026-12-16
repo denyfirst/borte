@@ -159,6 +159,8 @@ func (a *adminPages) routes() []route {
 	rs := []route{
 		opened("GET /sign-in", a.signInPage),
 		opened("POST /api/sign-in", a.signIn),
+		opened("POST /api/sign-in/passkey/begin", a.beginSignIn),
+		opened("POST /api/sign-in/passkey", a.signInByPasskey),
 		a.page("GET /{$}", a.reachPage),
 		a.page("GET /gate", a.gate),
 		a.page("GET /audit", a.auditLog),
@@ -194,6 +196,10 @@ func (a *adminPages) routes() []route {
 		a.change("POST /api/passkeys/add/begin", a.beginOwnAdd),
 		a.change("POST /api/passkeys/add", a.addOwn),
 		a.change("POST /api/passkeys/remove", a.removeOwn),
+		a.change("POST /api/passkeys/use/begin", a.beginUse),
+		a.change("POST /api/fresh/passkey", a.freshByPasskey),
+		a.change("POST /api/unlock/passkey", a.unlockAgainByPasskey),
+		a.change("POST /api/everyone-out/passkey", a.everyoneOutByPasskey),
 	}
 	for path, as := range assets {
 		rs = append(rs, opened("GET "+path, as.ServeHTTP))
@@ -514,7 +520,7 @@ func (a *adminPages) refuse(w http.ResponseWriter, at admins.Attempt, err error,
 	case errors.Is(err, admins.ErrWait) || err == nil && at.Closed:
 		wait := max(at.Wait.Unix()-a.Now().Unix(), 1)
 		w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
-		answer(w, http.StatusTooManyRequests, reply{Say: "Too many wrong codes in a row, so sign-in is closed until " + clock(at.Wait) + ".", Until: at.Wait.Unix()})
+		answer(w, http.StatusTooManyRequests, reply{Say: "Too many wrong tries in a row, so sign-in is closed until " + clock(at.Wait) + ".", Until: at.Wait.Unix()})
 	case err == nil && recovery:
 		answer(w, http.StatusUnauthorized, reply{Say: sayWrongSaved})
 	case err == nil:
@@ -549,8 +555,18 @@ func (a *adminPages) signIn(w http.ResponseWriter, r *http.Request) {
 		a.refuse(w, at, err, recovery)
 		return
 	}
-	now := a.Now()
-	token, _, err := a.Sessions.Start(ad.ID, from, ad.DeviceKey, now, !at.ByRecovery)
+	how := "signing in"
+	if at.ByRecovery {
+		how = "signing in with a recovery code"
+	}
+	a.startSession(w, r, ad, from, !at.ByRecovery, how)
+}
+
+// startSession opens a session for an admin who proved it is them on their
+// admin device, fresh unless a recovery code proved it, sets its cookie,
+// and unlocks the device, saying how.
+func (a *adminPages) startSession(w http.ResponseWriter, r *http.Request, ad admins.Admin, from netip.Addr, fresh bool, how string) {
+	token, _, err := a.Sessions.Start(ad.ID, from, ad.DeviceKey, a.Now(), fresh)
 	if err != nil {
 		a.Log.Error("starting a session", "why", err.Error())
 		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
@@ -558,7 +574,7 @@ func (a *adminPages) signIn(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: token, Path: "/", Secure: true, HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(session.Total.Seconds())})
-	a.unlockOwn(r.Context(), ad, from, at.ByRecovery)
+	a.unlockOwn(r.Context(), ad, from, how)
 	answer(w, http.StatusOK, reply{Next: "/"})
 }
 
@@ -568,7 +584,7 @@ func (a *adminPages) signIn(w http.ResponseWriter, r *http.Request) {
 // key, and a signed-in admin could keep every place always open anyway, so a
 // second code would add nothing. A window that does not open leaves the
 // sign-in as it is.
-func (a *adminPages) unlockOwn(ctx context.Context, ad admins.Admin, from netip.Addr, byRecovery bool) {
+func (a *adminPages) unlockOwn(ctx context.Context, ad admins.Admin, from netip.Addr, how string) {
 	var own string
 	if err := a.Store.View(func(tx *bolt.Tx) error {
 		all, err := people.Devices(tx)
@@ -580,10 +596,6 @@ func (a *adminPages) unlockOwn(ctx context.Context, ad admins.Admin, from netip.
 		return err
 	}); err != nil || own == "" {
 		return
-	}
-	how := "signing in"
-	if byRecovery {
-		how = "signing in with a recovery code"
 	}
 	if _, err := a.Windows.Open(ctx, own, window.Who{Name: ad.Name, From: from}, how, nil); err != nil && !errors.Is(err, window.ErrNothing) {
 		a.Log.Warn("signing in did not unlock the admin's own device", "device", from.String(), "why", err.Error())
@@ -622,18 +634,8 @@ func (a *adminPages) unlockAgain(w http.ResponseWriter, r *http.Request, in sign
 		answer(w, http.StatusBadRequest, reply{Say: sayRead})
 		return
 	}
-	var own people.Device
-	var has bool
-	if err := a.Store.View(func(tx *bolt.Tx) error {
-		own, _, has = a.ownDevice(tx, in, a.Now())
-		return nil
-	}); err != nil {
-		a.Log.Error("finding an admin's own device", "why", err.Error())
-		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
-		return
-	}
-	if !has {
-		answer(w, http.StatusConflict, reply{Say: sayNothingToUnlock})
+	own, ok := a.ownToUnlock(w, in)
+	if !ok {
 		return
 	}
 	_, at, err := a.prove(in.Device, admins.Confirm, admins.Proof{Code: body["code"]}, "fresh-code", func(ad admins.Admin, _ admins.Attempt) string {
@@ -643,9 +645,35 @@ func (a *adminPages) unlockAgain(w http.ResponseWriter, r *http.Request, in sign
 		a.refuse(w, at, err, false)
 		return
 	}
+	a.openOwn(w, r, in, own, "typing a code on the admin pages")
+}
+
+// ownToUnlock finds the device the session is on, to unlock again. With
+// none, or nothing on it to unlock, it answers so and returns false.
+func (a *adminPages) ownToUnlock(w http.ResponseWriter, in signedIn) (people.Device, bool) {
+	var own people.Device
+	var has bool
+	if err := a.Store.View(func(tx *bolt.Tx) error {
+		own, _, has = a.ownDevice(tx, in, a.Now())
+		return nil
+	}); err != nil {
+		a.Log.Error("finding an admin's own device", "why", err.Error())
+		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
+		return people.Device{}, false
+	}
+	if !has {
+		answer(w, http.StatusConflict, reply{Say: sayNothingToUnlock})
+		return people.Device{}, false
+	}
+	return own, true
+}
+
+// openOwn makes the session fresh, once its admin proved it is them, and
+// opens own's window from now, saying how.
+func (a *adminPages) openOwn(w http.ResponseWriter, r *http.Request, in signedIn, own people.Device, how string) {
 	now := a.Now()
 	a.Sessions.Refresh(in.token, now)
-	switch _, err := a.Windows.Open(r.Context(), own.ID, window.Who{Name: in.admin.Name, From: in.Device}, "typing a code on the admin pages", nil); {
+	switch _, err := a.Windows.Open(r.Context(), own.ID, window.Who{Name: in.admin.Name, From: in.Device}, how, nil); {
 	case err == nil:
 		answer(w, http.StatusOK, reply{FreshUntil: now.Add(session.FreshFor).Unix()})
 	case errors.Is(err, window.ErrNothing):

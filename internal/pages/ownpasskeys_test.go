@@ -181,7 +181,7 @@ func TestAnAdminsPasskeyChangesNeedAFreshCode(t *testing.T) {
 	id := b64.EncodeToString(l.keepPasskey(passkey.Admin(l.record("Leyla Aliyeva").ID), "Leyla's key"))
 	made := l.ownCreation(w.token, w.csrf, leylaAt, passkeytest.New(labParty, passkey.EdDSA, true), "Another key")
 	l.stale(w)
-	adding := "Adding a passkey needs a code from your authenticator app. Your last one was 11 minutes ago, and Borte asks again after ten."
+	adding := "Adding a passkey needs a fresh check. Your last check was 11 minutes ago, and Borte asks again after ten."
 	l.refusedFresh(w, "/api/passkeys/add/begin", `{}`, adding)
 	l.refusedFresh(w, "/api/passkeys/add", made, adding)
 	l.refusedFresh(w, "/api/passkeys/remove", `{"passkey":"`+id+`"}`, strings.Replace(adding, "Adding", "Removing", 1))
