@@ -285,19 +285,34 @@
   }
 
   // Passkeys (ADR 0011) are offered only where the browser has them; a page
-  // that cannot use them says nothing of them, and the code's button is the
-  // dialog's own again. Every value goes to Borte as base64url, as
-  // WebAuthn's own JSON writes it.
+  // that cannot use them says nothing of them, and the code is the one way.
+  // Every value goes to Borte as base64url, as WebAuthn's own JSON writes it.
   const passkeysHere = typeof window.PublicKeyCredential === "function" && !!navigator.credentials;
   if (passkeysHere) {
     for (const el of document.querySelectorAll("[data-passkey-only]")) el.hidden = false;
-  } else {
-    for (const b of document.querySelectorAll("[data-code-second]")) {
-      if (b.classList.contains("danger-outline")) b.classList.replace("danger-outline", "danger");
-      if (b.classList.contains("signin-code")) b.classList.replace("signin-code", "signin-go");
-      b.classList.remove("secondary");
-    }
   }
+  // Two ways in, a passkey and the app's code, side by side: the code's
+  // boxes wait in their panel, shut until "App code" is chosen. fold shuts
+  // the panel under root again, as a dialog does each time it opens.
+  const folds = new Map();
+  for (const ways of passkeysHere ? document.querySelectorAll("[data-ways]") : []) {
+    const app = ways.querySelector("[data-way-app]");
+    const panel = document.getElementById(app.getAttribute("aria-controls"));
+    const show = (on) => {
+      app.setAttribute("aria-expanded", String(on));
+      panel.hidden = !on;
+    };
+    show(false);
+    folds.set(ways, () => show(false));
+    app.addEventListener("click", () => {
+      const on = app.getAttribute("aria-expanded") !== "true";
+      show(on);
+      if (on) panel.querySelector(".code input:not(:disabled)")?.focus();
+    });
+  }
+  const fold = (root) => {
+    for (const [ways, shut] of folds) if (root.contains(ways)) shut();
+  };
   const toB64 = (buf) => {
     let s = "";
     for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
@@ -673,6 +688,7 @@
       text.textContent = say;
       tell("");
       code.empty();
+      fold(f);
       dialog.open(from, byPasskey && !byPasskey.disabled ? byPasskey : boxes.find((b) => !b.disabled));
     });
     // settle shows Borte's answer to a code or a passkey.
@@ -762,6 +778,7 @@
       b.addEventListener("click", () => {
         tell("");
         code.empty();
+        fold(f);
         dialog.open(b, byPasskey && !byPasskey.disabled ? byPasskey : boxes.find((x) => !x.disabled));
       });
     }
@@ -853,6 +870,7 @@
           tell("");
           code.empty();
         }
+        if (!busy) fold(f);
         dialog.open(b, byPasskey && !byPasskey.disabled ? byPasskey : boxes.find((x) => !x.disabled));
       });
     }
@@ -2218,11 +2236,15 @@
     let busy = false;
     const code = codeBoxes(boxes, () => f.requestSubmit());
     if (f.dataset.until) at(Number(f.dataset.until) * 1000);
-    const byPasskey = f.querySelector("[data-passkey-unlock]");
+    const byPasskey = passkeysHere ? f.querySelector("[data-passkey-use]") : null;
+    const first = () => byPasskey || boxes.find((b) => !b.disabled);
+    // A locked page waits at its first way in: beside a passkey, a phone's
+    // keyboard stays down until the code is chosen.
+    if (part && !part.hidden) first()?.focus();
     again?.addEventListener("click", () => {
       again.hidden = true;
       part.hidden = false;
-      (byPasskey && passkeysHere ? byPasskey : boxes[0]).focus();
+      first()?.focus();
     });
     // settle shows Borte's answer to a code or a passkey: the page anew
     // when it unlocked or has changed, closed until a time, or why not.
@@ -2487,14 +2509,15 @@
   const boxes = [...form.querySelectorAll(".code input")];
   const recovery = form.querySelector("#recovery");
   const say = form.querySelector("[data-say]");
-  const go = form.querySelector("button[type=submit]");
+  // Beside a passkey the code's panel has its own Sign in, and the
+  // recovery code another; each sends the one form.
+  const goes = [...form.querySelectorAll("button[type=submit]")];
   const ways = form.querySelectorAll("[data-way]");
   const swap = form.querySelector("[data-switch]");
   const byPasskey = passkeysHere ? form.querySelector("[data-passkey-use]") : null;
-  // The code's button says "with the code" beside a passkey; for a
-  // recovery code it is the one way, and says "Sign in".
-  const goSays = go.textContent;
-  const goSecond = go.classList.contains("secondary");
+  const hold = (on) => {
+    for (const g of goes) g.disabled = on;
+  };
   let way = "code";
   let busy = false;
   let closed = false;
@@ -2510,7 +2533,7 @@
   const enable = (on) => {
     code.enable(on);
     recovery.disabled = !on;
-    go.disabled = !on;
+    hold(!on);
     if (byPasskey) byPasskey.disabled = !on;
   };
   const first = () => (way === "code" ? byPasskey || boxes[0] : recovery);
@@ -2533,12 +2556,12 @@
     if (busy || closed) return;
     busy = true;
     byPasskey.disabled = true;
-    go.disabled = true;
+    hold(true);
     tell("");
     const r = await usePasskey("/api/sign-in/passkey/begin", "/api/sign-in/passkey");
     busy = false;
     byPasskey.disabled = false;
-    go.disabled = false;
+    hold(false);
     if (!r) {
       byPasskey.focus();
       return;
@@ -2570,11 +2593,11 @@
       return;
     }
     busy = true;
-    go.disabled = true;
+    hold(true);
     tell("");
     const r = await ask("/api/sign-in", body);
     busy = false;
-    go.disabled = false;
+    hold(false);
     if (r.status === 200) {
       location.assign(r.next || "/");
       return;
@@ -2599,12 +2622,6 @@
     way = way === "code" ? "recovery" : "code";
     for (const w of ways) w.hidden = w.dataset.way !== way;
     swap.textContent = way === "code" ? "Use a recovery code instead" : "Use the code from your app instead";
-    go.textContent = way === "code" ? goSays : "Sign in";
-    if (goSecond) {
-      go.classList.toggle("secondary", way === "code");
-      go.classList.toggle("signin-code", way === "code");
-      go.classList.toggle("signin-go", way !== "code");
-    }
     tell("");
     if (!closed) first().focus();
   });

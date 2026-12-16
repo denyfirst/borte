@@ -114,7 +114,7 @@ func (u *unlockLab) passkeysOf(p people.Person) []passkey.Passkey {
 // each, and holds no ID, key, handle or challenge.
 func TestAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	u := newUnlockLab(t)
-	showsNot(t, "the locked page with no passkey", u.page(phoneAt), "data-passkey-unlock", "passkey or ")
+	showsNot(t, "the locked page with no passkey", u.page(phoneAt), "data-ways", "data-passkey-use", "passkey or ")
 	if w := u.unlock(phoneAt, u.codeOf(u.nigar)); w.Code != http.StatusOK {
 		t.Fatal(w.Code, w.Body)
 	}
@@ -149,9 +149,12 @@ func TestAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	u.now = until
 	u.lockAll()
 	page = u.page(phoneAt)
-	shows(t, "the locked page", page, "data-passkey-unlock", "Unlock with a passkey", "<span data-passkey-only hidden>passkey or </span>code",
-		"or type your code", "Unlock with the code</span></button>", "Your phone asks for your fingerprint, face or PIN.")
-	showsNot(t, "the locked page", page, "Skip the code next time", b64.EncodeToString(c.ID))
+	shows(t, "the locked page", page, `<div class="ways" data-ways data-passkey-only hidden>`, "data-passkey-use",
+		`<span class="way-name">Passkey</span>`, `<span class="way-name">App code</span>`, `aria-controls="unlock-code"`,
+		`<div class="way-open" id="unlock-code">`, "<span data-passkey-only hidden>passkey or </span>code",
+		`<button class="btn wide signin-go" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg><span>Unlock for 10 hours</span></button>`)
+	showsNot(t, "the locked page", page, "Skip the code next time", b64.EncodeToString(c.ID), "or type your code",
+		"fingerprint, face or PIN", "Unlock with the code", " autofocus")
 
 	b = u.begin(phoneAt, "unlock")
 	if b.status != http.StatusOK || len(b.IDs) != 1 || b.IDs[0] != b64.EncodeToString(c.ID) || b.Handle != "" {
@@ -175,6 +178,16 @@ func TestAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	if c := u.codeState(u.nigar); c.UnlockedOn != u.phone.ID || c.Unlocked != u.now.Unix() {
 		t.Fatalf("the code's last unlock: %+v", c)
 	}
+	// Unlocked by a passkey, the phone holds one: the page lists them and
+	// lets one go for the ten minutes, but offers none to add.
+	page = u.page(phoneAt)
+	shows(t, "the page a passkey opened", page, "Your passkeys", "data-passkey-remove", "data-passkey-say",
+		"You can remove one until <time datetime=\""+iso(u.now.Add(10*time.Minute))+"\"")
+	showsNot(t, "the page a passkey opened", page, "Skip the code next time", "data-passkey-add", "data-passkey-name")
+	// A minute on, the page still knows how it was opened.
+	u.now = u.now.Add(time.Minute)
+	showsNot(t, "the page a passkey opened, a minute on", u.page(phoneAt), "Skip the code next time")
+	u.now = u.now.Add(-time.Minute)
 	// The challenge worked once.
 	if w := u.on(call{method: "POST", path: "/api/passkey/unlock", from: phoneAt, body: assertionBody(auth.Get(unb64(t, b.Challenge), c.ID))}); w.Code != http.StatusUnauthorized {
 		t.Fatalf("the same challenge again: %d %s", w.Code, w.Body)
@@ -186,6 +199,16 @@ func TestAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 			}
 		}
 	}
+
+	// Unlocked with the code again, the phone may lack a passkey of its
+	// own: the offer comes back beside the one she keeps.
+	u.now = u.now.Add(time.Minute)
+	u.lockAll()
+	if w := u.unlock(phoneAt, u.codeOf(u.nigar)); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	shows(t, "the page the code opened", u.page(phoneAt), "Skip the code next time", "data-passkey-add",
+		"<span class=\"cell-title\">Nigar&#39;s phone</span>")
 }
 
 const unlock10 = 10 * time.Hour

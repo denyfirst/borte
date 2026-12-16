@@ -383,7 +383,22 @@ steps, in order, each one pull request or more:
       the person's passkey with no fresh check; the admin's own went behind
       a fresh check that the passkey answered. The audit log said each,
       and no page logged an error;
-   7. real devices with the owner on the live gate.
+   7. real devices with the owner on the live gate. Android first, 16
+      December 2026: the phone added a passkey with its fingerprint and
+      unlocked with it. Three findings came back. The page still offered
+      to add a passkey after a passkey had unlocked it. Pages showed a
+      change only once loaded again. On a phone the passkey button, its
+      sentence and the code boxes were too much at once. The first and the
+      last are fixed: two tiles, "Passkey" and "App code", replace the
+      passkey-first layout wherever a code is asked for, and the code's
+      boxes open only once chosen, as the owner approved in
+      [design/](../design/README.md#two-ways-in-side-by-side)
+      (`TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt`,
+      `TestBrowserAnAdminSignsInAndConfirmsWithAPasskey`). A page that a
+      passkey opened lists the person's passkeys, with Remove for the ten
+      minutes, and offers none to add
+      (`TestAPersonAddsAPasskeyAndUnlocksWithIt`). Pages that update
+      themselves come next, then Windows Hello and an iPhone.
 
 ## Phase 2 — done 13 December 2026
 

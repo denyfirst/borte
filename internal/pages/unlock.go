@@ -227,6 +227,10 @@ type unlockView struct {
 	AddUntil time.Time
 	Suggest  string
 	Full     bool
+	// ByPasskey says the last unlock here was with a passkey: one is on
+	// this device already, so the page lists them without offering
+	// another.
+	ByPasskey bool
 }
 
 // passkeyRow is one of a person's passkeys as the unlock page lists it.
@@ -315,6 +319,13 @@ func (p *devicePages) unlockPage(w http.ResponseWriter, r *http.Request) {
 		v.Full = len(keys) >= passkey.Max
 		if h.peer.Unlocked > now.Unix() {
 			v.AddUntil = unlock.MayAddUntil(code, h.device.ID, now)
+		}
+		// A passkey that unlocks notes its use at the same second the code
+		// notes the unlock, in the same transaction (unlock.ProvePasskey).
+		for _, k := range keys {
+			if !v.AddUntil.IsZero() && k.Used == code.Unlocked {
+				v.ByPasskey = true
+			}
 		}
 		v.Suggest = suggestName(h.person.Name, h.device)
 		v.Window = hours(s.Window)

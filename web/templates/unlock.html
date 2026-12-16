@@ -70,35 +70,38 @@
         <button class="btn secondary wide" type="button" data-again><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg>Unlock again</button>
 {{- end}}
         <div data-code{{if eq .State "open"}} hidden{{end}}>
-{{- if and .Passkeys (ne .State "waiting")}}
-          <div data-passkey-only hidden>
-            <button class="btn wide signin-go passkey-go" type="button" data-passkey-unlock><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>Unlock with a passkey</button>
-            <p class="signin-hint">Your {{.Noun}} asks for your fingerprint, face or PIN.</p>
-            <p class="or"><span>or type your code</span></p>
-          </div>
+{{- $ways := and .Passkeys (ne .State "waiting")}}
+{{- if $ways}}
+{{template "ways" "unlock"}}
+          <div class="way-open" id="unlock-code">
 {{- end}}
           <span class="code-label" id="code-label">The six-digit code from your authenticator app</span>
           <div class="code" role="group" aria-labelledby="code-label"{{if eq .State "waiting"}} aria-disabled="true"{{end}}>
-            <input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1"{{if eq .State "waiting"}} disabled{{else if eq .State "locked"}} autofocus{{end}}>
+            <input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1"{{if eq .State "waiting"}} disabled{{else if and (eq .State "locked") (not $ways)}} autofocus{{end}}>
             <input inputmode="numeric" autocomplete="off" aria-label="Digit 2"{{if eq .State "waiting"}} disabled{{end}}>
             <input inputmode="numeric" autocomplete="off" aria-label="Digit 3"{{if eq .State "waiting"}} disabled{{end}}>
             <input inputmode="numeric" autocomplete="off" aria-label="Digit 4"{{if eq .State "waiting"}} disabled{{end}}>
             <input inputmode="numeric" autocomplete="off" aria-label="Digit 5"{{if eq .State "waiting"}} disabled{{end}}>
             <input inputmode="numeric" autocomplete="off" aria-label="Digit 6"{{if eq .State "waiting"}} disabled{{end}}>
           </div>
+{{- if $ways}}
+            <button class="btn wide signin-go" type="submit">{{template "unlock-go" .}}</button>
+          </div>
+{{- end}}
           <p class="signin-say" role="alert" data-say></p>
 {{- if eq .State "waiting"}}
           <button class="btn wide signin-go" type="submit" disabled><span>Unlock at <time datetime="{{iso .Until}}" data-local="soon">{{hhmm .Until}}</time></span></button>
-{{- else}}
-          <button class="btn wide {{if .Passkeys}}secondary signin-code{{else}}signin-go{{end}}" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg><span>{{if .Passkeys}}Unlock with the code{{else}}{{if eq .State "open"}}Unlock again{{else}}Unlock{{end}} {{if .Cut.IsZero}}for {{.Window}}{{else}}until <time datetime="{{iso .Cut}}" data-local="soon">{{hhmm .Cut}}</time>{{end}}{{end}}</span></button>
+{{- else if not $ways}}
+          <button class="btn wide signin-go" type="submit">{{template "unlock-go" .}}</button>
 {{- end}}
         </div>
 {{- end}}
 {{- if eq .State "open"}}
         <p class="signin-alt faint">It locks by itself at <time datetime="{{iso .Until}}" data-local="soon">{{hhmm .Until}}</time>, even with this {{.Noun}} off.</p>
 {{- if or .Passkeys (not .AddUntil.IsZero)}}
-        <section class="passkeys" data-passkeys data-passkey-only hidden {{if and (not .AddUntil.IsZero) (not .Full)}}aria-labelledby="passkey-title"{{else}}aria-label="Your passkeys"{{end}}>
-{{- if not .AddUntil.IsZero}}
+{{- $offer := and (not .AddUntil.IsZero) (not .ByPasskey)}}
+        <section class="passkeys" data-passkeys data-passkey-only hidden {{if and $offer (not .Full)}}aria-labelledby="passkey-title"{{else}}aria-label="Your passkeys"{{end}}>
+{{- if $offer}}
 {{- if .Full}}
           <p class="fresh"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>You have ten passkeys, as many as Borte keeps. Remove one to add another.</span></p>
           <p class="signin-say" role="alert" data-passkey-say></p>
@@ -139,7 +142,10 @@
 {{- end}}
 {{- end}}
           </ul>
-{{- if $.AddUntil.IsZero}}
+{{- if and $.ByPasskey (not $.AddUntil.IsZero)}}
+          <p class="signin-say" role="alert" data-passkey-say></p>
+          <p class="signin-hint">You can remove one until <time datetime="{{iso $.AddUntil}}" data-local="clock">{{hhmm $.AddUntil}}</time>, ten minutes after you unlocked.</p>
+{{- else if $.AddUntil.IsZero}}
           <p class="fresh"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>To add or remove a passkey, unlock again on this {{$.Noun}}.</span></p>
 {{- end}}
 {{- end}}
@@ -176,3 +182,7 @@
 {{- end}}
           </div>
         </div>{{end}}
+
+{{/* unlock-go is what the code's button says: unlock, or unlock again, for
+the window or until an end that comes sooner. */}}
+{{define "unlock-go"}}<svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg><span>{{if eq .State "open"}}Unlock again{{else}}Unlock{{end}} {{if .Cut.IsZero}}for {{.Window}}{{else}}until <time datetime="{{iso .Cut}}" data-local="soon">{{hhmm .Cut}}</time>{{end}}</span>{{end}}

@@ -29,7 +29,7 @@ func TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	p := b.open(br, t, b.device, phoneScreen, true)
 
 	p.visit("/")
-	if p.shown("[data-passkey-unlock]") {
+	if p.shown("[data-passkey-use]") {
 		t.Fatal("a passkey is offered before Nigar keeps one")
 	}
 	var code string
@@ -56,20 +56,40 @@ func TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	}
 	b.audited("Nigar added a passkey, Nigar's phone, on Phone (10.77.0.20, Nigar's)")
 
-	// The window ends: the page offers the passkey first, and it unlocks.
+	// The window ends: the page offers two ways in, the passkey waiting at
+	// the first and the code's boxes shut away until "App code" opens them.
 	b.at(func() { u.now = u.now.Add(unlock10); u.lockAll() })
 	p.visit("/")
-	if !p.shown("[data-passkey-unlock]") {
-		t.Fatal("the locked phone does not offer her passkey")
+	if !p.shown("[data-passkey-use]") || !p.shown("[data-way-app]") || !p.focused("[data-passkey-use]") || p.shown("#unlock-code") {
+		t.Fatalf("the locked phone: passkey shown %v and focused %v, App code shown %v, boxes shown %v",
+			p.shown("[data-passkey-use]"), p.focused("[data-passkey-use]"), p.shown("[data-way-app]"), p.shown("#unlock-code"))
 	}
-	p.click("[data-passkey-unlock]")
+	p.click("[data-way-app]")
+	if !p.shown("#unlock-code") || !p.focused("#unlock-code .code input") {
+		t.Fatal("App code does not open the boxes at the first one")
+	}
+	var expanded string
+	p.must(p.eval(`document.querySelector("[data-way-app]").getAttribute("aria-expanded")`, &expanded))
+	if expanded != "true" {
+		t.Fatalf("App code says aria-expanded=%q once open", expanded)
+	}
+	p.click("[data-way-app]")
+	if p.shown("#unlock-code") {
+		t.Fatal("App code does not shut the boxes again")
+	}
+	p.click("[data-passkey-use]")
 	p.waitFor(openUntil, "the passkey to open the phone")
 	b.audited("Nigar unlocked Phone (10.77.0.20, Nigar's) by using their passkey Nigar's phone")
+	// Opened by her passkey, the phone holds one: no offer to add another,
+	// but she may remove one for the ten minutes.
+	if p.shown("[data-passkey-add]") || !p.shown("[data-passkey-remove]") {
+		t.Fatalf("the page a passkey opened: add offered %v, remove offered %v", p.shown("[data-passkey-add]"), p.shown("[data-passkey-remove]"))
+	}
 
 	// The same passkey unlocks her laptop.
 	b.at(func() { b.as = laptopAt })
 	p.visit("/")
-	p.click("[data-passkey-unlock]")
+	p.click("[data-passkey-use]")
 	p.waitFor(openUntil, "the passkey to open the laptop")
 	b.audited("Nigar unlocked Laptop (10.77.0.21, Nigar's) by using their passkey Nigar's phone")
 
@@ -84,7 +104,7 @@ func TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	b.audited("Nigar removed their passkey Nigar's phone")
 	b.at(func() { u.lockAll() })
 	p.visit("/")
-	if p.shown("[data-passkey-unlock]") {
+	if p.shown("[data-passkey-use]") {
 		t.Fatal("a removed passkey is offered")
 	}
 	p.calm()
@@ -135,9 +155,10 @@ func TestBrowserAnAdminSignsInAndConfirmsWithAPasskey(t *testing.T) {
 			// Signed out, the sign-in page offers it first, and it signs her in.
 			p.menu("[data-sign-out]")
 			p.at("/sign-in")
-			byPasskey, byCode := "form[data-sign-in] [data-passkey-use]", "form[data-sign-in] button[type=submit]"
-			if !p.shown(byPasskey) || !p.focused(byPasskey) || p.text(byCode, false) != "Sign in with the code" {
-				t.Fatalf("the sign-in page: passkey shown %v, focused %v; code button %q", p.shown(byPasskey), p.focused(byPasskey), p.text(byCode, false))
+			byPasskey, byCode := "form[data-sign-in] [data-passkey-use]", `form[data-sign-in] button[type=submit][data-way="recovery"]`
+			if !p.shown(byPasskey) || !p.focused(byPasskey) || !p.shown("form[data-sign-in] [data-way-app]") || p.shown("#signin-code") || p.shown(byCode) {
+				t.Fatalf("the sign-in page: passkey shown %v and focused %v, App code shown %v, boxes shown %v, recovery's button shown %v",
+					p.shown(byPasskey), p.focused(byPasskey), p.shown("form[data-sign-in] [data-way-app]"), p.shown("#signin-code"), p.shown(byCode))
 			}
 			p.click(byPasskey)
 			p.at("/")
@@ -163,16 +184,28 @@ func TestBrowserAnAdminSignsInAndConfirmsWithAPasskey(t *testing.T) {
 			if got := p.text(fresh+" h2", false); got != "Confirm it is you" {
 				t.Fatalf("the fresh check says %q", got)
 			}
+			if !p.shown(fresh+" [data-way-app]") || p.shown("#fresh-code") || !p.focused(fresh+" [data-passkey-use]") {
+				t.Fatal("the fresh check opens with its code boxes, or without the passkey waiting first")
+			}
 			p.click(fresh + " [data-passkey-use]")
 			b.audited("Leyla Aliyeva confirmed with their passkey Leyla's laptop.")
 			b.audited("Leyla Aliyeva removed their passkey Leyla's old phone.")
 			rows(1)
 			p.press("Escape")
 
-			// It unlocks her laptop again.
+			// It unlocks her laptop again. The dialog opens with the code
+			// shut away each time, whatever was chosen in it before.
 			p.visit("/gate")
+			own := `[data-dialog="unlock-own"]`
 			p.menu("[data-unlock-own]")
-			p.click(`[data-dialog="unlock-own"] [data-passkey-use]`)
+			p.click(own + " [data-way-app]")
+			p.press("Escape")
+			p.waitFor(`!document.querySelector('`+own+`').checkVisibility()`, "the unlock dialog to close")
+			p.menu("[data-unlock-own]")
+			if p.shown("#unlock-own-code") || !p.focused(own+" [data-passkey-use]") {
+				t.Fatalf("the unlock dialog opens again with its code out %v, the passkey focused %v", p.shown("#unlock-own-code"), p.focused(own+" [data-passkey-use]"))
+			}
+			p.click(own + " [data-passkey-use]")
 			b.audited("Leyla Aliyeva unlocked Laptop (10.77.0.10, Leyla's) by using their passkey Leyla's laptop on the admin pages")
 
 			// It sends everyone out, asked in its own dialog.
@@ -216,15 +249,15 @@ func TestBrowserWithoutPasskeysOffersTheCodeAlone(t *testing.T) {
 	p.at("/")
 
 	p.visit("/gate")
-	for dialog, want := range map[string]string{"fresh": "btn", "unlock-own": "btn", "everyone-out": "btn danger"} {
+	for dialog, want := range map[string]string{"fresh": "btn wide", "unlock-own": "btn wide", "everyone-out": "btn danger wide"} {
 		var got struct {
-			Hidden bool
-			Class  string
+			Hidden, Shut bool
+			Class        string
 		}
 		p.must(p.eval(`(() => { const d = document.querySelector('[data-dialog="`+dialog+`"]');
-			return {hidden: d.querySelector("[data-passkey-only]").hidden, class: d.querySelector("button[type=submit]").className}; })()`, &got))
-		if !got.Hidden || got.Class != want {
-			t.Errorf("%s: passkey part hidden %v, code button %q", dialog, got.Hidden, got.Class)
+			return {hidden: d.querySelector("[data-ways]").hidden, shut: d.querySelector(".way-open").hidden, class: d.querySelector("button[type=submit]").className}; })()`, &got))
+		if !got.Hidden || got.Shut || got.Class != want {
+			t.Errorf("%s: tiles hidden %v, code shut %v, code button %q", dialog, got.Hidden, got.Shut, got.Class)
 		}
 	}
 	b.at(func() { l.now = l.now.Add(factor.Step * time.Second); code = l.code("Leyla Aliyeva") })

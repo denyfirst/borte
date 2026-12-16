@@ -591,9 +591,21 @@ func (p *tab) fill(sel string, n int, text string) {
 	p.do("Input.insertText", map[string]any{"text": text}, nil)
 }
 
-// typeCode types code into the six boxes inside sel, one digit in each.
+// typeCode types code into the six boxes inside sel, one digit in each,
+// choosing "App code" first where a passkey is offered beside it, as a
+// person would: until then the boxes are shut away.
 func (p *tab) typeCode(sel, code string) {
 	p.t.Helper()
+	app := strings.TrimSpace(sel + " [data-way-app]")
+	var shut bool
+	p.must(p.eval(`(() => { const a = document.querySelector(`+quoted(app)+`);
+		return !!a && a.checkVisibility() && a.getAttribute("aria-expanded") !== "true"; })()`, &shut))
+	if shut {
+		p.click(app)
+		if !p.focused(sel + " .code input") {
+			p.t.Fatalf("choosing the code in %q leaves its first box without focus", sel)
+		}
+	}
 	for i, d := range code {
 		p.fill(sel+" .code input", i, string(d))
 	}

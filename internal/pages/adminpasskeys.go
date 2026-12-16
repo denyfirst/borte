@@ -1,8 +1,8 @@
 package pages
 
-// An admin's passkey in use ([ADR 0011]): "Sign in with a passkey" on the
-// sign-in page, and "Use a passkey" wherever a code proves it is them: the
-// fresh-code dialog, "Unlock again" and "Everyone out". Each takes a
+// An admin's passkey in use ([ADR 0011]): the Passkey tile on the sign-in
+// page, and wherever a code proves it is them: the fresh-code dialog,
+// "Unlock again" and "Everyone out". Each takes a
 // challenge given to that admin device, or to that session, and one of the
 // admin's own passkeys; a refused passkey counts as a wrong code.
 //

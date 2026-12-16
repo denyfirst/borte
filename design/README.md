@@ -137,6 +137,32 @@ none, and sees the pages as they are today.
 
 The passkey's icon is a person with a key.
 
+### Two ways in, side by side
+
+On a phone the first pages read as too busy: a passkey button, a sentence
+on fingerprints, "or type your code" and six boxes, all at once. The owner
+asked for a choice instead, with the code opening only once chosen, and
+approved these on 16 December 2026. They replace the passkey-first layout
+above wherever a code is asked for: the unlock page, an admin's sign-in,
+and the fresh check, "Unlock again" and "Send everyone out" dialogs. Two
+tiles, "Passkey" (fingerprint or face) and "App code" (from your
+authenticator), stand side by side; the passkey waits at the first, and
+"App code" opens the six boxes in a panel under the tiles, with the button
+that sends them. No sentence explains the tiles. A browser that cannot use
+passkeys sees no tiles, only the boxes and their button. After a passkey
+unlocks the page, the device already holds one, so the page lists the
+person's passkeys, with Remove for the ten minutes, and offers none to add.
+
+| File | What it shows |
+|---|---|
+| [passkey-choose.html](passkey-choose.html) | Locked, for a person with a passkey: the two tiles, the passkey's first |
+| [passkey-choose-code.html](passkey-choose-code.html) | "App code" chosen: the passkey tile steps back, and the six boxes open under the tiles with "Unlock for 10 hours" |
+| [passkey-unlocked.html](passkey-unlocked.html) | Open after a passkey unlocked it: the person's passkeys with Remove, until ten minutes after the unlock, and no offer to add one |
+| [passkey-sign-in-choose.html](passkey-sign-in-choose.html) | An admin's sign-in with the two tiles, and a recovery code under them |
+| [passkey-fresh-choose.html](passkey-fresh-choose.html) | The fresh check as it opens, and with "App code" chosen, its "Confirm" in the panel and only Cancel at the foot |
+
+The code's icon is a card of three dots.
+
 ## Rules the mockups keep
 
 - One colour for Borte (blue), and green, amber and red only for how

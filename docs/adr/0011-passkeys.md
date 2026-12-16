@@ -1,8 +1,10 @@
 # 0011 — Passkeys for people and admins
 
-Date: 15 December 2026. Status: proposed for Phase 3, step 8. The owner asked
-on 14 December 2026 to build passkeys next, and asked on 7 December for the
-safest choice in each case. The choices below follow that rule.
+Date: 15 December 2026; amended 16 December 2026 (the pages: two ways in,
+side by side, after the owner tried them on a phone). Status: proposed for
+Phase 3, step 8. The owner asked on 14 December 2026 to build passkeys next,
+and asked on 7 December for the safest choice in each case. The choices
+below follow that rule.
 
 ## Context
 
@@ -69,15 +71,15 @@ whose device is their name.
 - **Verified every time:** Borte asks the browser to check the device's own
   PIN, fingerprint or face, and refuses a passkey that did not
   (`userVerification` required). The person must also be present.
-- **A person:** on the unlock page, **Unlock with a passkey** unlocks that
-  device for its window, exactly as the right code does, bound to the
-  device's tunnel address and key. The code boxes stay under it.
+- **A person:** on the unlock page, a passkey unlocks that device for its
+  window, exactly as the right code does, bound to the device's tunnel
+  address and key. The code stays beside it.
 - **An admin:**
-  - On the sign-in page, **Sign in with a passkey** gives a session with a
-    fresh factor, as the code does, and unlocks the admin's device for its
-    person's window, as the code does.
-  - Wherever the pages ask for a fresh code, **Use a passkey** does the
-    same, and counts as a fresh factor from that moment.
+  - On the sign-in page, a passkey gives a session with a fresh factor, as
+    the code does, and unlocks the admin's device for its person's window,
+    as the code does.
+  - Wherever the pages ask for a fresh code, a passkey does the same, and
+    counts as a fresh factor from that moment.
   - "Everyone out" takes a passkey used in its own dialog, as it takes a
     code typed there, every time.
   - "Unlock again" at the foot of the menu takes a passkey as it takes a
@@ -200,14 +202,19 @@ whose device is their name.
 
 Drawn before any is built, for the owner's approval:
 
-- **The unlock page, locked:** **Unlock with a passkey** first for a person
-  who has one, and the code boxes under "or type your code". A person with
-  none sees the code boxes alone.
+- **Two ways in, side by side,** wherever a code is asked for and the
+  person or admin has a passkey: the unlock page, sign-in, the fresh-code
+  dialog, "Unlock again" and "Everyone out". A **Passkey** tile waits first;
+  an **App code** tile opens the code boxes and their button under the
+  tiles. The first drawing put the passkey's button above the code boxes;
+  on a phone that was too much at once, and the owner approved the tiles
+  on 16 December 2026. A person or admin with none sees the code boxes
+  alone.
 - **The unlock page, open:** "Skip the code next time" with **Add a
-  passkey** while the ten minutes last, and the person's passkeys with
-  **Remove**.
-- **Sign-in:** **Sign in with a passkey** for an admin who has one.
-- **The fresh-code dialog:** **Use a passkey** above the code boxes.
+  passkey** while the ten minutes after a code unlocked it last, and the
+  person's passkeys with **Remove**. After a passkey unlocked it, the
+  device holds one already: the list and **Remove** stay for the ten
+  minutes, and nothing offers to add another.
 - **People:** the Code column says how many passkeys a person has; the code
   dialog lists them, with **Remove**.
 - **The gate page:** the Admins list says how many each admin has; one's own
