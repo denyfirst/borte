@@ -167,7 +167,8 @@ The code's icon is a card of three dots.
 
 On the owner's phone, "Add a passkey" waited in a section of its own under
 the open window, after the code, and read as one more thing to do. These
-pages, drawn on 16 December 2026, fold the setup into the Passkey tile.
+pages fold the setup into the Passkey tile, and the owner approved them
+on 16 December 2026.
 The code still comes first, once, because a passkey made without it would
 let whoever holds the phone skip the code for good. The page cannot know
 whether this phone already holds a passkey, so the tile says only what it
@@ -196,7 +197,8 @@ device's tile in green, with a ring going out from it every few seconds,
 beside its lock: "Tunnel on · Locked" is a device whose tunnel works but
 whose person has not unlocked. A device whose tunnel is off says "Tunnel
 off" and when it was last seen. The ring stands still for anyone who asks
-their system for less motion.
+their system for less motion. The owner approved it on 16 December
+2026.
 
 | File | What it shows |
 |---|---|
