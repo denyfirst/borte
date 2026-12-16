@@ -84,7 +84,7 @@ func DeviceRoutes(c DeviceConfig) *http.ServeMux {
 // routes are every route of the pages' listener but "no page here".
 func (p *devicePages) routes() []route {
 	rs := []route{
-		opened("GET /{$}", p.unlockPage),
+		opened("GET /{$}", keepingUp(p.unlockPage)),
 		p.asked("POST /api/unlock", p.unlock),
 		p.asked("POST /api/setup", p.useSetup),
 		p.asked("POST /api/setup/finish", p.finishSetup),

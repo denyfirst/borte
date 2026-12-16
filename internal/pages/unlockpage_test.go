@@ -299,7 +299,7 @@ func TestAPersonUnlocksTheirDeviceWithTheirCode(t *testing.T) {
 	page = u.page(phoneAt)
 	shows(t, "the open page", page, "<h1>Open until <time datetime=\""+until.UTC().Format(time.RFC3339)+`" data-local="soon">`,
 		`<span class="tunnel-addr">open now</span>`, "Open with your code", `<span class="chip ok">`, `data-window="`+fmt.Sprint(until.Unix())+`"`,
-		`data-length="36000"`, `<span class="window-big" data-left>10 h left</span>`, "of 10 hours", `width="1000"`, "data-again",
+		`data-length="36000"`, `<span class="window-big" data-left data-ticks>10 h left</span>`, "of 10 hours", `width="1000"`, "data-again",
 		"Unlock again for 10 hours</span></button>", "even with this phone off.")
 	u.now = u.now.Add(28*time.Minute + 30*time.Second)
 	shows(t, "the open page later", u.page(phoneAt), "9 h 32 min left", `width="952"`)

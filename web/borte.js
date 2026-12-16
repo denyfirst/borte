@@ -265,23 +265,32 @@
     document.fonts.ready.then(() => draw(true));
   }
 
+  // sending counts the calls to the API on their way, and the passkeys being
+  // asked for: a page does not load anew under one.
+  let sending = 0;
+
   // One call to the API: JSON in and out, the session's CSRF token in its
   // header, never a redirect followed.
   async function ask(path, body) {
     const headers = { "Content-Type": "application/json" };
     if (csrf) headers["Borte-CSRF"] = csrf;
-    let res;
+    sending++;
     try {
-      res = await fetch(path, {
-        method: "POST", headers, body: JSON.stringify(body || {}),
-        credentials: "same-origin", cache: "no-store", redirect: "error",
-      });
-    } catch {
-      return { status: 0, say: "Borte did not answer. Is the tunnel up?" };
+      let res;
+      try {
+        res = await fetch(path, {
+          method: "POST", headers, body: JSON.stringify(body || {}),
+          credentials: "same-origin", cache: "no-store", redirect: "error",
+        });
+      } catch {
+        return { status: 0, say: "Borte did not answer. Is the tunnel up?" };
+      }
+      let data = {};
+      try { data = await res.json(); } catch { /* not JSON: the status says enough */ }
+      return { ...data, status: res.status };
+    } finally {
+      sending--;
     }
-    let data = {};
-    try { data = await res.json(); } catch { /* not JSON: the status says enough */ }
-    return { ...data, status: res.status };
   }
 
   // Passkeys (ADR 0011) are offered only where the browser has them; a page
@@ -327,6 +336,14 @@
   // as { refused } when it gave no challenge, or null when the prompt was
   // cancelled: then nothing is sent and nothing counts.
   async function passkeyFor(begin) {
+    sending++;
+    try {
+      return await passkeyGot(begin);
+    } finally {
+      sending--;
+    }
+  }
+  async function passkeyGot(begin) {
     const b = await ask(begin, {});
     if (!b.challenge) return { refused: b };
     let got;
@@ -374,28 +391,51 @@
     setInterval(tick, 15000);
   }
 
-  // While an order for the certificate runs, the page fetches the gate's
-  // page again every two seconds, as text alone, and loads it anew once the
-  // order's step changes or the order ends.
-  const running = document.querySelector("[data-running]");
-  if (running) {
+  // Pages that keep up with the gate. The unlock page and the admin pages
+  // carry their state, a digest of what they show, and check it every 15
+  // seconds while in view, every 2 while an order for the certificate runs,
+  // and at once on coming back. A page whose state changed loads anew once
+  // no dialog or question is open, nothing typed would be lost and nothing
+  // is on its way to Borte. Borte counts neither a check nor a page loaded
+  // by itself as a click, so a session still ends when its admin is idle.
+  const liveState = document.querySelector('meta[name="borte-live"]')?.content;
+  if (liveState) {
+    const every = document.querySelector("[data-running]") ? 2000 : 15000;
+    const changedFields = () => [...document.querySelectorAll("input, textarea, select")].some((f) => {
+      if (f.type === "checkbox" || f.type === "radio") return f.checked !== f.defaultChecked;
+      if (f.tagName === "SELECT") return [...f.options].some((o) => o.selected !== o.defaultSelected);
+      return f.value !== f.defaultValue;
+    });
+    const quiet = () => sending === 0 && !changedFields() &&
+      !document.querySelector(".scrim:not([hidden]), .lock-ask:not([hidden])") && shell?.dataset.menu !== "open";
+    let stale = false;
+    let looking = false;
     const look = async () => {
-      let text;
-      try {
-        const res = await fetch("/gate", { credentials: "same-origin", cache: "no-store", redirect: "error" });
-        if (!res.ok) throw new Error(String(res.status));
-        text = await res.text();
-      } catch {
-        setTimeout(look, 5000);
-        return;
+      if (document.hidden || looking) return;
+      if (!stale) {
+        looking = true;
+        let res;
+        try {
+          res = await fetch(location.pathname + location.search, {
+            headers: { "Borte-Live": "1" }, credentials: "same-origin", cache: "no-store", redirect: "manual",
+          });
+          // The way to the sign-in page, or no page here any more: loading
+          // anew shows which.
+          if (res.type === "opaqueredirect" || res.status === 404) stale = true;
+          else if (res.ok) stale = (await res.json()).live !== liveState;
+        } catch {
+          // Borte did not answer, as when the tunnel is down: try again.
+        } finally {
+          looking = false;
+        }
       }
-      if (/\sdata-running="(\d+)"/.exec(text)?.[1] !== running.dataset.running) {
-        location.reload();
-        return;
-      }
-      setTimeout(look, 2000);
+      if (stale && quiet()) location.reload();
     };
-    setTimeout(look, 2000);
+    setInterval(look, every);
+    document.addEventListener("visibilitychange", look);
+    addEventListener("pageshow", (e) => {
+      if (e.persisted) look();
+    });
   }
 
   // Renew now. Once Borte has started the order, or says why it may not
@@ -2121,6 +2161,14 @@
   // send carries both requests to path's begin and to path: ask on the
   // unlock page, a change behind a fresh code on the gate page.
   async function addPasskey(name, path, send) {
+    sending++;
+    try {
+      return await passkeyMade(name, path, send);
+    } finally {
+      sending--;
+    }
+  }
+  async function passkeyMade(name, path, send) {
     const begin = await send(path + "/begin", {});
     if (!begin.challenge) return begin;
     let made;

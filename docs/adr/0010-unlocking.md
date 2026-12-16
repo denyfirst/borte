@@ -1,6 +1,7 @@
 # 0010 — Unlocking: a person's code, the window, and what stays open
 
-Date: 13 December 2026. Status: proposed for Phase 3, step 1. The window and
+Date: 13 December 2026; amended 16 December 2026 (the unlock page keeps up
+with the gate). Status: proposed for Phase 3, step 1. The window and
 what needs a code are the owner's decisions of 13 December 2026.
 
 ## Context
@@ -123,6 +124,11 @@ log, and what the unlock page shows.
     named, with "Unlock again".
   - Waiting after wrong codes: when the next try may come.
   - Nothing that needs a code: it says so, and asks for nothing.
+- **It keeps up with the gate,** as the admin pages do
+  ([ADR 0007](0007-admin-pages-and-sign-in.md)): a window an admin ends, or
+  a code an admin sets up, shows within 15 seconds without the person
+  loading the page. It does not load anew while they type a code or a name
+  for a passkey.
 - **The request:**
   - One JSON object holding the code, with each key exact and once, taken
     only from the pages' own origin. Web places are same-site, so a

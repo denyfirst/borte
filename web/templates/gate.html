@@ -24,7 +24,7 @@
               <div class="cell-main"><span class="face" data-tint="{{.Tint}}">{{.Initials}}</span><div class="cell-text"><span class="cell-title">{{.Name}}</span><span class="meta">
 {{- if not .Closed.IsZero}}<span class="state bad">Sign-in closed</span><span class="when">until <time datetime="{{iso .Closed}}" data-local="clock">{{hhmm .Closed}}</time></span>
 {{- else if .Now}}<span class="state on">Signed in</span><span class="when">now</span>
-{{- else if not .SignedIn.IsZero}}<span class="state off">Signed in</span><span class="when" title="{{when .SignedIn}}">{{.Ago}}</span>
+{{- else if not .SignedIn.IsZero}}<span class="state off">Signed in</span><span class="when" title="{{when .SignedIn}}" data-ticks>{{.Ago}}</span>
 {{- else}}<span class="state off">Never signed in</span>{{end}}
 {{- if .Here}}<button class="passkey-own" type="button" data-own-passkeys data-passkey-only hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>{{with .Passkeys}}{{.}} passkey{{if ne . 1}}s{{end}}{{else}}Add a passkey{{end}}</button>
 {{- else if .Passkeys}}<span class="passkey-count" title="{{.Name}} has {{.Passkeys}} passkey{{if ne .Passkeys 1}}s{{end}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>{{.Passkeys}} passkey{{if ne .Passkeys 1}}s{{end}}</span>{{end}}</span></div></div>
@@ -45,8 +45,8 @@
           <div class="card cert" data-tone="{{.Tone}}">
             <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-{{if eq .Tone "ok"}}lock{{else}}alert{{end}}"/></svg></span>
             <div class="cert-body">
-              <h3>{{if .Expired}}Ended on{{else}}Valid until{{end}} <time datetime="{{iso .Until}}" data-local="date">{{date .Until}}</time>{{if not .Expired}}<span class="cert-left">{{.Left}}</span>{{end}}</h3>
-              <svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="{{.Life}}" height="6"/></svg>
+              <h3>{{if .Expired}}Ended on{{else}}Valid until{{end}} <time datetime="{{iso .Until}}" data-local="date">{{date .Until}}</time>{{if not .Expired}}<span class="cert-left" data-ticks>{{.Left}}</span>{{end}}</h3>
+              <svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="{{.Life}}" height="6" data-ticks/></svg>
               <p class="chips cert-chips">
                 <span class="chip">From {{.From}}</span>
 {{- if not .Ours}}
@@ -73,12 +73,12 @@
 {{- if .Failed}}
               <div class="banner {{.Tone}}" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>{{if .FailedAt.IsZero}}Borte cannot renew it: {{.Failed}}.{{else}}The last try, <time datetime="{{iso .FailedAt}}" data-local>{{when .FailedAt}}</time>, failed: {{.Failed}}.{{end}}
 {{- if and (not .Next.IsZero) (not .Running)}} Borte tries again around <time datetime="{{iso .Next}}" data-local>{{when .Next}}</time>.{{end}}
-{{- if .Expired}} The certificate has ended, so browsers refuse these pages.{{else if .Near}} The certificate ends {{.Ends}}.{{end}}
+{{- if .Expired}} The certificate has ended, so browsers refuse these pages.{{else if .Near}} The certificate ends <span data-ticks>{{.Ends}}</span>.{{end}}
 {{- if and .CAARefused .CAA}} The CAA record below would allow Borte's account.{{end}}</p></div>
 {{- else if .Expired}}
               <div class="banner bad" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>It has ended, so browsers refuse these pages until a new one is in place.</p></div>
 {{- else if .Near}}
-              <div class="banner {{.Tone}}" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>It ends {{.Ends}}, and Borte does not renew a certificate root put in place.</p></div>
+              <div class="banner {{.Tone}}" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>It ends <span data-ticks>{{.Ends}}</span>, and Borte does not renew a certificate root put in place.</p></div>
 {{- end}}
               <p class="check bad" data-renew-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
               <dl class="cert-facts">

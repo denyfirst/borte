@@ -212,16 +212,17 @@ func opened(pattern string, h http.HandlerFunc) route {
 	return route{pattern: pattern, access: open, h: h}
 }
 
-// page is a route that needs a session from the device it began on.
+// page is a route that needs a session from the device it began on. A page
+// keeps up with the gate (keepingUp).
 func (a *adminPages) page(pattern string, next func(http.ResponseWriter, *http.Request, signedIn)) route {
-	return route{pattern: pattern, access: page, h: func(w http.ResponseWriter, r *http.Request) {
+	return route{pattern: pattern, access: page, h: keepingUp(func(w http.ResponseWriter, r *http.Request) {
 		in, ok := a.session(r)
 		if !ok {
 			http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
 			return
 		}
 		next(w, r, in)
-	}}
+	})}
 }
 
 // reply is every answer of the API: a sentence to show and the field it is
@@ -382,7 +383,9 @@ type signedIn struct {
 
 // session finds the request's session. It must come from the device it
 // began on, its admin must still have that device, and the device must
-// still be in the admin-device set; otherwise it ends.
+// still be in the admin-device set; otherwise it ends. A request no
+// person asked for, such as a page's check of its state, leaves the
+// session idle.
 func (a *adminPages) session(r *http.Request) (signedIn, bool) {
 	from, ok := peer(r)
 	c, err := r.Cookie(SessionCookie)
@@ -390,7 +393,11 @@ func (a *adminPages) session(r *http.Request) (signedIn, bool) {
 		return signedIn{}, false
 	}
 	now := a.Now()
-	s, err := a.Sessions.Find(c.Value, from, now)
+	find := a.Sessions.Find
+	if !byPerson(r) {
+		find = a.Sessions.Peek
+	}
+	s, err := find(c.Value, from, now)
 	if errors.Is(err, session.ErrMoved) {
 		a.moved(s, from, now)
 		return signedIn{}, false

@@ -39,9 +39,9 @@ func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 	holds(t, row(t, page, w.laptop.ID), "#i-laptop", `<span class="cell-title">Laptop</span>`, `<span class="state off">Never connected</span><span class="lockstate">`,
 		`"/></svg>Git</span>`, `<span class="cell-sub">Rauf</span>`, `<span class="until no-end">No end</span>`, ">Lost device<")
 	holds(t, row(t, page, w.phone.ID), "#i-phone", "Rauf&#39;s phone",
-		`<span class="state on">Connected</span><span class="when">now</span><span class="from" title="Connects from 203.0.113.9">203.0.113.9</span>`)
+		`<span class="state on">Connected</span><span class="when" data-ticks>now</span><span class="from" title="Connects from 203.0.113.9">203.0.113.9</span>`)
 	holds(t, row(t, page, w.other.ID), "#i-devices", `<span class="cell-title">Unnamed device</span>`,
-		`<span class="addr">10.77.0.42</span><span class="state off">Last seen</span><span class="when">3 h ago</span>`,
+		`<span class="addr">10.77.0.42</span><span class="state off">Last seen</span><span class="when" data-ticks>3 h ago</span>`,
 		`<span class="chip none" title="Reaches nothing until it has a person.">Nothing`, `href="/people#assign"`, ">Remove<")
 	for _, id := range []string{w.laptop.ID, w.phone.ID, w.other.ID} {
 		if r := row(t, page, id); strings.Contains(r, "kind admin") || strings.Contains(r, "an admin's device") {
@@ -303,13 +303,13 @@ func TestADevicesLastContactOutlivesARestart(t *testing.T) {
 	l.enrol(l.peers...)
 	page := l.page(w.token, "/devices")
 	holds(t, row(t, page, w.laptop.ID), `<span class="state off">Never connected</span>`)
-	holds(t, row(t, page, w.phone.ID), `<span class="state off">Last seen</span><span class="when">now</span>`)
-	holds(t, row(t, page, w.other.ID), `<span class="state off">Last seen</span><span class="when">3 h ago</span>`)
+	holds(t, row(t, page, w.phone.ID), `<span class="state off">Last seen</span><span class="when" data-ticks>now</span>`)
+	holds(t, row(t, page, w.other.ID), `<span class="state off">Last seen</span><span class="when" data-ticks>3 h ago</span>`)
 	holds(t, page, `</span>Connected <span class="count">0</span>`)
 	page = l.page(w.token, "/people")
 	holds(t, page, `<span class="cell-title">10.77.0.40</span><span class="cell-sub">Enrolled in the terminal · never connected</span>`,
-		`<span class="cell-title">10.77.0.42</span><span class="cell-sub">Enrolled in the terminal · last seen 3 hours ago</span>`)
+		`<span class="cell-title">10.77.0.42</span><span class="cell-sub">Enrolled in the terminal · last seen <span data-ticks>3 hours ago</span></span>`)
 	// Once the device shakes hands again, the kernel's word is the newer.
 	l.peers[2].Handshake = l.now.Unix() - 10*60
-	holds(t, row(t, l.page(w.token, "/devices"), w.other.ID), `<span class="state off">Last seen</span><span class="when">10 min ago</span>`)
+	holds(t, row(t, l.page(w.token, "/devices"), w.other.ID), `<span class="state off">Last seen</span><span class="when" data-ticks>10 min ago</span>`)
 }

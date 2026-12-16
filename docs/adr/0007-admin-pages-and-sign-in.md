@@ -3,7 +3,8 @@
 Date: 2026-12-02; amended 2026-12-03 (the sealing key, recovery codes, root's
 socket and `borte admin`; then the sign-in page, the limits on wrong codes,
 sessions and the fresh factor; then places, with the ceiling's copy for
-`borted`; then people and groups). Status: proposed for Phase 2.
+`borted`; then people and groups), and 2026-12-16 (pages that keep up with
+the gate, which no idle session outlives). Status: proposed for Phase 2.
 
 ## Context
 
@@ -175,6 +176,12 @@ protocol and network, so whoever sends grants must send whole port lists.
   - A session ends after 15 minutes idle and 8 hours in all. It also ends at
     once when its device is revoked or leaves the admin-device set, or its
     admin is removed, and every session ends with "Everyone out".
+  - Only what a person asks for counts against idle: a click, a change, a
+    page they open. A page's check of its own state counts for nothing, and
+    nor does a page the browser loads with no one asking, which it sends
+    without `Sec-Fetch-User`. A page left open on a busy gate still signs
+    out. Both still hold every other rule: from another address, the
+    session ends.
 - **A fresh factor** (a TOTP code within the last ten minutes) is needed for
   adding or removing an admin or an admin device, and for anything that
   widens a person's reach. The code typed to sign in counts. "Everyone out"
@@ -223,6 +230,17 @@ protocol and network, so whoever sends grants must send whole port lists.
 - **The pages are framework-free** HTML, CSS and JavaScript embedded in the
   binary. Schibsted Grotesk is served by Borte itself, and nothing loads
   from elsewhere.
+- **The pages keep up with the gate.** The admin pages and the unlock page
+  ([ADR 0010](0010-unlocking.md)) carry their state: the first 16 bytes of
+  the SHA-256 of the page as drawn, less what changes with the clock alone,
+  which the templates mark `data-ticks`. While in view, a page asks for its
+  state again every 15 seconds, every 2 while an order for the certificate
+  runs, and at once on coming back. The check is a `GET` of the page's own
+  path with `Borte-Live: 1` from these pages by `Sec-Fetch-Site`, and needs
+  what the page needs. Its answer is the state alone, as JSON, not stored, so
+  it says nothing the page does not already show. A page whose state changed
+  loads anew, but not while a dialog or question is open, a field holds
+  what was typed, or a request is on its way to Borte.
 
 ### Places
 

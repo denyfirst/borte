@@ -24,8 +24,8 @@
         {{template "unlock-tunnel" .}}
 {{- if eq .State "open"}}
         <div class="window" data-window="{{.Until.Unix}}" data-length="{{.Length}}">
-          <div class="window-left"><span class="window-big" data-left>{{.Left}}</span><span class="faint">of {{.Window}}</span></div>
-          <svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="{{.Bar}}" height="6"/></svg>
+          <div class="window-left"><span class="window-big" data-left data-ticks>{{.Left}}</span><span class="faint">of {{.Window}}</span></div>
+          <svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="{{.Bar}}" height="6" data-ticks/></svg>
         </div>
 {{- end}}
 {{- if eq .State "nocode"}}

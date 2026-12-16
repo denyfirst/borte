@@ -231,7 +231,7 @@
         <div class="assign">
 {{- range .}}
           <div class="assign-row" data-device="{{.ID}}">
-            <div class="cell-main"><span class="kind{{if .Admin}} admin{{end}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>{{if .Admin}}<span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg></span>{{end}}</span><div class="cell-text"><span class="cell-title">{{.Addr}}</span><span class="cell-sub">{{.Sub}}</span></div></div>
+            <div class="cell-main"><span class="kind{{if .Admin}} admin{{end}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>{{if .Admin}}<span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg></span>{{end}}</span><div class="cell-text"><span class="cell-title">{{.Addr}}</span><span class="cell-sub">{{.Sub}} · {{.When}}{{with .Ago}} <span data-ticks>{{.}}</span>{{end}}</span></div></div>
             <div class="field"><label for="assign-{{.ID}}-person">Person</label><span class="select"><select class="input" id="assign-{{.ID}}-person" name="person" required{{if not $.Picks}} disabled{{end}}><option value="" disabled selected>Choose a person</option>{{range $.Picks}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></span></div>
             <div class="field"><label for="assign-{{.ID}}-name">Device name</label><input class="input" id="assign-{{.ID}}-name" name="name" maxlength="64" placeholder="Whose device is it?" autocomplete="off"></div>
             <button class="remove-instead" type="button" data-remove-device>Nobody knows it? Remove it instead</button>

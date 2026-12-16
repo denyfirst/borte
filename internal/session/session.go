@@ -160,6 +160,18 @@ func (st *Store) sweep(now time.Time) {
 // its latest. A token from another address ends the session; the session
 // ended comes back with ErrMoved, so the caller can say whose it was.
 func (st *Store) Find(token string, from netip.Addr, now time.Time) (Session, error) {
+	return st.find(token, from, now, true)
+}
+
+// Peek is Find for a request no person made, such as a page checking
+// whether what it shows has changed: it holds every rule Find holds, ending
+// a session that is idle, too old or asked from elsewhere, but leaves the
+// session idle, so it still ends 15 minutes after the last real request.
+func (st *Store) Peek(token string, from netip.Addr, now time.Time) (Session, error) {
+	return st.find(token, from, now, false)
+}
+
+func (st *Store) find(token string, from netip.Addr, now time.Time, touch bool) (Session, error) {
 	h, ok := hash(token)
 	if !ok {
 		return Session{}, ErrNone
@@ -177,7 +189,9 @@ func (st *Store) Find(token string, from netip.Addr, now time.Time) (Session, er
 		delete(st.open, h)
 		return *s, ErrMoved
 	}
-	s.Seen = now
+	if touch {
+		s.Seen = now
+	}
 	return *s, nil
 }
 
