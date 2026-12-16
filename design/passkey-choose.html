@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Unlock: a passkey or the code · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="signin">
+    <div class="signin-box">
+      <form class="card signin-card" action="passkey-unlocked.html">
+        <a class="wordmark" href="#">borte<span class="wordmark-stop">.</span></a>
+        <h1>Unlock your places</h1>
+        <div class="tunnel passage locked">
+          <div class="tunnel-end">
+            <span class="kind on"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span></span>
+            <span class="tunnel-name">Nigar's phone</span>
+            <span class="tunnel-addr mono">10.77.0.14</span>
+          </div>
+          <div class="tunnel-way" aria-hidden="true"><span class="tunnel-lock"><svg class="icon"><use href="../web/icons.svg#i-lock"/></svg></span></div>
+          <div class="tunnel-end">
+            <span class="kind places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span></span>
+            <span class="tunnel-name">3 places</span>
+            <span class="tunnel-addr">need unlocking</span>
+          </div>
+        </div>
+        <div class="unlock-places">
+          <p class="unlock-label"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg>With your passkey or code</p>
+          <div class="chips">
+            <span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span>
+            <span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span>
+            <span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg>Intranet</span>
+          </div>
+          <p class="unlock-label"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg>Always open</p>
+          <div class="chips">
+            <span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Office DNS</span>
+            <span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-printer"/></svg>Printer</span>
+          </div>
+        </div>
+        <div class="ways">
+          <button class="way go" type="submit" autofocus>
+            <span class="way-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg></span>
+            <span class="way-name">Passkey</span>
+            <span class="way-sub">Fingerprint or face</span>
+            <span class="way-turn" aria-hidden="true"><svg class="icon"><use href="../web/icons.svg#i-chevron"/></svg></span>
+          </button>
+          <button class="way app" type="submit" formaction="passkey-choose-code.html" formnovalidate aria-expanded="false" aria-controls="way-code">
+            <span class="way-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-code"/></svg></span>
+            <span class="way-name">App code</span>
+            <span class="way-sub">From your authenticator</span>
+            <span class="way-turn" aria-hidden="true"><svg class="icon"><use href="../web/icons.svg#i-chevron"/></svg></span>
+          </button>
+        </div>
+      </form>
+      <p class="signin-note"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Only inside the tunnel. The internet sees one UDP port.</p>
+    </div>
+  </main>
+</body>
+</html>

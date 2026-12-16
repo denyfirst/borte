@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Confirm it is you: a passkey or the code · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <link rel="stylesheet" href="states.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Confirm it is you: two ways</figcaption>
+      <section class="dialog narrow" role="dialog" aria-labelledby="fresh-title-false" aria-describedby="fresh-text-false">
+        <form class="dialog-body" action="passkey-admins.html">
+          <span class="dialog-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span>
+          <h2 id="fresh-title-false">Confirm it is you</h2>
+          <p class="dialog-text" id="fresh-text-false">Giving <strong>Finance</strong> to Rauf Məmmədov widens their reach. Your last check was 24 minutes ago, and Borte asks again after ten.</p>
+          <div class="ways">
+            <button class="way go" type="submit">
+              <span class="way-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg></span>
+              <span class="way-name">Passkey</span>
+              <span class="way-sub">Fingerprint or face</span>
+              <span class="way-turn" aria-hidden="true"><svg class="icon"><use href="../web/icons.svg#i-chevron"/></svg></span>
+            </button>
+            <button class="way app" type="button" aria-expanded="false" aria-controls="fresh-code-false">
+              <span class="way-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-code"/></svg></span>
+              <span class="way-name">App code</span>
+              <span class="way-sub">From your authenticator</span>
+              <span class="way-turn" aria-hidden="true"><svg class="icon"><use href="../web/icons.svg#i-chevron"/></svg></span>
+            </button>
+          </div>
+          <div class="dialog-foot">
+            <button class="btn secondary" type="button">Cancel</button>
+          </div>
+        </form>
+      </section>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">The app's code, chosen</figcaption>
+      <section class="dialog narrow" role="dialog" aria-labelledby="fresh-title-true" aria-describedby="fresh-text-true">
+        <form class="dialog-body" action="passkey-admins.html">
+          <span class="dialog-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span>
+          <h2 id="fresh-title-true">Confirm it is you</h2>
+          <p class="dialog-text" id="fresh-text-true">Giving <strong>Finance</strong> to Rauf Məmmədov widens their reach. Your last check was 24 minutes ago, and Borte asks again after ten.</p>
+          <div class="ways">
+            <button class="way go" type="submit">
+              <span class="way-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg></span>
+              <span class="way-name">Passkey</span>
+              <span class="way-sub">Fingerprint or face</span>
+              <span class="way-turn" aria-hidden="true"><svg class="icon"><use href="../web/icons.svg#i-chevron"/></svg></span>
+            </button>
+            <button class="way app" type="button" aria-expanded="true" aria-controls="fresh-code-true">
+              <span class="way-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-code"/></svg></span>
+              <span class="way-name">App code</span>
+              <span class="way-sub">From your authenticator</span>
+              <span class="way-turn" aria-hidden="true"><svg class="icon"><use href="../web/icons.svg#i-chevron"/></svg></span>
+            </button>
+          </div>
+          <div class="way-open" id="fresh-code-true">
+            <span class="visually-hidden" id="fresh-label-true">The six-digit code from your authenticator app</span>
+            <div class="code small" role="group" aria-labelledby="fresh-label-true">
+              <input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1">
+              <input inputmode="numeric" autocomplete="off" aria-label="Digit 2">
+              <input inputmode="numeric" autocomplete="off" aria-label="Digit 3">
+              <input inputmode="numeric" autocomplete="off" aria-label="Digit 4">
+              <input inputmode="numeric" autocomplete="off" aria-label="Digit 5">
+              <input inputmode="numeric" autocomplete="off" aria-label="Digit 6">
+            </div>
+            <button class="btn wide" type="submit"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>Confirm</button>
+          </div>
+          <div class="dialog-foot">
+            <button class="btn secondary" type="button">Cancel</button>
+          </div>
+        </form>
+      </section>
+    </figure>
+  </main>
+</body>
+</html>

@@ -14,11 +14,8 @@
         </div>
         <div data-way="code">
 {{- if .Passkeys}}
-          <div data-passkey-only hidden>
-            <button class="btn wide signin-go passkey-go" type="button" data-passkey-use><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>Sign in with a passkey</button>
-            <p class="signin-hint">This computer asks for your fingerprint, face or PIN, or for your phone.</p>
-            <p class="or"><span>or type your code</span></p>
-          </div>
+{{template "ways" "signin"}}
+          <div class="way-open" id="signin-code">
 {{- end}}
           <span class="code-label" id="code-label">The six-digit code from your authenticator app</span>
           <div class="code" role="group" aria-labelledby="code-label">
@@ -29,13 +26,17 @@
             <input inputmode="numeric" autocomplete="off" aria-label="Digit 5">
             <input inputmode="numeric" autocomplete="off" aria-label="Digit 6">
           </div>
+{{- if .Passkeys}}
+            <button class="btn wide signin-go" type="submit">Sign in</button>
+          </div>
+{{- end}}
         </div>
         <div class="field" data-way="recovery" hidden>
           <label for="recovery">One of your recovery codes</label>
           <input class="input mono" id="recovery" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="XXXX-XXXX-XXXX">
         </div>
         <p class="signin-say" role="alert" data-say>{{.Say}}</p>
-        <button class="btn wide {{if .Passkeys}}secondary signin-code{{else}}signin-go{{end}}"{{if .Passkeys}} data-code-second{{end}} type="submit">{{if .Passkeys}}Sign in with the code{{else}}Sign in{{end}}</button>
+        <button class="btn wide signin-go" type="submit"{{if .Passkeys}} data-way="recovery" hidden{{end}}>Sign in</button>
         <p class="signin-alt"><a href="#recovery" data-switch>Use a recovery code instead</a></p>
       </form>
 {{- else}}

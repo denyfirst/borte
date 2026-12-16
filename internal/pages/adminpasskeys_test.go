@@ -556,25 +556,34 @@ func TestThePagesOfferAnAdminsPasskeyFirst(t *testing.T) {
 		t.Fatal(res.Code, res.Body)
 	}
 	signIn = l.do(call{method: "GET", path: "/sign-in", from: leylaAt}).Body.String()
-	holds(t, signIn, `<div data-passkey-only hidden>
-            <button class="btn wide signin-go passkey-go" type="button" data-passkey-use><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>Sign in with a passkey</button>
-            <p class="signin-hint">This computer asks for your fingerprint, face or PIN, or for your phone.</p>
-            <p class="or"><span>or type your code</span></p>
-          </div>`,
+	holds(t, signIn, `<div class="ways" data-ways data-passkey-only hidden>`,
+		`<button class="way go" type="button" data-passkey-use>`, `aria-controls="signin-code"`,
+		`<div class="way-open" id="signin-code">`,
 		`<input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1">`,
-		`<button class="btn wide secondary signin-code" data-code-second type="submit">Sign in with the code</button>`)
+		`<button class="btn wide signin-go" type="submit">Sign in</button>
+          </div>`,
+		`<button class="btn wide signin-go" type="submit" data-way="recovery" hidden>Sign in</button>`)
+	for _, gone := range []string{"or type your code", "fingerprint, face or PIN", "Sign in with the code", "data-code-second"} {
+		if strings.Contains(signIn, gone) {
+			t.Fatalf("the sign-in page still says %q", gone)
+		}
+	}
 
 	l.now = l.now.Add(factor.Step * time.Second)
 	token, _ = l.signIn("Leyla Aliyeva", leylaAt)
 	for _, path := range []string{"/gate", "/people", "/devices"} {
-		holds(t, l.page(token, path), `<h2 id="fresh-title">Confirm it is you</h2>`,
-			`<button class="btn wide" type="button" data-passkey-use><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>Use a passkey</button>`,
-			`<button class="btn secondary" data-code-second type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>Confirm with the code</button>`,
+		page := l.page(token, path)
+		holds(t, page, `<h2 id="fresh-title">Confirm it is you</h2>`,
+			`aria-controls="fresh-code"`, `<div class="way-open" id="fresh-code">`,
+			`<button class="btn wide" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>Confirm</button>`,
 			`title="Unlock again"`, `Your passkey or a code opens your places on this device for up to 4 hours from now`,
-			`<button class="btn wide" type="button" data-passkey-use><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>Unlock with a passkey</button>`,
-			`<button class="btn secondary" data-code-second type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg>Unlock with the code</button>`)
+			`aria-controls="unlock-own-code"`, `<div class="way-open" id="unlock-own-code">`,
+			`<button class="btn wide" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg>Unlock</button>`)
+		if strings.Contains(page, "data-code-second") || strings.Contains(page, "or type your code") {
+			t.Fatalf("%s still offers the code as a second button", path)
+		}
 	}
 	holds(t, l.page(token, "/gate"),
-		`<button class="btn danger wide" type="button" data-passkey-use><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>Send everyone out with a passkey</button>`,
-		`<button class="btn danger-outline" data-code-second type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-signout"/></svg>Send everyone out with the code</button>`)
+		`<button class="way go danger" type="button" data-passkey-use>`, `aria-controls="out-code"`,
+		`<button class="btn danger wide" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-signout"/></svg>Send everyone out</button>`)
 }

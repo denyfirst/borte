@@ -181,10 +181,8 @@
           <li><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-audit"/></svg><span><strong>The audit log keeps it:</strong> who sent everyone out, from which device, and when.</span></li>
         </ul>
 {{- if .Passkeys}}
-        <div data-passkey-only hidden>
-          <button class="btn danger wide" type="button" data-passkey-use><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>Send everyone out with a passkey</button>
-          <p class="or"><span>or type your code</span></p>
-        </div>
+{{template "ways" "out"}}
+        <div class="way-open" id="out-code">
 {{- end}}
         <span class="code-label" id="out-label">To go on, the six-digit code from your authenticator app</span>
         <div class="code small" role="group" aria-labelledby="out-label">
@@ -195,11 +193,17 @@
           <input inputmode="numeric" autocomplete="off" aria-label="Digit 5">
           <input inputmode="numeric" autocomplete="off" aria-label="Digit 6">
         </div>
+{{- if .Passkeys}}
+          <button class="btn danger wide" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-signout"/></svg>Send everyone out</button>
+        </div>
+{{- end}}
         <p class="check bad" data-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
         <p class="check" data-wait role="status" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><span>Sending everyone out. This device leaves too, so the page checks whether Borte still answers it.</span></p>
         <div class="dialog-foot">
           <button class="btn secondary" type="button" data-cancel>Keep everyone in</button>
-          <button class="btn {{if .Passkeys}}danger-outline{{else}}danger{{end}}"{{if .Passkeys}} data-code-second{{end}} type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-signout"/></svg>{{if .Passkeys}}Send everyone out with the code{{else}}Send everyone out{{end}}</button>
+{{- if not .Passkeys}}
+          <button class="btn danger" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-signout"/></svg>Send everyone out</button>
+{{- end}}
         </div>
       </form>
       <div class="dialog-body" data-gone tabindex="-1" hidden>
