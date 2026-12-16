@@ -18,7 +18,7 @@ jobs:
   build:
     name: Build and test
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -56,6 +56,19 @@ jobs:
           GOOS=linux GOARCH=arm64 go build -trimpath ./...
           # Development happens on Windows too.
           GOOS=windows go vet ./...
+
+      - name: Browser tests, the pages in the runner's Chrome with its virtual authenticator
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/borte-browser.log"
+          BORTE_BROWSER="$(command -v google-chrome)" \
+            go test -race -count=1 -timeout=5m -v -run '^TestBrowser' ./internal/pages | tee "${out}"
+          # Every browser test ran; none was skipped.
+          test "$(grep -c '^--- PASS: TestBrowser' "${out}")" -eq "$(cat internal/pages/*_test.go | grep -c '^func TestBrowser')"
+          if grep -q -- '--- SKIP' "${out}"; then
+            echo "a browser test was skipped" >&2
+            exit 1
+          fi
 
       - name: Kernel tests and the namespace lab, each package in a fresh network namespace
         run: |

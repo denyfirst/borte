@@ -185,7 +185,14 @@ func (l *lab) serve() {
 				}
 			}
 		}}
-	l.h = Guard(name, AdminRoutes(AdminConfig{Name: name, Store: l.db, Keys: l.keys, Sessions: l.sessions,
+	l.h = l.adminPagesAt(name, "")
+}
+
+// adminPagesAt builds the admin pages over the lab's store at host, whose
+// pages' origin is origin, or https:// and host when it is empty.
+func (l *lab) adminPagesAt(host, origin string) http.Handler {
+	now := func() time.Time { return l.now }
+	return Guard(host, AdminRoutes(AdminConfig{Name: host, Origin: origin, Store: l.db, Keys: l.keys, Sessions: l.sessions,
 		InSet: func(a netip.Addr, k [32]byte) bool { got, ok := l.inSet[a]; return ok && got == k },
 		Revoked: func(a netip.Addr, k [32]byte) {
 			l.revoked = append(l.revoked, a.String()+" "+string(rune('0'+k[0]%10)))

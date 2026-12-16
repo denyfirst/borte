@@ -360,7 +360,29 @@ steps, in order, each one pull request or more:
       (`TestAnAdminSignsInWithTheirPasskey`,
       `TestAnAdminUsesOnlyTheirOwnPasskeys`);
    6. the browser test with Chromium's virtual authenticator, and the test
-      VM;
+      VM. The browser test is *done 16 December 2026:* CI drives the pages
+      in Chrome over its DevTools protocol, at a laptop's size and a
+      phone's. A person adds a passkey, unlocks two devices with it and
+      removes it. An admin adds one, signs in with it, answers a fresh
+      check, unlocks again and sends everyone out. A browser without
+      passkeys sees the code alone
+      (`TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt`,
+      `TestBrowserAnAdminSignsInAndConfirmsWithAPasskey`,
+      `TestBrowserWithoutPasskeysOffersTheCodeAlone`). It found that a
+      page whose clock is some 24 days or more behind the gate's loaded again
+      and again, waiting for a time further ahead than a browser can; it
+      now waits as long as it can
+      (`TestBrowserAPageWaitsForATimeFarAheadOfItsClock`). The test VM is
+      *done 16 December 2026:* the five programs went in over the earlier
+      version as an update does, and the store became version 4 with its
+      audit log whole. Edge with the virtual authenticator, reaching the
+      pages from an admin device's tunnel address, added the admin's
+      passkey, signed in with it after borted restarted, and used it for
+      "Unlock again" after "Lock now". On the unlock page it added the
+      person's passkey and unlocked with it once locked. People removed
+      the person's passkey with no fresh check; the admin's own went behind
+      a fresh check that the passkey answered. The audit log said each,
+      and no page logged an error;
    7. real devices with the owner on the live gate.
 
 ## Phase 2 — done 13 December 2026
