@@ -80,18 +80,24 @@
 
 {{/* ways offers a passkey and the app's code side by side (ADR 0011, the
 owner's design of 16 December 2026). Its argument names the panel the code
-opens in, "<name>-code"; "out" draws the passkey in red. The script shows
-the tiles only where the browser has passkeys, and keeps the panel shut
-until the code is chosen. */}}
-{{define "ways"}}
+opens in, "<name>-code"; "out" draws the passkey in red. "setup" is the
+unlock page of a person with no passkey yet: its Passkey tile opens the
+same "unlock-code" panel under itself, to type the code once and then save
+a passkey. The script shows the tiles only where the browser has passkeys,
+and keeps the panel shut until a tile opens it. */}}
+{{define "ways"}}{{$panel := .}}{{if eq . "setup"}}{{$panel = "unlock"}}{{end}}
         <div class="ways" data-ways data-passkey-only hidden>
+{{- if eq . "setup"}}
+          <button class="way go setup" type="button" data-passkey-setup aria-expanded="false" aria-controls="unlock-code">
+{{- else}}
           <button class="way go{{if eq . "out"}} danger{{end}}" type="button" data-passkey-use>
+{{- end}}
             <span class="way-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg></span>
             <span class="way-name">Passkey</span>
-            <span class="way-sub">Fingerprint or face</span>
+            <span class="way-sub">{{if eq . "setup"}}Set up with your code{{else}}Fingerprint or face{{end}}</span>
             <span class="way-turn" aria-hidden="true"><svg class="icon"><use href="/assets/icons.svg#i-chevron"/></svg></span>
           </button>
-          <button class="way app" type="button" data-way-app aria-expanded="false" aria-controls="{{.}}-code">
+          <button class="way app" type="button" data-way-app aria-expanded="false" aria-controls="{{$panel}}-code">
             <span class="way-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-code"/></svg></span>
             <span class="way-name">App code</span>
             <span class="way-sub">From your authenticator</span>

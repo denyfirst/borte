@@ -107,23 +107,33 @@ func (u *unlockLab) passkeysOf(p people.Person) []passkey.Passkey {
 	return out
 }
 
-// TestAPersonAddsAPasskeyAndUnlocksWithIt: within ten minutes of unlocking
-// her phone with the code, Nigar adds a passkey there, under the name the
-// page offers; once the phone locks, the page offers it first, and it
-// unlocks the phone for its window, as the code does. The audit log says
-// each, and holds no ID, key, handle or challenge.
+// TestAPersonAddsAPasskeyAndUnlocksWithIt: Nigar keeps no passkey, so her
+// phone's Passkey tile sets one up with her code; within ten minutes of
+// the code unlocking the phone, one card offers to save a passkey there,
+// under the phone's name, and goes once she has. Once the phone locks, the
+// page offers the passkey first, and it unlocks the phone for its window,
+// as the code does. The audit log says each, and holds no ID, key, handle
+// or challenge.
 func TestAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	u := newUnlockLab(t)
-	showsNot(t, "the locked page with no passkey", u.page(phoneAt), "data-ways", "data-passkey-use", "passkey or ")
+	page := u.page(phoneAt)
+	shows(t, "the locked page with no passkey", page, `<div class="ways" data-ways data-passkey-only hidden>`,
+		`<button class="way go setup" type="button" data-passkey-setup aria-expanded="false" aria-controls="unlock-code">`,
+		`<span class="way-sub">Set up with your code</span>`, `<span class="way-name">App code</span>`,
+		`<div class="way-open" id="unlock-code">`, `<p class="way-say" data-way-say="setup" hidden>`,
+		"Type your code once. Then your fingerprint or face saves a passkey on this phone.",
+		`<p class="way-say" data-way-say="none" hidden>`, "No passkey on this phone yet? Type your code once, then save one here.")
+	showsNot(t, "the locked page with no passkey", page, "data-passkey-use", "passkey or ", " autofocus", "data-keep")
 	if w := u.unlock(phoneAt, u.codeOf(u.nigar)); w.Code != http.StatusOK {
 		t.Fatal(w.Code, w.Body)
 	}
 	until := u.now.Add(unlock10)
-	page := u.page(phoneAt)
-	shows(t, "the open page", page, "<section class=\"passkeys\" data-passkeys data-passkey-only hidden", "Skip the code next time",
-		`value="Nigar&#39;s phone"`, "data-passkey-add", `datetime="`+iso(u.now.Add(10*time.Minute))+`" data-local="clock"`,
-		"A passkey unlocks this phone with your fingerprint, face or PIN.")
-	showsNot(t, "the open page", page, "Your passkeys")
+	page = u.page(phoneAt)
+	shows(t, "the open page", page, `<section class="keep-passkey" data-keep data-passkey-only hidden aria-labelledby="keep-title">`,
+		"Next time, just your fingerprint or face", "Saved on this phone as “Phone”",
+		`<button class="btn wide" type="button" data-passkey-add data-name="Phone">`, "Save a passkey</button>",
+		`<button class="keep-later" type="button" data-keep-later>Not now</button>`)
+	showsNot(t, "the open page", page, "Your passkeys", "data-passkeys", "data-passkey-name", "Skip the code next time")
 
 	auth := passkeytest.New(labParty, passkey.EdDSA, true)
 	b := u.begin(phoneAt, "add")
@@ -142,8 +152,12 @@ func TestAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 		r.Say != "Nigar added a passkey, Nigar's phone, on Phone (10.77.0.20, Nigar's): synced by a password manager." {
 		t.Fatalf("audit: %+v", r)
 	}
-	shows(t, "the open page", u.page(phoneAt), "Your passkeys", "<span class=\"cell-title\">Nigar&#39;s phone</span>", "Synced · added",
-		"data-passkey-remove", `data-passkey-ask="`+b64.EncodeToString(c.ID)+`"`)
+	// Saved here since the unlock: the card goes, and the list says so.
+	page = u.page(phoneAt)
+	shows(t, "the open page", page, "Your passkeys", "<span class=\"cell-title\">Nigar&#39;s phone</span>", "Synced · added",
+		"data-passkey-remove", `data-passkey-ask="`+b64.EncodeToString(c.ID)+`"`, "data-passkey-say",
+		"You can remove one until <time datetime=\""+iso(u.now.Add(10*time.Minute))+"\"")
+	showsNot(t, "the open page", page, "data-keep", "data-passkey-add", "You have ten passkeys")
 
 	// The window ends; the page offers the passkey first.
 	u.now = until
@@ -153,7 +167,7 @@ func TestAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 		`<span class="way-name">Passkey</span>`, `<span class="way-name">App code</span>`, `aria-controls="unlock-code"`,
 		`<div class="way-open" id="unlock-code">`, "<span data-passkey-only hidden>passkey or </span>code",
 		`<button class="btn wide signin-go" type="submit"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg><span>Unlock for 10 hours</span></button>`)
-	showsNot(t, "the locked page", page, "Skip the code next time", b64.EncodeToString(c.ID), "or type your code",
+	showsNot(t, "the locked page", page, "data-keep", "data-passkey-setup", "Set up with your code", b64.EncodeToString(c.ID), "or type your code",
 		"fingerprint, face or PIN", "Unlock with the code", " autofocus")
 
 	b = u.begin(phoneAt, "unlock")
@@ -183,10 +197,10 @@ func TestAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	page = u.page(phoneAt)
 	shows(t, "the page a passkey opened", page, "Your passkeys", "data-passkey-remove", "data-passkey-say",
 		"You can remove one until <time datetime=\""+iso(u.now.Add(10*time.Minute))+"\"")
-	showsNot(t, "the page a passkey opened", page, "Skip the code next time", "data-passkey-add", "data-passkey-name")
+	showsNot(t, "the page a passkey opened", page, "data-keep", "data-passkey-add", "data-passkey-name")
 	// A minute on, the page still knows how it was opened.
 	u.now = u.now.Add(time.Minute)
-	showsNot(t, "the page a passkey opened, a minute on", u.page(phoneAt), "Skip the code next time")
+	showsNot(t, "the page a passkey opened, a minute on", u.page(phoneAt), "data-keep")
 	u.now = u.now.Add(-time.Minute)
 	// The challenge worked once.
 	if w := u.on(call{method: "POST", path: "/api/passkey/unlock", from: phoneAt, body: assertionBody(auth.Get(unb64(t, b.Challenge), c.ID))}); w.Code != http.StatusUnauthorized {
@@ -201,13 +215,13 @@ func TestAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	}
 
 	// Unlocked with the code again, the phone may lack a passkey of its
-	// own: the offer comes back beside the one she keeps.
+	// own: the card comes back beside the one she keeps.
 	u.now = u.now.Add(time.Minute)
 	u.lockAll()
 	if w := u.unlock(phoneAt, u.codeOf(u.nigar)); w.Code != http.StatusOK {
 		t.Fatal(w.Code, w.Body)
 	}
-	shows(t, "the page the code opened", u.page(phoneAt), "Skip the code next time", "data-passkey-add",
+	shows(t, "the page the code opened", u.page(phoneAt), "data-keep", "data-passkey-add data-name=\"Phone\"",
 		"<span class=\"cell-title\">Nigar&#39;s phone</span>")
 }
 
@@ -387,6 +401,52 @@ func (u *unlockLab) handleOf(p people.Person) []byte {
 	return h
 }
 
+// TestAFullPersonIsToldWhyNoPasskeyIsOffered: Nigar keeps ten passkeys,
+// saved in an earlier window. Unlocked with the code again, the card that
+// saves one stays away and the page says why: remove one first.
+func TestAFullPersonIsToldWhyNoPasskeyIsOffered(t *testing.T) {
+	u := newUnlockLab(t)
+	if w := u.unlock(phoneAt, u.codeOf(u.nigar)); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	for i := 1; i <= passkey.Max; i++ {
+		if _, w := u.addPasskey(phoneAt, passkeytest.New(labParty, passkey.ES256, true), fmt.Sprint("Key ", i)); w.Code != http.StatusOK {
+			t.Fatalf("passkey %d: %d %s", i, w.Code, w.Body)
+		}
+	}
+	u.now = u.now.Add(time.Minute)
+	u.lockAll()
+	if w := u.unlock(phoneAt, u.codeOf(u.nigar)); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	page := u.page(phoneAt)
+	shows(t, "the full page", page, "You have ten passkeys, as many as Borte keeps. Remove one to add another.", "data-passkey-remove")
+	showsNot(t, "the full page", page, "data-keep", "data-passkey-add")
+}
+
+// TestANewPasskeyTakesTheDevicesName: with nothing to type, a passkey takes
+// the device's own name; the person's name and the device's word when that
+// is too long; and the word alone when both are. Each is a name Borte keeps.
+func TestANewPasskeyTakesTheDevicesName(t *testing.T) {
+	long := strings.Repeat("x", passkey.NameMax+1)
+	for _, c := range []struct{ person, device, want string }{
+		{"Nigar", "Nigar's phone", "Nigar's phone"},
+		{"Nigar", "Office laptop", "Office laptop"},
+		{"Nigar", "Phone " + long, "Nigar's phone"},
+		{"Nigar", "iPad " + long, "Nigar's tablet"},
+		{"Nigar", "Laptop " + long, "Nigar's device"},
+		{long, "Phone " + long, "Phone"},
+		{long, "Desk " + long, "Device"},
+		{long, "Tablet " + long, "Tablet"},
+		{"Nigar", "Two\nlines", "Nigar's device"},
+	} {
+		got := suggestName(c.person, people.Device{Name: c.device, Person: "p"})
+		if got != c.want || !passkey.ValidName(got) {
+			t.Errorf("%q on %q: %q, want %q", c.person, c.device, got, c.want)
+		}
+	}
+}
+
 // TestAPasskeyIsAddedOrRemovedOnlyWithinTenMinutesThere: adding and
 // removing need an unlock on that device, with the code or a passkey, in
 // the last ten minutes, and the device still open; a challenge for using
@@ -460,7 +520,9 @@ func TestAPasskeyIsAddedOrRemovedOnlyWithinTenMinutesThere(t *testing.T) {
 	if b := u.begin(phoneAt, "add"); b.status != http.StatusConflict || b.say != sayPasskeysFull {
 		t.Fatalf("an eleventh: %+v", b)
 	}
-	shows(t, "the full page", u.page(phoneAt), "You have ten passkeys, as many as Borte keeps.")
+	// Ten kept, the last of them saved here since the unlock: nothing offers
+	// another, nor says why not.
+	showsNot(t, "the full page", u.page(phoneAt), "You have ten passkeys", "data-keep")
 
 	// Ten minutes on, or once the phone is locked, nothing is added or
 	// removed, and the page says how to.

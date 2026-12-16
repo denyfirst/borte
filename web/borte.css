@@ -1187,7 +1187,14 @@ button.lockstate:hover { text-decoration: underline; text-underline-offset: 3px;
 .keep-title { margin: 0; font-size: 0.98rem; font-weight: 680; line-height: 1.3; }
 .keep-sub { margin: 0; font-size: 0.82rem; line-height: 1.4; color: var(--ink-soft); overflow-wrap: anywhere; }
 .keep-passkey .btn { grid-column: 1 / -1; margin-top: var(--s1); }
-.keep-later { grid-column: 1 / -1; justify-self: center; font-size: 0.86rem; color: var(--ink-soft); }
+.keep-passkey .signin-say { grid-column: 1 / -1; margin: 0; }
+.keep-later {
+  grid-column: 1 / -1; justify-self: center; padding: var(--s1) var(--s2); font: inherit; font-size: 0.86rem;
+  color: var(--ink-soft); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em;
+  background: none; border: 0; border-radius: 6px; cursor: pointer;
+}
+.keep-later:hover { color: var(--ink); }
+.keep-later:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--tool) 30%, transparent); }
 /* Sending everyone out is drawn in red, its passkey too. */
 .way.go.danger { background: var(--danger); border-color: var(--danger); box-shadow: 0 8px 20px -10px var(--danger); }
 .way.go.danger:hover { background: var(--danger-hover); border-color: var(--danger-hover); }
