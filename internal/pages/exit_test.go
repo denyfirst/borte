@@ -7,11 +7,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -775,11 +777,17 @@ func sweep(t *testing.T) swept {
 			at("as the pages ask")
 			l.do(call{method: "POST", path: rt.path, from: leylaAt, body: e.valid(l, rt.path)})
 		case rt.access == page:
+			check := call{method: rt.method, path: rt.path, from: leylaAt, header: map[string]string{"Sec-Fetch-Site": "same-origin", liveHeader: "1"}}
+			at("checked without a session")
+			l.do(check)
 			at("without a session")
 			l.do(get)
 			at("as the pages ask")
 			get.cookie = e.token
 			l.do(get)
+			at("checked as the pages check")
+			check.cookie = e.token
+			l.do(check)
 		default:
 			at("without a session")
 			l.do(call{method: "POST", path: rt.path, from: leylaAt, body: e.valid(l, rt.path)})
@@ -909,6 +917,13 @@ func TestEveryAnswerCarriesTheHeadersAndOnlyTheSessionsCookie(t *testing.T) {
 			err = d.Decode(&setupMade{})
 		case ok && slices.Contains([]string{"/api/passkeys/add/begin", "/api/passkeys/use/begin", "/api/sign-in/passkey/begin"}, a.req.URL.Path):
 			err = d.Decode(&passkeyAsk{})
+		case ok && checking(a.req):
+			var s struct {
+				Live string `json:"live"`
+			}
+			if err = d.Decode(&s); err == nil && !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(s.Live) {
+				err = errors.New("the state is " + strconv.Quote(s.Live))
+			}
 		default:
 			err = d.Decode(&reply{})
 		}

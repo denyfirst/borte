@@ -104,6 +104,63 @@ func TestASessionEndsIdleAndInAll(t *testing.T) {
 	}
 }
 
+// A page checking for changes peeks: it finds the session without keeping
+// it open, so the session still ends 15 minutes after the last real
+// request, however often the page checks. A peek holds Find's other rules.
+func TestAPeekLeavesTheSessionIdle(t *testing.T) {
+	var st Store
+	token, _ := start(t, &st, "a1", t0)
+	for at := t0.Add(15 * time.Second); at.Before(t0.Add(Idle)); at = at.Add(15 * time.Second) {
+		got, err := st.Peek(token, here, at)
+		if err != nil || !got.Seen.Equal(t0) || !got.Ends().Equal(t0.Add(Idle)) {
+			t.Fatalf("a peek at %v: %+v, %v", at.Sub(t0), got, err)
+		}
+	}
+	if _, err := st.Peek(token, here, t0.Add(Idle)); err != ErrNone {
+		t.Fatalf("a peek once idle: %v, want ErrNone", err)
+	}
+	if _, err := st.Find(token, here, t0.Add(Idle)); err != ErrNone {
+		t.Fatalf("idle, peeked at all along: %v, want ErrNone", err)
+	}
+
+	// A real request keeps it open; peeks after it leave it as it stood.
+	token, _ = start(t, &st, "a1", t0)
+	if _, err := st.Find(token, here, t0.Add(10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Peek(token, here, t0.Add(20*time.Minute)); err != nil || !got.Seen.Equal(t0.Add(10*time.Minute)) {
+		t.Fatalf("a peek after a request: %+v, %v", got, err)
+	}
+	if _, err := st.Peek(token, here, t0.Add(25*time.Minute)); err != ErrNone {
+		t.Fatalf("15 minutes after the request: %v, want ErrNone", err)
+	}
+
+	// From another address, a peek ends the session as Find does.
+	token, _ = start(t, &st, "a1", t0)
+	if got, err := st.Peek(token, there, t0.Add(time.Minute)); err != ErrMoved || got.Admin != "a1" {
+		t.Fatalf("a peek from elsewhere: %+v, %v", got, err)
+	}
+	if _, err := st.Peek(token, here, t0.Add(2*time.Minute)); err != ErrNone {
+		t.Fatalf("after a peek from elsewhere: %v, want ErrNone", err)
+	}
+	// So does age: a session busy all day ends after Total, peeks or not.
+	token, _ = start(t, &st, "a1", t0)
+	for at := t0.Add(Idle / 2); at.Before(t0.Add(Total)); at = at.Add(Idle / 2) {
+		if _, err := st.Find(token, here, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.Peek(token, here, t0.Add(Total)); err != ErrNone {
+		t.Fatalf("a peek at Total: %v, want ErrNone", err)
+	}
+	// A token that is not one finds nothing.
+	for _, bad := range []string{"", "x", token + "A", strings.Repeat("A", 43)} {
+		if _, err := st.Peek(bad, here, t0); err != ErrNone {
+			t.Fatalf("Peek(%q): %v", bad, err)
+		}
+	}
+}
+
 func TestAFreshCodeCountsForTenMinutes(t *testing.T) {
 	var st Store
 	token, s := start(t, &st, "a1", t0)

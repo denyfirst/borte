@@ -25,7 +25,9 @@ const onWithin = 3 * time.Minute
 // deviceRow is a device no one holds yet, in the dialog that assigns it.
 type deviceRow struct {
 	ID, Addr string
-	Sub      string // what Borte knows of it: whose admin device it is, and when it was last seen
+	Sub      string // whose admin device it is, or that the terminal enrolled it
+	When     string // connected now, never connected, or last seen
+	Ago      string // how long ago it was last seen, which changes with the clock alone
 	Admin    bool   // an admin's own device: it opens the admin pages with no person
 }
 
@@ -129,14 +131,14 @@ func unassignedRow(d people.Device, all []admins.Admin, seen map[[32]byte]netwir
 		}
 	}
 	p, known := seen[d.Key]
-	when := "never connected"
+	row := deviceRow{ID: d.ID, Addr: d.Addr.String(), Sub: who, When: "never connected", Admin: admin}
 	switch last := lastSeen(d, p, known); {
 	case known && on(p, now):
-		when = "connected now"
+		row.When = "connected now"
 	case last > 0:
-		when = "last seen " + ago(time.Unix(last, 0), now)
+		row.When, row.Ago = "last seen", ago(time.Unix(last, 0), now)
 	}
-	return deviceRow{ID: d.ID, Addr: d.Addr.String(), Sub: who + " · " + when, Admin: admin}
+	return row
 }
 
 // assignDevice gives a device a person and a name. It widens what the

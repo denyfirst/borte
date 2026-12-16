@@ -397,8 +397,17 @@ steps, in order, each one pull request or more:
       `TestBrowserAnAdminSignsInAndConfirmsWithAPasskey`). A page that a
       passkey opened lists the person's passkeys, with Remove for the ten
       minutes, and offers none to add
-      (`TestAPersonAddsAPasskeyAndUnlocksWithIt`). Pages that update
-      themselves come next, then Windows Hello and an iPhone.
+      (`TestAPersonAddsAPasskeyAndUnlocksWithIt`). The second is fixed
+      too: the unlock page and the admin pages check their state every 15
+      seconds while in view and at once on coming back, and load anew
+      when it changed, but not while a dialog is open or a field holds
+      what was typed ([ADR 0007](adr/0007-admin-pages-and-sign-in.md)).
+      A phone an admin locks shows it is locked; a device that connects
+      shows on the admin's page. Neither a check nor a page loaded by
+      itself counts as a click, so an admin page left open still signs
+      out after 15 minutes idle (`TestBrowserAPageKeepsUpWithTheGate`,
+      `TestNoCheckOrPageLoadedByItselfKeepsASessionOpen`). The live gate,
+      then Windows Hello and an iPhone, come next.
 
 ## Phase 2 — done 13 December 2026
 

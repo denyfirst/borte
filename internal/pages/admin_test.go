@@ -786,7 +786,7 @@ func TestTheGatesPageShowsEachAdminsSignInAndCodesAsMarks(t *testing.T) {
 	closed := l.now.Add(admins.FirstWait).UTC()
 	for who, want := range map[string][]string{
 		"Leyla Aliyeva": {`<span class="meta"><span class="state on">Signed in</span><span class="when">now</span><button class="passkey-own" type="button" data-own-passkeys data-passkey-only hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>Add a passkey</button></span>`, codes("", 10) + "10 left</span>"},
-		"Kamal": {`<span class="meta"><span class="state off">Signed in</span><span class="when" title="` + when(kamalIn) + `">2 h ago</span></span>`,
+		"Kamal": {`<span class="meta"><span class="state off">Signed in</span><span class="when" title="` + when(kamalIn) + `" data-ticks>2 h ago</span></span>`,
 			codes(" warn", 3) + "3 left</span>"},
 		"Nərmin": {`<span class="meta"><span class="state bad">Sign-in closed</span><span class="when">until <time datetime="` + closed.Format(time.RFC3339) +
 			`" data-local="clock">` + closed.Format("15:04 UTC") + `</time></span></span>`, codes(" bad", 0) + "None left</span>"},

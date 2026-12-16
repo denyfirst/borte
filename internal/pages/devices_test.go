@@ -140,8 +140,8 @@ func TestThePeoplePageShowsTheDevicesNoOneHoldsYet(t *testing.T) {
 		"it reaches no place. An admin's own device opens these pages without one; a person only adds their places.",
 		`data-device="`+all[0].ID+`"`, `<span class="cell-title">10.77.0.10</span><span class="cell-sub">Leyla Aliyeva&#39;s admin device · connected now</span>`,
 		`<span class="cell-title">10.77.0.40</span><span class="cell-sub">Enrolled in the terminal · never connected</span>`,
-		`<span class="cell-sub">Enrolled in the terminal · last seen 1 day ago</span>`,
-		`<span class="cell-sub">Enrolled in the terminal · last seen 5 minutes ago</span>`,
+		`<span class="cell-sub">Enrolled in the terminal · last seen <span data-ticks>1 day ago</span></span>`,
+		`<span class="cell-sub">Enrolled in the terminal · last seen <span data-ticks>5 minutes ago</span></span>`,
 		`<option value="`+rauf.ID+`">Rauf</option>`, `data-fresh-until="`+unix(l.now.Add(10*time.Minute).Unix())+`"`)
 	if strings.Contains(page, "No one to give") || strings.Contains(page, `type="submit" disabled`) {
 		t.Fatal("the dialog says there is no one, with Rauf there")
