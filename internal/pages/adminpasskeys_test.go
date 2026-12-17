@@ -165,6 +165,55 @@ func TestAnAdminSignsInWithTheirPasskey(t *testing.T) {
 	}
 }
 
+// TestAnAdminsPasskeyWithNoUserHandleSignsIn: as on the unlock page
+// (TestAPasskeyWithNoUserHandleUnlocks), a browser that sends no user
+// handle still signs the admin in with their passkey, and confirms with
+// it; another admin's passkey sent with no handle is refused and counted.
+func TestAnAdminsPasskeyWithNoUserHandleSignsIn(t *testing.T) {
+	l := newLab(t)
+	l.leylasLaptop()
+	k := l.keepAdminKey("Leyla Aliyeva", "Leyla's key")
+	kamal := l.keepAdminKey("Kamal", "Kamal's key")
+	l.netd.took()
+
+	noHandle := func(b begun, k adminKey) string {
+		t.Helper()
+		if b.status != http.StatusOK {
+			t.Fatalf("no challenge: %d %s", b.status, b.say)
+		}
+		a := k.auth.Get(unb64(t, b.Challenge), k.id)
+		a.UserHandle = nil
+		return assertionBody(a)
+	}
+	w := l.signInWith(leylaAt, noHandle(l.signInBegin(leylaAt), kamal))
+	if w.Code != http.StatusUnauthorized || l.record("Leyla Aliyeva").Failures != 1 || l.record("Kamal").Failures != 0 {
+		t.Fatalf("Kamal's passkey with no handle: %d %s", w.Code, w.Body)
+	}
+	w = l.signInWith(leylaAt, noHandle(l.signInBegin(leylaAt), k))
+	if w.Code != http.StatusOK || said(t, w).Next != "/" {
+		t.Fatalf("signing in with no handle: %d %s", w.Code, w.Body)
+	}
+	if a := l.record("Leyla Aliyeva"); a.SignedIn != l.now.Unix() || a.Failures != 0 {
+		t.Fatalf("Leyla's record: %+v", a)
+	}
+	if kept := l.usedNow("Leyla Aliyeva", k); kept.Count != 1 || kept.Used != l.now.Unix() {
+		t.Fatalf("the passkey's use was not noted: %+v", kept)
+	}
+	if r := l.audit()[1]; r.Action != "sign-in" || r.Say != "Leyla Aliyeva signed in with their passkey Leyla's key." {
+		t.Fatalf("%+v", r)
+	}
+
+	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
+	l.now = l.now.Add(11 * time.Minute)
+	res := l.change(token, csrf, "/api/fresh/passkey", noHandle(l.useBegin(token, csrf, leylaAt), k))
+	if res.Code != http.StatusOK || said(t, res).FreshUntil != l.now.Add(session.FreshFor).Unix() {
+		t.Fatalf("confirming with no handle: %d %s", res.Code, res.Body)
+	}
+	if r := l.audit()[0]; r.Action != "fresh-code" || r.Outcome != audit.Done || r.Say != "Leyla Aliyeva confirmed with their passkey Leyla's key." {
+		t.Fatalf("%+v", r)
+	}
+}
+
 // TestAnAdminUsesOnlyTheirOwnPasskeys: an admin device is offered its own
 // admin's passkeys, and takes no other: not another admin's, not a
 // person's, and not one answering a challenge given to another device or

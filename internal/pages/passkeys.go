@@ -106,6 +106,8 @@ func decodeField(f map[string]string, key string, least, most int) ([]byte, bool
 
 // readAssertion reads what the browser returned for a passkey used: every
 // part present, once, within its bound. Anything else is refused unread.
+// The user handle alone may be empty, when the browser gave none
+// (passkey.CheckAssertion says when).
 func readAssertion(r *http.Request) (passkey.Assertion, bool) {
 	f, ok := read(r, maxPasskeyJSON, []string{"id", "client", "auth", "signature", "handle"}, nil)
 	if !ok {
@@ -117,7 +119,11 @@ func readAssertion(r *http.Request) (passkey.Assertion, bool) {
 	a.ClientData, oks[1] = decodeField(f.text, "client", 1, passkey.ClientMax)
 	a.AuthData, oks[2] = decodeField(f.text, "auth", 37, passkey.AuthMax)
 	a.Signature, oks[3] = decodeField(f.text, "signature", 1, passkey.SignatureMax)
-	a.UserHandle, oks[4] = decodeField(f.text, "handle", passkey.HandleSize, passkey.HandleSize)
+	if h, ok := f.text["handle"]; ok && h == "" {
+		oks[4] = true
+	} else {
+		a.UserHandle, oks[4] = decodeField(f.text, "handle", passkey.HandleSize, passkey.HandleSize)
+	}
 	return a, oks == [5]bool{true, true, true, true, true}
 }
 

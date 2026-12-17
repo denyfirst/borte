@@ -2,7 +2,8 @@
 
 Date: 15 December 2026; amended 16 December 2026 (the pages: two ways in,
 side by side, after the owner tried them on a phone; then a passkey set up
-from its tile, with the code first). Status: proposed for
+from its tile, with the code first) and 17 December 2026 (a use may come
+with no user handle). Status: proposed for
 Phase 3, step 8. The owner asked on 14 December 2026 to build passkeys next,
 and asked on 7 December for the safest choice in each case. The choices
 below follow that rule.
@@ -140,8 +141,8 @@ whose device is their name.
 - **A handle per owner:** each person and each admin gets 32 random bytes
   the first time they add a passkey. The passkey carries that handle, never
   an ID from the store. Borte asks for a true passkey, one the
-  authenticator keeps with that handle (`residentKey` required), so every
-  use names its owner.
+  authenticator keeps with that handle (`residentKey` required), so a use
+  can name its owner.
 - **Adding, checked by `borted`:**
   - the type is `webauthn.create`, and the challenge is Borte's own: 32
     random bytes, given to that device's address (a person) or that session
@@ -159,7 +160,16 @@ whose device is their name.
     present and verified;
   - the passkey belongs to the person of the asking device, or to the admin
     of the asking admin device, and nobody else;
-  - the user handle is that owner's, and a use without one is refused;
+  - a user handle, when the browser sends one, is that owner's. A browser
+    may send none, because the page lists the passkeys it takes: a passkey
+    used from another device, as an iPhone's from a Windows computer, may
+    come back without one. The handle is not signed, so it proves nothing
+    the passkey's ID and signature do not, and a use without one is checked
+    like any other
+    (amended 17 December 2026; `TestAUseWithNoUserHandleChecks`,
+    `TestAPasskeyWithNoUserHandleUnlocks`,
+    `TestAnAdminsPasskeyWithNoUserHandleSignsIn`). An empty handle is read
+    as none; a missing one, or one of another size, is malformed;
   - the signature over the authenticator data and the hash of the client
     data verifies with the stored key;
   - a passkey is synced only if it was eligible to be when it was made;
@@ -265,8 +275,8 @@ deliberate breaks in both directions:
   its own, with everything else right: type, challenge reused, expired or
   given to another address, origin, relying party hash, not present, not
   verified, wrong signature, unknown algorithm, short or long RSA key,
-  credential ID taken or too long, counter gone back, a user handle
-  missing or another owner's.
+  credential ID taken or too long, counter gone back, a user handle of
+  another owner or another size.
 - **The store:** ten per owner, the conversion to version 4, and every path
   that removes passkeys.
 - **The requests:**
