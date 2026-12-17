@@ -157,7 +157,7 @@ type route struct {
 // suite walks the same list, so a new route is tested as its access says.
 func (a *adminPages) routes() []route {
 	rs := []route{
-		opened("GET /sign-in", a.signInPage),
+		opened("GET /sign-in", keepingUp(a.signInPage)),
 		opened("POST /api/sign-in", a.signIn),
 		opened("POST /api/sign-in/passkey/begin", a.beginSignIn),
 		opened("POST /api/sign-in/passkey", a.signInByPasskey),

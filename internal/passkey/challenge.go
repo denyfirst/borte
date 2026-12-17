@@ -24,9 +24,11 @@ const (
 	UsingLife  = 2 * time.Minute
 )
 
-// Bounds on challenges waiting, so no one can spend the gate's memory.
+// Bounds on challenges waiting, so no one can spend the gate's memory. A
+// page asks for its challenge before the tap (ADR 0011), and one it does
+// not use waits until it ends, so a holder keeps room for a few.
 const (
-	PerHolder = 4
+	PerHolder = 8
 	AllMax    = 1024
 )
 

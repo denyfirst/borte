@@ -88,6 +88,16 @@ func (b *browserLab) at(change func()) {
 	change()
 }
 
+// startsAgain has borted start again, as the pages see it: the challenges
+// forget names go with the old process, and each page's state changes, so
+// a page drawn before loads anew.
+func (b *browserLab) startsAgain(forget func()) {
+	b.t.Helper()
+	var was [16]byte
+	b.at(func() { was = boot; boot[0]++; forget() })
+	b.t.Cleanup(func() { b.at(func() { boot = was }) })
+}
+
 // audited waits until the audit log says say, as the pages write it.
 func (b *browserLab) audited(say string) {
 	b.t.Helper()
@@ -329,6 +339,9 @@ type tab struct {
 	clock func() time.Time
 	skew  time.Duration
 	shim  string // the script that sets the page's clock, once added
+	// safari is set by likeSafari: the tab asks for a passkey only inside a
+	// tap, as Safari does.
+	safari bool
 }
 
 // open opens a tab on base for the lab's pages, whose clock tells the
@@ -547,6 +560,10 @@ func (p *tab) menu(sel string) {
 // clickOn clicks the element the JavaScript find finds, which is what.
 func (p *tab) clickOn(what, find string) {
 	p.t.Helper()
+	if p.safari {
+		// A person taps once the page is drawn, its challenges in hand.
+		p.waitFor(`!window.__borteSafari || window.__borteSafari.pending === 0`, "the passkey challenges on their way")
+	}
 	var spot, last struct {
 		X, Y float64
 		Why  string
@@ -644,4 +661,51 @@ func (p *tab) calm() {
 	if got := p.b.troubles[p.session]; len(got) != 0 {
 		p.t.Fatalf("the page said:\n%s", strings.Join(got, "\n"))
 	}
+}
+
+// likeSafari makes the tab ask for a passkey as Safari does, from its next
+// page on: a call to navigator.credentials made outside a person's tap or
+// key, as one after a request to Borte in between, is refused at once
+// with NotAllowedError, and nothing is asked. window.__borteSafari counts
+// the challenges asked for, by path, and those on their way, until their
+// answers are read; refuse set refuses every call, as a browser that will
+// not open its prompt at all. The tab keeps the timeout each call gave the
+// browser, across pages, in sessionStorage "borte-test-timeouts".
+func (p *tab) likeSafari() {
+	p.t.Helper()
+	p.safari = true
+	p.do("Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": `(() => {
+		const s = (window.__borteSafari = { refuse: false, pending: 0, begins: {}, refused: 0 });
+		const c = navigator.credentials;
+		if (!c) return;
+		const taps = ["click", "keydown", "keyup", "mouseup", "pointerup", "touchend"];
+		for (const name of ["get", "create"]) {
+			const real = c[name].bind(c);
+			c[name] = (o) => {
+				const e = window.event;
+				const kept = JSON.parse(sessionStorage.getItem("borte-test-timeouts") || "[]");
+				sessionStorage.setItem("borte-test-timeouts", JSON.stringify([...kept, name + " " + o.publicKey.timeout]));
+				if (s.refuse || !e || !e.isTrusted || !taps.includes(e.type)) {
+					s.refused++;
+					return Promise.reject(new DOMException("User gesture is not detected.", "NotAllowedError"));
+				}
+				return real(o);
+			};
+		}
+		const real = window.fetch.bind(window);
+		window.fetch = (input, init) => {
+			const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
+			if (!path.endsWith("/begin")) return real(input, init);
+			s.begins[path] = (s.begins[path] || 0) + 1;
+			s.pending++;
+			return real(input, init).then((res) => {
+				const json = res.json.bind(res);
+				res.json = () => json().finally(() => s.pending--);
+				return res;
+			}, (err) => {
+				s.pending--;
+				throw err;
+			});
+		};
+	})();`}, nil)
 }

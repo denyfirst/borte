@@ -1,12 +1,14 @@
 package pages
 
-// Pages that keep up with the gate. The unlock page and the admin pages
-// check, every 15 seconds while in view and at once on coming back, whether
-// what they show has changed, and load anew when it has, unless a dialog is
-// open or something is being typed. A page carries its state: a digest of
-// the page as drawn, leaving out what changes with the clock alone, such as
-// "Signs out in 12 min". A check asks the same address with the Borte-Live
-// header and gets the state of the page as it would be drawn now.
+// Pages that keep up with the gate. The unlock page, the sign-in page and
+// the admin pages check, every 15 seconds while in view and at once on
+// coming back, whether what they show has changed, and load anew when it
+// has, unless a dialog is open or something is being typed. A page carries
+// its state: a digest of the page as drawn, leaving out what changes with
+// the clock alone, such as "Signs out in 12 min", and of this start of
+// borted, so a page drawn before borted started again loads anew. A check
+// asks the same address with the Borte-Live header and gets the state of
+// the page as it would be drawn now.
 //
 // Neither a check nor a page loaded anew counts as a click: an admin's
 // session still ends 15 minutes after the last thing they did, however
@@ -16,6 +18,7 @@ package pages
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
@@ -53,11 +56,24 @@ func byPerson(r *http.Request) bool {
 // down to.
 var ticking = regexp.MustCompile(`<[a-z]+\s[^>]*\bdata-ticks\b[^>]*(?:/>|>[^<]*</[a-z]+>)|\sdata-(?:ends|fresh-until)="[^"]*"`)
 
-// stateOf is the state of a page as drawn: a digest of it without what
-// ticks.
+// boot is drawn once each time borted starts, and goes into every page's
+// state: a page drawn before borted started again holds a state no page
+// has now, so it loads anew. The challenges such a page asked for before
+// the tap went with the process that gave them ([ADR 0011]).
+//
+// [ADR 0011]: https://github.com/denyfirst/borte/blob/main/docs/adr/0011-passkeys.md
+var boot = func() (b [16]byte) {
+	_, _ = rand.Read(b[:])
+	return b
+}()
+
+// stateOf is the state of a page as drawn: a digest of this start of
+// borted and of the page without what ticks.
 func stateOf(page []byte) string {
-	sum := sha256.Sum256(ticking.ReplaceAll(page, nil))
-	return hex.EncodeToString(sum[:16])
+	h := sha256.New()
+	h.Write(boot[:])
+	h.Write(ticking.ReplaceAll(page, nil))
+	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 // keepingUp serves a page that keeps up with the gate. Drawn, the page carries

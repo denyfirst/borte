@@ -22,12 +22,26 @@ const openUntil = `document.querySelector("h1")?.textContent.includes("Open unti
 // "Save a passkey", and one tap saves it under the phone's name. Once the
 // window ends, the page offers it first and it unlocks the phone, and her
 // laptop too; she removes it, and the tile sets one up again.
+// It runs twice: in Chromium as it is, and as Safari asks for a passkey,
+// only inside the tap (likeSafari), where each passkey still works on the
+// first tap.
 func TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	br := startBrowser(t)
+	for _, safari := range []bool{false, true} {
+		t.Run(map[bool]string{false: "chromium", true: "safari"}[safari], func(t *testing.T) {
+			aPersonAddsAPasskeyAndUnlocksWithIt(t, br, safari)
+		})
+	}
+}
+
+func aPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T, br *browser, safari bool) {
 	u := newUnlockLab(t)
 	b := browse(t, u.lab, u.unlockPagesAt)
 	b.at(func() { b.as = phoneAt; u.lockAll() })
 	p := b.open(br, t, b.device, phoneScreen, true)
+	if safari {
+		p.likeSafari()
+	}
 
 	p.visit("/")
 	if p.shown("[data-passkey-use]") || !p.shown("[data-passkey-setup]") || !p.focused("[data-passkey-setup]") || p.shown("#unlock-code") {
@@ -113,6 +127,9 @@ func TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	// unlocks, the page waits at "Save a passkey". Nothing was sent.
 	b.at(func() { u.now = u.now.Add(time.Minute); u.lockAll() })
 	q := b.open(br, t, b.device, phoneScreen, true)
+	if safari {
+		q.likeSafari()
+	}
 	q.visit("/")
 	var before int
 	b.at(func() { before = len(u.audit()) })
@@ -167,6 +184,190 @@ func TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	p.calm()
 }
 
+// TestBrowserAPasskeyIsAskedForInsideTheTap: on a phone that asks for a
+// passkey only inside the tap, as Safari does (likeSafari), Nigar's
+// passkey opens her phone at the first tap, with the challenge the page
+// asked for before it. In view, the page asks anew as its challenge nears
+// its end; one too old is never used, and a tap without one in hand is
+// late: the browser will not open its prompt, the page says so and asks
+// for the tap again, and the next tap opens the phone; a late tap counts
+// as no wrong try and reaches no audit line. Two late taps in a row open
+// the code under the Passkey tile. After a prompt put away, or a passkey
+// Borte does not take, the next tap has a new challenge in hand, and when
+// borted starts again the page loads anew by itself and asks again. The
+// prompt is given what is left of its challenge, less five seconds.
+func TestBrowserAPasskeyIsAskedForInsideTheTap(t *testing.T) {
+	br := startBrowser(t)
+	u := newUnlockLab(t)
+	b := browse(t, u.lab, u.unlockPagesAt)
+	b.at(func() { b.as = phoneAt; u.lockAll() })
+	p := b.open(br, t, b.device, phoneScreen, true)
+	p.likeSafari()
+	const begin = "/api/passkey/unlock/begin"
+	begins := func() int {
+		t.Helper()
+		var n int
+		p.must(p.eval(`window.__borteSafari.begins[`+quoted(begin)+`] || 0`, &n))
+		return n
+	}
+	// later moves the page's clock on, and hidden hides the page from the
+	// page's own eyes, so it asks for nothing while out of view.
+	later := func(d time.Duration) {
+		t.Helper()
+		p.must(p.eval(fmt.Sprintf(`(() => { const now = Date.now; Date.now = () => now() + %d; })()`, d.Milliseconds()), nil))
+	}
+	hidden := func() {
+		t.Helper()
+		p.must(p.eval(`Object.defineProperty(document, "hidden", { configurable: true, get: () => true })`, nil))
+	}
+	locked := func() {
+		t.Helper()
+		b.at(func() { u.now = u.now.Add(unlock10); u.lockAll() })
+		p.visit("/")
+		p.waitFor(`window.__borteSafari.pending === 0`, "the challenge asked for before the tap")
+	}
+	quiet := func(what string, lines int) {
+		t.Helper()
+		b.at(func() {
+			if got := len(u.audit()); got != lines {
+				t.Errorf("%s: %d audit lines, not %d", what, got, lines)
+			}
+			if n := u.codeState(u.nigar).Failures; n != 0 {
+				t.Errorf("%s: %d wrong tries", what, n)
+			}
+		})
+	}
+
+	// Her code, then a passkey saved at the first tap.
+	p.visit("/")
+	p.click("[data-passkey-setup]")
+	var code string
+	b.at(func() { code = u.codeOf(u.nigar) })
+	for i, d := range code {
+		p.fill("#unlock-code .code input", i, string(d))
+	}
+	p.waitFor(openUntil, "the phone to open")
+	p.click("[data-passkey-add]")
+	p.waitFor(`document.querySelector(".passkey-row")`, "her passkey's row")
+
+	// The prompt is given what is left of its challenge, less five seconds:
+	// at most 295 seconds to save one, and 75 to use one asked for 40
+	// seconds before the tap.
+	locked()
+	later(40 * time.Second)
+	p.click("[data-passkey-use]")
+	p.waitFor(openUntil, "the passkey to open the phone")
+	var timeouts []string
+	p.must(p.eval(`JSON.parse(sessionStorage.getItem("borte-test-timeouts") || "[]")`, &timeouts))
+	gave := func(call string, low, high int) {
+		t.Helper()
+		for _, s := range timeouts {
+			var n int
+			if _, err := fmt.Sscanf(s, call+" %d", &n); err == nil {
+				if n <= low || n > high {
+					t.Fatalf("the prompt to %s was given %d ms", call, n)
+				}
+				return
+			}
+		}
+		t.Fatalf("no call to %s among %q", call, timeouts)
+	}
+	gave("create", 290000, 295000)
+	gave("get", 70000, 75000)
+
+	// In view, the page asks anew as its challenge nears its end, and the
+	// tap takes the new one.
+	locked()
+	if n := begins(); n != 1 {
+		t.Fatalf("the locked page asked for %d challenges", n)
+	}
+	later(81 * time.Second)
+	p.waitFor(`window.__borteSafari.begins[`+quoted(begin)+`] === 2 && window.__borteSafari.pending === 0`, "a new challenge as the first nears its end")
+	p.click("[data-passkey-use]")
+	p.waitFor(openUntil, "the passkey to open the phone at the first tap")
+	b.audited("Nigar unlocked Phone (10.77.0.20, Nigar's) by using their passkey Phone")
+
+	// One too old is not used: the tap is late, the prompt does not open,
+	// and the page says to try again, with the code still shut away. The
+	// next tap opens the phone.
+	locked()
+	var lines int
+	b.at(func() { lines = len(u.audit()) })
+	hidden()
+	later(90 * time.Second)
+	p.click("[data-passkey-use]")
+	p.waitFor(`document.querySelector("form[data-unlock] [data-say]")?.textContent === "The passkey prompt did not open. Try again."`, "the page to ask for the tap again")
+	if p.shown("#unlock-code") || p.attr("[data-passkey-use]", "aria-expanded") != "" {
+		t.Fatal("a late tap opens the code under the Passkey tile")
+	}
+	quiet("a late tap", lines)
+	p.click("[data-passkey-use]")
+	p.waitFor(openUntil, "the next tap to open the phone")
+	b.audited("Nigar unlocked Phone (10.77.0.20, Nigar's) by using their passkey Phone")
+
+	// Two late taps in a row: the code opens under the Passkey tile, as
+	// when the prompt is put away.
+	locked()
+	b.at(func() { lines = len(u.audit()) })
+	hidden()
+	later(90 * time.Second)
+	p.click("[data-passkey-use]")
+	p.waitFor(`document.querySelector("form[data-unlock] [data-say]")?.textContent === "The passkey prompt did not open. Try again."`, "the page to ask for the tap again")
+	later(90 * time.Second)
+	p.click("[data-passkey-use]")
+	p.waitFor(`!document.querySelector("#unlock-code").hidden`, "the code to open under the Passkey tile")
+	if !p.shown("#unlock-code.under-go") || !p.shown(`[data-way-say="none"]`) {
+		t.Fatal("two late taps do not open the code under the Passkey tile")
+	}
+	quiet("two late taps", lines)
+	var refused int
+	p.must(p.eval(`window.__borteSafari.refused`, &refused))
+	if refused != 2 {
+		t.Fatalf("the browser refused %d calls, not the two late ones", refused)
+	}
+
+	// A prompt put away opens the code under the tile; the page asks anew,
+	// and the next tap opens the phone.
+	locked()
+	p.must(p.eval(`window.__borteSafari.refuse = true`, nil))
+	p.click("[data-passkey-use]")
+	p.waitFor(`!document.querySelector("#unlock-code").hidden`, "the code to open under the Passkey tile")
+	p.must(p.eval(`window.__borteSafari.refuse = false`, nil))
+	p.click("[data-passkey-use]")
+	p.waitFor(openUntil, "the next tap to open the phone")
+	b.audited("Nigar unlocked Phone (10.77.0.20, Nigar's) by using their passkey Phone")
+
+	// A passkey Borte does not take, here for a challenge that ended there
+	// while the page kept it, counts as a wrong try, as before; the page
+	// asks anew, and the next tap opens the phone.
+	locked()
+	b.at(func() { u.now = u.now.Add(2 * time.Minute) })
+	p.click("[data-passkey-use]")
+	p.waitFor(`document.querySelector("form[data-unlock] [data-say]")?.textContent.includes("passkey")`, "the page to say Borte did not take it")
+	b.at(func() {
+		if n := u.codeState(u.nigar).Failures; n != 1 {
+			t.Errorf("an ended challenge counted %d wrong tries", n)
+		}
+	})
+	p.click("[data-passkey-use]")
+	p.waitFor(openUntil, "the next tap to open the phone")
+	b.audited("Nigar unlocked Phone (10.77.0.20, Nigar's) by using their passkey Phone")
+
+	// borted starts again, and the challenge the page holds goes with it:
+	// the page loads anew by itself, asks again, and the first tap opens
+	// the phone.
+	locked()
+	p.mark()
+	b.startsAgain(func() { u.challenges.Forget(holderOf(u.phone)) })
+	p.lookNow()
+	p.reloaded(5*time.Second, "borted started again")
+	p.waitFor(`window.__borteSafari.begins[`+quoted(begin)+`] === 1 && window.__borteSafari.pending === 0`, "the challenge asked for anew")
+	p.click("[data-passkey-use]")
+	p.waitFor(openUntil, "the first tap after the start to open the phone")
+	b.audited("Nigar unlocked Phone (10.77.0.20, Nigar's) by using their passkey Phone")
+	p.calm()
+}
+
 // attr is the attribute name of the first element sel finds: "" when it
 // or the element is missing.
 func (p *tab) attr(sel, name string) string {
@@ -182,19 +383,26 @@ func (p *tab) attr(sel, name string) string {
 // the gate's page; signed out, the sign-in page offers it first and it
 // signs her in; signed in by a recovery code, it answers the fresh check
 // that removing the old phone's passkey asks; it unlocks her laptop again
-// and sends everyone out. Each is in the audit log.
+// and sends everyone out. Each is in the audit log. The sign-in page, open
+// when borted starts again, loads anew by itself and asks again.
+// At a phone's size it runs a third time as Safari asks for a passkey,
+// only inside the tap (likeSafari), where each still works at once.
 func TestBrowserAnAdminSignsInAndConfirmsWithAPasskey(t *testing.T) {
 	br := startBrowser(t)
 	for _, size := range []struct {
 		name   string
 		screen screen
-	}{{"laptop", laptopScreen}, {"phone", phoneScreen}} {
+		safari bool
+	}{{"laptop", laptopScreen, false}, {"phone", phoneScreen, false}, {"phone-safari", phoneScreen, true}} {
 		t.Run(size.name, func(t *testing.T) {
 			l := newLab(t)
 			l.leylasLaptop()
 			l.keepAdminKey("Leyla Aliyeva", "Leyla's old phone")
 			b := browse(t, l, nil)
 			p := b.open(br, t, b.admin, size.screen, true)
+			if size.safari {
+				p.likeSafari()
+			}
 			rows := func(n int) {
 				t.Helper()
 				p.waitFor(fmt.Sprintf(`document.querySelectorAll('%s .passkey-row').length === %d`, ownDialog, n), fmt.Sprintf("%d passkey rows", n))
@@ -221,6 +429,16 @@ func TestBrowserAnAdminSignsInAndConfirmsWithAPasskey(t *testing.T) {
 			// Signed out, the sign-in page offers it first, and it signs her in.
 			p.menu("[data-sign-out]")
 			p.at("/sign-in")
+			// borted starts again under it, and its challenge goes: it loads
+			// anew by itself, and asks again.
+			p.mark()
+			b.startsAgain(func() {
+				for _, ad := range l.admins() {
+					l.passkeys.Forget(signInHolder(ad, leylaAt))
+				}
+			})
+			p.lookNow()
+			p.reloaded(5*time.Second, "borted started again")
 			byPasskey, byCode := "form[data-sign-in] [data-passkey-use]", `form[data-sign-in] button[type=submit][data-way="recovery"]`
 			if !p.shown(byPasskey) || !p.focused(byPasskey) || !p.shown("form[data-sign-in] [data-way-app]") || p.shown("#signin-code") || p.shown(byCode) {
 				t.Fatalf("the sign-in page: passkey shown %v and focused %v, App code shown %v, boxes shown %v, recovery's button shown %v",

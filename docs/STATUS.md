@@ -433,8 +433,15 @@ steps, in order, each one pull request or more:
       refused as malformed. It is now checked like any other, since the
       handle is not signed; a handle that is sent must still be the owner's
       (`TestAPasskeyWithNoUserHandleUnlocks`,
-      `TestAnAdminsPasskeyWithNoUserHandleSignsIn`). Windows Hello and an
-      iPhone come next.
+      `TestAnAdminsPasskeyWithNoUserHandleSignsIn`). On the iPhone a saved
+      passkey opened the device, yet each tap first opened the code under
+      the Passkey tile: Safari opens a passkey's prompt only inside the
+      tap, and the page asked Borte for the challenge after it. Each page
+      now asks before the tap, so the tap goes straight to the prompt
+      (`TestBrowserAPasskeyIsAskedForInsideTheTap`); a page open when
+      `borted` starts again, the sign-in page too, loads anew by itself
+      and asks again (`TestAPagesStateChangesWhenBorteStartsAgain`).
+      Windows Hello comes next.
 
 ## Phase 2 — done 13 December 2026
 

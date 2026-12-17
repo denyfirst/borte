@@ -87,10 +87,11 @@ func liveWorld(t *testing.T) (*lab, world) {
 	return l, w
 }
 
-// TestEachPageCarriesTheStateItsCheckAnswers: each admin page carries its
-// state, once, in its head, and a check of the page answers that state alone,
-// as JSON no cache keeps. What ticks is marked so the state leaves it out,
-// and the marks hold plain text, so nothing of them is left behind.
+// TestEachPageCarriesTheStateItsCheckAnswers: each admin page, the unlock
+// page and the sign-in page carry their state, once, in their head, and a
+// check of the page answers that state alone, as JSON no cache keeps. What
+// ticks is marked so the state leaves it out, and the marks hold plain
+// text, so nothing of them is left behind.
 func TestEachPageCarriesTheStateItsCheckAnswers(t *testing.T) {
 	l, w := liveWorld(t)
 	for _, path := range livePaths {
@@ -117,6 +118,15 @@ func TestEachPageCarriesTheStateItsCheckAnswers(t *testing.T) {
 	page := u.page(phoneAt)
 	if got := stateSaid(t, u.on(call{method: "GET", path: "/", from: phoneAt, header: checkAsks()})); got != stateIn(t, page) {
 		t.Fatalf("the unlock page: drawn with %s, checked as %s", stateIn(t, page), got)
+	}
+	// And so does the sign-in page, which holds the challenge for a passkey
+	// before the tap (ADR 0011).
+	signIn := l.do(call{method: "GET", path: "/sign-in", from: kamalAt})
+	if signIn.Code != http.StatusOK || !strings.Contains(signIn.Body.String(), "data-sign-in") {
+		t.Fatalf("the sign-in page: %d %.200s", signIn.Code, signIn.Body)
+	}
+	if got := stateSaid(t, l.do(call{method: "GET", path: "/sign-in", from: kamalAt, header: checkAsks()})); got != stateIn(t, signIn.Body.String()) {
+		t.Fatalf("the sign-in page: drawn with %s, checked as %s", stateIn(t, signIn.Body.String()), got)
 	}
 }
 
@@ -329,5 +339,27 @@ func TestAPageSaysTheLengthOfWhatIsSent(t *testing.T) {
 		if w.Body.Len() == len(page) {
 			t.Errorf("%s: sent the page as drawn", label)
 		}
+	}
+}
+
+// TestAPagesStateChangesWhenBorteStartsAgain: each start of borted draws
+// its own boot, so a page drawn before borted started again holds a state
+// no page has now and loads anew, asking again for the challenges it keeps
+// for the tap ([ADR 0011]). Within one start a page keeps its state.
+func TestAPagesStateChangesWhenBorteStartsAgain(t *testing.T) {
+	if boot == [16]byte{} {
+		t.Fatal("no boot was drawn")
+	}
+	u := newUnlockLab(t)
+	check := call{method: "GET", path: "/", from: phoneAt, header: checkAsks()}
+	before := stateSaid(t, u.on(check))
+	if stateSaid(t, u.on(check)) != before {
+		t.Fatal("a page's state changes within one start")
+	}
+	was := boot
+	t.Cleanup(func() { boot = was })
+	boot = [16]byte{1}
+	if stateSaid(t, u.on(check)) == before {
+		t.Error("borted started again and the page's state stays")
 	}
 }

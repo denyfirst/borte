@@ -104,7 +104,7 @@ func TestAChallengeEnds(t *testing.T) {
 	}
 }
 
-// At most four wait for one holder and 1024 in all; one that ends, is
+// At most eight wait for one holder and 1024 in all; one that ends, is
 // taken or is forgotten makes room again.
 func TestChallengesAreBounded(t *testing.T) {
 	cs, clk := newChallenges()
