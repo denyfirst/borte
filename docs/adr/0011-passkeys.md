@@ -3,7 +3,8 @@
 Date: 15 December 2026; amended 16 December 2026 (the pages: two ways in,
 side by side, after the owner tried them on a phone; then a passkey set up
 from its tile, with the code first) and 17 December 2026 (a use may come
-with no user handle). Status: proposed for
+with no user handle; the challenge asked for before the tap, after the
+owner's iPhone opened the code under the Passkey tile). Status: proposed for
 Phase 3, step 8. The owner asked on 14 December 2026 to build passkeys next,
 and asked on 7 December for the safest choice in each case. The choices
 below follow that rule.
@@ -178,8 +179,9 @@ whose device is their name.
     log records that the counter went back, which suggests a copy. Synced
     passkeys keep 0 and are not judged by it.
 - **Challenges** live in `borted`'s memory only: a restart drops them, and
-  the page asks again. At most four wait for one address and 1024 in all;
-  past either bound the answer is to wait.
+  the page asks again. At most eight wait for one address or session, and
+  1024 in all; past either bound the answer is to wait. Eight leave room
+  for the challenges a page asks for before the tap and does not use.
 - **A refused passkey counts as a wrong code** for its person or admin, under
   ADR 0010's and ADR 0007's rule, and is in the audit log. A prompt the
   person cancels sends nothing and counts nothing. Malformed input is
@@ -253,6 +255,33 @@ Drawn before any is built, for the owner's approval:
   row opens one's own passkeys.
 - **A browser without passkeys** is offered no button, and a page that
   cannot use them says nothing about them.
+- **The challenge is asked for before the tap.** Safari opens a
+  passkey's prompt only for a call made while the tap is still being
+  handled; a request to Borte in between ends that, so on the owner's
+  iPhone the first tap failed and the code opened under the Passkey tile,
+  and the next worked. A page that shows a passkey's button therefore asks
+  Borte for its challenge first, and the tap goes straight to the prompt.
+  Asking only reads, and counts and records nothing:
+  - the unlock page and the sign-in page ask when they are drawn, and,
+    while in view, again as a challenge nears its end; the unlock page's
+    "Save a passkey" card the same way. A dialog asks when it opens and an
+    admin's new passkey once its name is being typed, since an admin's
+    request counts as their click; any page asks again after a passkey
+    that did not lead on;
+  - a challenge that ends before the passkey comes back counts as a wrong
+    try, so one held longer than its life less 35 seconds is not used,
+    and the prompt is given what is left of it, less five seconds;
+  - a page drawn before `borted` started again, whose challenges went
+    with it, loads anew at its next check, within 15 seconds in view and
+    at once on coming back to it: each start draws its own part of every
+    page's state (`TestAPagesStateChangesWhenBorteStartsAgain`);
+  - a tap that finds none in hand waits for the one on its way, or asks,
+    as before. If the browser then will not open its prompt, which it says
+    at once, the page says "The passkey prompt did not open. Try again.";
+    the next tap has one in hand. A second such answer in a row is taken
+    as a prompt put away, as before
+    (`TestBrowserAPasskeyIsAskedForInsideTheTap`; the person's and the
+    admin's browser tests also run as Safari asks).
 
 ### The audit log
 
@@ -288,7 +317,8 @@ deliberate breaks in both directions:
   - a refused passkey counts as a wrong code, and a closed wait refuses it;
   - a request from a web place's origin is refused.
 - **The browser:** Chromium's virtual authenticator, through its DevTools
-  protocol, drives the pages: add, unlock, sign in, confirm, remove.
+  protocol, drives the pages: add, unlock, sign in, confirm, remove,
+  and again as Safari asks for a passkey, only inside the tap.
 - **Over-tightening:** a synced passkey's zero counter accepted, a valid
   Ed25519 passkey accepted.
 - **Real devices,** with the owner on the live gate: an iPhone with iCloud

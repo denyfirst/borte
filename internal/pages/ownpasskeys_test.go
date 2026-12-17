@@ -398,7 +398,7 @@ func TestOwnPasskeyRequestsAreReadWhole(t *testing.T) {
 	}
 }
 
-// TestAnAdminsPasskeyChallengesAreBounded: four wait for a session at
+// TestAnAdminsPasskeyChallengesAreBounded: eight wait for a session at
 // most, then the page is asked to wait; another admin still gets theirs.
 func TestAnAdminsPasskeyChallengesAreBounded(t *testing.T) {
 	l := newLab(t)

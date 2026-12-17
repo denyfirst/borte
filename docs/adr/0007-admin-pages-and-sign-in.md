@@ -6,7 +6,9 @@ sessions and the fresh factor; then places, with the ceiling's copy for
 `borted`; then people and groups), and 2026-12-16 (pages that keep up with
 the gate, which no idle session outlives; then each tunnel's light on the
 Devices page), and 2026-12-17 (the light holds still, and the admins'
-devices have a list of their own). Status: proposed for Phase 2.
+devices have a list of their own; then the sign-in page keeps up too, and
+a page drawn before `borted` started again loads anew). Status: proposed
+for Phase 2.
 
 ## Context
 
@@ -232,17 +234,21 @@ protocol and network, so whoever sends grants must send whole port lists.
 - **The pages are framework-free** HTML, CSS and JavaScript embedded in the
   binary. Schibsted Grotesk is served by Borte itself, and nothing loads
   from elsewhere.
-- **The pages keep up with the gate.** The admin pages and the unlock page
-  ([ADR 0010](0010-unlocking.md)) carry their state: the first 16 bytes of
-  the SHA-256 of the page as drawn, less what changes with the clock alone,
-  which the templates mark `data-ticks`. While in view, a page asks for its
-  state again every 15 seconds, every 2 while an order for the certificate
-  runs, and at once on coming back. The check is a `GET` of the page's own
-  path with `Borte-Live: 1` from these pages by `Sec-Fetch-Site`, and needs
-  what the page needs. Its answer is the state alone, as JSON, not stored, so
-  it says nothing the page does not already show. A page whose state changed
-  loads anew, but not while a dialog or question is open, a field holds
-  what was typed, or a request is on its way to Borte.
+- **The pages keep up with the gate.** The admin pages, the sign-in page
+  and the unlock page ([ADR 0010](0010-unlocking.md)) carry their state:
+  the first 16 bytes of the SHA-256 of 16 random bytes drawn each time
+  `borted` starts and of the page as drawn, less what changes with the
+  clock alone, which the templates mark `data-ticks`. A page drawn before
+  `borted` started again so loads anew, with the passkey challenge it asks
+  for before the tap ([ADR 0011](0011-passkeys.md)). While in view, a page
+  asks for its state again every 15 seconds, every 2 while an order for the
+  certificate runs, and at once on coming back. The check is a `GET` of the
+  page's own path with `Borte-Live: 1` from these pages by
+  `Sec-Fetch-Site`, and needs what the page needs. Its answer is the state
+  alone, as JSON, not stored, so it says nothing the page does not already
+  show. A page whose state changed loads anew, but not while a dialog or
+  question is open, a field holds what was typed, or a request is on its
+  way to Borte.
 
 ### Places
 

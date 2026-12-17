@@ -180,6 +180,11 @@ under the tunnel offers "Save a passkey", named after the device, and
 "Not now" puts it away; a phone asks for that tap before it shows its own
 prompt. A person whose passkeys are all on other devices, or who cancels the
 phone's prompt, sees the same panel with "No passkey on this phone yet?".
+The page asks Borte for the passkey's challenge before the tap, so a phone
+that opens its prompt only inside the tap, as an iPhone does, opens it at
+once. A tap that comes before the challenge, which the phone turns down,
+leaves the panel shut; the page's own line says "The passkey prompt did
+not open. Try again.", in the place every other answer takes.
 
 | File | What it shows |
 |---|---|

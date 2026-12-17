@@ -352,33 +352,127 @@
   const fromB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   const listed = (ids) => (ids || []).map((id) => ({ type: "public-key", id: fromB64(id) }));
 
+  // Safari opens a passkey's prompt only for a call made while the tap is
+  // still being handled; a request to Borte in between ends that, and the
+  // first tap fails. So where a passkey's button waits, the page asks
+  // Borte for its challenge beforehand, and the tap goes straight to the
+  // prompt. Asking only reads at Borte, and counts and records nothing.
+  //
+  // A challenge lives two minutes there, five for adding a passkey, and
+  // one that ends before the passkey comes back counts as a wrong try. So
+  // the prompt is given what is left of it, less five seconds, and one
+  // older than freshFor is left to end unused: the prompt always keeps
+  // half a minute. Each challenge waiting counts against the few Borte
+  // keeps for one device or session, so a page asks only when it must: a
+  // page in view, as its challenge nears freshFor; a dialog when it opens,
+  // since its asking counts as the admin's click; the name of an admin's
+  // new passkey once typing starts; and any page after a passkey that did
+  // not lead on. A tap that finds none in hand waits for the one on its
+  // way, or asks, as before.
+  const lifeOf = (begin) => (begin.endsWith("/add/begin") ? 300000 : 120000);
+  const freshFor = (begin) => lifeOf(begin) - 35000;
+  const prepared = new Map(); // by begin: { b, at } in hand, or { wait, at } on its way; at is when it was asked
+  const keptReady = new Map(); // by begin: whether a page in view keeps it fresh
+  const prepare = (begin) => {
+    if (prepared.get(begin)?.wait) return;
+    const at = Date.now();
+    const wait = ask(begin, {}).then((b) => {
+      if (prepared.get(begin)?.wait === wait) {
+        if (b.challenge) prepared.set(begin, { b, at });
+        else prepared.delete(begin);
+      }
+      return b;
+    });
+    prepared.set(begin, { wait, at });
+  };
+  const age = (p) => Date.now() - p.at;
+  const ripe = (p, begin) => Boolean(p && !p.wait && age(p) >= 0 && age(p) < freshFor(begin));
+  const freshen = () => {
+    if (document.hidden) return;
+    for (const [begin, inView] of keptReady) {
+      const p = prepared.get(begin);
+      if (inView && !p?.wait && !(ripe(p, begin) && age(p) < freshFor(begin) - 5000)) prepare(begin);
+    }
+  };
+  let freshening = false;
+  const keepReady = (begin, inView) => {
+    if (!passkeysHere) return;
+    keptReady.set(begin, inView);
+    const p = prepared.get(begin);
+    if (!p?.wait && !ripe(p, begin)) prepare(begin);
+    if (inView && !freshening) {
+      freshening = true;
+      setInterval(freshen, 5000);
+      document.addEventListener("visibilitychange", freshen);
+      addEventListener("pageshow", freshen);
+    }
+  };
+  const askAgain = (begin) => {
+    if (keptReady.has(begin)) prepare(begin);
+  };
+  // inHand is begin's challenge, ready, at once and once; onItsWay waits
+  // for the one on its way, or asks with send. Each is { b, at, late }.
+  const inHand = (begin) => {
+    const p = prepared.get(begin);
+    if (!ripe(p, begin)) return null;
+    prepared.delete(begin);
+    return { ...p, late: false };
+  };
+  const onItsWay = async (begin, send) => {
+    const p = prepared.get(begin);
+    prepared.delete(begin);
+    if (p?.wait) {
+      const b = await p.wait;
+      if (b.challenge) return { b, at: p.at, late: true };
+    }
+    const at = Date.now();
+    return { b: await send(begin, {}), at, late: true };
+  };
+  const promptFor = (begin, c) => Math.max(lifeOf(begin) - (Date.now() - c.at) - 5000, 1000);
+  // A browser that will not open its prompt says so at once, as Safari
+  // does for a call it does not count as the tap's: only a late one can
+  // be. A person takes longer to put a prompt away. The first such answer
+  // asks for the tap again, with a challenge in hand by then; a second in
+  // a row is taken as a prompt put away, as before.
+  const sayTurnedDown = "The passkey prompt did not open. Try again.";
+  let declines = 0;
+  const turnedDown = (e, c, since) => {
+    declines = c.late && e?.name === "NotAllowedError" && Date.now() - since < 1000 ? declines + 1 : 0;
+    return declines === 1;
+  };
+
   // passkeyFor asks Borte at begin for a challenge, and the browser for
   // one of the passkeys Borte lists, checking the holder's fingerprint,
   // face or PIN. It returns what to send Borte as { body }, Borte's answer
-  // as { refused } when it gave no challenge, or null when the prompt was
-  // cancelled: then nothing is sent and nothing counts.
+  // as { refused } when it gave no challenge or the prompt did not open,
+  // or null when the prompt was cancelled: then nothing is sent and
+  // nothing counts.
   async function passkeyFor(begin) {
     sending++;
     try {
-      return await passkeyGot(begin);
+      const p = await passkeyGot(begin);
+      if (!p?.body) askAgain(begin);
+      return p;
     } finally {
       sending--;
     }
   }
   async function passkeyGot(begin) {
-    const b = await ask(begin, {});
-    if (!b.challenge) return { refused: b };
+    const c = inHand(begin) || (await onItsWay(begin, ask));
+    if (!c.b.challenge) return { refused: c.b };
+    const since = Date.now();
     let got;
     try {
       got = await navigator.credentials.get({
         publicKey: {
-          challenge: fromB64(b.challenge), rpId: location.hostname, allowCredentials: listed(b.ids),
-          userVerification: "required", timeout: 120000,
+          challenge: fromB64(c.b.challenge), rpId: location.hostname, allowCredentials: listed(c.b.ids),
+          userVerification: "required", timeout: promptFor(begin, c),
         },
       });
-    } catch {
-      return null;
+    } catch (e) {
+      return turnedDown(e, c, since) ? { refused: { status: 0, say: sayTurnedDown } } : null;
     }
+    declines = 0;
     if (!got) return null;
     const r = got.response;
     return {
@@ -394,7 +488,10 @@
   async function usePasskey(begin, path) {
     const p = await passkeyFor(begin);
     if (!p) return null;
-    return p.refused || ask(path, p.body);
+    if (p.refused) return p.refused;
+    const r = await ask(path, p.body);
+    if (r.status !== 200) askAgain(begin);
+    return r;
   }
 
   // The session's clock. When it runs out, the sign-in page.
@@ -752,6 +849,7 @@
       code.empty();
       fold(f);
       dialog.open(from, byPasskey && !byPasskey.disabled ? byPasskey : boxes.find((b) => !b.disabled));
+      if (byPasskey) keepReady("/api/passkeys/use/begin", false);
     });
     // settle shows Borte's answer to a code or a passkey.
     const settle = (r, otherwise) => {
@@ -842,6 +940,7 @@
         code.empty();
         fold(f);
         dialog.open(b, byPasskey && !byPasskey.disabled ? byPasskey : boxes.find((x) => !x.disabled));
+        if (byPasskey) keepReady("/api/passkeys/use/begin", false);
       });
     }
     // settle shows Borte's answer to a code or a passkey.
@@ -934,6 +1033,7 @@
         }
         if (!busy) fold(f);
         dialog.open(b, byPasskey && !byPasskey.disabled ? byPasskey : boxes.find((x) => !x.disabled));
+        if (byPasskey) keepReady("/api/passkeys/use/begin", false);
       });
     }
     const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -2185,30 +2285,40 @@
   async function addPasskey(name, path, send) {
     sending++;
     try {
-      return await passkeyMade(name, path, send);
+      const r = await passkeyMade(name, path + "/begin", path, send);
+      if (!r || r.status !== 200) askAgain(path + "/begin");
+      return r;
     } finally {
       sending--;
     }
   }
-  async function passkeyMade(name, path, send) {
-    const begin = await send(path + "/begin", {});
-    if (!begin.challenge) return begin;
+  async function passkeyMade(name, begin, path, send) {
+    // One on its way may be a refusal that send answers better, as by
+    // asking for a fresh code.
+    const c = inHand(begin) || (await onItsWay(begin, send));
+    if (!c.b.challenge) return c.b;
+    const b = c.b;
+    const since = Date.now();
     let made;
     try {
       made = await navigator.credentials.create({
         publicKey: {
-          challenge: fromB64(begin.challenge),
+          challenge: fromB64(b.challenge),
           rp: { id: location.hostname, name: "Borte" },
-          user: { id: fromB64(begin.handle), name: begin.user, displayName: begin.user },
+          user: { id: fromB64(b.handle), name: b.user, displayName: b.user },
           pubKeyCredParams: [-8, -7, -257].map((alg) => ({ type: "public-key", alg })),
           authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
-          attestation: "none", excludeCredentials: listed(begin.ids), timeout: 300000,
+          attestation: "none", excludeCredentials: listed(b.ids), timeout: promptFor(begin, c),
         },
       });
     } catch (e) {
-      if (e && e.name === "InvalidStateError") return { status: 409, say: "This device keeps one of your passkeys already." };
-      return null;
+      if (e && e.name === "InvalidStateError") {
+        declines = 0;
+        return { status: 409, say: "This device keeps one of your passkeys already." };
+      }
+      return turnedDown(e, c, since) ? { status: 0, say: sayTurnedDown } : null;
     }
+    declines = 0;
     if (!made) return null;
     const r = made.response;
     const key = typeof r.getPublicKey === "function" ? r.getPublicKey() : null;
@@ -2266,6 +2376,9 @@
       if (moveOn(r)) return;
       tell(r.say || "Borte could not add that passkey.");
     };
+    // Typing a name leads to Add: its challenge is asked for then, so the
+    // tap goes straight to the prompt.
+    name?.addEventListener("input", () => keepReady("/api/passkeys/add/begin", false));
     add?.addEventListener("click", adding);
     name?.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
@@ -2312,9 +2425,13 @@
     // A locked page waits at its first way in: beside a passkey, a phone's
     // keyboard stays down until the code is chosen.
     if (part && !part.hidden) first()?.focus();
+    // The passkey's challenge waits ready while the way in is shown.
+    const ready = () => byPasskey && keepReady("/api/passkey/unlock/begin", true);
+    if (part && !part.hidden) ready();
     again?.addEventListener("click", () => {
       again.hidden = true;
       part.hidden = false;
+      ready();
       first()?.focus();
     });
     // settle shows Borte's answer to a code or a passkey: the page anew
@@ -2382,6 +2499,7 @@
     const keep = passkeysHere ? f.querySelector("[data-keep]") : null;
     if (keep) {
       const add = keep.querySelector("[data-passkey-add]");
+      keepReady("/api/passkey/add/begin", true);
       const said = keep.querySelector("[data-keep-say]");
       const note = (text) => {
         said.textContent = text || "";
@@ -2403,6 +2521,7 @@
       });
       keep.querySelector("[data-keep-later]").addEventListener("click", () => {
         keep.hidden = true;
+        keptReady.delete("/api/passkey/add/begin");
       });
     }
     // The person's passkeys on an open device: remove one within the ten
@@ -2602,6 +2721,7 @@
   let way = "code";
   let busy = false;
   let closed = false;
+  if (byPasskey) keepReady("/api/sign-in/passkey/begin", true);
 
   const tell = (text, kind) => {
     say.textContent = text || "";

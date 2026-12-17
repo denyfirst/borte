@@ -736,7 +736,7 @@ func TestPasskeyRequestsAreReadWhole(t *testing.T) {
 	}
 }
 
-// TestPasskeyChallengesAreBounded: four wait for a device at most, then the
+// TestPasskeyChallengesAreBounded: eight wait for a device at most, then the
 // page is asked to wait; another device still gets its own. A device that
 // is no one's gets none.
 func TestPasskeyChallengesAreBounded(t *testing.T) {
