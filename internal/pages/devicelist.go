@@ -65,12 +65,14 @@ type ownerPick struct {
 
 type devicesView struct {
 	shell
-	Devices                    []deviceItem
-	Show                       string // "", "on", "unassigned" or "admin"
-	All, On, Unassigned, Admin int
-	Owners                     []ownerPick
-	Full                       bool  // Borte keeps as many devices as it may
-	FreshUntil                 int64 // when the session's last code stops counting; 0 for never
+	// The devices shown, in two lists: the admins' devices, which open
+	// these pages, and everyone else's. A tab narrows both.
+	AdminDevices, PeopleDevices []deviceItem
+	Show                        string // "", "on" or "unassigned"
+	All, On, Unassigned         int
+	Owners                      []ownerPick
+	Full                        bool  // Borte keeps as many devices as it may
+	FreshUntil                  int64 // when the session's last code stops counting; 0 for never
 }
 
 // placeChip is a place as a chip shows it: its icon and its name, and an
@@ -118,7 +120,7 @@ func kindIcon(d people.Device) string {
 func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request, in signedIn) {
 	now := a.Now()
 	v := devicesView{Show: r.URL.Query().Get("show")}
-	if !slices.Contains([]string{"", "on", "unassigned", "admin"}, v.Show) {
+	if !slices.Contains([]string{"", "on", "unassigned"}, v.Show) {
 		v.Show = ""
 	}
 	if err := a.Store.View(func(tx *bolt.Tx) error {
@@ -237,11 +239,13 @@ func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request, in sign
 			if !item.Assigned {
 				v.Unassigned++
 			}
-			if item.Admin {
-				v.Admin++
-			}
-			if v.Show == "" || v.Show == "on" && item.Connected || v.Show == "unassigned" && !item.Assigned || v.Show == "admin" && item.Admin {
-				v.Devices = append(v.Devices, item)
+			switch {
+			case v.Show == "on" && !item.Connected, v.Show == "unassigned" && item.Assigned:
+				// The tab chosen leaves it out.
+			case item.Admin:
+				v.AdminDevices = append(v.AdminDevices, item)
+			default:
+				v.PeopleDevices = append(v.PeopleDevices, item)
 			}
 		}
 		groups, err := people.ListGroups(tx)

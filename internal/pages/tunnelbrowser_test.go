@@ -63,17 +63,24 @@ func jsString(s string) string {
 
 // TestBrowserATunnelThatIsOnIsLit: on the Devices page, at a phone's size
 // and a laptop's, a device whose WireGuard shook hands half a minute ago
-// says "Tunnel on" with its tile in green, a ring going out from it and its
-// dot beating; one last seen three hours ago and one never seen are not
-// lit. For anyone who asks their system for less motion, the ring and the
-// dot stand still and the tile stays green.
+// says "Tunnel on" with its tile in green, edged in green, an admin's
+// device among the admins' in green too; one last seen three hours ago and
+// one never seen are not lit. Nothing on the page
+// moves: rings going out from a tile and its dot side by side were hard on
+// the eyes.
 func TestBrowserATunnelThatIsOnIsLit(t *testing.T) {
 	br := startBrowser(t)
 	l := newLab(t)
 	a := browse(t, l, nil)
 	a.at(func() {
-		l.enrol(device(40, 0), device(41, l.now.Unix()-30), device(42, l.now.Add(-3*time.Hour).Unix()))
+		admin := device(43, l.now.Unix()-30)
+		admin.Admin = true
+		l.enrol(device(40, 0), device(41, l.now.Unix()-30), device(42, l.now.Add(-3*time.Hour).Unix()), admin)
 	})
+	type tile struct {
+		State, Edge                          string
+		Green, Lit, Painted, Admin, InAdmins bool
+	}
 	for _, s := range []screen{phoneScreen, laptopScreen} {
 		p := a.open(br, t, a.admin, s, false)
 		p.visit("/sign-in")
@@ -82,51 +89,58 @@ func TestBrowserATunnelThatIsOnIsLit(t *testing.T) {
 		a.at(func() { l.now = l.now.Add(30 * time.Second); code = l.code("Leyla Aliyeva") })
 		p.typeCode("form[data-sign-in]", code)
 		p.at("/")
-		for _, still := range []bool{false, true} {
-			if still {
-				p.do("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{{"name": "prefers-reduced-motion", "value": "reduce"}}}, nil)
+		p.visit("/devices")
+		var got struct {
+			Tiles  map[string]tile
+			Moving []string
+		}
+		p.must(p.eval(`(() => {
+			const probe = document.createElement("span");
+			probe.style.color = "var(--ok)";
+			document.body.append(probe);
+			const green = getComputedStyle(probe).color;
+			probe.remove();
+			const out = {Tiles: {}, Moving: []};
+			for (const row of document.querySelectorAll(".list-row")) {
+				const addr = row.querySelector(".addr")?.textContent;
+				if (!addr) continue;
+				const kind = row.querySelector(".cell-main .kind");
+				out.Tiles[addr] = {
+					State: row.querySelector(".meta .state").textContent, Lit: kind.classList.contains("live"),
+					Green: getComputedStyle(kind).color === green, Edge: getComputedStyle(kind).boxShadow,
+					Painted: getComputedStyle(kind, "::after").content !== "none",
+					Admin: kind.classList.contains("admin"), InAdmins: !!row.closest(".device-group.admins"),
+				};
 			}
-			p.visit("/devices")
-			var got map[string]struct {
-				State, Ring, Beat string
-				Green, Lit        bool
-			}
-			p.must(p.eval(`(() => {
-				const probe = document.createElement("span");
-				probe.style.color = "var(--ok)";
-				document.body.append(probe);
-				const green = getComputedStyle(probe).color;
-				const out = {};
-				for (const row of document.querySelectorAll(".list-row")) {
-					const addr = row.querySelector(".addr")?.textContent;
-					if (!addr) continue;
-					const kind = row.querySelector(".cell-main .kind");
-					const dot = row.querySelector(".meta .state");
-					out[addr] = {
-						State: dot.textContent, Lit: kind.classList.contains("live"),
-						Green: getComputedStyle(kind).color === green,
-						Ring: getComputedStyle(kind, "::after").animationName,
-						Beat: getComputedStyle(dot, "::before").animationName,
-					};
-				}
-				return out;
-			})()`, &got))
-			on, off, never := got["10.77.0.41"], got["10.77.0.42"], got["10.77.0.40"]
-			moving := !still
-			if on.State != "Tunnel on" || !on.Lit || !on.Green || (on.Ring == "live") != moving || (on.Beat == "beat") != moving {
-				t.Errorf("%dpx wide, still %v: the tunnel that is on: %+v", s.width, still, on)
-			}
-			for name, d := range map[string]struct {
-				State, Ring, Beat string
-				Green, Lit        bool
-			}{"off": off, "never seen": never} {
-				if d.Lit || d.Green || d.Ring == "live" || d.Beat == "beat" {
-					t.Errorf("%dpx wide: the tunnel %s is lit: %+v", s.width, name, d)
+			for (const a of document.getAnimations()) out.Moving.push(a.animationName || a.transitionProperty || "an animation");
+			for (const e of document.querySelectorAll("*")) {
+				for (const part of ["", "::before", "::after"]) {
+					const name = getComputedStyle(e, part || null).animationName;
+					if (name && name !== "none") out.Moving.push(name + " on " + e.className + part);
 				}
 			}
-			if off.State != "Tunnel off" || never.State != "Never connected" {
-				t.Errorf("%dpx wide: the tunnels off say %q and %q", s.width, off.State, never.State)
+			return out;
+		})()`, &got))
+		on, off, never := got.Tiles["10.77.0.41"], got.Tiles["10.77.0.42"], got.Tiles["10.77.0.40"]
+		if d := got.Tiles["10.77.0.43"]; d.State != "Tunnel on" || !d.Lit || !d.Green || !strings.Contains(d.Edge, "inset") || !d.Admin || !d.InAdmins {
+			t.Errorf("%dpx wide: the admin's device that is on: %+v", s.width, d)
+		}
+		if on.InAdmins || off.InAdmins || never.InAdmins {
+			t.Errorf("%dpx wide: a device no admin holds is among the admins'", s.width)
+		}
+		if on.State != "Tunnel on" || !on.Lit || !on.Green || !strings.Contains(on.Edge, "inset") || on.Painted {
+			t.Errorf("%dpx wide: the tunnel that is on: %+v", s.width, on)
+		}
+		for name, d := range map[string]tile{"off": off, "never seen": never} {
+			if d.Lit || d.Green || strings.Contains(d.Edge, "inset") {
+				t.Errorf("%dpx wide: the tunnel %s is lit: %+v", s.width, name, d)
 			}
+		}
+		if off.State != "Tunnel off" || never.State != "Never connected" {
+			t.Errorf("%dpx wide: the tunnels off say %q and %q", s.width, off.State, never.State)
+		}
+		if len(got.Moving) > 0 {
+			t.Errorf("%dpx wide: something on the Devices page moves: %v", s.width, got.Moving)
 		}
 		p.calm()
 	}

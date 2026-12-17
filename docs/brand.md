@@ -74,7 +74,7 @@ cannot.
   (`TestTheDevicesPageShowsEachDevicesStateAsMarks`,
   `TestTheDevicesPageSaysWhenEachDeviceEnds`).
 - **An admin's device wears the shield.** Its tile is Borte blue with the
-  shield the Admin tab shows, and screen readers hear "an admin's device"
+  shield its list's heading shows, and screen readers hear "an admin's device"
   (`TestTheDevicesPageShowsEachDevicesStateAsMarks`).
 - **A date carries a clock.** An end date is a blue pill with a clock;
   "No end" is a plain pill (`TestThePeoplePageListsPeopleAndGroups`).

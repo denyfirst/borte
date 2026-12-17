@@ -24,6 +24,16 @@ func row(t *testing.T, page, id string) string {
 	return page[at : at+end]
 }
 
+// under is the list under the heading with that ID, up to its end.
+func under(t *testing.T, page, id string) string {
+	t.Helper()
+	at := strings.Index(page, `aria-labelledby="`+id+`"`)
+	if at < 0 {
+		t.Fatalf("no list headed %s", id)
+	}
+	return page[at : at+strings.Index(page[at:], "</section>")]
+}
+
 func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 	l := newLab(t)
 	w := newWorld(l)
@@ -41,7 +51,7 @@ func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 		`"/></svg>Git</span>`, `<span class="cell-sub">Rauf</span>`, `<span class="until no-end">No end</span>`, ">Lost device<")
 	holds(t, row(t, page, w.phone.ID), "#i-phone", "Rauf&#39;s phone",
 		`<span class="kind live"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-phone"/></svg></span>`,
-		`<span class="state on live">Tunnel on</span><span class="from" title="Connects from 203.0.113.9">203.0.113.9</span>`)
+		`<span class="state on">Tunnel on</span><span class="from" title="Connects from 203.0.113.9">203.0.113.9</span>`)
 	holds(t, row(t, page, w.other.ID), "#i-devices", `<span class="cell-title">Unnamed device</span>`,
 		`<span class="addr">10.77.0.42</span><span class="state off">Tunnel off</span><span class="when" data-ticks>last seen 3 h ago</span>`,
 		`<span class="chip none" title="Reaches nothing until it has a person.">Nothing`, `href="/people#assign"`, ">Remove<")
@@ -57,8 +67,13 @@ func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 			t.Fatalf("a device with a person and a place shows its address or Nothing:\n%s", r)
 		}
 	}
-	holds(t, page, `>All <span class="count">3</span>`, `<span class="state on live" aria-hidden="true"></span>Tunnel on <span class="count">1</span>`, `>No person <span class="count">1</span>`,
-		`</svg>Admin <span class="count">0</span>`)
+	holds(t, page, `>All <span class="count">3</span>`, `<span class="state on" aria-hidden="true"></span>Tunnel on <span class="count">1</span>`, `>No person <span class="count">1</span>`)
+	// No admin holds a device yet, so the page has one list, the people's,
+	// and no Admin tab: the admins' devices have a list of their own.
+	holds(t, page, `<h2 id="people-devices"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>People's devices <span class="count">3</span></h2>`)
+	if strings.Contains(page, `id="admin-devices"`) || strings.Contains(page, "show=admin") || strings.Contains(page, "</svg>Admin <") {
+		t.Fatal("the page shows a list of admin devices with none in it, or an Admin tab")
+	}
 	// The menu counts them too.
 	holds(t, page, `href="/devices"`, "Devices")
 	// Murad is in a group that opens nothing.
@@ -74,11 +89,12 @@ func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 	// The dialog offers each person, and says who reaches a place now.
 	holds(t, page, `data-name="Rauf" data-devices="2" data-reaches>Rauf</option>`, `data-name="Aysel" data-devices="0">Aysel</option>`,
 		`data-name="Murad" data-devices="0">Murad</option>`)
-	// Each tab shows its devices alone; a tab Borte does not have shows all.
+	// Each tab shows its devices alone; a tab Borte does not have, Admin
+	// included, shows all.
 	for show, want := range map[string][]string{
 		"on":         {w.phone.ID},
 		"unassigned": {w.other.ID},
-		"admin":      {},
+		"admin":      {w.laptop.ID, w.phone.ID, w.other.ID},
 		"nonsense":   {w.laptop.ID, w.phone.ID, w.other.ID},
 	} {
 		page := l.page(w.token, "/devices?show="+show)
@@ -88,10 +104,11 @@ func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 		for _, id := range want {
 			row(t, page, id)
 		}
-		if show == "admin" {
-			holds(t, page, "None of the 3 devices is here.")
-		}
 	}
+	// A tab that leaves no device says so.
+	l.peers[1].Handshake = l.now.Add(-time.Hour).Unix()
+	holds(t, l.page(w.token, "/devices?show=on"), "None of the 3 devices is here.")
+	l.peers[1].Handshake = l.now.Unix() - 30
 	// The device the session is on says so, and offers no revocation.
 	own, kamals := l.adminDevices()
 	page = l.page(w.token, "/devices")
@@ -109,11 +126,34 @@ func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 	if strings.Contains(row(t, page, own), "data-revoke") {
 		t.Fatal("the device the session is on offers to revoke itself")
 	}
-	holds(t, page, `</svg>Admin <span class="count">2</span>`)
+	// The admins' devices come first, in a list of their own.
+	admin, theirs := under(t, page, "admin-devices"), under(t, page, "people-devices")
+	if strings.Index(page, `id="admin-devices"`) > strings.Index(page, `id="people-devices"`) {
+		t.Fatal("the people's devices come before the admins'")
+	}
+	holds(t, page, `<section class="section device-group admins" aria-labelledby="admin-devices">`)
+	holds(t, admin, `<h2 id="admin-devices"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg>Admin devices <span class="count">2</span></h2><p class="section-say">They open these pages.</p>`,
+		`data-row="`+own+`"`, `data-row="`+kamals+`"`)
+	holds(t, theirs, `People's devices <span class="count">3</span>`, `<p class="section-say">They reach what their person's groups open.</p>`,
+		`data-row="`+w.laptop.ID+`"`, `data-row="`+w.phone.ID+`"`, `data-row="`+w.other.ID+`"`)
+	if strings.Count(admin, "data-row=") != 2 || strings.Contains(theirs, "kind admin") {
+		t.Fatalf("a device is in the wrong list:\n%s\n%s", admin, theirs)
+	}
+	// A tab narrows both lists: the devices with no person are two admins'
+	// and one other.
+	page = l.page(w.token, "/devices?show=unassigned")
+	if admin, theirs := under(t, page, "admin-devices"), under(t, page, "people-devices"); strings.Count(admin, "data-row=") != 2 || strings.Count(theirs, "data-row=") != 1 ||
+		!strings.Contains(theirs, `data-row="`+w.other.ID+`"`) || !strings.Contains(theirs, `<span class="count">1</span></h2>`) {
+		t.Fatalf("the No person tab does not narrow both lists:\n%s\n%s", admin, theirs)
+	}
+	// One that leaves a list empty shows no heading for it.
+	if page := l.page(w.token, "/devices?show=on"); strings.Contains(page, `id="admin-devices"`) || strings.Count(page, "data-row=") != 1 {
+		t.Fatal("the Tunnel on tab shows the admins' list with none of them on")
+	}
 	// borte-netd's admin set counts too, for a device Borte keeps no admin of.
 	l.enrol(append(l.peers, netwire.PeerInfo{Key: [32]byte{7, 7}, Addr: netip.MustParseAddr("10.77.0.77"), Admin: true})...)
-	page = l.page(w.token, "/devices?show=admin")
-	holds(t, page, `</svg>Admin <span class="count">3</span>`, `<span class="addr">10.77.0.77</span>`)
+	page = l.page(w.token, "/devices")
+	holds(t, under(t, page, "admin-devices"), `Admin devices <span class="count">3</span>`, `<span class="addr">10.77.0.77</span>`)
 	// Borte names no admin for it, so it stays unnamed, and says it is an
 	// admin's device in words a screen reader reads.
 	found := false

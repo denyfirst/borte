@@ -479,6 +479,14 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .section { margin-top: var(--s6); }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s3); }
 h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(--ink-faint); }
+.section-say { font-size: 0.84rem; color: var(--ink-faint); }
+/* Devices in two lists, each under its own heading: the admins' devices,
+   which open these pages, then everyone else's. */
+.tabs + .device-group { margin-top: var(--s5); }
+.device-group h2 { display: inline-flex; align-items: center; gap: 8px; }
+.device-group h2 > .icon { width: 18px; height: 18px; color: var(--ink-faint); }
+.device-group.admins h2 > .icon { color: var(--tool); }
+.device-group h2 > .count { margin-left: -2px; }
 
 /* A note across the page: something waiting for the admin, or the chain. */
 .banner {
@@ -614,21 +622,13 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
 .row-act { justify-self: end; display: flex; flex-direction: column; gap: 6px; }
 .here { display: inline-flex; align-items: center; gap: 6px; font-size: 0.84rem; font-weight: 600; color: var(--tool); white-space: nowrap; }
 .kind { position: relative; display: grid; place-items: center; flex: none; width: 36px; height: 36px; color: var(--ink-soft); background: var(--paper-sunk); border-radius: 10px; }
-/* An admin's device: its tile in Borte blue, with the shield the Admin tab shows. */
+/* An admin's device: its tile in Borte blue, with the shield its list's heading shows. */
 .kind.admin { color: var(--tool); background: var(--tool-wash); }
-/* A device whose tunnel is on: its tile lights up in green and a ring goes
-   out from it every few seconds, as from the dot that says so. */
-.kind.live { color: var(--ok); background: var(--ok-wash); }
-.kind.live::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit;
-  box-shadow: 0 0 0 2px var(--ok); opacity: 0; animation: live 2.6s ease-out infinite;
-}
-@keyframes live { from { opacity: 0.55; transform: scale(1); } to { opacity: 0; transform: scale(1.5); } }
-.state.live::before { animation: beat 2.6s ease-out infinite; }
-@keyframes beat {
-  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); }
-  to { box-shadow: 0 0 0 7px transparent; }
-}
+/* A device whose tunnel is on: its tile is lit in green and edged like the
+   dot that says so, and both hold still. Rings going out from a tile and its
+   dot side by side were hard on the eyes, and a list of lit tiles that moved
+   would never rest. */
+.kind.live { color: var(--ok); background: var(--ok-wash); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ok) 40%, transparent); }
 .kind-mark {
   position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center;
   width: 18px; height: 18px; color: var(--card); background: var(--tool);
