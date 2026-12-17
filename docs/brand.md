@@ -123,6 +123,11 @@ cannot.
 - **Tab icon** ([web/borte-icon.svg](../web/borte-icon.svg)): 32×32, `rx="7"`,
   `#16181d`; the letter in `#f0f0f2` and the stop in `#8fb0ff`, two paths and
   nothing else (`TestIconIsTheSquareTheLetterAndTheStop`).
+- **The page's foot** draws both names as their marks, at the line's size:
+  "by denyfirst." as the organisation's, "deny" and the stop in its red and
+  "first" in ink, and "borte." in the sentence beside it as Borte's, its stop
+  in Borte blue and passed over by screen readers
+  (`TestTheMenusFootIsOneColumnAndThePageEndsWithTheMaker`).
 
 The letter is interim: it is Schibsted Grotesk's `p`, from Porch's icon,
 mirrored top to bottom. In this typeface `b` and `p` share their construction,

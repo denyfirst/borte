@@ -89,13 +89,14 @@ func TestTheMenuIsDrawnFoldedOrOpenAsItsCookieSays(t *testing.T) {
 // The menu's foot is one column: who is signed in, the scheme in three
 // even parts, each with its icon and its word, then signing out as the
 // menu's last item, named in words. The maker's line has left the menu for
-// the foot of every page, after what the page holds, once.
+// the foot of every page, after what the page holds, once, with both names
+// drawn as their marks.
 func TestTheMenusFootIsOneColumnAndThePageEndsWithTheMaker(t *testing.T) {
 	l := newLab(t)
 	token, _ := l.signIn("Leyla Aliyeva", leylaAt)
 	const colophon = `<footer class="colophon">
-        <p>by <span class="org">denyfirst<span class="org-stop">.</span></span></p>
-        <p>Collects nothing. What Borte knows stays on this gate.</p>
+        <p>by <span class="org"><span class="org-deny">deny</span>first<span class="org-stop">.</span></span></p>
+        <p>Collects nothing. What <span class="product">borte<span class="wordmark-stop" aria-hidden="true">.</span></span> knows stays on this gate.</p>
       </footer>
     </main>`
 	for _, path := range signedInPages {
@@ -118,6 +119,12 @@ func TestTheMenusFootIsOneColumnAndThePageEndsWithTheMaker(t *testing.T) {
 			t.Fatalf("%s: the page does not end with the maker's line, once:\n%s", path, page)
 		}
 	}
+	// The two names are drawn as their marks: the weight and spacing of
+	// each, denyfirst's "deny" and stop in its red, Borte's stop in its blue.
+	holds(t, string(assets[stylePath].body),
+		`.colophon .org, .colophon .product { font-weight: 750; letter-spacing: -0.04em; color: var(--ink); }`,
+		`.colophon .org-deny, .colophon .org-stop { color: var(--brand); }`,
+		`.wordmark-stop { color: var(--tool); }`)
 	// The sign-in page has no menu and no foot.
 	if body := l.do(call{method: "GET", path: "/sign-in", from: leylaAt}).Body.String(); strings.Contains(body, "colophon") || strings.Contains(body, "data-rail") {
 		t.Fatalf("sign-in:\n%s", body)
