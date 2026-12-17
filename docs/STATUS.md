@@ -424,8 +424,11 @@ steps, in order, each one pull request or more:
       the light's ring and its dot's beat were hard on the eyes, and the
       admins' devices sat among everyone's: the light now holds still, and
       the admins' devices have a list of their own
-      (`TestBrowserATunnelThatIsOnIsLit`). Windows Hello and an iPhone come
-      next.
+      (`TestBrowserATunnelThatIsOnIsLit`). On the unlock page the dashes
+      that ran up to the lock came and went at its edge: the tunnel is now
+      two still lines of dashes that mirror each other around the lock
+      (`TestBrowserTheTunnelsDashesHoldStillAndMirror`). Windows Hello and an
+      iPhone come next.
 
 ## Phase 2 — done 13 December 2026
 

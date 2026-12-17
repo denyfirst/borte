@@ -220,6 +220,21 @@ narrow both lists, and a list they leave empty is not shown.
 |---|---|
 | [devices-split.html](devices-split.html) | Devices in two lists: two admin devices, this one with its tunnel on; nine people's devices, three with their tunnel on |
 
+### The tunnel's dashes, still and even
+
+On the owner's phone the dashes that ran up to the unlock page's lock
+came and went at its edge, and the grey ones after it began with a stub,
+so the two sides of the lock did not match. These pages, drawn on 17
+December 2026, draw the tunnel as two lines of dashes that hold still, one
+each side of the lock. Each starts from the lock with a whole dash, after
+the same gap as between dashes, so the two sides mirror each other.
+Locked, the dashes up to the lock are Borte blue and those after it grey;
+open, both are green; while wrong codes wait, the dashes up to the clock
+are amber. The colours say what the running dashes said, without the
+motion. The mockups that show the tunnel, such as
+[unlock-states.html](unlock-states.html) and [unlocked.html](unlocked.html),
+draw it from the same style sheet.
+
 ## Rules the mockups keep
 
 - One colour for Borte (blue), and green, amber and red only for how

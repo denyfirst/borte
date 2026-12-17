@@ -107,6 +107,14 @@ cannot.
   the shield, and one that signs no one in barred in red
   (`TestAnAdminSignsInFromTheirDeviceIntoAStrictCookie`,
   `TestOnlyAnAdminDeviceSignsAnyoneIn`).
+- **A mark holds still.** A lit tile, its dot and the unlock page's tunnel
+  do not move: the tunnel is two lines of dashes, one each side of its
+  lock, each drawn from the lock outwards so the two sides mirror each
+  other, and its colours alone say how the device stands: blue up to the
+  lock and grey after it while locked, amber while wrong codes wait, green
+  on both sides once open
+  (`TestBrowserATunnelThatIsOnIsLit`,
+  `TestBrowserTheTunnelsDashesHoldStillAndMirror`).
 
 ## Icon and wordmark
 

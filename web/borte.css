@@ -983,10 +983,9 @@ button.remove-instead:hover { text-decoration: underline; }
 .signin-device .kind.barred .kind-mark { background: var(--bad); }
 /* A device that is no admin's, seen from inside the tunnel: the device, in
    green with a check, and the gate in Borte blue, joined by the tunnel with
-   its lock, the dashes running from the device to the gate. Both ends are
-   as wide as each other whatever they are called, and a long name or an
-   IPv6 address breaks onto lines of its own, so the lock stays between
-   them and never less than 64px of tunnel. */
+   its lock. Both ends are as wide as each other whatever they are called,
+   and a long name or an IPv6 address breaks onto lines of its own, so the
+   lock stays between them and never less than 64px of tunnel. */
 .tunnel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(64px, 0.9fr) minmax(0, 1fr); align-items: start; gap: var(--s2); margin: var(--s4) 0 var(--s5); padding: var(--s4) var(--s3); background: var(--paper-sunk); border-radius: var(--radius); }
 .tunnel-end { display: grid; justify-items: center; gap: 2px; min-width: 0; text-align: center; overflow-wrap: anywhere; }
 .tunnel .kind { width: 44px; height: 44px; margin-bottom: var(--s2); background: var(--card); border-radius: 12px; box-shadow: 0 0 0 1px var(--rule), var(--shadow); }
@@ -999,12 +998,17 @@ button.remove-instead:hover { text-decoration: underline; }
 .tunnel-addr { font-size: 0.8rem; color: var(--ink-soft); }
 .tunnel-addr.mono { font-family: var(--mono); color: var(--ink); }
 .tunnel-way { position: relative; display: grid; place-items: center; height: 44px; }
-.tunnel-way::before {
-  content: ""; position: absolute; left: 0; right: 0; top: calc(50% - 1px); height: 2px;
-  background: repeating-linear-gradient(90deg, var(--ok) 0 6px, transparent 6px 12px);
-  animation: flow 1.2s linear infinite;
+/* The tunnel is two lines of dashes that hold still, one each side of the
+   lock. Each is drawn from the lock outwards, so a whole dash meets it,
+   after the same gap as between dashes, and the two sides mirror each
+   other. Dashes that ran towards the lock came and went at its edge. */
+.tunnel-way::before, .tunnel-way::after {
+  content: ""; position: absolute; top: calc(50% - 1px); height: 2px;
+  --dash: var(--ok);
+  background: repeating-linear-gradient(var(--away), var(--dash) 0 6px, transparent 6px 12px);
 }
-@keyframes flow { to { background-position: 12px 0; } }
+.tunnel-way::before { left: 0; right: calc(50% + 20px); --away: to left; }
+.tunnel-way::after { left: calc(50% + 20px); right: 0; --away: to right; }
 .tunnel-lock { position: relative; display: grid; place-items: center; width: 28px; height: 28px; color: var(--ok); background: var(--card); border: 1.5px solid var(--ok); border-radius: 50%; }
 .tunnel-lock .icon { width: 14px; height: 14px; }
 .code-label { display: block; margin-bottom: var(--s2); font-size: 0.84rem; font-weight: 620; color: var(--ink-soft); }
@@ -1027,19 +1031,14 @@ button.remove-instead:hover { text-decoration: underline; }
 
 /* ── Unlocking ──────────────────────────────────────────────────────────── */
 /* The unlock page (ADR 0010): the tunnel of a device that is no admin's goes
-   on past the gate's lock to the person's places. Locked, the dashes run up
-   to the lock in Borte blue and wait there; open, they run on through it in
-   green; while wrong codes wait, they stop in amber at a clock. */
-.passage .tunnel-lock { z-index: 1; }
-.passage .tunnel-way::after {
-  content: ""; position: absolute; left: 50%; right: 0; top: calc(50% - 1px); height: 2px;
-  background: repeating-linear-gradient(90deg, var(--edge) 0 6px, transparent 6px 12px);
-}
-.passage.open .tunnel-way::after { display: none; }
-.passage:not(.open) .tunnel-way::before { right: 50%; }
-.passage.locked .tunnel-way::before { background: repeating-linear-gradient(90deg, var(--tool) 0 6px, transparent 6px 12px); }
+   on past the gate's lock to the person's places. Locked, the dashes come
+   up to the lock in Borte blue and stop there, and go on to the places in
+   grey; open, both sides are green; while wrong codes wait, the dashes up
+   to a clock are amber. */
+.passage:not(.open) .tunnel-way::after { --dash: var(--edge); }
+.passage.locked .tunnel-way::before { --dash: var(--tool); }
 .passage.locked .tunnel-lock { color: var(--tool); border-color: var(--tool); }
-.passage.waiting .tunnel-way::before { background: repeating-linear-gradient(90deg, var(--warn) 0 6px, transparent 6px 12px); animation: none; }
+.passage.waiting .tunnel-way::before { --dash: var(--warn); }
 .passage.waiting .tunnel-lock { color: var(--warn); border-color: var(--warn); }
 .passage .kind.places { color: var(--ink-faint); }
 .passage .kind.places .kind-mark { background: var(--tool); box-shadow: 0 0 0 2px var(--paper-sunk); }

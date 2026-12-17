@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,86 @@ func TestBrowserALongNameKeepsTheTunnelWhole(t *testing.T) {
 			}
 		}
 		p.calm()
+	}
+}
+
+// TestBrowserTheTunnelsDashesHoldStillAndMirror: on the unlock page, at a
+// phone's size and a laptop's, the tunnel is two lines of dashes that hold
+// still, one each side of the lock. Each is drawn from the lock outwards
+// and stops the same gap short of it, so the two sides mirror each other:
+// Borte blue up to the lock and grey after it while locked, amber while
+// wrong codes wait, green on both sides once open, and green on both sides
+// on the card a device that is no person's sees. Dashes that ran towards
+// the lock came and went at its edge on a phone.
+func TestBrowserTheTunnelsDashesHoldStillAndMirror(t *testing.T) {
+	br := startBrowser(t)
+	u := newUnlockLab(t)
+	b := browse(t, u.lab, u.unlockPagesAt)
+	for _, c := range []struct {
+		tunnel, before, after string
+		set                   func()
+	}{
+		{"tunnel passage locked", "--tool", "--edge", func() { b.as = phoneAt }},
+		{"tunnel passage waiting", "--warn", "--edge", func() {
+			for range 5 {
+				u.unlock(phoneAt, u.wrongOf(u.nigar))
+			}
+		}},
+		{"tunnel passage open", "--ok", "--ok", func() {
+			u.now = u.now.Add(16 * time.Minute)
+			if w := u.unlock(phoneAt, u.codeOf(u.nigar)); w.Code != 200 {
+				t.Fatalf("the right code after the wait: %d %s", w.Code, w.Body)
+			}
+		}},
+		{"tunnel", "--ok", "--ok", func() { b.as = freeAt }},
+	} {
+		b.at(c.set)
+		for _, s := range []screen{phoneScreen, laptopScreen} {
+			p := b.open(br, t, b.device, s, false)
+			p.visit("/")
+			var got struct {
+				Class, Before, After        string
+				Short, Past                 float64
+				FromLockLeft, FromLockRight bool
+				Moving                      int
+			}
+			p.must(p.eval(`(() => {
+				const colour = (v) => {
+					const probe = document.createElement("span");
+					probe.style.color = "var(" + v + ")";
+					document.body.append(probe);
+					const c = getComputedStyle(probe).color;
+					probe.remove();
+					return c;
+				};
+				const names = ["--ok", "--tool", "--warn", "--edge"].map((v) => [v, colour(v)]);
+				const which = (bg) => names.filter(([, c]) => bg.includes(c)).map(([v]) => v).join(" ");
+				const t = document.querySelector(".tunnel");
+				const way = t.querySelector(".tunnel-way");
+				const box = way.getBoundingClientRect(), lock = t.querySelector(".tunnel-lock").getBoundingClientRect();
+				const [before, after] = ["::before", "::after"].map((part) => getComputedStyle(way, part));
+				return {
+					class: t.className,
+					short: lock.left - (box.right - parseFloat(before.right)),
+					past: (box.left + parseFloat(after.left)) - lock.right,
+					before: which(before.backgroundImage), after: which(after.backgroundImage),
+					fromLockLeft: before.backgroundImage.includes("to left"), fromLockRight: after.backgroundImage.includes("to right"),
+					moving: document.getAnimations().length + [before, after].filter((s) => s.animationName !== "none").length,
+				};
+			})()`, &got))
+			if got.Class != c.tunnel || got.Before != c.before || got.After != c.after {
+				t.Errorf("%dpx wide, %q: the tunnel %q is %s up to the lock and %s after it, want %s and %s",
+					s.width, c.tunnel, got.Class, got.Before, got.After, c.before, c.after)
+			}
+			if got.Short < 4 || got.Short > 8 || math.Abs(got.Short-got.Past) > 0.5 || !got.FromLockLeft || !got.FromLockRight {
+				t.Errorf("%dpx wide, %q: the dashes stop %.1f px before the lock and start %.1f px after it, drawn from the lock %v and %v",
+					s.width, c.tunnel, got.Short, got.Past, got.FromLockLeft, got.FromLockRight)
+			}
+			if got.Moving > 0 {
+				t.Errorf("%dpx wide, %q: %d things move on the page", s.width, c.tunnel, got.Moving)
+			}
+			p.calm()
+		}
 	}
 }
 
