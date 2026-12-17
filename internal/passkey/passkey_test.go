@@ -262,7 +262,6 @@ func TestEachCheckOnAUseRefusesOnItsOwn(t *testing.T) {
 		"a signature too long": func(x *passkey.Assertion) { x.Signature = append(x.Signature, make([]byte, passkey.SignatureMax)...) },
 		"another passkey's ID": func(x *passkey.Assertion) { x.ID = stranger.ID },
 		"no ID":                func(x *passkey.Assertion) { x.ID = nil },
-		"no user handle":       func(x *passkey.Assertion) { x.UserHandle = nil },
 		"another user handle":  func(x *passkey.Assertion) { x.UserHandle = handle(t) },
 		"a short user handle":  func(x *passkey.Assertion) { x.UserHandle = h[:16] },
 	} {
@@ -292,6 +291,59 @@ func TestEachCheckOnAUseRefusesOnItsOwn(t *testing.T) {
 	none.UserHandle = nil
 	if _, err := passkey.CheckAssertion(party, ch, nil, k, none); !errors.Is(err, passkey.ErrRefused) {
 		t.Errorf("no handle on either side: %v", err)
+	}
+}
+
+// TestAUseWithNoUserHandleChecks: a browser may send no user handle when
+// the page lists the passkeys it takes, as a passkey used from another
+// device may: an iPhone's from a Windows computer. The handle is not
+// signed, so the passkey's ID and its signature still name it, and every
+// other check still holds: with no handle, another key's signature,
+// another passkey's ID or a counter gone back are refused as before.
+func TestAUseWithNoUserHandleChecks(t *testing.T) {
+	for _, alg := range algs {
+		a, h := passkeytest.New(party, alg, false), handle(t)
+		ch := challenge(t)
+		k, err := passkey.CheckCreation(party, ch, a.Create(ch, h))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, given := range map[string][]byte{"none": nil, "empty": {}} {
+			ch := challenge(t)
+			use := a.Get(ch, k.ID)
+			use.UserHandle = given
+			count, err := passkey.CheckAssertion(party, ch, h, k, use)
+			if err != nil || count <= k.Count {
+				t.Fatalf("alg %d, a handle %s: %d %v", alg, name, count, err)
+			}
+			k.Count = count
+		}
+
+		b := passkeytest.New(party, alg, false)
+		stranger, err := passkey.CheckCreation(party, ch, b.Create(ch, h))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch = challenge(t)
+		for name, change := range map[string]func(x *passkey.Assertion){
+			"signed by another key": func(x *passkey.Assertion) {
+				x.Signature = passkeytest.Sign(b.Signer(stranger.ID), x.AuthData, x.ClientData)
+			},
+			"another passkey's ID": func(x *passkey.Assertion) { x.ID = stranger.ID },
+		} {
+			x := a.Get(ch, k.ID)
+			x.UserHandle = nil
+			change(&x)
+			if _, err := passkey.CheckAssertion(party, ch, h, k, x); !errors.Is(err, passkey.ErrRefused) {
+				t.Errorf("alg %d, no handle and %s: %v", alg, name, err)
+			}
+		}
+		again := a.Get(ch, k.ID)
+		again.UserHandle = nil
+		k.Count += 1 << 20
+		if _, err := passkey.CheckAssertion(party, ch, h, k, again); !errors.Is(err, passkey.ErrCounter) {
+			t.Errorf("alg %d, no handle and a counter gone back: %v", alg, err)
+		}
 	}
 }
 

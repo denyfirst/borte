@@ -427,7 +427,13 @@ steps, in order, each one pull request or more:
       (`TestBrowserATunnelThatIsOnIsLit`). On the unlock page the dashes
       that ran up to the lock came and went at its edge: the tunnel is now
       two still lines of dashes that mirror each other around the lock
-      (`TestBrowserTheTunnelsDashesHoldStillAndMirror`). Windows Hello and an
+      (`TestBrowserTheTunnelsDashesHoldStillAndMirror`). Before Windows
+      Hello: a passkey used from another device, as an iPhone's from a
+      Windows computer, may come back with no user handle, which Borte
+      refused as malformed. It is now checked like any other, since the
+      handle is not signed; a handle that is sent must still be the owner's
+      (`TestAPasskeyWithNoUserHandleUnlocks`,
+      `TestAnAdminsPasskeyWithNoUserHandleSignsIn`). Windows Hello and an
       iPhone come next.
 
 ## Phase 2 — done 13 December 2026

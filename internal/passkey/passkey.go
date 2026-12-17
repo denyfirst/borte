@@ -257,8 +257,14 @@ func CheckCreation(p Party, challenge []byte, c Creation) (Passkey, error) {
 // CheckAssertion checks that passkey k, of the owner with handle, signed
 // challenge at the party, and returns its new counter. A counter that went
 // back is ErrCounter, and only after the signature verified.
+//
+// A user handle the browser sends must be the owner's. It may send none:
+// the page lists the passkeys it takes, and when one is used from another
+// device, as an iPhone's from a Windows computer, the browser may leave the
+// handle out. The handle is not signed, so it never proved anything the
+// passkey's ID and signature do not.
 func CheckAssertion(p Party, challenge, handle []byte, k Passkey, a Assertion) (uint32, error) {
-	if !p.valid() || len(handle) != HandleSize || len(a.UserHandle) != HandleSize || subtle.ConstantTimeCompare(a.UserHandle, handle) != 1 ||
+	if !p.valid() || len(handle) != HandleSize || len(a.UserHandle) != 0 && subtle.ConstantTimeCompare(a.UserHandle, handle) != 1 ||
 		len(a.ID) == 0 || !bytes.Equal(a.ID, k.ID) || checkClientData(a.ClientData, "webauthn.get", challenge, p.Origin) != nil {
 		return 0, ErrRefused
 	}

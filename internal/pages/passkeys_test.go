@@ -387,6 +387,77 @@ func TestARefusedPasskeyCountsAsAWrongCode(t *testing.T) {
 	}
 }
 
+// TestAPasskeyWithNoUserHandleUnlocks: a browser may send no user handle
+// when the page lists the passkeys it takes, as a passkey used from
+// another device may: an iPhone's from a Windows computer. The person's
+// passkey still unlocks their device, said in the audit log as any other
+// use. A handle that is sent must still be the owner's: another one is
+// refused and counted as a wrong code, and so is another passkey sent with
+// no handle.
+func TestAPasskeyWithNoUserHandleUnlocks(t *testing.T) {
+	u := newUnlockLab(t)
+	auth := passkeytest.New(labParty, passkey.ES256, false)
+	u.unlock(phoneAt, u.codeOf(u.nigar))
+	id, w := u.addPasskey(phoneAt, auth, "Phone")
+	if w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	u.now = u.now.Add(unlock10)
+	u.lockAll()
+	u.netd.took()
+
+	b := u.begin(phoneAt, "unlock")
+	use := auth.Get(unb64(t, b.Challenge), id)
+	use.UserHandle = nil
+	body := assertionBody(use)
+	if !strings.Contains(body, `"handle":""`) {
+		t.Fatalf("the page's answer: %s", body)
+	}
+	if w := u.on(call{method: "POST", path: "/api/passkey/unlock", from: phoneAt, body: body}); w.Code != http.StatusOK {
+		t.Fatalf("no user handle: %d %s", w.Code, w.Body)
+	}
+	if got := u.unlocks(); len(got) != 1 || got[0].Addr != phoneAt || got[0].Key != u.phone.Key {
+		t.Fatalf("asked borte-netd %+v", got)
+	}
+	if r := u.audit()[0]; r.Action != "unlock" || r.Outcome != audit.Done ||
+		r.Say != "Nigar unlocked Phone (10.77.0.20, Nigar's) by using their passkey Phone, until "+clock(u.now.Add(unlock10))+"." {
+		t.Fatalf("audit: %+v", r)
+	}
+	if k := u.passkeysOf(u.nigar)[0]; k.Used != u.now.Unix() || k.Count != 1 {
+		t.Fatalf("after its use: %+v", k)
+	}
+	u.lockAll()
+
+	for i, x := range []func(ch []byte) passkey.Assertion{
+		// Another owner's handle on her own passkey.
+		func(ch []byte) passkey.Assertion {
+			a := auth.Get(ch, id)
+			a.UserHandle = []byte(strings.Repeat("h", passkey.HandleSize))
+			return a
+		},
+		// A passkey of no one's, with no handle.
+		func(ch []byte) passkey.Assertion {
+			other := passkeytest.New(labParty, passkey.ES256, false)
+			stranger := other.Create(challengeBytes(t), u.handleOf(u.nigar))
+			a := other.Get(ch, stranger.ID)
+			a.UserHandle = nil
+			return a
+		},
+	} {
+		b := u.begin(phoneAt, "unlock")
+		w := u.on(call{method: "POST", path: "/api/passkey/unlock", from: phoneAt, body: assertionBody(x(unb64(t, b.Challenge)))})
+		if w.Code != http.StatusUnauthorized || u.codeState(u.nigar).Failures != i+1 {
+			t.Fatalf("refusal %d: %d %s, %d failures", i+1, w.Code, w.Body, u.codeState(u.nigar).Failures)
+		}
+		if r := u.audit()[0]; r.Outcome != audit.Refused {
+			t.Fatalf("refusal %d: %+v", i+1, r)
+		}
+	}
+	if len(u.unlocks()) != 0 {
+		t.Fatal("a refused passkey unlocked")
+	}
+}
+
 func challengeBytes(t *testing.T) []byte {
 	t.Helper()
 	return []byte(strings.Repeat("c", passkey.ChallengeSize))
@@ -576,7 +647,9 @@ func TestAPasskeyIsAddedOrRemovedOnlyWithinTenMinutesThere(t *testing.T) {
 // TestPasskeyRequestsAreReadWhole: a request missing a part, with one more,
 // a part not in base64url or past its bound, a user handle of another
 // size, or an algorithm in another form is refused unread: nothing is
-// counted, recorded or taken, and the challenge still works.
+// counted, recorded or taken, and the challenge still works. An empty user
+// handle is the browser saying it has none, which is read
+// (TestAPasskeyWithNoUserHandleUnlocks); a missing one is not.
 func TestPasskeyRequestsAreReadWhole(t *testing.T) {
 	u := newUnlockLab(t)
 	auth := passkeytest.New(labParty, passkey.ES256, false)
@@ -599,8 +672,8 @@ func TestPasskeyRequestsAreReadWhole(t *testing.T) {
 	records := len(u.audit())
 	for label, body := range map[string]string{
 		"no handle":       edit(func(m map[string]string) { delete(m, "handle") }),
-		"an empty handle": edit(func(m map[string]string) { m["handle"] = "" }),
 		"a short handle":  edit(func(m map[string]string) { m["handle"] = b64.EncodeToString(good.UserHandle[:16]) }),
+		"a padded handle": edit(func(m map[string]string) { m["handle"] = "==" }),
 		"one more part":   edit(func(m map[string]string) { m["code"] = "123456" }),
 		"padded":          edit(func(m map[string]string) { m["id"] += "==" }),
 		"standard base64": edit(func(m map[string]string) {
