@@ -4,7 +4,8 @@ Date: 2026-12-02; amended 2026-12-03 (the sealing key, recovery codes, root's
 socket and `borte admin`; then the sign-in page, the limits on wrong codes,
 sessions and the fresh factor; then places, with the ceiling's copy for
 `borted`; then people and groups), and 2026-12-16 (pages that keep up with
-the gate, which no idle session outlives). Status: proposed for Phase 2.
+the gate, which no idle session outlives; then each tunnel's light on the
+Devices page). Status: proposed for Phase 2.
 
 ## Context
 
@@ -375,6 +376,15 @@ protocol and network, so whoever sends grants must send whole port lists.
   when it stops. Tabs show the devices connected now, those no one holds and
   the admin devices. A device is an admin device when Borte keeps an admin
   on it or `borte-netd`'s admin-device set holds it.
+- **The tunnel's light** (amended 16 December 2026, the owner's design):
+  "Connected" read as if the device had signed in to Borte, so a device
+  whose WireGuard shook hands within three minutes says "Tunnel on", its
+  tile lit in green with a ring going out from it, and one that did not
+  says "Tunnel off" and when it was last seen. Whether its person has
+  unlocked is the lock beside it: "Tunnel on · Locked" is a tunnel that
+  works with places still shut. The tab reads "Tunnel on". With every
+  configuration's keepalive (ADR 0003), an idle tunnel stays on
+  (`TestTheDevicesPageShowsEachDevicesStateAsMarks`).
 - **In person.** An admin picks a person and a name. `borted` makes the
   device's key pair in its memory, `borte-netd` makes its preshared key in
   its answer to the enrolment, and both reach the page once, inside a QR

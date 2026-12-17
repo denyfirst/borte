@@ -1,6 +1,7 @@
 # 0003 — Devices' private keys are never stored
 
-Date: 2026-11-30. Status: accepted, the owner's decision of 29 November 2026.
+Date: 2026-11-30; amended 16 December 2026 (a keepalive in every
+configuration). Status: accepted, the owner's decision of 29 November 2026.
 
 ## Context
 
@@ -36,6 +37,22 @@ copied.
   who never saw the QR code or the configuration. The docs claim nothing more.
 - Imported configurations never carry `PreUp`, `PostUp` or any other command
   line, and device names are refused if they hold control characters.
+- **Every configuration keeps its tunnel seen** (amended 16 December 2026,
+  the owner's decision): `PersistentKeepalive = 25`, in the QR code and in
+  what a remote device's owner types, the interval wg(8) calls sensible
+  behind most firewalls. A device whose tunnel is on then sends the gate a
+  small packet every 25 seconds when it has nothing else to send, which
+  keeps its NAT mapping open and renews its keys every two minutes, so the
+  Devices page can say "Tunnel on" for a tunnel that is on but idle.
+  Without it, such a tunnel looked off after three minutes. It opens
+  nothing: the gate still lets a device reach only what its rules allow,
+  and learns nothing new, only more often what each handshake says: that
+  the tunnel is on. A phone pays for it in its radio waking every 25
+  seconds while the tunnel is on, about a third of a megabyte a day. A device
+  added before keeps its configuration until it is added again, or until
+  its owner sets "Persistent keepalive" to 25 in the app
+  (`TestDeviceConfigurationIsExactlyWhatTheAppsImport`,
+  `TestRemoteWritesNoSecretAndRefusesOne`).
 
 ## Consequences
 

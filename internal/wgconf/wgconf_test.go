@@ -32,6 +32,7 @@ PublicKey = BAUGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 PresharedKey = BwgJAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 Endpoint = gate.example.com:51820
 AllowedIPs = 10.77.0.0/24, 10.20.0.0/16
+PersistentKeepalive = 25
 `
 
 func TestDeviceConfigurationIsExactlyWhatTheAppsImport(t *testing.T) {
@@ -108,7 +109,8 @@ func TestDeviceConfigurationRefusesWhatCouldAddALine(t *testing.T) {
 
 // FuzzDeviceEndpointNeverAddsALine holds that, whatever the endpoint, the
 // configuration either is refused or has exactly the lines it should, the
-// endpoint on its own line and nothing after it but the networks.
+// endpoint on its own line and nothing after it but the networks and the
+// keepalive.
 func FuzzDeviceEndpointNeverAddsALine(f *testing.F) {
 	for _, s := range []string{"gate.example.com:51820", "[2001:db8::7]:443", "a:1", "x\n:1", "[::1]:1", "1.2.3.4:5"} {
 		f.Add(s)
@@ -121,7 +123,7 @@ func FuzzDeviceEndpointNeverAddsALine(f *testing.F) {
 			return
 		}
 		lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
-		if len(lines) != 10 || lines[8] != "Endpoint = "+endpoint || strings.ContainsAny(endpoint, "\r\n\x00 \t#=") {
+		if len(lines) != 11 || lines[8] != "Endpoint = "+endpoint || lines[10] != "PersistentKeepalive = 25" || strings.ContainsAny(endpoint, "\r\n\x00 \t#=") {
 			t.Fatalf("endpoint %q gave:\n%s", endpoint, got)
 		}
 	})
@@ -135,7 +137,8 @@ func TestRemoteWritesNoSecretAndRefusesOne(t *testing.T) {
 		"  DNS servers   10.77.0.1\n" +
 		"  Peer key      BAUGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n" +
 		"  Endpoint      gate.example.com:51820\n" +
-		"  Allowed IPs   10.77.0.0/24, 10.20.0.0/16\n"
+		"  Allowed IPs   10.77.0.0/24, 10.20.0.0/16\n" +
+		"  Keepalive     25\n"
 	if err != nil || got != say {
 		t.Fatalf("got %q, %v", got, err)
 	}
