@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Devices · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script></head>
+<body>
+  <div class="shell">
+
+    <nav class="rail" aria-label="Borte">
+      <div class="rail-head">
+        <a class="wordmark" href="reach.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+        <p class="rail-gate">gate.localhost</p>
+        <button class="rail-fold" type="button" data-rail-fold aria-expanded="true" aria-label="Fold the menu" title="Fold the menu"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-chevron"/></svg></button>
+      </div>
+      <ul class="nav">
+        <li><a href="reach.html" data-tip="Who can reach what"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg><span class="rail-label">Who can reach what</span></a></li>
+        <li><a href="people.html" data-tip="People"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg><span class="rail-label">People</span><span class="count">9</span></a></li>
+        <li><a href="devices-split.html" data-tip="Devices" aria-current="page"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg><span class="rail-label">Devices</span><span class="count">11</span></a></li>
+        <li><a href="places.html" data-tip="Places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg><span class="rail-label">Places</span><span class="count">5</span></a></li>
+        <li><a href="audit.html" data-tip="Audit log"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg><span class="rail-label">Audit log</span></a></li>
+        <li><a href="gate.html" data-tip="The gate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg><span class="rail-label">The gate</span></a></li>
+      </ul>
+      <div class="rail-foot">
+        <div class="me" data-tip="Leyla Aliyeva">
+          <span class="face small" data-tint="1">LA</span>
+          <div class="me-text"><p class="me-name">Leyla Aliyeva</p><p class="me-where">Admin · <span class="mono">10.77.0.10</span></p><p class="me-clock" title="Borte signs you out after 15 minutes without a click, and after 8 hours in all."><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><span>Signs out in 15 min</span></p></div>
+        </div>
+        <div class="segmented scheme" role="group" aria-label="Theme">
+          <button type="button" data-set-theme="system" data-tip="Auto"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-auto"/></svg><span class="rail-label">Auto</span></button>
+          <button type="button" data-set-theme="light" data-tip="Light"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-sun"/></svg><span class="rail-label">Light</span></button>
+          <button type="button" data-set-theme="dark" data-tip="Dark"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-moon"/></svg><span class="rail-label">Dark</span></button>
+        </div>
+        <button class="rail-item" type="button" data-sign-out data-tip="Sign out"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg><span class="rail-label">Sign out</span></button>
+      </div>
+    </nav>
+    <header class="topbar">
+      <a class="wordmark" href="reach.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+      <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-menu"/></svg></button>
+    </header>
+    <main class="page" data-fresh-until="1797443944">
+      <div class="page-inner">
+        <div class="page-head">
+          <h1>Devices</h1>
+          <div class="actions">
+            <button class="btn" type="button" data-open-add><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>Add device</button>
+          </div>
+        </div>
+        <nav class="tabs" aria-label="Show">
+          <a href="devices-split.html" aria-current="true">All <span class="count">11</span></a>
+          <a href="#"><span class="state on" aria-hidden="true"></span>Tunnel on <span class="count">4</span></a>
+          <a href="#">No person <span class="count">3</span></a>
+        </nav>
+        <section class="section device-group admins" aria-labelledby="admin-devices">
+          <div class="section-head"><h2 id="admin-devices"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg>Admin devices <span class="count">2</span></h2><p class="section-say">They open these pages.</p></div>
+          <div class="card list devices">
+          <div class="list-head"><span>Device</span><span>Reaches</span><span>Person</span><span>Ends</span><span></span></div>
+          <div class="list-row" data-row="a1d5e0c9b7f24e3a8c6d1f0b2e4a6c8d">
+            <div class="cell-main"><span class="kind admin live" title="An admin's device: it reaches these pages"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span></span><div class="cell-text"><span class="cell-title">Leyla Aliyeva&#39;s admin device</span><span class="meta" data-say><span class="addr">10.77.0.10</span><span class="state on">Tunnel on</span><span class="from" title="Connects from 198.51.100.24">198.51.100.24</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip none" title="It opens these pages; it reaches no place until it has a person.">Nothing<span class="visually-hidden">: It opens these pages; it reaches no place until it has a person.</span></span></div>
+            <div class="cell-main"><span class="face small unknown">?</span><a class="cell-sub" href="assign.html">Assign a person</a></div>
+            <div data-until-cell><span class="label">Ends</span><button class="until-edit" type="button" data-end="a1d5e0c9b7f24e3a8c6d1f0b2e4a6c8d" data-name="Leyla Aliyeva&#39;s admin device · 10.77.0.10" data-own="" data-theirs="" data-person-name="" data-admin="1" data-reaches="" aria-label="When Leyla Aliyeva&#39;s admin device · 10.77.0.10 stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><span class="here"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>This device</span></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row" data-row="916dd36309bbe22178aaa247074a4f18">
+            <div class="cell-main"><span class="kind admin" title="An admin's device: it reaches these pages"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span></span><div class="cell-text"><span class="cell-title">Farid Mammadov&#39;s admin device</span><span class="meta" data-say><span class="addr">10.77.0.11</span><span class="state off">Tunnel off</span><span class="when">last seen 1 day ago</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip none" title="It opens these pages; it reaches no place until it has a person.">Nothing<span class="visually-hidden">: It opens these pages; it reaches no place until it has a person.</span></span></div>
+            <div class="cell-main"><span class="face small unknown">?</span><a class="cell-sub" href="assign.html">Assign a person</a></div>
+            <div data-until-cell><span class="label">Ends</span><button class="until-edit" type="button" data-end="916dd36309bbe22178aaa247074a4f18" data-name="Farid Mammadov&#39;s admin device · 10.77.0.11" data-own="" data-theirs="" data-person-name="" data-admin="1" data-reaches="" aria-label="When Farid Mammadov&#39;s admin device · 10.77.0.11 stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-revoke="916dd36309bbe22178aaa247074a4f18" data-name="Farid Mammadov&#39;s admin device · 10.77.0.11" data-person-name="" data-admin="1">Remove</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          </div>
+        </section>
+        <section class="section device-group" aria-labelledby="people-devices">
+          <div class="section-head"><h2 id="people-devices"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>People&#39;s devices <span class="count">9</span></h2><p class="section-say">They reach what their person&#39;s groups open.</p></div>
+          <div class="card list devices">
+          <div class="list-head"><span>Device</span><span>Reaches</span><span>Person</span><span>Ends</span><span></span></div>
+          <div class="list-row" data-row="25d13ebad5b3c1232819dc70c2dc6569">
+            <div class="cell-main"><span class="kind live"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg></span><div class="cell-text"><span class="cell-title">Laptop</span><span class="meta" data-say><span class="state on">Tunnel on</span><span class="lockstate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Locked</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span><span class="chip rest" title="Intranet, Office DNS and Printer">+3<span class="visually-hidden">: Intranet, Office DNS and Printer</span></span></div>
+            <div class="cell-main"><span class="face small" data-tint="6">RM</span><span class="cell-sub">Rauf Məmmədov</span></div>
+            <div data-until-cell><span class="label">Ends</span><button class="until-edit" type="button" data-end="25d13ebad5b3c1232819dc70c2dc6569" data-name="Laptop" data-own="" data-theirs="" data-person-name="Rauf Məmmədov" data-admin="" data-reaches="1" aria-label="When Laptop stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-revoke="25d13ebad5b3c1232819dc70c2dc6569" data-name="Laptop" data-person-name="Rauf Məmmədov" data-admin="">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row" data-row="b309919aa0f0b45cbcbc999afcb4cd5e">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg></span><div class="cell-text"><span class="cell-title">Phone</span><span class="meta" data-say><span class="state off">Tunnel off</span><span class="when">last seen 2 h ago</span><span class="lockstate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Locked</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span><span class="chip rest" title="Intranet, Office DNS and Printer">+3<span class="visually-hidden">: Intranet, Office DNS and Printer</span></span></div>
+            <div class="cell-main"><span class="face small" data-tint="6">RM</span><span class="cell-sub">Rauf Məmmədov</span></div>
+            <div data-until-cell><span class="label">Ends</span><button class="until-edit" type="button" data-end="b309919aa0f0b45cbcbc999afcb4cd5e" data-name="Phone" data-own="" data-theirs="" data-person-name="Rauf Məmmədov" data-admin="" data-reaches="1" aria-label="When Phone stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-revoke="b309919aa0f0b45cbcbc999afcb4cd5e" data-name="Phone" data-person-name="Rauf Məmmədov" data-admin="">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row" data-row="75142a29d738de49df4a4fc645108feb">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg></span><div class="cell-text"><span class="cell-title">Laptop</span><span class="meta" data-say><span class="state off">Never connected</span><span class="lockstate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Locked</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Office DNS</span><span class="chip rest" title="Printer">+1<span class="visually-hidden">: Printer</span></span></div>
+            <div class="cell-main"><span class="face small" data-tint="6">AH</span><span class="cell-sub">Aysel Hüseynova</span></div>
+            <div data-until-cell><span class="label">Ends</span><button class="until-edit" type="button" data-end="75142a29d738de49df4a4fc645108feb" data-name="Laptop" data-own="" data-theirs="" data-person-name="Aysel Hüseynova" data-admin="" data-reaches="1" aria-label="When Laptop stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-revoke="75142a29d738de49df4a4fc645108feb" data-name="Laptop" data-person-name="Aysel Hüseynova" data-admin="">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row" data-row="4bf443fd692a6c645af99bc2010e2995">
+            <div class="cell-main"><span class="kind live"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg></span><div class="cell-text"><span class="cell-title">Laptop</span><span class="meta" data-say><span class="state on">Tunnel on</span><span class="lockstate open"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg>Open until <time datetime="2026-12-16T21:48:44Z" data-local="soon">19:12</time></span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span><span class="chip rest" title="Intranet, Office DNS and Printer">+3<span class="visually-hidden">: Intranet, Office DNS and Printer</span></span></div>
+            <div class="cell-main"><span class="face small" data-tint="3">NQ</span><span class="cell-sub">Nigar Quliyeva</span></div>
+            <div data-until-cell><span class="label">Ends</span><button class="until-edit" type="button" data-end="4bf443fd692a6c645af99bc2010e2995" data-name="Laptop" data-own="" data-theirs="" data-person-name="Nigar Quliyeva" data-admin="" data-reaches="1" aria-label="When Laptop stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn small" type="button" data-lock-ask><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Lock now</button><button class="btn secondary small" type="button" data-revoke="4bf443fd692a6c645af99bc2010e2995" data-name="Laptop" data-person-name="Nigar Quliyeva" data-admin="">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+            <div class="lock-ask" data-lock-row role="group" aria-label="Lock Nigar Quliyeva's Laptop now?" hidden>
+              <p>Lock Nigar Quliyeva&#39;s Laptop now? Its connections to Build servers, File server and Intranet end at once, until Nigar unlocks it again with a code.</p>
+              <button class="btn secondary small" type="button" data-lock-keep>Keep open</button>
+              <button class="btn small" type="button" data-lock-yes="4bf443fd692a6c645af99bc2010e2995"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Lock now</button>
+            </div>
+          </div>
+          <div class="list-row" data-row="d93b9cf025489b01e79e91964fd6b464">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg></span><div class="cell-text"><span class="cell-title">Laptop</span><span class="meta" data-say><span class="state off">Tunnel off</span><span class="when">last seen 1 day ago</span><span class="lockstate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Locked</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span></div>
+            <div class="cell-main"><span class="face small" data-tint="5">TƏ</span><span class="cell-sub">Tural Əsədov</span></div>
+            <div data-until-cell><span class="label">Ends</span><button class="until-edit" type="button" data-end="d93b9cf025489b01e79e91964fd6b464" data-name="Laptop" data-own="" data-theirs="1797702464" data-person-name="Tural Əsədov" data-admin="" data-reaches="1" aria-label="When Laptop stops, change"><span class="until" title="When Tural Əsədov's access ends"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><time datetime="2026-12-19T17:47:44Z" data-local="short">Sat 21:47</time></span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-revoke="d93b9cf025489b01e79e91964fd6b464" data-name="Laptop" data-person-name="Tural Əsədov" data-admin="">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row" data-row="7a55e364970de753829db63e1a42b440">
+            <div class="cell-main"><span class="kind live"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-laptop"/></svg></span><div class="cell-text"><span class="cell-title">Laptop</span><span class="meta" data-say><span class="state on">Tunnel on</span><span class="lockstate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Locked</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span><span class="chip rest" title="Intranet, Office DNS and Printer">+3<span class="visually-hidden">: Intranet, Office DNS and Printer</span></span></div>
+            <div class="cell-main"><span class="face small" data-tint="5">OA</span><span class="cell-sub">Orxan Abbasov</span></div>
+            <div data-until-cell><span class="label">Ends</span><button class="until-edit" type="button" data-end="7a55e364970de753829db63e1a42b440" data-name="Laptop" data-own="" data-theirs="" data-person-name="Orxan Abbasov" data-admin="" data-reaches="1" aria-label="When Laptop stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-revoke="7a55e364970de753829db63e1a42b440" data-name="Laptop" data-person-name="Orxan Abbasov" data-admin="">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row" data-row="43e7ee3ceb21e6aa418c8699374a9a29">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg></span><div class="cell-text"><span class="cell-title">Phone</span><span class="meta" data-say><span class="state off">Tunnel off</span><span class="when">last seen 5 days ago</span><span class="lockstate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Locked</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Build servers</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg>File server</span><span class="chip rest" title="Intranet, Office DNS and Printer">+3<span class="visually-hidden">: Intranet, Office DNS and Printer</span></span></div>
+            <div class="cell-main"><span class="face small" data-tint="5">OA</span><span class="cell-sub">Orxan Abbasov</span></div>
+            <div data-until-cell><span class="label">Ends</span><button class="until-edit" type="button" data-end="43e7ee3ceb21e6aa418c8699374a9a29" data-name="Phone" data-own="" data-theirs="" data-person-name="Orxan Abbasov" data-admin="" data-reaches="1" aria-label="When Phone stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-revoke="43e7ee3ceb21e6aa418c8699374a9a29" data-name="Phone" data-person-name="Orxan Abbasov" data-admin="">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row" data-row="47c95df873356c78caa950d1c28597c9">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg></span><div class="cell-text"><span class="cell-title">Phone</span><span class="meta" data-say><span class="state off">Never connected</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-printer"/></svg>Printer</span></div>
+            <div class="cell-main"><span class="face small" data-tint="6">SN</span><span class="cell-sub">Səbinə Nəsibova</span></div>
+            <div data-until-cell><span class="label">Ends</span><button class="until-edit" type="button" data-end="47c95df873356c78caa950d1c28597c9" data-name="Phone" data-own="" data-theirs="" data-person-name="Səbinə Nəsibova" data-admin="" data-reaches="1" aria-label="When Phone stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-revoke="47c95df873356c78caa950d1c28597c9" data-name="Phone" data-person-name="Səbinə Nəsibova" data-admin="">Lost device</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          <div class="list-row" data-row="27394de7d48ea2d49007531fc0c21fbd">
+            <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg></span><div class="cell-text"><span class="cell-title">Unnamed device</span><span class="meta" data-say><span class="addr">10.77.0.28</span><span class="state off">Tunnel off</span><span class="when">last seen 3 days ago</span></span></div></div>
+            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span><span class="chip none" title="Reaches nothing until it has a person.">Nothing<span class="visually-hidden">: Reaches nothing until it has a person.</span></span></div>
+            <div class="cell-main"><span class="face small unknown">?</span><a class="cell-sub" href="assign.html">Assign a person</a></div>
+            <div data-until-cell><span class="label">Ends</span><button class="until-edit" type="button" data-end="27394de7d48ea2d49007531fc0c21fbd" data-name="Unnamed device · 10.77.0.28" data-own="" data-theirs="" data-person-name="" data-admin="" data-reaches="" aria-label="When Unnamed device · 10.77.0.28 stops, change"><span class="until no-end">No end</span></button></div>
+            <div class="row-act"><button class="btn secondary small" type="button" data-revoke="27394de7d48ea2d49007531fc0c21fbd" data-name="Unnamed device · 10.77.0.28" data-person-name="" data-admin="">Remove</button></div>
+            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          </div>
+          </div>
+        </section>
+      </div>
+
+      <footer class="colophon">
+        <p>by <span class="org">denyfirst<span class="org-stop">.</span></span></p>
+        <p>Collects nothing. What Borte knows stays on this gate.</p>
+      </footer>
+    </main>
+  </div>
+  <template data-revoked>
+    <div class="revoking">
+      <ol class="steps" aria-label="What revoking did">
+        <li class="done"><span class="tick"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span>Removed from the tunnel</li>
+        <li class="done"><span class="tick"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span>Open connections cut</li>
+        <li class="done"><span class="tick"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span>Left every place</li>
+        <li class="done"><span class="tick"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span>Address held for a day</li>
+      </ol>
+    </div>
+  </template>
+  <div class="scrim" data-dialog="remove-device" hidden>
+    <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="remove-device-title" aria-describedby="remove-device-text">
+      <div class="dialog-body">
+        <span class="dialog-mark bad"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg></span>
+        <h2 id="remove-device-title">Remove <span data-name></span>?</h2>
+        <div class="dialog-text" id="remove-device-text">
+          <p>It leaves the tunnel at once and its open connections are cut. To come back, it must be added again with a new code.</p>
+          <p data-theirs hidden><span data-whose></span> keeps their other devices.</p>
+          <p data-admin-text hidden>It is an admin's device: the admin pages no longer open on it.</p>
+        </div>
+        <div class="dialog-foot">
+          <button class="btn secondary" type="button" data-cancel>Keep</button>
+          <button class="btn danger" type="button" data-confirm>Remove device</button>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="scrim" data-dialog="add-device" hidden>
+    <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="add-title">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow" data-eyebrow>New device</p>
+          <h2 id="add-title" data-title>Add a device</h2>
+        </div>
+        <button class="icon-btn" type="button" data-cancel aria-label="Close"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></button>
+      </div>
+      <form class="dialog-body stack-form" data-step="choose" novalidate>
+        <nav class="modes" aria-label="How the device is added">
+          <button type="button" data-mode="person" aria-current="true"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-qr"/></svg>In person</button>
+          <button type="button" data-mode="key"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg>By public key</button>
+        </nav>
+        <div class="field">
+          <label for="add-person">Person</label>
+          <span class="select"><select class="input" id="add-person" name="person" required aria-describedby="add-person-say"><option value="" disabled selected>Choose a person</option><option value="0b23e92440f15ec071991e74006d038e" data-name="Aysel Hüseynova" data-devices="1" data-reaches>Aysel Hüseynova</option><option value="448b7d1471caf625403519f0072c2aff" data-name="Elvin Hacıyev" data-devices="0">Elvin Hacıyev</option><option value="b6be869c91e372ed7b6c3c942d3b979a" data-name="Kamran Rzayev" data-devices="0" data-reaches>Kamran Rzayev</option><option value="91d9023e64bce9c4fb631fb74be3a695" data-name="Leyla Kərimova" data-devices="0" data-reaches>Leyla Kərimova</option><option value="c6e18eeb061a93094901be663006fc2d" data-name="Nigar Quliyeva" data-devices="1" data-reaches>Nigar Quliyeva</option><option value="0618e5f1e119995295dc3b90f9e3ede6" data-name="Orxan Abbasov" data-devices="2" data-reaches>Orxan Abbasov</option><option value="7957ba4cd37f4e1608cccd7f1563dfad" data-name="Rauf Məmmədov" data-devices="2" data-reaches>Rauf Məmmədov</option><option value="5bd0960ad2c5b7169a2d372bbe597c9a" data-name="Səbinə Nəsibova" data-devices="1" data-reaches>Səbinə Nəsibova</option><option value="58ee6cd05e55a1ce84e2e25f38251d05" data-name="Tural Əsədov" data-devices="1" data-reaches>Tural Əsədov</option></select></span>
+          <p class="check bad" id="add-person-say" data-say-for="person" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+        </div>
+        <div class="field">
+          <label for="add-name">Device name</label>
+          <input class="input" id="add-name" name="name" maxlength="64" placeholder="Whose device is it?" autocomplete="off" aria-describedby="add-name-say">
+          <p class="check bad" id="add-name-say" data-say-for="name" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+        </div>
+        <div class="field" data-by-key hidden>
+          <label for="add-key">The device's public key</label>
+          <input class="input mono" id="add-key" name="key" maxlength="64" autocomplete="off" spellcheck="false" placeholder="44 characters, ending in =" aria-describedby="add-key-hint add-key-say">
+          <p class="hint" id="add-key-hint">In the WireGuard app on that device: +, then Create from scratch. It shows the public key under the name. Never send the private one.</p>
+          <p class="check bad" id="add-key-say" data-say-for="key" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+        </div>
+        <p class="check bad" data-say-for="" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+        <div class="dialog-foot">
+          <p class="fresh" data-fresh hidden><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg><span>Asks for a fresh code: the device gains its person's reach.</span></p>
+          <button class="btn secondary" type="button" data-cancel>Cancel</button>
+          <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-qr"/></svg><span data-submit>Show the QR code</span></button>
+        </div>
+      </form>
+      <div class="dialog-body" data-step="qr" hidden>
+        <div class="enrol">
+          <div>
+            <div class="qr" data-qr-box><svg class="qr-code" viewBox="0 0 29 29" role="img" aria-label="The device's QR code" shape-rendering="crispEdges"><rect width="29" height="29" fill="#ffffff"/><path fill="#0f1218" d=""/></svg></div>
+            <p class="note" data-qr-gone hidden><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><span>The code is gone. If the device did not scan it, remove the device and add it again.</span></p>
+            <div class="qr-time" data-qr-time>
+              <svg class="ring" viewBox="0 0 40 40" aria-hidden="true"><circle class="track" cx="20" cy="20" r="18"/><circle class="left" cx="20" cy="20" r="18"/></svg>
+              <div><span class="qr-left" data-left>2:00</span><p class="faint">until the code is gone</p></div>
+            </div>
+          </div>
+          <div>
+            <p class="enrol-name"><span class="name-label">Device name</span><span><strong data-device-name></strong> <span class="faint" data-device-addr></span></span></p>
+            <ol class="howto">
+              <li><span>Open the <strong>WireGuard</strong> app on the device.</span></li>
+              <li><span>Tap <strong>+</strong>, then <strong>Scan from QR code</strong>.</span></li>
+              <li><span>Name the tunnel, allow the VPN, and switch it on.</span></li>
+            </ol>
+            <div class="once"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg><p><strong>Shown once.</strong> The code holds the device's private key. Borte never keeps it, so it cannot be shown again; if the scan fails, cancel and add the device anew.</p></div>
+            <p class="check bad" data-qr-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+            <div class="dialog-foot">
+              <button class="btn secondary" type="button" data-undo>Cancel and remove</button>
+              <button class="btn" type="button" data-done><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg><span data-done-word>Scanned</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="dialog-body" data-step="code" hidden>
+        <p class="dialog-text"><span data-code-whose></span>'s places need a code from an authenticator app before this device reaches them, and they have none yet. While they are here, you can set it up with them now.</p>
+        <div class="once"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg><p><strong>About a minute.</strong> Borte shows a new key as a QR code for two minutes; they scan it with an authenticator app on their phone and type the code it shows. You can also do it later, from their row on the People page.</p></div>
+        <div class="dialog-foot">
+          <button class="btn secondary" type="button" data-done>Not now</button>
+          <button class="btn" type="button" data-code-now><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg><span>Set up their code</span></button>
+        </div>
+      </div>
+      <div class="dialog-body" data-step="remote" hidden>
+        <p class="dialog-text">On that device, in the WireGuard app, edit the tunnel whose public key you sent, and set:</p>
+        <pre class="remote" data-remote></pre>
+        <div class="once"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg><p><strong>No secret here.</strong> The private key never left the device, so this may go by any channel.</p></div>
+        <div class="dialog-foot">
+          <button class="btn secondary" type="button" data-copy>Copy</button>
+          <button class="btn" type="button" data-done><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>Done</button>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="scrim" data-dialog="device-end" hidden>
+    <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="end-title">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">Devices</p>
+          <h2 id="end-title">When <span data-name></span> stops</h2>
+        </div>
+        <button class="icon-btn" type="button" data-cancel aria-label="Close"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></button>
+      </div>
+      <form class="dialog-body stack-form" novalidate>
+        <fieldset>
+          <legend>The device's own end</legend>
+          <div class="when">
+            <div class="choice">
+              <label><input type="radio" name="ends" value="never" checked><b>No end of its own</b><span data-never-say>Until you revoke it</span></label>
+              <label><input type="radio" name="ends" value="date"><b>On a date</b>It is revoked by itself</label>
+            </div>
+            <input class="input" type="datetime-local" name="until" aria-label="The device ends on" aria-describedby="end-until-say" hidden>
+          </div>
+          <p class="hint when-hint">Then it reaches nothing and leaves the tunnel, even if these pages are down. To use it again, add it anew.</p>
+          <p class="check bad" id="end-until-say" data-say-for="until" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+        </fieldset>
+        <p class="say" aria-live="polite"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><span data-reach></span></p>
+        <p class="check bad" data-say-for="" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+        <div class="dialog-foot">
+          <p class="fresh" data-fresh hidden><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg><span></span></p>
+          <button class="btn secondary" type="button" data-cancel>Cancel</button>
+          <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>Save</button>
+        </div>
+      </form>
+    </section>
+  </div>
+  
+  <div class="scrim" data-dialog="code-setup" hidden>
+    <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">Code for <span data-name></span></p>
+          <h2 id="setup-title" data-title data-person="Scan this with an authenticator app" data-afar="Give {first} this setup code"></h2>
+        </div>
+        <button class="icon-btn" type="button" data-cancel aria-label="Close"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></button>
+      </div>
+      <div class="dialog-body">
+        <nav class="modes" aria-label="How the code is set up">
+          <button type="button" data-mode="person"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-qr"/></svg>In person</button>
+          <button type="button" data-mode="afar"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg>From afar</button>
+        </nav>
+        <div data-panel="person">
+          <div data-start>
+            <p class="dialog-text">Borte shows a new key as a QR code, once, for two minutes. <span data-first></span> scans it with an authenticator app on their phone, and types the code it shows here.</p>
+            <p class="check bad" data-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+            <div class="dialog-foot">
+              <button class="btn secondary" type="button" data-cancel>Cancel</button>
+              <button class="btn" type="button" data-show><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-qr"/></svg><span>Show the QR code</span></button>
+            </div>
+          </div>
+          <form class="enrol" data-shown hidden novalidate>
+            <div>
+              <div class="qr" data-qr-box><svg class="qr-code" viewBox="0 0 29 29" role="img" aria-label="The code key's QR code" shape-rendering="crispEdges"><rect width="29" height="29" fill="#ffffff"/><path fill="#0f1218" d=""/></svg></div>
+              <p class="note" data-qr-gone hidden><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><span>The key is gone. If their app did not scan it, show a new one.</span></p>
+              <div class="qr-time" data-qr-time>
+                <svg class="ring" viewBox="0 0 40 40" aria-hidden="true"><circle class="track" cx="20" cy="20" r="18"/><circle class="left" cx="20" cy="20" r="18"/></svg>
+                <div><span class="qr-left" data-left>2:00</span><p class="faint">until the key is gone</p></div>
+              </div>
+            </div>
+            <div>
+              <ol class="howto">
+                <li><span><span data-first></span> opens an <strong>authenticator app</strong> on their phone.</span></li>
+                <li><span>They tap <strong>+</strong> and scan this code.</span></li>
+                <li><span>They type the six digits it shows, here.</span></li>
+              </ol>
+              <span class="code-label" id="first-label">The code <span data-first></span>'s app shows</span>
+              <div class="code small" role="group" aria-labelledby="first-label">
+                <input inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Digit 1">
+                <input inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Digit 2">
+                <input inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Digit 3">
+                <input inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Digit 4">
+                <input inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Digit 5">
+                <input inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Digit 6">
+              </div>
+              <div class="once code-once"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg><p><strong>Shown once.</strong> Borte keeps nothing until the code checks, then keeps the key sealed and never shows it again.</p></div>
+              <p class="check bad" data-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+              <div class="dialog-foot">
+                <button class="btn secondary" type="button" data-cancel>Cancel</button>
+                <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg><span>Check and save</span></button>
+              </div>
+            </div>
+          </form>
+        </div>
+        <div data-panel="afar" hidden>
+          <div data-start>
+            <p class="dialog-text">Borte makes a setup code: shown once, good once and for a day, and only from <span data-first></span>'s own devices. Tell it to them by a channel you trust, such as a phone call.</p>
+            <p class="check bad" data-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+            <div class="dialog-foot">
+              <button class="btn secondary" type="button" data-cancel>Cancel</button>
+              <button class="btn" type="button" data-make><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg><span>Make a setup code</span></button>
+            </div>
+          </div>
+          <div class="enrol" data-made hidden>
+            <div>
+              <p class="setup-show" data-setup-show><span></span><span></span></p>
+              <div class="chips setup-facts">
+                <span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>One use</span>
+                <span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><span>Until <time data-local="short" data-until></time></span></span>
+                <span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg><span>From <span data-first></span>'s devices only</span></span>
+              </div>
+            </div>
+            <div>
+              <ol class="howto">
+                <li><span>Tell it to <span data-first></span> by phone or face to face.</span></li>
+                <li><span><span data-first></span> turns on the tunnel and opens <strong>gate.localhost</strong> on one of their own devices.</span></li>
+                <li><span>They type it there, add the key to their authenticator app, and type a code from it.</span></li>
+              </ol>
+              <div class="once"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg><p><strong>Shown once.</strong> Borte keeps only a keyed hash of it. A new setup code ends this one.</p></div>
+              <div class="dialog-foot">
+                <button class="btn" type="button" data-cancel><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg><span>Done</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+
+  <div class="scrim" data-dialog="fresh" hidden>
+    <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="fresh-title" aria-describedby="fresh-text">
+      <form class="dialog-body" data-fresh-form novalidate>
+        <span class="dialog-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span>
+        <h2 id="fresh-title">Confirm with a fresh code</h2>
+        <p class="dialog-text" id="fresh-text" data-text></p>
+        <span class="code-label" id="fresh-label">The six-digit code from your authenticator app</span>
+        <div class="code small" role="group" aria-labelledby="fresh-label">
+          <input inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 2">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 3">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 4">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 5">
+          <input inputmode="numeric" autocomplete="off" aria-label="Digit 6">
+        </div>
+        <p class="check bad" data-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+        <div class="dialog-foot">
+          <button class="btn secondary" type="button" data-cancel>Cancel</button>
+          <button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>Confirm</button>
+        </div>
+      </form>
+    </section>
+  </div>
+</body>
+</html>

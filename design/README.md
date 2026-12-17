@@ -198,11 +198,27 @@ beside its lock: "Tunnel on · Locked" is a device whose tunnel works but
 whose person has not unlocked. A device whose tunnel is off says "Tunnel
 off" and when it was last seen. The ring stands still for anyone who asks
 their system for less motion. The owner approved it on 16 December
-2026.
+2026. The ring and the dot's beat went the next day; see below.
 
 | File | What it shows |
 |---|---|
 | [devices-tunnel.html](devices-tunnel.html) | Devices from the real page: three tunnels on, one locked, one open until a time; the rest off with when they were last seen, and the "Tunnel on" filter |
+
+### Devices, still and in two lists
+
+On the owner's phone the ring going out from a lit tile and the beat of
+the dot beside it met, and were hard on the eyes; the admins' devices also
+sat in one list with everyone else's. On these pages, drawn on 17 December
+2026, nothing on the Devices page moves. A device whose tunnel is on keeps
+its green tile, now edged in green like its dot, and the dot holds still.
+The devices come in two lists, each under its own heading: "Admin
+devices", which open these pages, then "People's devices". The Admin tab
+goes, because its list is always first. "Tunnel on" and "No person" still
+narrow both lists, and a list they leave empty is not shown.
+
+| File | What it shows |
+|---|---|
+| [devices-split.html](devices-split.html) | Devices in two lists: two admin devices, this one with its tunnel on; nine people's devices, three with their tunnel on |
 
 ## Rules the mockups keep
 

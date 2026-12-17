@@ -17,35 +17,28 @@
 {{- end}}
         <nav class="tabs" aria-label="Show">
           <a href="/devices"{{if eq .Show ""}} aria-current="true"{{end}}>All <span class="count">{{.All}}</span></a>
-          <a href="/devices?show=on"{{if eq .Show "on"}} aria-current="true"{{end}}><span class="state on live" aria-hidden="true"></span>Tunnel on <span class="count">{{.On}}</span></a>
+          <a href="/devices?show=on"{{if eq .Show "on"}} aria-current="true"{{end}}><span class="state on" aria-hidden="true"></span>Tunnel on <span class="count">{{.On}}</span></a>
           <a href="/devices?show=unassigned"{{if eq .Show "unassigned"}} aria-current="true"{{end}}>No person <span class="count">{{.Unassigned}}</span></a>
-          <a href="/devices?show=admin"{{if eq .Show "admin"}} aria-current="true"{{end}}><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg>Admin <span class="count">{{.Admin}}</span></a>
         </nav>
-{{- if .Devices}}
-        <div class="card list devices">
-          <div class="list-head"><span>Device</span><span>Reaches</span><span>Person</span><span>Ends</span><span></span></div>
-{{- range $d := .Devices}}
-          <div class="list-row" data-row="{{.ID}}">
-            <div class="cell-main">{{if .Admin}}<span class="kind admin{{if .Connected}} live{{end}}" title="An admin's device: it reaches these pages"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg></span></span>{{else}}<span class="kind{{if .Connected}} live{{end}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span>{{end}}<div class="cell-text"><span class="cell-title">{{.Name}}{{if and .Admin (not .AdminNamed)}}<span class="visually-hidden">, an admin's device</span>{{end}}</span><span class="meta" data-say>{{if not .Assigned}}<span class="addr">{{.Addr}}</span>{{end}}<span class="state {{.Lit}}{{if .Connected}} live{{end}}">{{.State}}</span>{{with .When}}<span class="when" data-ticks>{{.}}</span>{{end}}{{with .From}}<span class="from" title="Connects from {{.}}">{{.}}</span>{{end}}{{if eq .Lock "locked"}}<span class="lockstate"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>Locked</span>{{else if eq .Lock "open"}}<span class="lockstate open"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg>Open until <time datetime="{{iso .OpenUntil}}" data-local="soon">{{hhmm .OpenUntil}}</time></span>{{end}}</span></div></div>
-            <div class="chips reaches" data-reach-cell><span class="label">Reaches</span>{{range .Reach}}<span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg>{{.Name}}</span>{{end}}{{with .More}}<span class="chip rest" title="{{$d.MoreSay}}">+{{.}}<span class="visually-hidden">: {{$d.MoreSay}}</span></span>{{end}}{{if not .Reach}}<span class="chip none" title="{{.Nothing}}">Nothing<span class="visually-hidden">: {{.Nothing}}</span></span>{{end}}</div>
-{{- if .Assigned}}
-            <div class="cell-main"><span class="face small" data-tint="{{.Tint}}">{{.Initials}}</span><span class="cell-sub">{{.Person}}</span></div>
-{{- else}}
-            <div class="cell-main"><span class="face small unknown">?</span><a class="cell-sub" href="/people#assign">Assign a person</a></div>
-{{- end}}
-            <div data-until-cell><span class="label">Ends</span><button class="until-edit" type="button" data-end="{{.ID}}" data-name="{{.Title}}" data-own="{{if .Own}}{{.Own}}{{end}}" data-theirs="{{if .Theirs}}{{.Theirs}}{{end}}" data-person-name="{{.Person}}" data-admin="{{if .Admin}}1{{end}}" data-reaches="{{if .Reach}}1{{end}}" aria-label="When {{.Title}} stops, change">{{if .Until.IsZero}}<span class="until no-end">No end</span>{{else if .Ended}}<span class="until ended"><time datetime="{{iso .Until}}" data-local="ended" title="Ended {{when .Until}}">Ended</time></span>{{else}}<span class="until"{{if and .Theirs (or (not .Own) (lt .Theirs .Own))}} title="When {{.Person}}'s access ends"{{end}}><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><time datetime="{{iso .Until}}" data-local="short">{{when .Until}}</time></span>{{end}}</button></div>
-            <div class="row-act">{{if eq .Lock "open"}}<button class="btn small" type="button" data-lock-ask><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>Lock now</button>{{end}}{{if .Here}}<span class="here"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>This device</span>{{else}}<button class="btn secondary small" type="button" data-revoke="{{.ID}}" data-name="{{.Title}}" data-person-name="{{.Person}}" data-admin="{{if .Admin}}1{{end}}">{{if .Assigned}}Lost device{{else}}Remove{{end}}</button>{{end}}</div>
-            <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
-{{- if eq .Lock "open"}}
-            <div class="lock-ask" data-lock-row role="group" aria-label="Lock {{.Person}}'s {{.Name}} now?" hidden>
-              <p>{{.LockAsk}}</p>
-              <button class="btn secondary small" type="button" data-lock-keep>Keep open</button>
-              <button class="btn small" type="button" data-lock-yes="{{.ID}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>Lock now</button>
-            </div>
-{{- end}}
+{{- if or .AdminDevices .PeopleDevices}}
+{{- with .AdminDevices}}
+        <section class="section device-group admins" aria-labelledby="admin-devices">
+          <div class="section-head"><h2 id="admin-devices"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg>Admin devices <span class="count">{{len .}}</span></h2><p class="section-say">They open these pages.</p></div>
+          <div class="card list devices">
+            <div class="list-head"><span>Device</span><span>Reaches</span><span>Person</span><span>Ends</span><span></span></div>
+{{- range .}}{{template "device-row" .}}{{end}}
           </div>
+        </section>
 {{- end}}
-        </div>
+{{- with .PeopleDevices}}
+        <section class="section device-group" aria-labelledby="people-devices">
+          <div class="section-head"><h2 id="people-devices"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>People's devices <span class="count">{{len .}}</span></h2><p class="section-say">They reach what their person's groups open.</p></div>
+          <div class="card list devices">
+            <div class="list-head"><span>Device</span><span>Reaches</span><span>Person</span><span>Ends</span><span></span></div>
+{{- range .}}{{template "device-row" .}}{{end}}
+          </div>
+        </section>
+{{- end}}
 {{- else if eq .All 0}}
         <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>No devices yet. Add one here for a person, or root enrols one in the terminal.</span></p>
 {{- else}}
@@ -204,3 +197,25 @@
 </body>
 </html>
 {{end}}
+
+{{define "device-row"}}{{$d := .}}
+            <div class="list-row" data-row="{{.ID}}">
+              <div class="cell-main">{{if .Admin}}<span class="kind admin{{if .Connected}} live{{end}}" title="An admin's device: it reaches these pages"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg></span></span>{{else}}<span class="kind{{if .Connected}} live{{end}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span>{{end}}<div class="cell-text"><span class="cell-title">{{.Name}}{{if and .Admin (not .AdminNamed)}}<span class="visually-hidden">, an admin's device</span>{{end}}</span><span class="meta" data-say>{{if not .Assigned}}<span class="addr">{{.Addr}}</span>{{end}}<span class="state {{.Lit}}">{{.State}}</span>{{with .When}}<span class="when" data-ticks>{{.}}</span>{{end}}{{with .From}}<span class="from" title="Connects from {{.}}">{{.}}</span>{{end}}{{if eq .Lock "locked"}}<span class="lockstate"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>Locked</span>{{else if eq .Lock "open"}}<span class="lockstate open"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg>Open until <time datetime="{{iso .OpenUntil}}" data-local="soon">{{hhmm .OpenUntil}}</time></span>{{end}}</span></div></div>
+              <div class="chips reaches" data-reach-cell><span class="label">Reaches</span>{{range .Reach}}<span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg>{{.Name}}</span>{{end}}{{with .More}}<span class="chip rest" title="{{$d.MoreSay}}">+{{.}}<span class="visually-hidden">: {{$d.MoreSay}}</span></span>{{end}}{{if not .Reach}}<span class="chip none" title="{{.Nothing}}">Nothing<span class="visually-hidden">: {{.Nothing}}</span></span>{{end}}</div>
+{{- if .Assigned}}
+              <div class="cell-main"><span class="face small" data-tint="{{.Tint}}">{{.Initials}}</span><span class="cell-sub">{{.Person}}</span></div>
+{{- else}}
+              <div class="cell-main"><span class="face small unknown">?</span><a class="cell-sub" href="/people#assign">Assign a person</a></div>
+{{- end}}
+              <div data-until-cell><span class="label">Ends</span><button class="until-edit" type="button" data-end="{{.ID}}" data-name="{{.Title}}" data-own="{{if .Own}}{{.Own}}{{end}}" data-theirs="{{if .Theirs}}{{.Theirs}}{{end}}" data-person-name="{{.Person}}" data-admin="{{if .Admin}}1{{end}}" data-reaches="{{if .Reach}}1{{end}}" aria-label="When {{.Title}} stops, change">{{if .Until.IsZero}}<span class="until no-end">No end</span>{{else if .Ended}}<span class="until ended"><time datetime="{{iso .Until}}" data-local="ended" title="Ended {{when .Until}}">Ended</time></span>{{else}}<span class="until"{{if and .Theirs (or (not .Own) (lt .Theirs .Own))}} title="When {{.Person}}'s access ends"{{end}}><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><time datetime="{{iso .Until}}" data-local="short">{{when .Until}}</time></span>{{end}}</button></div>
+              <div class="row-act">{{if eq .Lock "open"}}<button class="btn small" type="button" data-lock-ask><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>Lock now</button>{{end}}{{if .Here}}<span class="here"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>This device</span>{{else}}<button class="btn secondary small" type="button" data-revoke="{{.ID}}" data-name="{{.Title}}" data-person-name="{{.Person}}" data-admin="{{if .Admin}}1{{end}}">{{if .Assigned}}Lost device{{else}}Remove{{end}}</button>{{end}}</div>
+              <p class="check bad row-say" data-row-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+{{- if eq .Lock "open"}}
+              <div class="lock-ask" data-lock-row role="group" aria-label="Lock {{.Person}}'s {{.Name}} now?" hidden>
+                <p>{{.LockAsk}}</p>
+                <button class="btn secondary small" type="button" data-lock-keep>Keep open</button>
+                <button class="btn small" type="button" data-lock-yes="{{.ID}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>Lock now</button>
+              </div>
+{{- end}}
+            </div>
+{{- end}}

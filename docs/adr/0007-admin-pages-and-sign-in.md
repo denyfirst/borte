@@ -5,7 +5,8 @@ socket and `borte admin`; then the sign-in page, the limits on wrong codes,
 sessions and the fresh factor; then places, with the ceiling's copy for
 `borted`; then people and groups), and 2026-12-16 (pages that keep up with
 the gate, which no idle session outlives; then each tunnel's light on the
-Devices page). Status: proposed for Phase 2.
+Devices page), and 2026-12-17 (the light holds still, and the admins'
+devices have a list of their own). Status: proposed for Phase 2.
 
 ## Context
 
@@ -370,21 +371,30 @@ protocol and network, so whoever sends grants must send whole port lists.
 
 ### The Devices page
 
-- **Every device in one list.** The Devices page lists each device Borte
-  keeps with its state in one sentence (connected now and from where, not
-  seen for how long, or never connected), whose it is, what it reaches and
-  when it stops. Tabs show the devices connected now, those no one holds and
-  the admin devices. A device is an admin device when Borte keeps an admin
-  on it or `borte-netd`'s admin-device set holds it.
+- **Every device, in two lists.** The Devices page lists each device Borte
+  keeps with its state (its tunnel on and from where, off and when it was
+  last seen, or never connected), whose it is, what it reaches and when it
+  stops. The admins' devices, which open these pages, come first in a list
+  of their own under "Admin devices", and everyone else's follow under
+  "People's devices" (amended 17 December 2026: in one list they read as
+  one kind). A device is an admin device when Borte keeps an admin on it or
+  `borte-netd`'s admin-device set holds it. Tabs show the devices whose
+  tunnel is on and those no one holds, in both lists; a list a tab leaves
+  empty has no heading, and there is no Admin tab, since that list is
+  always first (`TestTheDevicesPageShowsEachDevicesStateAsMarks`).
 - **The tunnel's light** (amended 16 December 2026, the owner's design):
   "Connected" read as if the device had signed in to Borte, so a device
   whose WireGuard shook hands within three minutes says "Tunnel on", its
-  tile lit in green with a ring going out from it, and one that did not
+  tile lit in green and edged in green, and one that did not
   says "Tunnel off" and when it was last seen. Whether its person has
   unlocked is the lock beside it: "Tunnel on · Locked" is a tunnel that
   works with places still shut. The tab reads "Tunnel on". With every
   configuration's keepalive (ADR 0003), an idle tunnel stays on
-  (`TestTheDevicesPageShowsEachDevicesStateAsMarks`).
+  (`TestTheDevicesPageShowsEachDevicesStateAsMarks`). Nothing on the page
+  moves (amended 17 December 2026): a ring going out from each lit tile
+  beside its dot's beat was hard on the eyes on the owner's phone, and a
+  list of lit tiles that moved would never rest
+  (`TestBrowserATunnelThatIsOnIsLit`).
 - **In person.** An admin picks a person and a name. `borted` makes the
   device's key pair in its memory, `borte-netd` makes its preshared key in
   its answer to the enrolment, and both reach the page once, inside a QR
