@@ -469,8 +469,11 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
   font-size: 0.76rem; color: var(--ink-faint);
   border-top: 1px solid var(--rule);
 }
-.colophon .org { font-weight: 700; color: var(--ink-soft); }
-.colophon .org-stop { color: var(--brand); }
+/* The two names in it are drawn as their marks: denyfirst's with "deny"
+   and its stop in the organisation's red, Borte's with its stop in Borte
+   blue, a stop screen readers pass over in the sentence. */
+.colophon .org, .colophon .product { font-weight: 750; letter-spacing: -0.04em; color: var(--ink); }
+.colophon .org-deny, .colophon .org-stop { color: var(--brand); }
 /* A page's head is its title and its actions; what the page holds says the rest. */
 .page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4) var(--s5); min-height: 42px; margin-bottom: var(--s5); }
 .page-head > .actions { flex-wrap: nowrap; }

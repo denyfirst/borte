@@ -441,6 +441,9 @@ steps, in order, each one pull request or more:
       (`TestBrowserAPasskeyIsAskedForInsideTheTap`); a page open when
       `borted` starts again, the sign-in page too, loads anew by itself
       and asks again (`TestAPagesStateChangesWhenBorteStartsAgain`).
+      The page's foot now draws "by denyfirst." as denyfirst's mark and
+      "borte." in the sentence beside it as Borte's, at the owner's word
+      (`TestTheMenusFootIsOneColumnAndThePageEndsWithTheMaker`).
       Windows Hello comes next.
 
 ## Phase 2 — done 13 December 2026
