@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestBrowserALongNameKeepsTheTunnelWhole: on a phone and on a laptop, the
@@ -58,4 +59,75 @@ func TestBrowserALongNameKeepsTheTunnelWhole(t *testing.T) {
 func jsString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+// TestBrowserATunnelThatIsOnIsLit: on the Devices page, at a phone's size
+// and a laptop's, a device whose WireGuard shook hands half a minute ago
+// says "Tunnel on" with its tile in green, a ring going out from it and its
+// dot beating; one last seen three hours ago and one never seen are not
+// lit. For anyone who asks their system for less motion, the ring and the
+// dot stand still and the tile stays green.
+func TestBrowserATunnelThatIsOnIsLit(t *testing.T) {
+	br := startBrowser(t)
+	l := newLab(t)
+	a := browse(t, l, nil)
+	a.at(func() {
+		l.enrol(device(40, 0), device(41, l.now.Unix()-30), device(42, l.now.Add(-3*time.Hour).Unix()))
+	})
+	for _, s := range []screen{phoneScreen, laptopScreen} {
+		p := a.open(br, t, a.admin, s, false)
+		p.visit("/sign-in")
+		// Each sign-in takes its own code, half a minute on.
+		var code string
+		a.at(func() { l.now = l.now.Add(30 * time.Second); code = l.code("Leyla Aliyeva") })
+		p.typeCode("form[data-sign-in]", code)
+		p.at("/")
+		for _, still := range []bool{false, true} {
+			if still {
+				p.do("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{{"name": "prefers-reduced-motion", "value": "reduce"}}}, nil)
+			}
+			p.visit("/devices")
+			var got map[string]struct {
+				State, Ring, Beat string
+				Green, Lit        bool
+			}
+			p.must(p.eval(`(() => {
+				const probe = document.createElement("span");
+				probe.style.color = "var(--ok)";
+				document.body.append(probe);
+				const green = getComputedStyle(probe).color;
+				const out = {};
+				for (const row of document.querySelectorAll(".list-row")) {
+					const addr = row.querySelector(".addr")?.textContent;
+					if (!addr) continue;
+					const kind = row.querySelector(".cell-main .kind");
+					const dot = row.querySelector(".meta .state");
+					out[addr] = {
+						State: dot.textContent, Lit: kind.classList.contains("live"),
+						Green: getComputedStyle(kind).color === green,
+						Ring: getComputedStyle(kind, "::after").animationName,
+						Beat: getComputedStyle(dot, "::before").animationName,
+					};
+				}
+				return out;
+			})()`, &got))
+			on, off, never := got["10.77.0.41"], got["10.77.0.42"], got["10.77.0.40"]
+			moving := !still
+			if on.State != "Tunnel on" || !on.Lit || !on.Green || (on.Ring == "live") != moving || (on.Beat == "beat") != moving {
+				t.Errorf("%dpx wide, still %v: the tunnel that is on: %+v", s.width, still, on)
+			}
+			for name, d := range map[string]struct {
+				State, Ring, Beat string
+				Green, Lit        bool
+			}{"off": off, "never seen": never} {
+				if d.Lit || d.Green || d.Ring == "live" || d.Beat == "beat" {
+					t.Errorf("%dpx wide: the tunnel %s is lit: %+v", s.width, name, d)
+				}
+			}
+			if off.State != "Tunnel off" || never.State != "Never connected" {
+				t.Errorf("%dpx wide: the tunnels off say %q and %q", s.width, off.State, never.State)
+			}
+		}
+		p.calm()
+	}
 }

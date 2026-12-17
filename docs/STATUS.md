@@ -414,8 +414,14 @@ steps, in order, each one pull request or more:
       "Add a passkey" as one more section after the code, with a name to
       type: the Passkey tile now sets one up, the code still first, and
       once the code unlocks, one tap saves a passkey under the device's
-      name (`TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt`). Windows
-      Hello and an iPhone come next.
+      name (`TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt`). "Connected" on
+      Devices read as if a device had signed in to Borte: it now says
+      "Tunnel on", lit in green beside its lock, or "Tunnel off" and when
+      it was last seen, and every new configuration keeps an idle tunnel
+      on with `PersistentKeepalive = 25`
+      (`TestTheDevicesPageShowsEachDevicesStateAsMarks`,
+      `TestDeviceConfigurationIsExactlyWhatTheAppsImport`). Windows Hello
+      and an iPhone come next.
 
 ## Phase 2 — done 13 December 2026
 

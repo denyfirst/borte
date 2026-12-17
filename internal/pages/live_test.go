@@ -106,7 +106,7 @@ func TestEachPageCarriesTheStateItsCheckAnswers(t *testing.T) {
 	// The pages that tick do mark it.
 	for path, ticks := range map[string]string{
 		"/gate":    `<span class="when" title="` + when(l.now.Add(-2*time.Hour)) + `" data-ticks>2 h ago</span>`,
-		"/devices": `<span class="state off">Last seen</span><span class="when" data-ticks>3 h ago</span>`,
+		"/devices": `<span class="state off">Tunnel off</span><span class="when" data-ticks>last seen 3 h ago</span>`,
 		"/people":  `data-fresh-until="`,
 		"/":        `data-ticks>Signs out in 15 min</span>`,
 	} {

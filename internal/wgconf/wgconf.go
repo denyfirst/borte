@@ -32,6 +32,12 @@ type Device struct {
 // MaxAllowedIPs bounds the networks one configuration routes.
 const MaxAllowedIPs = 64
 
+// Keepalive is how often, in seconds, a device whose tunnel is on sends
+// the gate a packet when it has nothing else to send: the interval wg(8)
+// calls sensible behind most firewalls. It keeps the device's NAT mapping
+// open, and lets the gate see a tunnel that is on but idle (ADR 0003).
+const Keepalive = 25
+
 // ErrDevice is returned for a configuration Text refuses to write.
 var ErrDevice = errors.New("wgconf: a value cannot be written into a configuration")
 
@@ -68,6 +74,7 @@ func (d Device) Text() (string, error) {
 	}
 	b.WriteString("Endpoint = " + d.Endpoint + "\n")
 	b.WriteString("AllowedIPs = " + strings.Join(allowed, ", ") + "\n")
+	b.WriteString("PersistentKeepalive = " + strconv.Itoa(Keepalive) + "\n")
 	return b.String(), nil
 }
 
@@ -97,6 +104,7 @@ func (d Device) Remote() (string, error) {
 	b.WriteString("  Peer key      " + base64.StdEncoding.EncodeToString(d.ServerKey[:]) + "\n")
 	b.WriteString("  Endpoint      " + d.Endpoint + "\n")
 	b.WriteString("  Allowed IPs   " + strings.Join(nets, ", ") + "\n")
+	b.WriteString("  Keepalive     " + strconv.Itoa(Keepalive) + "\n")
 	return b.String(), nil
 }
 

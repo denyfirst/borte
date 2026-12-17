@@ -21,9 +21,9 @@ type deviceItem struct {
 	Name            string      // what the row calls it: its name, its admin's, or none yet
 	AdminNamed      bool        // the name already says whose admin device it is
 	Icon            string      // its icon in the sprite
-	State           string      // the state's word: "Connected", "Last seen" or "Never connected"
-	When            string      // how long ago, beside Connected and Last seen
-	From            string      // the address it connects from, while connected
+	State           string      // the state's word: "Tunnel on", "Tunnel off" or "Never connected"
+	When            string      // when a tunnel that is off was last seen: "last seen 2 h ago"
+	From            string      // the address it connects from, while its tunnel is on
 	Lit             string      // the state's mark: on or off
 	Admin           bool        // an admin's device: it reaches the admin page
 	Reach           []placeChip // the first places it reaches, by name
@@ -161,13 +161,16 @@ func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request, in sign
 			p, live := seen[d.Key]
 			switch last := lastSeen(d, p, live); {
 			case live && on(p, now):
-				item.State, item.Lit, item.Connected = "Connected", "on", true
-				item.When = lately(time.Unix(p.Handshake, 0), now)
+				// The tunnel is on while its WireGuard shook hands within
+				// onWithin: a device sends a keepalive every 25 seconds, so an
+				// idle tunnel still renews its keys every two minutes. Whether
+				// its person has unlocked is the lock beside it.
+				item.State, item.Lit, item.Connected = "Tunnel on", "on", true
 				if p.Endpoint.IsValid() {
 					item.From = p.Endpoint.Addr().Unmap().String()
 				}
 			case last > 0:
-				item.State, item.Lit, item.When = "Last seen", "off", lately(time.Unix(last, 0), now)
+				item.State, item.Lit, item.When = "Tunnel off", "off", "last seen "+lately(time.Unix(last, 0), now)
 			default:
 				item.State, item.Lit = "Never connected", "off"
 			}
