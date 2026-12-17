@@ -17,10 +17,11 @@ const ownDialog = `[data-dialog="own-passkeys"]`
 const openUntil = `document.querySelector("h1")?.textContent.includes("Open until")`
 
 // TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt: in a browser with a
-// platform authenticator, Nigar unlocks her phone with her code and adds a
-// passkey there; once the window ends, the page offers it first and it
-// unlocks the phone, and her laptop too; she removes it, and the page
-// offers the code alone again.
+// platform authenticator, Nigar keeps no passkey, so the Passkey tile opens
+// the code under itself; once her code unlocks the phone, the page waits at
+// "Save a passkey", and one tap saves it under the phone's name. Once the
+// window ends, the page offers it first and it unlocks the phone, and her
+// laptop too; she removes it, and the tile sets one up again.
 func TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	br := startBrowser(t)
 	u := newUnlockLab(t)
@@ -29,20 +30,38 @@ func TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	p := b.open(br, t, b.device, phoneScreen, true)
 
 	p.visit("/")
-	if p.shown("[data-passkey-use]") {
-		t.Fatal("a passkey is offered before Nigar keeps one")
+	if p.shown("[data-passkey-use]") || !p.shown("[data-passkey-setup]") || !p.focused("[data-passkey-setup]") || p.shown("#unlock-code") {
+		t.Fatalf("the locked phone with no passkey: passkey to use %v, to set up %v and focused %v, boxes shown %v",
+			p.shown("[data-passkey-use]"), p.shown("[data-passkey-setup]"), p.focused("[data-passkey-setup]"), p.shown("#unlock-code"))
 	}
+	p.click("[data-passkey-setup]")
+	if !p.shown("#unlock-code.under-go") || !p.shown(`[data-way-say="setup"]`) || p.shown(`[data-way-say="none"]`) ||
+		!p.focused("#unlock-code .code input") || p.attr("[data-passkey-setup]", "aria-expanded") != "true" ||
+		p.attr("[data-way-app]", "aria-expanded") != "false" {
+		t.Fatal("the Passkey tile does not open the code under itself, with what follows it")
+	}
+	// App code moves the panel under its own tile, without the line; the
+	// Passkey tile brings it back.
+	p.click("[data-way-app]")
+	if !p.shown("#unlock-code") || p.shown("#unlock-code.under-go") || p.shown(`[data-way-say="setup"]`) ||
+		p.attr("[data-passkey-setup]", "aria-expanded") != "false" {
+		t.Fatal("App code does not take the panel under its own tile")
+	}
+	p.click("[data-passkey-setup]")
 	var code string
 	b.at(func() { code = u.codeOf(u.nigar) })
-	p.typeCode("", code)
-	p.waitFor(openUntil, "the phone to open")
-	if !p.shown("[data-passkey-add]") {
-		t.Fatal("the open phone offers no passkey")
+	for i, d := range code {
+		p.fill("#unlock-code .code input", i, string(d))
 	}
-	var name string
-	p.must(p.eval(`document.querySelector("[data-passkey-name]").value`, &name))
-	if name != "Nigar's phone" {
-		t.Fatalf("the name offered: %q", name)
+	p.waitFor(openUntil, "the phone to open")
+	if !p.shown("[data-keep]") || !p.focused("[data-passkey-add]") || p.shown("[data-passkeys]") {
+		t.Fatalf("the open phone: card shown %v, Save focused %v, list shown %v",
+			p.shown("[data-keep]"), p.focused("[data-passkey-add]"), p.shown("[data-passkeys]"))
+	}
+	var hash string
+	p.must(p.eval(`location.hash`, &hash))
+	if hash != "" {
+		t.Fatalf("the page keeps %q in its address", hash)
 	}
 	p.click("[data-passkey-add]")
 	p.waitFor(`document.querySelector(".passkey-row")`, "her passkey's row")
@@ -51,10 +70,13 @@ func TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	}
 	var kept []passkey.Passkey
 	b.at(func() { kept = u.passkeysOf(u.nigar) })
-	if len(kept) != 1 || kept[0].Name != "Nigar's phone" {
+	if len(kept) != 1 || kept[0].Name != "Phone" {
 		t.Fatalf("kept %+v", kept)
 	}
-	b.audited("Nigar added a passkey, Nigar's phone, on Phone (10.77.0.20, Nigar's)")
+	b.audited("Nigar added a passkey, Phone, on Phone (10.77.0.20, Nigar's)")
+	if p.shown("[data-keep]") {
+		t.Fatal("the card offers a second passkey on the phone that saved one")
+	}
 
 	// The window ends: the page offers two ways in, the passkey waiting at
 	// the first and the code's boxes shut away until "App code" opens them.
@@ -79,21 +101,56 @@ func TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	}
 	p.click("[data-passkey-use]")
 	p.waitFor(openUntil, "the passkey to open the phone")
-	b.audited("Nigar unlocked Phone (10.77.0.20, Nigar's) by using their passkey Nigar's phone")
+	b.audited("Nigar unlocked Phone (10.77.0.20, Nigar's) by using their passkey Phone")
 	// Opened by her passkey, the phone holds one: no offer to add another,
 	// but she may remove one for the ten minutes.
 	if p.shown("[data-passkey-add]") || !p.shown("[data-passkey-remove]") {
 		t.Fatalf("the page a passkey opened: add offered %v, remove offered %v", p.shown("[data-passkey-add]"), p.shown("[data-passkey-remove]"))
 	}
 
+	// A browser that holds none of her passkeys: the prompt finds none,
+	// so the code opens under the Passkey tile and says so; once the code
+	// unlocks, the page waits at "Save a passkey". Nothing was sent.
+	b.at(func() { u.now = u.now.Add(time.Minute); u.lockAll() })
+	q := b.open(br, t, b.device, phoneScreen, true)
+	q.visit("/")
+	var before int
+	b.at(func() { before = len(u.audit()) })
+	q.click("[data-passkey-use]")
+	q.waitFor(`!document.querySelector("#unlock-code").hidden`, "the code to open under the Passkey tile")
+	if !q.shown("#unlock-code.under-go") || !q.shown(`[data-way-say="none"]`) || q.shown(`[data-way-say="setup"]`) ||
+		!q.focused("#unlock-code .code input") || q.attr("[data-passkey-use]", "aria-expanded") != "true" ||
+		q.attr("[data-passkey-use]", "aria-controls") != "unlock-code" {
+		t.Fatal("a browser with none of her passkeys does not open the code under the Passkey tile")
+	}
+	var after int
+	b.at(func() { after = len(u.audit()) })
+	if after != before {
+		t.Fatalf("finding no passkey recorded %d lines", after-before)
+	}
+	b.at(func() { code = u.codeOf(u.nigar) })
+	for i, d := range code {
+		q.fill("#unlock-code .code input", i, string(d))
+	}
+	q.waitFor(openUntil, "the code to open the phone")
+	if !q.shown("[data-keep]") || !q.focused("[data-passkey-add]") {
+		t.Fatal("the code typed under the Passkey tile does not lead to Save a passkey")
+	}
+	// "Not now" puts the card away.
+	q.click("[data-keep-later]")
+	if q.shown("[data-keep]") {
+		t.Fatal("Not now leaves the card")
+	}
+	q.calm()
+
 	// The same passkey unlocks her laptop.
 	b.at(func() { b.as = laptopAt })
 	p.visit("/")
 	p.click("[data-passkey-use]")
 	p.waitFor(openUntil, "the passkey to open the laptop")
-	b.audited("Nigar unlocked Laptop (10.77.0.21, Nigar's) by using their passkey Nigar's phone")
+	b.audited("Nigar unlocked Laptop (10.77.0.21, Nigar's) by using their passkey Phone")
 
-	// She removes it there, asked first; the page then offers the code alone.
+	// She removes it there, asked first; the tile then sets one up again.
 	p.click("[data-passkey-remove]")
 	p.click("[data-passkey-ask]:not([hidden]) [data-passkey-gone]")
 	p.waitFor(`!document.querySelector(".passkey-row")`, "her passkey to go")
@@ -101,13 +158,22 @@ func TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 	if len(kept) != 0 {
 		t.Fatalf("kept %+v", kept)
 	}
-	b.audited("Nigar removed their passkey Nigar's phone")
+	b.audited("Nigar removed their passkey Phone")
 	b.at(func() { u.lockAll() })
 	p.visit("/")
-	if p.shown("[data-passkey-use]") {
-		t.Fatal("a removed passkey is offered")
+	if p.shown("[data-passkey-use]") || !p.shown("[data-passkey-setup]") {
+		t.Fatal("a removed passkey is offered, or none set up")
 	}
 	p.calm()
+}
+
+// attr is the attribute name of the first element sel finds: "" when it
+// or the element is missing.
+func (p *tab) attr(sel, name string) string {
+	p.t.Helper()
+	var v string
+	p.must(p.eval(`document.querySelector(`+quoted(sel)+`)?.getAttribute(`+quoted(name)+`) ?? ""`, &v))
+	return v
 }
 
 // TestBrowserAnAdminSignsInAndConfirmsWithAPasskey: at a laptop's size and

@@ -301,26 +301,48 @@
     for (const el of document.querySelectorAll("[data-passkey-only]")) el.hidden = false;
   }
   // Two ways in, a passkey and the app's code, side by side: the code's
-  // boxes wait in their panel, shut until "App code" is chosen. fold shuts
-  // the panel under root again, as a dialog does each time it opens.
+  // boxes wait in their panel, shut until "App code" is chosen. On the
+  // unlock page the panel may open under the Passkey tile instead, with a
+  // line of its own: "setup" for a person with no passkey yet, who types
+  // the code once and then saves one, and "none" when this device offered
+  // none of theirs. fold shuts the panel under root again, as a dialog does
+  // each time it opens; under opens it beneath the Passkey tile.
   const folds = new Map();
+  const unders = new Map();
   for (const ways of passkeysHere ? document.querySelectorAll("[data-ways]") : []) {
     const app = ways.querySelector("[data-way-app]");
+    const go = ways.querySelector("[data-passkey-setup], [data-passkey-use]");
     const panel = document.getElementById(app.getAttribute("aria-controls"));
-    const show = (on) => {
-      app.setAttribute("aria-expanded", String(on));
+    const show = (on, why) => {
+      const below = on && !!why;
+      app.setAttribute("aria-expanded", String(on && !below));
+      if (go.hasAttribute("data-passkey-setup")) {
+        go.setAttribute("aria-expanded", String(below));
+      } else if (below) {
+        go.setAttribute("aria-expanded", "true");
+        go.setAttribute("aria-controls", panel.id);
+      } else {
+        go.removeAttribute("aria-expanded");
+        go.removeAttribute("aria-controls");
+      }
       panel.hidden = !on;
+      panel.classList.toggle("under-go", below);
+      for (const say of panel.querySelectorAll("[data-way-say]")) say.hidden = say.dataset.waySay !== why;
+      if (on) panel.querySelector(".code input:not(:disabled)")?.focus();
     };
     show(false);
     folds.set(ways, () => show(false));
-    app.addEventListener("click", () => {
-      const on = app.getAttribute("aria-expanded") !== "true";
-      show(on);
-      if (on) panel.querySelector(".code input:not(:disabled)")?.focus();
-    });
+    unders.set(ways, (why) => show(true, why));
+    app.addEventListener("click", () => show(app.getAttribute("aria-expanded") !== "true"));
+    if (go.hasAttribute("data-passkey-setup")) {
+      go.addEventListener("click", () => show(go.getAttribute("aria-expanded") !== "true", "setup"));
+    }
   }
   const fold = (root) => {
     for (const [ways, shut] of folds) if (root.contains(ways)) shut();
+  };
+  const under = (root, why) => {
+    for (const [ways, open] of unders) if (root.contains(ways)) open(why);
   };
   const toB64 = (buf) => {
     let s = "";
@@ -2285,7 +2307,8 @@
     const code = codeBoxes(boxes, () => f.requestSubmit());
     if (f.dataset.until) at(Number(f.dataset.until) * 1000);
     const byPasskey = passkeysHere ? f.querySelector("[data-passkey-use]") : null;
-    const first = () => byPasskey || boxes.find((b) => !b.disabled);
+    const setup = passkeysHere ? f.querySelector("[data-passkey-setup]") : null;
+    const first = () => byPasskey || setup || boxes.find((b) => !b.disabled);
     // A locked page waits at its first way in: beside a passkey, a phone's
     // keyboard stays down until the code is chosen.
     if (part && !part.hidden) first()?.focus();
@@ -2298,13 +2321,16 @@
     // when it unlocked or has changed, closed until a time, or why not.
     const settle = (r, otherwise) => {
       if (r.status === 200 || r.status === 409) {
+        // A code typed under the Passkey tile was typed to save one next:
+        // the open page waits at "Save a passkey".
+        if (f.querySelector(".way-open.under-go:not([hidden])")) history.replaceState(null, "", "#keep");
         location.reload();
         return;
       }
       code.empty();
       if (r.until) {
         code.enable(false);
-        if (byPasskey) byPasskey.disabled = true;
+        for (const way of [byPasskey, setup]) if (way) way.disabled = true;
         tell(`Too many wrong tries in a row, so unlocking is closed until ${clock.format(new Date(r.until * 1000))}.`, "warn");
         at(r.until * 1000);
         return;
@@ -2321,7 +2347,10 @@
       const r = await usePasskey("/api/passkey/unlock/begin", "/api/passkey/unlock");
       busy = false;
       if (!r) {
+        // No passkey of theirs here, or the prompt was put away: the code
+        // opens under the tile, to save one once it has unlocked.
         byPasskey.disabled = false;
+        under(f, "none");
         return;
       }
       settle(r, "Borte could not unlock this device with that passkey.");
@@ -2343,46 +2372,50 @@
       settle(r, "Borte could not unlock this device.");
       if (r.status !== 200 && r.status !== 409 && !r.until) boxes[0].focus();
     });
-    // The person's passkeys on an open device: add one within the ten
-    // minutes, under the name they give it, or remove one, asked first in
-    // its row.
-    const kept = f.querySelector("[data-passkeys]");
-    if (kept) {
-      const said = kept.querySelector("[data-passkey-say]");
-      const name = kept.querySelector("[data-passkey-name]");
-      const add = kept.querySelector("[data-passkey-add]");
+    // Open after the code, within the ten minutes: one card offers to save
+    // a passkey on this device, under the device's name, with one tap,
+    // which a phone asks for before its own prompt. "Not now" puts it away
+    // until the page is next drawn. A code typed under the Passkey tile
+    // comes back here waiting at "Save a passkey".
+    const keepWish = location.hash === "#keep";
+    if (keepWish) history.replaceState(null, "", location.pathname + location.search);
+    const keep = passkeysHere ? f.querySelector("[data-keep]") : null;
+    if (keep) {
+      const add = keep.querySelector("[data-passkey-add]");
+      const said = keep.querySelector("[data-keep-say]");
       const note = (text) => {
-        if (!said) return;
         said.textContent = text || "";
         if (text) said.dataset.kind = "bad";
         else delete said.dataset.kind;
       };
-      const adding = async () => {
-        const given = name.value.trim();
-        if (!given || [...given].length > 40) {
-          note("A passkey's name is 1 to 40 letters, digits and spaces, on one line.");
-          name.focus();
-          return;
-        }
+      if (keepWish) add.focus({ preventScroll: true });
+      add.addEventListener("click", async () => {
         add.disabled = true;
         note("");
-        const r = await addPasskey(given, "/api/passkey/add", ask);
+        const r = await addPasskey(add.dataset.name, "/api/passkey/add", ask);
         add.disabled = false;
         if (!r) return;
         if (r.status === 200 || r.next) {
           location.reload();
           return;
         }
-        note(r.say || "Borte could not add that passkey.");
-      };
-      add?.addEventListener("click", adding);
-      // The name's field is inside the unlock form: Enter adds, and never
-      // sends the code boxes.
-      name?.addEventListener("keydown", (e) => {
-        if (e.key !== "Enter") return;
-        e.preventDefault();
-        adding();
+        note(r.say || "Borte could not save that passkey.");
       });
+      keep.querySelector("[data-keep-later]").addEventListener("click", () => {
+        keep.hidden = true;
+      });
+    }
+    // The person's passkeys on an open device: remove one within the ten
+    // minutes, asked first in its row.
+    const kept = f.querySelector("[data-passkeys]");
+    if (kept) {
+      const said = kept.querySelector("[data-passkey-say]");
+      const note = (text) => {
+        if (!said) return;
+        said.textContent = text || "";
+        if (text) said.dataset.kind = "bad";
+        else delete said.dataset.kind;
+      };
       kept.addEventListener("click", async (e) => {
         const gone = passkeyAsked(e);
         if (!gone) return;

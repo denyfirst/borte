@@ -220,17 +220,17 @@ type unlockView struct {
 	Bar    int
 	Length int64
 	// Passkeys are the person's, oldest first. AddUntil, when not zero, is
-	// until when they may add or remove one here, and Suggest the name the
-	// field offers for a new one; Full says they have as many as Borte
-	// keeps.
+	// until when they may add or remove one here, and Suggest the name a
+	// new one takes; Full says they have as many as Borte keeps.
 	Passkeys []passkeyRow
 	AddUntil time.Time
 	Suggest  string
 	Full     bool
-	// ByPasskey says the last unlock here was with a passkey: one is on
-	// this device already, so the page lists them without offering
-	// another.
+	// ByPasskey says the last unlock here was with a passkey, and Saved
+	// that a passkey was added since it: either way one is on this device
+	// already, so the page lists them without offering another.
 	ByPasskey bool
+	Saved     bool
 }
 
 // passkeyRow is one of a person's passkeys as the unlock page lists it.
@@ -249,17 +249,19 @@ func rowOf(k passkey.Passkey) passkeyRow {
 	return row
 }
 
-// suggestName is the name the page offers for a new passkey: the person's
-// and the device's word, "Nigar's phone", or the device's own name when
-// that is too long.
+// suggestName is the name a new passkey takes, with nothing to type: the
+// device's own name, as the person sees it on the page, "Nigar's phone";
+// the person's name and the device's word when that is too long; and the
+// word alone, "Phone", when both are. It is always a valid name.
 func suggestName(person string, d people.Device) string {
-	if n := person + "'s " + nounOf(d); passkey.ValidName(n) {
-		return n
-	}
 	if passkey.ValidName(d.Name) {
 		return d.Name
 	}
-	return ""
+	if n := person + "'s " + nounOf(d); passkey.ValidName(n) {
+		return n
+	}
+	noun := nounOf(d)
+	return strings.ToUpper(noun[:1]) + noun[1:]
 }
 
 // unlockPage is what a device that is no admin's sees at the pages' name.
@@ -322,9 +324,14 @@ func (p *devicePages) unlockPage(w http.ResponseWriter, r *http.Request) {
 		}
 		// A passkey that unlocks notes its use at the same second the code
 		// notes the unlock, in the same transaction (unlock.ProvePasskey).
+		// One added since was added here: adding needs the last unlock to
+		// be on the device that adds (unlock.MayAddUntil).
 		for _, k := range keys {
 			if !v.AddUntil.IsZero() && k.Used == code.Unlocked {
 				v.ByPasskey = true
+			}
+			if !v.AddUntil.IsZero() && k.Added >= code.Unlocked {
+				v.Saved = true
 			}
 		}
 		v.Suggest = suggestName(h.person.Name, h.device)

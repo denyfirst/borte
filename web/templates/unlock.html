@@ -23,6 +23,18 @@
 {{- end}}
         {{template "unlock-tunnel" .}}
 {{- if eq .State "open"}}
+{{- if and (not .AddUntil.IsZero) (not .ByPasskey) (not .Saved) (not .Full)}}
+        <section class="keep-passkey" data-keep data-passkey-only hidden aria-labelledby="keep-title">
+          <span class="keep-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg></span>
+          <div class="keep-text">
+            <p class="keep-title" id="keep-title">Next time, just your fingerprint or face</p>
+            <p class="keep-sub">Saved on this {{.Noun}} as “{{.Suggest}}”</p>
+          </div>
+          <p class="signin-say" role="alert" data-keep-say></p>
+          <button class="btn wide" type="button" data-passkey-add data-name="{{.Suggest}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>Save a passkey</button>
+          <button class="keep-later" type="button" data-keep-later>Not now</button>
+        </section>
+{{- end}}
         <div class="window" data-window="{{.Until.Unix}}" data-length="{{.Length}}">
           <div class="window-left"><span class="window-big" data-left data-ticks>{{.Left}}</span><span class="faint">of {{.Window}}</span></div>
           <svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="{{.Bar}}" height="6" data-ticks/></svg>
@@ -70,10 +82,12 @@
         <button class="btn secondary wide" type="button" data-again><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg>Unlock again</button>
 {{- end}}
         <div data-code{{if eq .State "open"}} hidden{{end}}>
-{{- $ways := and .Passkeys (ne .State "waiting")}}
+{{- $ways := ne .State "waiting"}}
 {{- if $ways}}
-{{template "ways" "unlock"}}
+{{template "ways" (or (and .Passkeys "unlock") "setup")}}
           <div class="way-open" id="unlock-code">
+            <p class="way-say" data-way-say="setup" hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg><span>Type your code once. Then your fingerprint or face saves a passkey on this {{.Noun}}.</span></p>
+            <p class="way-say" data-way-say="none" hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg><span>No passkey on this {{.Noun}} yet? Type your code once, then save one here.</span></p>
 {{- end}}
           <span class="code-label" id="code-label">The six-digit code from your authenticator app</span>
           <div class="code" role="group" aria-labelledby="code-label"{{if eq .State "waiting"}} aria-disabled="true"{{end}}>
@@ -98,31 +112,11 @@
 {{- end}}
 {{- if eq .State "open"}}
         <p class="signin-alt faint">It locks by itself at <time datetime="{{iso .Until}}" data-local="soon">{{hhmm .Until}}</time>, even with this {{.Noun}} off.</p>
-{{- if or .Passkeys (not .AddUntil.IsZero)}}
-{{- $offer := and (not .AddUntil.IsZero) (not .ByPasskey)}}
-        <section class="passkeys" data-passkeys data-passkey-only hidden {{if and $offer (not .Full)}}aria-labelledby="passkey-title"{{else}}aria-label="Your passkeys"{{end}}>
-{{- if $offer}}
-{{- if .Full}}
-          <p class="fresh"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>You have ten passkeys, as many as Borte keeps. Remove one to add another.</span></p>
-          <p class="signin-say" role="alert" data-passkey-say></p>
-{{- else}}
-          <div class="passkey-offer">
-            <span class="dialog-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg></span>
-            <div>
-              <h2 id="passkey-title">Skip the code next time</h2>
-              <p>A passkey unlocks this {{.Noun}} with your fingerprint, face or PIN. No app, no digits.</p>
-            </div>
-          </div>
-          <div class="field">
-            <label for="passkey-name">Its name</label>
-            <input class="input" id="passkey-name" maxlength="40" autocomplete="off" value="{{.Suggest}}" data-passkey-name>
-          </div>
-          <p class="signin-say" role="alert" data-passkey-say></p>
-          <button class="btn wide" type="button" data-passkey-add><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg>Add a passkey</button>
-          <p class="signin-hint">You can add one until <time datetime="{{iso .AddUntil}}" data-local="clock">{{hhmm .AddUntil}}</time>, ten minutes after you unlocked.</p>
-{{- end}}
-{{- end}}
 {{- with .Passkeys}}
+        <section class="passkeys" data-passkeys data-passkey-only hidden aria-label="Your passkeys">
+{{- if and $.Full (not $.AddUntil.IsZero) (not $.ByPasskey) (not $.Saved)}}
+          <p class="fresh"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>You have ten passkeys, as many as Borte keeps. Remove one to add another.</span></p>
+{{- end}}
           <p class="unlock-label"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg>Your passkeys</p>
           <ul class="passkey-list">
 {{- range .}}
@@ -142,12 +136,11 @@
 {{- end}}
 {{- end}}
           </ul>
-{{- if and $.ByPasskey (not $.AddUntil.IsZero)}}
+{{- if not $.AddUntil.IsZero}}
           <p class="signin-say" role="alert" data-passkey-say></p>
           <p class="signin-hint">You can remove one until <time datetime="{{iso $.AddUntil}}" data-local="clock">{{hhmm $.AddUntil}}</time>, ten minutes after you unlocked.</p>
-{{- else if $.AddUntil.IsZero}}
+{{- else}}
           <p class="fresh"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>To add or remove a passkey, unlock again on this {{$.Noun}}.</span></p>
-{{- end}}
 {{- end}}
         </section>
 {{- end}}

@@ -1,7 +1,8 @@
 # 0011 — Passkeys for people and admins
 
 Date: 15 December 2026; amended 16 December 2026 (the pages: two ways in,
-side by side, after the owner tried them on a phone). Status: proposed for
+side by side, after the owner tried them on a phone; then a passkey set up
+from its tile, with the code first). Status: proposed for
 Phase 3, step 8. The owner asked on 14 December 2026 to build passkeys next,
 and asked on 7 December for the safest choice in each case. The choices
 below follow that rule.
@@ -100,7 +101,9 @@ whose device is their name.
   live on or one beside it:
   - only while that device was unlocked within the last ten minutes, with
     the code or a passkey, on that device;
-  - with a name of 1 to 40 characters, suggested from the device's name;
+  - with a name of 1 to 40 characters that Borte gives it, with nothing to
+    type: the device's own name, or the person's name and the device's
+    word when that is too long;
   - up to ten per person, and the same authenticator never twice
     (`excludeCredentials`).
 - **A person removes their own** on the unlock page, under the same ten
@@ -208,13 +211,32 @@ Drawn before any is built, for the owner's approval:
   an **App code** tile opens the code boxes and their button under the
   tiles. The first drawing put the passkey's button above the code boxes;
   on a phone that was too much at once, and the owner approved the tiles
-  on 16 December 2026. A person or admin with none sees the code boxes
-  alone.
-- **The unlock page, open:** "Skip the code next time" with **Add a
-  passkey** while the ten minutes after a code unlocked it last, and the
-  person's passkeys with **Remove**. After a passkey unlocked it, the
-  device holds one already: the list and **Remove** stay for the ten
-  minutes, and nothing offers to add another.
+  on 16 December 2026. An admin with none sees the code boxes alone.
+- **Setting one up from its tile, on the unlock page:** the owner's phone
+  showed the offer to add a passkey as one more section after the code,
+  and the owner approved its place in the tile on 16 December 2026
+  (`TestAPersonAddsAPasskeyAndUnlocksWithIt`,
+  `TestBrowserAPersonAddsAPasskeyAndUnlocksWithIt`):
+  - a person with none sees the tiles too, the passkey's saying "Set up
+    with your code". It opens the code boxes under itself, after a line
+    that says the fingerprint or face saves a passkey once the code has
+    unlocked. **The code still comes first:** a passkey made without it
+    would let whoever holds the device skip the code for good;
+  - a person with passkeys whose device offers none of them, or who puts
+    the prompt away, sees the same panel open under the tile: "No passkey
+    on this phone yet?". The page cannot tell which happened, and sends
+    Borte nothing;
+  - once the code unlocks the device, one card under the tunnel offers
+    **Save a passkey** for the ten minutes, under the name Borte gives it.
+    One tap saves it: a phone asks for that tap before its own prompt.
+    **Not now** puts the card away until the page is drawn again;
+  - the card stays away after a passkey unlocked the device, once one
+    was saved there since the unlock, and when the person keeps ten, when
+    the page says to remove one first
+    (`TestAFullPersonIsToldWhyNoPasskeyIsOffered`).
+- **The unlock page, open:** the person's passkeys, with **Remove** for
+  the ten minutes after the device was last unlocked there, with the code
+  or a passkey.
 - **People:** the Code column says how many passkeys a person has; the code
   dialog lists them, with **Remove**.
 - **The gate page:** the Admins list says how many each admin has; one's own

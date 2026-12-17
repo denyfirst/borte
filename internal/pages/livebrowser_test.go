@@ -61,8 +61,8 @@ func (p *tab) ready() bool {
 }
 
 // TestBrowserAPageKeepsUpWithTheGate: Nigar's open phone page shows it
-// locked once an admin locks it, but not while she is typing a name for a
-// passkey; Leyla's People page shows a device borte-netd took, once she
+// locked once an admin locks it, but not while she is typing a code to
+// unlock again; Leyla's People page shows a device borte-netd took, once she
 // closes the dialog she had open, and by itself within 15 seconds. The
 // pages loading anew are no clicks: with nothing done for 15 minutes,
 // Leyla's open page goes to the sign-in page.
@@ -78,14 +78,17 @@ func TestBrowserAPageKeepsUpWithTheGate(t *testing.T) {
 	b.at(func() { code = u.codeOf(u.nigar) })
 	p.typeCode("", code)
 	p.waitFor(openUntil, "the phone to open")
-	p.fill("[data-passkey-name]", 0, "Nigar's own phone")
+	p.click("[data-again]")
+	p.click("[data-way-app]")
+	p.fill("#unlock-code .code input", 0, "4")
 	p.mark()
 	b.at(func() { u.lockAll() })
 	p.lookNow()
 	if !p.marked() {
-		t.Fatal("the page loaded anew under the name she was typing")
+		t.Fatal("the page loaded anew under the digit she was typing")
 	}
-	p.fill("[data-passkey-name]", 0, "Nigar's phone")
+	p.must(p.eval(`(() => { const e = document.querySelector("#unlock-code .code input"); e.value = "";
+		e.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`, new(bool)))
 	p.lookNow()
 	p.reloaded(5*time.Second, "the phone locked")
 	p.waitFor(`document.querySelector("h1")?.textContent === "Unlock your places"`, "the page to say the phone is locked")
