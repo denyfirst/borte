@@ -31,7 +31,13 @@ pull request or more:
      app's own certificate, and one whose certificate changed;
    - the gate's page with the web places' certificate;
    - the unlock page's links, and what the proxy shows instead of a place.
-   - *Drawn 18 December 2026,* in [design/](../design/README.md#phase-4-web-places).
+   - *Drawn 18 December 2026,* in
+     [design/](../design/README.md#phase-4-web-places): the Places page with
+     web places, an icon row for every place, an HTTPS app's own certificate
+     and one that changed; the gate's two certificates; the unlock page's
+     links and the proxy's four pages. The owner approved it the same day,
+     after asking for the icon row and for clearer icons for documents and
+     dashboards.
 3. **`borte-netd`:** `May`'s refusal says whether the device is locked, the
    same for every name.
 4. **The store and the admin pages:** a place's icon; web places, their name
