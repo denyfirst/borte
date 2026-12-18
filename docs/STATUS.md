@@ -444,6 +444,11 @@ steps, in order, each one pull request or more:
       The page's foot now draws "by denyfirst." as denyfirst's mark and
       "borte." in the sentence beside it as Borte's, at the owner's word
       (`TestTheMenusFootIsOneColumnAndThePageEndsWithTheMaker`).
+      On the iPhone, a passkey's prompt put away opened the code under
+      "No passkey on this phone yet?", though the phone held one: the
+      browser answers both alike. The page now remembers, in the browser
+      alone, the passkeys the device itself saved or used, and then says
+      "Passkey not used" (`TestBrowserAPromptPutAwaySaysWhatThisDeviceHolds`).
       Windows Hello comes next.
 
 ## Phase 2 — done 13 December 2026

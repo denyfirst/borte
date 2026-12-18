@@ -428,9 +428,26 @@ func TestThePagesNeedNoInlineStyleOrScriptAndNoHTMLSink(t *testing.T) {
 	}
 	js := string(Script)
 	for _, sink := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function",
-		"srcdoc", "createContextualFragment", "DOMParser", "trustedTypes", "localStorage", "sessionStorage", "http://", "https://"} {
+		"srcdoc", "createContextualFragment", "DOMParser", "trustedTypes", "sessionStorage", "indexedDB", "caches.",
+		"navigator.storage", "http://", "https://"} {
 		if strings.Contains(js, sink) {
 			t.Errorf("borte.js uses %s", sink)
+		}
+	}
+	// The browser keeps one thing for the pages' script, under one key:
+	// the IDs of the person's passkeys the device itself saved or used,
+	// read, written and cleared there alone (ADR 0011).
+	kept := js
+	for _, use := range []string{`const hereKey = "borte-passkeys-here";`, "localStorage.getItem(hereKey)",
+		"localStorage.setItem(hereKey, JSON.stringify(ids.slice(-10)))", "localStorage.removeItem(hereKey)"} {
+		if strings.Count(kept, use) != 1 {
+			t.Errorf("borte.js has %q %d times, not once", use, strings.Count(kept, use))
+		}
+		kept = strings.Replace(kept, use, "", 1)
+	}
+	for _, other := range []string{"localStorage", "hereKey ="} {
+		if strings.Contains(kept, other) {
+			t.Errorf("borte.js uses %s beyond the passkeys this device holds", other)
 		}
 	}
 	if regexp.MustCompile(`set(Timeout|Interval)\(\s*["'\x60]`).MatchString(js) {

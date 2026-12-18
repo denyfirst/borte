@@ -2,12 +2,14 @@ package pages
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/passkey"
+	"github.com/denyfirst/borte/internal/passkey/passkeytest"
 )
 
 // ownDialog is the gate page's dialog of an admin's own passkeys.
@@ -184,6 +186,237 @@ func aPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T, br *browser, safari bool)
 	p.calm()
 }
 
+// TestBrowserAPromptPutAwaySaysWhatThisDeviceHolds: a passkey prompt put
+// away and a device that holds none of the person's passkeys come back
+// from the browser alike, so the unlock page tells them apart by what this
+// browser remembers on the pages' own origin: the IDs of her passkeys that
+// its own authenticator saved or used here, and only those Borte still
+// lists. Nigar's phone, holding none of hers, says "No passkey on this
+// phone yet?", and once her code unlocks it, offers to save one. Once it
+// has saved one, a prompt put away says "Passkey not used", and her code
+// then offers no second one. A passkey removed from Borte is forgotten, a
+// damaged memory reads as none, and a passkey from an authenticator that
+// is not the device's own, as a security key or a phone through its QR
+// code, is not remembered. A prompt put away reaches no audit line and
+// counts no wrong try. It runs in Chromium and as Safari asks.
+func TestBrowserAPromptPutAwaySaysWhatThisDeviceHolds(t *testing.T) {
+	br := startBrowser(t)
+	for _, safari := range []bool{false, true} {
+		t.Run(map[bool]string{false: "chromium", true: "safari"}[safari], func(t *testing.T) {
+			aPromptPutAwaySaysWhatThisDeviceHolds(t, br, safari)
+		})
+	}
+}
+
+func aPromptPutAwaySaysWhatThisDeviceHolds(t *testing.T, br *browser, safari bool) {
+	u := newUnlockLab(t)
+	b := browse(t, u.lab, u.unlockPagesAt)
+	// A passkey on another device of hers: the phone's page offers to use
+	// one, and the phone holds none of them.
+	b.at(func() {
+		u.unlock(laptopAt, u.codeOf(u.nigar))
+		if _, w := u.addPasskey(laptopAt, passkeytest.New(labParty, passkey.ES256, false), "Tablet"); w.Code != http.StatusOK {
+			t.Fatal(w.Code, w.Body)
+		}
+		b.as = phoneAt
+		u.lockAll()
+	})
+	p := b.open(br, t, b.device, phoneScreen, true)
+	if safari {
+		p.likeSafari()
+	}
+	const here = "borte-passkeys-here"
+	remembered := func(on *tab) []string {
+		t.Helper()
+		var ids []string
+		on.must(on.eval(`JSON.parse(localStorage.getItem(`+quoted(here)+`) || "[]")`, &ids))
+		return ids
+	}
+	// putAway has the tab's authenticator turn the prompt down, as a
+	// person who puts it away.
+	putAway := func(on *tab, away bool) {
+		t.Helper()
+		on.do("WebAuthn.setUserVerified", map[string]any{"authenticatorId": on.auth, "isUserVerified": !away}, nil)
+	}
+	locked := func(on *tab) {
+		t.Helper()
+		b.at(func() { u.now = u.now.Add(unlock10); u.lockAll() })
+		on.visit("/")
+		if safari {
+			on.waitFor(`window.__borteSafari.pending === 0`, "the challenge asked for before the tap")
+		}
+	}
+	// tapped taps the Passkey tile, which finds none to use: the code opens
+	// under it, with want's line alone, and nothing reaches Borte.
+	tapped := func(on *tab, want, what string) {
+		t.Helper()
+		var lines int
+		b.at(func() { lines = len(u.audit()) })
+		on.click("[data-passkey-use]")
+		on.waitFor(`!document.querySelector("#unlock-code").hidden`, what+": the code to open under the Passkey tile")
+		for _, say := range []string{"setup", "none", "unused"} {
+			if on.shown(`[data-way-say="`+say+`"]`) != (say == want) {
+				t.Fatalf("%s: the line %q is shown %v", what, say, say != want)
+			}
+		}
+		if !on.shown("#unlock-code.under-go") || !on.focused("#unlock-code .code input") ||
+			on.attr("[data-passkey-use]", "aria-expanded") != "true" {
+			t.Fatalf("%s: the code does not open under the Passkey tile", what)
+		}
+		b.at(func() {
+			if got := len(u.audit()); got != lines {
+				t.Errorf("%s: %d audit lines, not %d", what, got, lines)
+			}
+			if n := u.codeState(u.nigar).Failures; n != 0 {
+				t.Errorf("%s: %d wrong tries", what, n)
+			}
+		})
+	}
+	typed := func(on *tab) {
+		t.Helper()
+		var code string
+		b.at(func() { code = u.codeOf(u.nigar) })
+		for i, d := range code {
+			on.fill("#unlock-code .code input", i, string(d))
+		}
+		on.waitFor(openUntil, "the code to open the device")
+	}
+	hash := func(on *tab) string {
+		t.Helper()
+		var h string
+		on.must(on.eval(`location.hash`, &h))
+		return h
+	}
+	idOf := func(name string) string {
+		t.Helper()
+		var kept []passkey.Passkey
+		b.at(func() { kept = u.passkeysOf(u.nigar) })
+		for _, k := range kept {
+			if k.Name == name {
+				return b64.EncodeToString(k.ID)
+			}
+		}
+		t.Fatalf("no passkey %q among %+v", name, kept)
+		return ""
+	}
+
+	// None of hers on the phone: "No passkey on this phone yet?", and the
+	// code leads to "Save a passkey", which is remembered once saved.
+	locked(p)
+	tapped(p, "none", "a phone with none of hers")
+	if got := remembered(p); len(got) != 0 {
+		t.Fatalf("a phone with none of hers remembers %q", got)
+	}
+	typed(p)
+	if !p.shown("[data-keep]") || !p.focused("[data-passkey-add]") {
+		t.Fatal("the code typed under the Passkey tile does not lead to Save a passkey")
+	}
+	p.click("[data-passkey-add]")
+	p.waitFor(`document.querySelectorAll(".passkey-row").length === 2`, "her phone's passkey's row")
+	b.audited("Nigar added a passkey, Phone, on Phone (10.77.0.20, Nigar's)")
+	phone := idOf("Phone")
+	if got := remembered(p); len(got) != 1 || got[0] != phone {
+		t.Fatalf("the phone that saved her passkey remembers %q, not %q", got, phone)
+	}
+
+	// Her passkey on the phone, its prompt put away: "Passkey not used",
+	// and her code then offers no second one.
+	locked(p)
+	putAway(p, true)
+	tapped(p, "unused", "her phone's passkey put away")
+	typed(p)
+	if p.shown("[data-keep]") || hash(p) != "" || !p.shown("[data-passkeys]") {
+		t.Fatalf("the code after her phone's passkey was put away: card shown %v, address %q, list shown %v",
+			p.shown("[data-keep]"), hash(p), p.shown("[data-passkeys]"))
+	}
+
+	// Used, it opens the phone and is remembered once, last, among at
+	// most ten.
+	putAway(p, false)
+	locked(p)
+	many := []string{phone}
+	for i := range 11 {
+		many = append(many, fmt.Sprintf("other%d", i))
+	}
+	p.must(p.eval(`localStorage.setItem(`+quoted(here)+`, `+quoted(`["`+strings.Join(many, `","`)+`"]`)+`)`, nil))
+	p.click("[data-passkey-use]")
+	p.waitFor(openUntil, "her passkey to open the phone")
+	b.audited("Nigar unlocked Phone (10.77.0.20, Nigar's) by using their passkey Phone")
+	if got := remembered(p); len(got) != 10 || got[9] != phone || strings.Count(strings.Join(got, " "), phone) != 1 {
+		t.Fatalf("the phone that used her passkey remembers %q", got)
+	}
+
+	// Removed from Borte, it is forgotten: the phone still holds it, but
+	// Borte no longer lists it.
+	p.click(`.passkey-row:has(+ [data-passkey-ask="` + phone + `"]) [data-passkey-remove]`)
+	p.click(`[data-passkey-ask="` + phone + `"] [data-passkey-gone]`)
+	p.waitFor(`document.querySelectorAll(".passkey-row").length === 1`, "her phone's passkey to go")
+	b.audited("Nigar removed their passkey Phone")
+	if n := p.held(); n != 1 {
+		t.Fatalf("the phone's authenticator holds %d passkeys", n)
+	}
+	locked(p)
+	tapped(p, "none", "a passkey Borte no longer lists")
+	var gone bool
+	p.must(p.eval(`localStorage.getItem(`+quoted(here)+`) === null`, &gone))
+	if !gone {
+		t.Fatalf("the phone still remembers %q", remembered(p))
+	}
+
+	// A damaged memory reads as none, and is cleared.
+	for _, damaged := range []string{`{`, `"` + phone + `"`, `[1,{"id":"x"},null]`, `{"0":"x"}`} {
+		p.must(p.eval(`localStorage.setItem(`+quoted(here)+`, `+quoted(damaged)+`)`, nil))
+		locked(p)
+		tapped(p, "none", "a memory of "+damaged)
+		p.must(p.eval(`localStorage.getItem(`+quoted(here)+`) === null`, &gone))
+		if !gone {
+			t.Fatalf("a memory of %s is kept", damaged)
+		}
+	}
+	p.calm()
+
+	// A passkey saved through an authenticator that is not the laptop's
+	// own, as a security key, is not remembered there: put away, it says
+	// "No passkey on this laptop yet?", and her code offers to save one.
+	b.at(func() { b.as = laptopAt })
+	l := b.open(br, t, b.device, laptopScreen, true)
+	l.do("WebAuthn.removeVirtualAuthenticator", map[string]any{"authenticatorId": l.auth}, nil)
+	var key struct {
+		ID string `json:"authenticatorId"`
+	}
+	l.do("WebAuthn.addVirtualAuthenticator", map[string]any{"options": map[string]any{
+		"protocol": "ctap2", "transport": "usb", "hasResidentKey": true, "hasUserVerification": true,
+		"isUserVerified": true, "automaticPresenceSimulation": true}}, &key)
+	l.auth = key.ID
+	if safari {
+		l.likeSafari()
+	}
+	locked(l)
+	tapped(l, "none", "a laptop with none of hers")
+	typed(l)
+	l.click("[data-passkey-add]")
+	l.waitFor(`document.querySelectorAll(".passkey-row").length === 2`, "the security key's passkey's row")
+	b.audited("Nigar added a passkey, Laptop, on Laptop (10.77.0.21, Nigar's)")
+	if got := remembered(l); len(got) != 0 {
+		t.Fatalf("the laptop remembers %q, saved through a security key", got)
+	}
+	locked(l)
+	l.click("[data-passkey-use]")
+	l.waitFor(openUntil, "the security key's passkey to open the laptop")
+	b.audited("Nigar unlocked Laptop (10.77.0.21, Nigar's) by using their passkey Laptop")
+	if got := remembered(l); len(got) != 0 {
+		t.Fatalf("the laptop remembers %q, used through a security key", got)
+	}
+	locked(l)
+	putAway(l, true)
+	tapped(l, "none", "a security key's passkey put away")
+	typed(l)
+	if !l.shown("[data-keep]") || hash(l) != "" || !l.focused("[data-passkey-add]") {
+		t.Fatal("the code after a security key's passkey was put away does not lead to Save a passkey")
+	}
+	l.calm()
+}
+
 // TestBrowserAPasskeyIsAskedForInsideTheTap: on a phone that asks for a
 // passkey only inside the tap, as Safari does (likeSafari), Nigar's
 // passkey opens her phone at the first tap, with the challenge the page
@@ -306,7 +539,8 @@ func TestBrowserAPasskeyIsAskedForInsideTheTap(t *testing.T) {
 	b.audited("Nigar unlocked Phone (10.77.0.20, Nigar's) by using their passkey Phone")
 
 	// Two late taps in a row: the code opens under the Passkey tile, as
-	// when the prompt is put away.
+	// when the prompt is put away, saying the passkey this phone saved was
+	// not used.
 	locked()
 	b.at(func() { lines = len(u.audit()) })
 	hidden()
@@ -316,8 +550,8 @@ func TestBrowserAPasskeyIsAskedForInsideTheTap(t *testing.T) {
 	later(90 * time.Second)
 	p.click("[data-passkey-use]")
 	p.waitFor(`!document.querySelector("#unlock-code").hidden`, "the code to open under the Passkey tile")
-	if !p.shown("#unlock-code.under-go") || !p.shown(`[data-way-say="none"]`) {
-		t.Fatal("two late taps do not open the code under the Passkey tile")
+	if !p.shown("#unlock-code.under-go") || !p.shown(`[data-way-say="unused"]`) || p.shown(`[data-way-say="none"]`) {
+		t.Fatal("two late taps do not open the code under the Passkey tile, saying her passkey was not used")
 	}
 	quiet("two late taps", lines)
 	var refused int

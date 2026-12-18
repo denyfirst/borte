@@ -122,7 +122,8 @@ func TestAPersonAddsAPasskeyAndUnlocksWithIt(t *testing.T) {
 		`<span class="way-sub">Set up with your code</span>`, `<span class="way-name">App code</span>`,
 		`<div class="way-open" id="unlock-code">`, `<p class="way-say" data-way-say="setup" hidden>`,
 		"Type your code once. Then your fingerprint or face saves a passkey on this phone.",
-		`<p class="way-say" data-way-say="none" hidden>`, "No passkey on this phone yet? Type your code once, then save one here.")
+		`<p class="way-say" data-way-say="none" hidden>`, "No passkey on this phone yet? Type your code once, then save one here.",
+		`<p class="way-say" data-way-say="unused" hidden>`, "Passkey not used. Try it again, or type the code from your app.")
 	showsNot(t, "the locked page with no passkey", page, "data-passkey-use", "passkey or ", " autofocus", "data-keep")
 	if w := u.unlock(phoneAt, u.codeOf(u.nigar)); w.Code != http.StatusOK {
 		t.Fatal(w.Code, w.Body)
