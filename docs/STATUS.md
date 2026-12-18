@@ -34,6 +34,9 @@ their device with their code on the unlock page, and sets their code up
 there with a setup code. Since step 6, the admin pages choose each group's
 window and the places it keeps always open, say and end each device's
 window, keep each person's code, and set a code up in person or from afar.
+Since step 8, a person may unlock with a passkey and an admin may sign in
+and confirm with one, on Android, iPhone and Windows alike; the code still
+comes first.
 
 The exit, from the [product plan](PRODUCT-PLAN.md): unlocking works with the
 official iOS and Android apps, and a window ends with `borted` stopped. The
@@ -331,7 +334,8 @@ steps, in order, each one pull request or more:
    [ADR 0011](adr/0011-passkeys.md). Begun 15 December 2026, at the owner's
    request. A person unlocks with a passkey on the unlock page, and an admin
    signs in and confirms with one; codes stay. The Go standard library
-   checks each passkey, with no new dependency. In order:
+   checks each passkey, with no new dependency. *Done 18 December 2026,*
+   with the owner on real devices. In order:
    1. the decision, in ADR 0011; *done 15 December 2026;*
    2. the pages drawn, approved by the owner; *done 15 December 2026,* in
       [design/](../design/README.md#phase-3-passkeys);
@@ -451,7 +455,14 @@ steps, in order, each one pull request or more:
       "Passkey not used" in one quiet line under the tiles, with the code
       shut: under the Passkey tile the code opens only to set one up
       (`TestBrowserAPromptPutAwaySaysWhatThisDeviceHolds`).
-      Windows Hello comes next.
+      The owner then used the iPhone in Safari and in Chrome, which on an
+      iPhone shows the same passkey prompt: Face ID follows the phone's
+      own "Use passkey" sheet, which is Apple's step and no page can skip.
+      On Windows the owner signs in to the admin pages with Windows Hello
+      and its PIN, and has used it with the Android phone too; Windows
+      takes a moment to show its own window, with the page's request sent
+      at the click (`TestBrowserAPasskeyIsAskedForInsideTheTap`). Sub-step
+      7 is *done 18 December 2026,* and with it step 8.
 
 ## Phase 2 — done 13 December 2026
 
