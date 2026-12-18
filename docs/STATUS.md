@@ -1,12 +1,13 @@
 # Where Borte stands
 
-## Phase 3 — begun 13 December 2026
+## Phase 3 — done 18 December 2026
 
-Locking and unlocking for everyone. A device reaches the places it is granted
-only after its person types a code on the unlock page, and then only for a
-window its admin chose. Places a group keeps always open need no code. The
-decision to lock inside the tunnel, with the official apps and no client of
-our own, is in [ADR 0004](adr/0004-lock-and-unlock.md).
+Begun 13 December 2026. Locking and unlocking for everyone. A device reaches
+the places it is granted only after its person types a code on the unlock
+page, and then only for a window its admin chose. Places a group keeps
+always open need no code. The decision to lock inside the tunnel, with the
+official apps and no client of our own, is in
+[ADR 0004](adr/0004-lock-and-unlock.md).
 
 The owner decided these on 13 December 2026:
 
@@ -38,9 +39,9 @@ Since step 8, a person may unlock with a passkey and an admin may sign in
 and confirm with one, on Android, iPhone and Windows alike; the code still
 comes first.
 
-The exit, from the [product plan](PRODUCT-PLAN.md): unlocking works with the
-official iOS and Android apps, and a window ends with `borted` stopped. The
-steps, in order, each one pull request or more:
+The exit, from the [product plan](PRODUCT-PLAN.md), holds: unlocking works with
+the official iOS and Android apps, and a window ends with `borted` stopped
+(step 7). The steps, in order, each one pull request or more:
 
 1. **The decisions, in [ADR 0010](adr/0010-unlocking.md):**
    - how a person gets the code's key, in the same room and from afar;
@@ -313,9 +314,30 @@ steps, in order, each one pull request or more:
      - **Static files.** Each was linked by its version and kept a year. The
        plain path was asked for each time.
      - **The journal.** It held no key, no setup code and no code.
-7. **Real phones with the owner:**
+7. **Real phones with the owner,** *done 18 December 2026:*
    - the official iOS and Android apps, with their captive-portal checks;
    - on the VM, a window that ends with `borted` stopped.
+   - *The VM, 14 December 2026:* a group's window was one hour. A lab
+     device unlocked with its person's code and reached its place. Then
+     `borted` and its five sockets were stopped: it starts from its
+     sockets, so stopping the service alone does not stop it. An hour
+     later the kernel had ended the window by itself. The device was no
+     longer unlocked, its grant stayed locked, and it reached nothing
+     (`TestKernelExpiresGrantsWithoutBorteNetd`). Once `borted` started
+     again, the unlock page asked for a code, and nothing opened by itself.
+   - *The phones, on the live gate with the official apps:* a test place
+     answered on one address and port, which a group granted behind a
+     code. Android on 14 December 2026 and the iPhone on 18 December 2026
+     each reached nothing there while locked, and reached it once
+     unlocked: Android with the code, the iPhone with a passkey. Another
+     port and another address of the same network, not granted, stayed
+     shut on both. While locked, each phone kept its internet outside the
+     tunnel, and neither warned of a Wi-Fi sign-in or of no internet: the
+     tunnel carries only the gate's block and the ceiling's networks
+     (`TestPlanWritesExactlyTheseFiles`). On both, "Lock now" on the admin
+     pages shut the place again, and on Android it ended a connection that
+     was open; unlocking again opened it
+     (`TestKernelRevokesInFourStepsForReal`).
    - *Fixed after the owner's first phone test, 14 December 2026:*
      - "Lock now" is a button of its own, first among an open device's
        actions. The open state is only said, and a locked device offers no
