@@ -1,5 +1,54 @@
 # Where Borte stands
 
+## Phase 4 — begun 18 December 2026
+
+Web places ([ADR 0006](adr/0006-web-places.md)): a web app inside the
+tunnel at a name with HTTPS, such as `wiki.gate.company.example`, opened by
+Borte's own proxy for the devices that may reach it and for no one else.
+Nothing is published on the internet. Phase 1 built `borte-netd`'s side:
+the web place verbs, the proxy's question `May`, and the proxy's output
+rule. Phase 2 built the DNS that answers every name under the pages' name
+with the places' address ([ADR 0008](adr/0008-dns-inside-the-tunnel.md)).
+
+The exit, from the [product plan](PRODUCT-PLAN.md): no backend is reached
+without a grant, whatever the `Host`, TLS name or address; an unknown place
+and one not granted look the same; a desync and fuzz corpus passes;
+Keybash, a wiki and Git work behind a name. The steps, in order, each one
+pull request or more:
+
+1. **The details the design needs,** added to ADR 0006 on 18 December 2026:
+   a web place's name in the browser beside the name people see; the app's
+   address as an IP address and port inside the ceiling; an HTTPS app's
+   certificate checked by name when a public authority made it, and
+   otherwise trusted only as the exact certificate the admin saw; web
+   places always behind a code; the pages the proxy shows instead of a
+   place; the unlock page's links, with no address coming back through a
+   parameter; and no path in the log until an admin asks for one.
+2. **The design, before any page,** for the owner's approval, phone first
+   for what a person sees:
+   - the Places page: web places beside direct ones, adding one, an HTTPS
+     app's own certificate, and one whose certificate changed;
+   - the gate's page with the web places' certificate;
+   - the unlock page's links, and what the proxy shows instead of a place.
+   - *Drawn 18 December 2026,* in [design/](../design/README.md#phase-4-web-places).
+3. **`borte-netd`:** `May`'s refusal says whether the device is locked, the
+   same for every name.
+4. **The store and the admin pages:** web places, their name in the browser
+   and their app's address, the certificate step and its change, the group
+   dialog, and the unlock page's links.
+5. **The wildcard certificate:** `borte-certd` obtains it beside the pages'
+   from `borte-proxy`'s request, and the gate's page shows it.
+6. **`borte-proxy`:** the process and its sockets, the question per request,
+   the `Host` and the TLS name, the headers Borte removes and sets, the
+   limits, WebSocket, connections closed within one second when access ends,
+   and the pages it shows instead of a place.
+7. **The exit suite:** requests that name every other place, a `Host` unlike
+   the TLS name, absolute-form URIs and IP literals; a byte comparison of
+   the answers for an unknown place and one not granted, in DNS and HTTP;
+   the desync and fuzz corpus; log scans.
+8. **Real apps,** on the VM and then with the owner on real phones:
+   Keybash, a wiki and Git behind a name.
+
 ## Phase 3 — done 18 December 2026
 
 Begun 13 December 2026. Locking and unlocking for everyone. A device reaches

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A web place's other pages · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <link rel="stylesheet" href="states.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="states">
+    <figure class="state-shot">
+      <figcaption class="eyebrow">No place at this name, or none for this device</figcaption>
+        <div class="card signin-card">
+          <a class="wordmark" href="#">borte<span class="wordmark-stop">.</span></a>
+          <h1>No place here</h1>
+          <p class="asked">wikki.<wbr>gate.<wbr>example.<wbr>org</p>
+          <p class="signin-text">This device has no place at this name. Check the name, or see your places on Borte's page.</p>
+          <a class="btn secondary wide signin-go" href="#"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Your places</a>
+        </div>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">The app did not answer</figcaption>
+        <div class="card signin-card">
+          <a class="wordmark" href="#">borte<span class="wordmark-stop">.</span></a>
+          <h1>Wiki is not answering</h1>
+          <div class="tunnel passage open">
+            <div class="tunnel-end">
+              <span class="kind on"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span></span>
+              <span class="tunnel-name">This device</span>
+              <span class="tunnel-addr mono">10.77.0.14</span>
+            </div>
+            <div class="tunnel-way" aria-hidden="true"><span class="tunnel-lock"><svg class="icon"><use href="../web/icons.svg#i-unlock"/></svg></span></div>
+            <div class="tunnel-end">
+              <span class="kind places stalled"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-book"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span></span>
+              <span class="tunnel-name">Wiki</span>
+              <span class="tunnel-addr">not answering</span>
+            </div>
+          </div>
+          <p class="signin-text">It is open for you, but the app behind it did not answer. Try again in a minute. If it stays like this, tell your admin.</p>
+          <a class="btn wide signin-go" href="#">Try again</a>
+        </div>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">The app's certificate changed</figcaption>
+        <div class="card signin-card">
+          <a class="wordmark" href="#">borte<span class="wordmark-stop">.</span></a>
+          <h1>Wiki is stopped</h1>
+          <div class="tunnel passage open">
+            <div class="tunnel-end">
+              <span class="kind on"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg></span></span>
+              <span class="tunnel-name">This device</span>
+              <span class="tunnel-addr mono">10.77.0.14</span>
+            </div>
+            <div class="tunnel-way" aria-hidden="true"><span class="tunnel-lock"><svg class="icon"><use href="../web/icons.svg#i-unlock"/></svg></span></div>
+            <div class="tunnel-end">
+              <span class="kind places stopped"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-book"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg></span></span>
+              <span class="tunnel-name">Wiki</span>
+              <span class="tunnel-addr">stopped</span>
+            </div>
+          </div>
+          <p class="signin-text">The app's certificate changed, so Borte stopped opening it. It opens again once your admin has looked at the new one.</p>
+          <a class="btn secondary wide signin-go" href="#"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Your places</a>
+        </div>
+    </figure>
+  </main>
+</body>
+</html>
