@@ -5,10 +5,10 @@ side by side, after the owner tried them on a phone; then a passkey set up
 from its tile, with the code first), 17 December 2026 (a use may come with
 no user handle; the challenge asked for before the tap, after the owner's
 iPhone opened the code under the Passkey tile) and 18 December 2026 (a
-prompt put away on a device that holds a passkey says so). Status: proposed for
-Phase 3, step 8. The owner asked on 14 December 2026 to build passkeys next,
-and asked on 7 December for the safest choice in each case. The choices
-below follow that rule.
+prompt put away on a device that holds a passkey says so in a line).
+Status: proposed for Phase 3, step 8. The owner asked on 14 December 2026
+to build passkeys next, and asked on 7 December for the safest choice in
+each case. The choices below follow that rule.
 
 ## Context
 
@@ -235,19 +235,23 @@ Drawn before any is built, for the owner's approval:
     that says the fingerprint or face saves a passkey once the code has
     unlocked. **The code still comes first:** a passkey made without it
     would let whoever holds the device skip the code for good;
-  - a person with passkeys whose device offers none of them, or who puts
-    the prompt away, sees the same panel open under the tile, and the page
-    sends Borte nothing. The browser answers both alike, on purpose, so
-    that no page learns which passkeys a device holds. At the owner's word
-    on 18 December 2026 the page tells them apart as far as the browser
-    remembers (`TestBrowserAPromptPutAwaySaysWhatThisDeviceHolds`):
-    - "Passkey not used. Try it again, or type the code from your app."
-      when the device's own authenticator saved or used one of the
-      person's passkeys there, and Borte still lists it;
-    - "No passkey on this phone yet?" otherwise: a synced passkey this
-      browser has not used yet is not known, nor is one used through a
-      security key or another phone's QR code, which is not the device's
-      own;
+  - a person with passkeys whose device offers none of them, and one who
+    puts the prompt away, get the same answer from the browser, on
+    purpose, so that no page learns which passkeys a device holds; the
+    page sends Borte nothing either way. At the owner's word on 18
+    December 2026 the page tells them apart as far as the browser
+    remembers, and under the Passkey tile the code opens only to set one
+    up (`TestBrowserAPromptPutAwaySaysWhatThisDeviceHolds`):
+    - when the device's own authenticator saved or used one of the
+      person's passkeys there, and Borte still lists it, one line under
+      the tiles says "Passkey not used. Try it again, or choose App
+      code.", in the page's quiet colour, not as an error. The code stays
+      shut, so a phone's keyboard stays down; the Passkey tile keeps the
+      focus, and App code puts the line away;
+    - otherwise the same panel opens under the tile, after "No passkey on
+      this phone yet?": a synced passkey this browser has not used yet is
+      not known, nor is one used through a security key or another
+      phone's QR code, which is not the device's own;
     - the browser keeps those passkeys' IDs alone, in `localStorage` on
       the pages' own origin, at most ten, and drops one Borte no longer
       lists. An ID opens nothing: Borte gives the page the same list with

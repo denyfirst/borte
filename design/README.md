@@ -181,10 +181,11 @@ under the tunnel offers "Save a passkey", named after the device, and
 prompt. A person whose passkeys are all on other devices, or who cancels the
 phone's prompt, sees the same panel with "No passkey on this phone yet?".
 The phone answers both alike, so on 18 December 2026 the owner asked for
-words that fit a cancel: when the phone remembers saving or using one of
-the person's passkeys, the panel says "Passkey not used. Try it again, or
-type the code from your app." instead, and the code then offers no second
-passkey.
+words that fit a cancel, and then for the code under the Passkey tile only
+to set one up: when the phone remembers saving or using one of the
+person's passkeys, no panel opens and no keyboard comes up. One quiet line
+under the tiles says "Passkey not used. Try it again, or choose App code.",
+App code puts it away, and the code then offers no second passkey.
 The page asks Borte for the passkey's challenge before the tap, so a phone
 that opens its prompt only inside the tap, as an iPhone does, opens it at
 once. A tap that comes before the challenge, which the phone turns down,
@@ -196,7 +197,7 @@ not open. Try again.", in the place every other answer takes.
 | [passkey-setup-choose.html](passkey-setup-choose.html) | Locked, for a person with no passkey: the Passkey tile says "Set up with your code" |
 | [passkey-setup-code.html](passkey-setup-code.html) | That tile chosen: the six boxes open under it, after a line saying the fingerprint or face saves a passkey next |
 | [passkey-setup-none.html](passkey-setup-none.html) | A person with a passkey on another device, or who cancelled: the same panel, "No passkey on this phone yet?" |
-| [passkey-setup-unused.html](passkey-setup-unused.html) | A person who cancelled the prompt of a passkey this phone saved or used: the same panel, "Passkey not used" |
+| [passkey-setup-unused.html](passkey-setup-unused.html) | A person who cancelled the prompt of a passkey this phone saved or used: no panel, one quiet line under the tiles, "Passkey not used" |
 | [passkey-setup-save.html](passkey-setup-save.html) | Open after the code: one card under the tunnel, "Save a passkey" under the device's name, and "Not now" |
 
 ### The tunnel's light on Devices

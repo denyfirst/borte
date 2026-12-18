@@ -448,7 +448,9 @@ steps, in order, each one pull request or more:
       "No passkey on this phone yet?", though the phone held one: the
       browser answers both alike. The page now remembers, in the browser
       alone, the passkeys the device itself saved or used, and then says
-      "Passkey not used" (`TestBrowserAPromptPutAwaySaysWhatThisDeviceHolds`).
+      "Passkey not used" in one quiet line under the tiles, with the code
+      shut: under the Passkey tile the code opens only to set one up
+      (`TestBrowserAPromptPutAwaySaysWhatThisDeviceHolds`).
       Windows Hello comes next.
 
 ## Phase 2 — done 13 December 2026

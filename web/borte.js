@@ -304,9 +304,8 @@
   // boxes wait in their panel, shut until "App code" is chosen. On the
   // unlock page the panel may open under the Passkey tile instead, with a
   // line of its own: "setup" for a person with no passkey yet, who types
-  // the code once and then saves one, "none" when this device offered
-  // none of theirs, and "unused" when it holds one and the prompt was put
-  // away. fold shuts the panel under root again, as a dialog does
+  // the code once and then saves one, and "none" when this device offered
+  // none of theirs. fold shuts the panel under root again, as a dialog does
   // each time it opens; under opens it beneath the Passkey tile.
   const folds = new Map();
   const unders = new Map();
@@ -2459,6 +2458,11 @@
       if (kind) said.dataset.kind = kind;
       else delete said.dataset.kind;
     };
+    const sayNotUsed = "Passkey not used. Try it again, or choose App code.";
+    // Choosing App code puts that line away.
+    f.querySelector("[data-way-app]")?.addEventListener("click", () => {
+      if (said.textContent === sayNotUsed) tell("");
+    });
     let busy = false;
     const code = codeBoxes(boxes, () => f.requestSubmit());
     if (f.dataset.until) at(Number(f.dataset.until) * 1000);
@@ -2507,12 +2511,18 @@
       const r = await usePasskey("/api/passkey/unlock/begin", "/api/passkey/unlock", rememberHere);
       busy = false;
       if (!r) {
-        // The prompt was put away, or found none of theirs here: the code
-        // opens under the tile, with a line for each as far as this
-        // device can tell, and to save one once it has unlocked when it
-        // holds none.
+        // On a device that holds one of theirs, as it remembers, the
+        // prompt was put away: the page says so in a line and the tiles
+        // wait, with no keyboard. On one that holds none, the code opens
+        // under the tile, to save one once it has unlocked: under the
+        // Passkey tile the code is asked for only to set one up.
         byPasskey.disabled = false;
-        under(f, holdsOneOf(idsListed) ? "unused" : "none");
+        if (holdsOneOf(idsListed)) {
+          tell(sayNotUsed, "note");
+          byPasskey.focus();
+        } else {
+          under(f, "none");
+        }
         return;
       }
       settle(r, "Borte could not unlock this device with that passkey.");
