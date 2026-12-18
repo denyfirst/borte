@@ -94,6 +94,11 @@ Phase 4's design needed these before any page was drawn:
   its name in the browser: one label of 1 to 40 lowercase letters, digits and
   hyphens, neither first nor last a hyphen, unique among the web places. The
   form offers it from the first name, and the admin may change it.
+- **An icon,** one of Borte's own, for every place. Borte's guess is chosen
+  already, from the port for a place reached directly and the globe for a
+  web place, and the admin may pick another with one tap. Never the app's
+  own icon or an uploaded image: Borte would have to fetch or keep a file no
+  admin looked at, and an image is one more thing to parse.
 - **The app's address** is `http://` or `https://`, an IP address, and a port
   if it is not 80 or 443; the ceiling must cover that address and port. No
   host name, path, user or query: the proxy's output rule holds addresses,

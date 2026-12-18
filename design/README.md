@@ -255,6 +255,11 @@ Phase 4 draws its pages before building any too
 18 December 2026. The admin pages start from the real pages rendered with
 test data; what a person sees is drawn for a phone first.
 
+Every place gets an icon from a row of Borte's own, under its name. Borte's
+guess is chosen already, from the port for a place reached directly and the
+globe for a web place, and one tap picks another; never the app's own icon
+or an uploaded image.
+
 A web place is added like any place, and "How people reach it" chooses the
 way: "Borte opens it", for a web app at a name with HTTPS, or "Direct", the
 way every place is reached today. A web place has the name people see and
@@ -284,8 +289,8 @@ looks.
 
 | File | What it shows |
 |---|---|
-| [web-places.html](web-places.html) | Places with three web places beside the direct ones, one stopped because its certificate changed; adding a web place, its name in the browser, its app's address, and the sentence that says what happens |
-| [web-place-https.html](web-place-https.html) | Adding an HTTPS app whose certificate no public authority made: what it was made for, by whom, until when, its fingerprint, and "Trust this certificate" |
+| [web-places.html](web-places.html) | Places with three web places beside the direct ones, one stopped because its certificate changed; adding a web place with the globe chosen for it, its name in the browser, its app's address, and the sentence that says what happens |
+| [web-place-https.html](web-place-https.html) | Adding an HTTPS app with the screen picked as its icon, whose certificate no public authority made: what it was made for, by whom, until when, its fingerprint, and "Trust this certificate" |
 | [web-place-changed.html](web-place-changed.html) | "Look at it" on a stopped place: the certificate trusted and the one shown now, "Keep it stopped", and "Trust the new one" behind a fresh code |
 | [web-gate.html](web-gate.html) | The gate's page with two certificates: these pages', and the web places' wildcard, whose key `borte-proxy` made |
 | [web-unlocked.html](web-unlocked.html) | The unlock page, open: the chips of web places open them |

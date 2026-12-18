@@ -17,13 +17,14 @@ Keybash, a wiki and Git work behind a name. The steps, in order, each one
 pull request or more:
 
 1. **The details the design needs,** added to ADR 0006 on 18 December 2026:
-   a web place's name in the browser beside the name people see; the app's
-   address as an IP address and port inside the ceiling; an HTTPS app's
-   certificate checked by name when a public authority made it, and
-   otherwise trusted only as the exact certificate the admin saw; web
-   places always behind a code; the pages the proxy shows instead of a
-   place; the unlock page's links, with no address coming back through a
-   parameter; and no path in the log until an admin asks for one.
+   a web place's name in the browser beside the name people see; an icon
+   for every place, from Borte's own; the app's address as an IP address
+   and port inside the ceiling; an HTTPS app's certificate checked by name
+   when a public authority made it, and otherwise trusted only as the
+   exact certificate the admin saw; web places always behind a code; the
+   pages the proxy shows instead of a place; the unlock page's links, with
+   no address coming back through a parameter; and no path in the log
+   until an admin asks for one.
 2. **The design, before any page,** for the owner's approval, phone first
    for what a person sees:
    - the Places page: web places beside direct ones, adding one, an HTTPS
@@ -33,9 +34,9 @@ pull request or more:
    - *Drawn 18 December 2026,* in [design/](../design/README.md#phase-4-web-places).
 3. **`borte-netd`:** `May`'s refusal says whether the device is locked, the
    same for every name.
-4. **The store and the admin pages:** web places, their name in the browser
-   and their app's address, the certificate step and its change, the group
-   dialog, and the unlock page's links.
+4. **The store and the admin pages:** a place's icon; web places, their name
+   in the browser and their app's address, the certificate step and its
+   change, the group dialog, and the unlock page's links.
 5. **The wildcard certificate:** `borte-certd` obtains it beside the pages'
    from `borte-proxy`'s request, and the gate's page shows it.
 6. **`borte-proxy`:** the process and its sockets, the question per request,
