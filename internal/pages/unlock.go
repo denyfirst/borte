@@ -299,7 +299,7 @@ func (p *devicePages) unlockPage(w http.ResponseWriter, r *http.Request) {
 		}
 		named := make(map[string]placeChip, len(all))
 		for _, pl := range all {
-			named[pl.ID] = placeChip{Name: pl.Name, Icon: places.KindOf(pl.Where).Icon}
+			named[pl.ID] = placeChip{Name: pl.Name, Icon: pl.Icon}
 		}
 		for _, id := range s.Places {
 			if slices.Contains(s.Open, id) {

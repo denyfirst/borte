@@ -231,7 +231,7 @@ func (a *adminPages) reachPage(w http.ResponseWriter, r *http.Request, in signed
 			}
 		}
 		for _, p := range all {
-			v.Places = append(v.Places, reachPlace{ID: p.ID, Name: p.Name, Icon: places.KindOf(p.Where).Icon, Where: p.Where.String(),
+			v.Places = append(v.Places, reachPlace{ID: p.ID, Name: p.Name, Icon: p.Icon, Where: p.Where.String(),
 				Reached: chosen[p.ID], Locked: behind[p.ID], Outside: places.Outside(a.Ceiling, p.Where) != ""})
 		}
 		v.Tally = reachTally(v.Counts, connected)

@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,12 +39,14 @@ var (
 	ErrOutside  = errors.New("outside the ceiling")
 	ErrSame     = errors.New("another place is there already")
 	ErrInput    = errors.New("not a place this package adds")
+	ErrIcon     = errors.New("not one of Borte's icons")
 )
 
 // Place is one place behind the door.
 type Place struct {
 	ID    string
 	Name  string
+	Icon  string // one of Icons, by its ID in web/icons.svg
 	Where Where
 	Added int64 // Unix seconds
 }
@@ -52,18 +55,23 @@ type Place struct {
 // required; decode takes only what Add writes.
 type record struct {
 	Name    string       `json:"name"`
+	Icon    string       `json:"icon"`
 	Proto   uint8        `json:"proto"`
 	Network netip.Prefix `json:"network"`
 	Ports   [][2]uint16  `json:"ports"`
 	Added   int64        `json:"added"`
 }
 
-// Add keeps a new place, refusing a name another place has in any case, a
-// place outside the ceiling or where another place is already, and a 257th.
-// An error for the person says what to do in its text after the colon.
-func Add(tx *bolt.Tx, c *ceiling.Ceiling, name string, w Where, now time.Time) (Place, error) {
+// Add keeps a new place with one of Borte's icons, refusing a name another
+// place has in any case, a place outside the ceiling or where another place
+// is already, and a 257th. An error for the person says what to do in its
+// text after the colon.
+func Add(tx *bolt.Tx, c *ceiling.Ceiling, name string, w Where, icon string, now time.Time) (Place, error) {
 	if !names.Valid(name) {
 		return Place{}, ErrName
+	}
+	if !ValidIcon(icon) {
+		return Place{}, ErrIcon
 	}
 	if !w.valid() || now.Unix() <= 0 {
 		return Place{}, ErrInput
@@ -90,7 +98,7 @@ func Add(tx *bolt.Tx, c *ceiling.Ceiling, name string, w Where, now time.Time) (
 	if err != nil {
 		return Place{}, err
 	}
-	r := record{Name: name, Proto: uint8(w.Proto), Network: w.Network, Added: now.Unix()}
+	r := record{Name: name, Icon: icon, Proto: uint8(w.Proto), Network: w.Network, Added: now.Unix()}
 	for _, p := range w.Ports {
 		r.Ports = append(r.Ports, [2]uint16{p.First, p.Last})
 	}
@@ -154,7 +162,7 @@ func Remove(tx *bolt.Tx, id string) (Place, error) {
 }
 
 func (r record) place(id string) Place {
-	p := Place{ID: id, Name: r.Name, Added: r.Added, Where: Where{Proto: ceiling.Proto(r.Proto), Network: r.Network}}
+	p := Place{ID: id, Name: r.Name, Icon: r.Icon, Added: r.Added, Where: Where{Proto: ceiling.Proto(r.Proto), Network: r.Network}}
 	for _, pr := range r.Ports {
 		p.Where.Ports = append(p.Where.Ports, ceiling.PortRange{First: pr[0], Last: pr[1]})
 	}
@@ -172,7 +180,7 @@ func decode(id, v []byte) (record, error) {
 	if err := d.Decode(&r); err != nil || d.Decode(&struct{}{}) != io.EOF {
 		return record{}, ErrRecord
 	}
-	if !names.Valid(r.Name) || r.Added <= 0 || !r.place(string(id)).Where.valid() {
+	if !names.Valid(r.Name) || !ValidIcon(r.Icon) || r.Added <= 0 || !r.place(string(id)).Where.valid() {
 		return record{}, ErrRecord
 	}
 	return r, nil
@@ -197,8 +205,8 @@ var known = map[ceiling.PortRange]Kind{
 	{First: 3306, Last: 3306}:   {"MySQL", "i-database"},
 	{First: 1433, Last: 1433}:   {"SQL Server", "i-database"},
 	{First: 53, Last: 53}:       {"DNS", "i-places"},
-	{First: 389, Last: 389}:     {"A directory over LDAP", "i-book"},
-	{First: 636, Last: 636}:     {"A directory over LDAPS", "i-book"},
+	{First: 389, Last: 389}:     {"A directory over LDAP", "i-places"},
+	{First: 636, Last: 636}:     {"A directory over LDAPS", "i-places"},
 	{First: 2049, Last: 2049}:   {"NFS file sharing", "i-folder"},
 	{First: 9418, Last: 9418}:   {"Git", "i-git"},
 	{First: 27017, Last: 27017}: {"MongoDB", "i-database"},
@@ -220,4 +228,41 @@ func KindOf(w Where) Kind {
 		k.Say += " on a whole network"
 	}
 	return k
+}
+
+// Icon is one of the icons an admin may give a place, by its ID in
+// web/icons.svg, and what it shows, said for people.
+type Icon struct{ ID, Say string }
+
+// icons are Borte's own icons for places, in the order the add form offers
+// them (ADR 0006). Never an app's own icon or an uploaded image: Borte would
+// have to fetch or keep a file no admin looked at.
+var icons = []Icon{
+	{"i-globe", "Web"}, {"i-doc", "Docs"}, {"i-git", "Git"}, {"i-chart", "Dashboard"}, {"i-monitor", "Screen"},
+	{"i-database", "Database"}, {"i-folder", "Files"}, {"i-terminal", "Terminal"}, {"i-printer", "Printer"}, {"i-places", "Other"},
+}
+
+// Icons returns the icons a place may have, in the add form's order.
+func Icons() []Icon { return slices.Clone(icons) }
+
+// ValidIcon reports whether id is one of Icons.
+func ValidIcon(id string) bool {
+	return slices.ContainsFunc(icons, func(i Icon) bool { return i.ID == id })
+}
+
+// Guess is the icon Borte offers for a place at w until the admin picks
+// another: its kind's.
+func Guess(w Where) string { return KindOf(w).Icon }
+
+// Guesses are the guesses for TCP ports, keyed by the ports as the add form
+// sorts them, numbers joined by commas, so the form can follow an address as
+// it is typed. Every other address, UDP included, gets "i-places".
+func Guesses() map[string]string {
+	out := map[string]string{"80,443": "i-globe"}
+	for p, k := range known {
+		if p.First == p.Last && k.Icon != "i-places" {
+			out[strconv.Itoa(int(p.First))] = k.Icon
+		}
+	}
+	return out
 }

@@ -146,7 +146,7 @@ func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request, in sign
 		}
 		named := make(map[string]placeChip, len(all))
 		for _, p := range all {
-			named[p.ID] = placeChip{Name: p.Name, Icon: places.KindOf(p.Where).Icon}
+			named[p.ID] = placeChip{Name: p.Name, Icon: p.Icon}
 		}
 		whose := make(map[string]people.Person, len(everyone))
 		held := make(map[string]int, len(everyone))

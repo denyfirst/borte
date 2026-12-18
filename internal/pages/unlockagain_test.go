@@ -27,7 +27,7 @@ func (l *lab) leylasLaptop() string {
 		if err != nil {
 			return err
 		}
-		git, err := places.Add(tx, l.ceiling, "Git", w, l.now)
+		git, err := places.Add(tx, l.ceiling, "Git", w, places.Guess(w), l.now)
 		if err != nil {
 			return err
 		}
@@ -166,7 +166,7 @@ func TestUnlockingAgainRefusesWhatCannotBeUnlocked(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		git, err := places.Add(tx, other.ceiling, "Git", w, other.now)
+		git, err := places.Add(tx, other.ceiling, "Git", w, places.Guess(w), other.now)
 		if err != nil {
 			return err
 		}

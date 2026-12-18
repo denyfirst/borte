@@ -34,13 +34,21 @@
             <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><span>No places yet. Add the first one: a name people know, and where it is.</span></p>
 {{- end}}
           </div>
-          <form class="card form" id="add" aria-labelledby="add-title" data-add-place novalidate>
+          <form class="card form" id="add" aria-labelledby="add-title" data-add-place data-guesses="{{.Guesses}}" novalidate>
             <h2 id="add-title">Add a place</h2>
             <div class="field">
               <label for="p-name">Name people will see</label>
               <input class="input" id="p-name" name="name" maxlength="64" autocomplete="off" placeholder="File server" aria-describedby="p-name-say">
               <p class="check bad" id="p-name-say" data-say-for="name" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
             </div>
+            <fieldset class="field">
+              <legend>Icon</legend>
+              <div class="icon-pick">
+{{- range .Icons}}
+                <label title="{{.Say}}"><input type="radio" name="icon" value="{{.ID}}"{{if .Checked}} checked{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.ID}}"/></svg><span class="visually-hidden">{{.Say}}</span></label>
+{{- end}}
+              </div>
+            </fieldset>
             <div class="field">
               <label for="p-where">Where it is</label>
               <input class="input mono" id="p-where" name="where" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="10.20.1.20:445" aria-describedby="p-where-hint p-where-say">

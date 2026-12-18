@@ -84,7 +84,7 @@ func newReachLab(t *testing.T) reachLab {
 			t.Fatal(err)
 		}
 		_ = s.Update(func(tx *bolt.Tx) error {
-			p, err := places.Add(tx, c, name, w, now)
+			p, err := places.Add(tx, c, name, w, places.Guess(w), now)
 			l.places[name] = p.ID
 			return err
 		})
@@ -227,7 +227,7 @@ func TestReachRefusesMoreThan64RangesOnOneNetwork(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := s.Update(func(tx *bolt.Tx) error {
-			p, err := places.Add(tx, c, "Ports "+strconv.Itoa(len(ids)), w, now)
+			p, err := places.Add(tx, c, "Ports "+strconv.Itoa(len(ids)), w, places.Guess(w), now)
 			ids = append(ids, p.ID)
 			return err
 		}); err != nil {
@@ -254,7 +254,7 @@ func TestReachRefusesMoreThan64RangesOnOneNetwork(t *testing.T) {
 	// Places that touch join into one range, and are not counted twice.
 	_ = s.Update(func(tx *bolt.Tx) error {
 		w, _ := places.ParseWhere("10.20.9.0/24:2-128")
-		r, err := places.Add(tx, c, "Range", w, now)
+		r, err := places.Add(tx, c, "Range", w, places.Guess(w), now)
 		if err == nil {
 			_, _, _, err = ChangeGroup(tx, g.ID, Opening{Window: DefaultWindow, Name: "Many", Places: append(slices.Clone(ids), r.ID), People: []string{p.ID}})
 		}

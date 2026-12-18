@@ -1,6 +1,7 @@
 package places
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/store/storetest"
+	"github.com/denyfirst/borte/web"
 )
 
 var now = time.Unix(1_800_000_000, 0)
@@ -42,7 +44,8 @@ func add(t *testing.T, s *store.Store, name, typed string) (Place, error) {
 	var p Place
 	err := s.Update(func(tx *bolt.Tx) error {
 		var err error
-		p, err = Add(tx, c, name, where(t, typed), now)
+		w := where(t, typed)
+		p, err = Add(tx, c, name, w, Guess(w), now)
 		return err
 	})
 	return p, err
@@ -90,7 +93,7 @@ func TestAPlaceIsKeptByARandomIDAndListedByName(t *testing.T) {
 	// The record holds exactly the place, and nothing that came with it.
 	var stored map[string]any
 	_ = s.View(func(tx *bolt.Tx) error { return json.Unmarshal(tx.Bucket(store.Places).Get([]byte(files.ID)), &stored) })
-	if len(stored) != 5 || stored["network"] != "10.20.1.20/32" || stored["proto"] != float64(6) {
+	if len(stored) != 6 || stored["network"] != "10.20.1.20/32" || stored["proto"] != float64(6) || stored["icon"] != "i-folder" {
 		t.Fatalf("%v", stored)
 	}
 }
@@ -126,12 +129,12 @@ func TestAddRefusesWhatCannotBeAPlace(t *testing.T) {
 	c := mustCeiling(t, office)
 	for _, w := range []Where{{}, {Proto: 6, Network: where(t, "10.20.1.30:22").Network}, {Proto: 1, Network: where(t, "10.20.1.30:22").Network, Ports: ports(22, 22)},
 		{Proto: 6, Network: where(t, "10.20.1.30:22").Network, Ports: ports(22, 22, 23, 23)}, {Proto: 6, Network: where(t, "10.20.1.30:22").Network, Ports: ports(30, 20)}} {
-		if err := s.Update(func(tx *bolt.Tx) error { _, err := Add(tx, c, "Shell", w, now); return err }); !errors.Is(err, ErrInput) {
+		if err := s.Update(func(tx *bolt.Tx) error { _, err := Add(tx, c, "Shell", w, "i-terminal", now); return err }); !errors.Is(err, ErrInput) {
 			t.Fatalf("%+v: %v", w, err)
 		}
 	}
 	if err := s.Update(func(tx *bolt.Tx) error {
-		_, err := Add(tx, c, "Shell", where(t, "10.20.1.30:22"), time.Unix(0, 0))
+		_, err := Add(tx, c, "Shell", where(t, "10.20.1.30:22"), "i-terminal", time.Unix(0, 0))
 		return err
 	}); !errors.Is(err, ErrInput) {
 		t.Fatal(err)
@@ -175,12 +178,18 @@ func TestRemoveTakesOnlyThatPlace(t *testing.T) {
 }
 
 func TestADamagedRecordFailsTheList(t *testing.T) {
-	good := `{"name":"File server","proto":6,"network":"10.20.1.20/32","ports":[[445,445]],"added":1800000000}`
+	good := `{"name":"File server","icon":"i-folder","proto":6,"network":"10.20.1.20/32","ports":[[445,445]],"added":1800000000}`
 	id := strings.Repeat("a", 32)
 	// A good record under a key Borte never writes is damage too.
 	for _, bad := range []string{
 		good,
 		strings.Replace(good, `"File server"`, `""`, 1),
+		strings.Replace(good, `"icon":"i-folder",`, ``, 1), // as version 4 kept it
+		strings.Replace(good, `"i-folder"`, `""`, 1),
+		strings.Replace(good, `"i-folder"`, `"i-book"`, 1),
+		strings.Replace(good, `"i-folder"`, `"i-lock"`, 1),
+		strings.Replace(good, `"i-folder"`, `"I-FOLDER"`, 1),
+		strings.Replace(good, `"i-folder"`, `["i-folder"]`, 1),
 		strings.Replace(good, `"proto":6`, `"proto":1`, 1),
 		strings.Replace(good, `10.20.1.20/32`, `10.20.1.20/24`, 1),
 		strings.Replace(good, `10.20.1.20/32`, `127.0.0.1/32`, 1),
@@ -254,5 +263,83 @@ func TestPlacesAreSafeAcrossGoroutines(t *testing.T) {
 			t.Fatal(p.Name)
 		}
 		seen[strings.ToLower(p.Name)] = true
+	}
+}
+
+// The icons a place may have are ten of Borte's own, each drawn in the
+// pages' icons, in the add form's order; Borte's every guess is one of them,
+// and the list handed out is a copy.
+func TestAPlacesIconIsOneOfBortesOwn(t *testing.T) {
+	all := Icons()
+	if len(all) != 10 || all[0].ID != "i-globe" || all[9].ID != "i-places" {
+		t.Fatalf("%+v", all)
+	}
+	seen := map[string]bool{}
+	for _, i := range all {
+		if seen[i.ID] || i.Say == "" || !ValidIcon(i.ID) {
+			t.Errorf("%+v", i)
+		}
+		seen[i.ID] = true
+		if !bytes.Contains(web.Icons, []byte(`<symbol id="`+i.ID+`" `)) {
+			t.Errorf("%s is not among the pages' icons", i.ID)
+		}
+	}
+	for _, id := range []string{"", "i-book", "i-lock", "i-code", "I-GLOBE", "i-globe ", " i-globe", "i-globe\x00", "globe", "#i-globe"} {
+		if ValidIcon(id) {
+			t.Errorf("%q is taken", id)
+		}
+	}
+	all[0].ID = "i-lock"
+	if !ValidIcon("i-globe") || ValidIcon("i-lock") {
+		t.Error("changing the list handed out changed Borte's")
+	}
+	for p, k := range known {
+		if !ValidIcon(k.Icon) {
+			t.Errorf("port %v guesses %s", p, k.Icon)
+		}
+	}
+	for ports, icon := range Guesses() {
+		if !ValidIcon(icon) || icon == "i-places" {
+			t.Errorf("%s guesses %s", ports, icon)
+		}
+	}
+	for typed, want := range map[string]string{
+		"10.20.1.30:22": "i-terminal", "10.20.2.0/24:22": "i-terminal", "10.20.1.20:445": "i-folder",
+		"10.20.1.80:80,443": "i-globe", "10.20.1.10:389": "i-places", "10.20.0.53:53/udp": "i-places",
+		"10.20.1.20:445/udp": "i-places", "10.20.5.0/24:8000-8100": "i-places", "10.20.1.30:22,445": "i-places",
+	} {
+		if got := Guess(where(t, typed)); got != want {
+			t.Errorf("%s: %s, want %s", typed, got, want)
+		}
+	}
+	if g := Guesses(); g["22"] != "i-terminal" || g["80,443"] != "i-globe" || g["389"] != "" || g["53"] != "" {
+		t.Errorf("%v", g)
+	}
+}
+
+// Add keeps only one of Borte's icons, and a refused icon keeps nothing.
+func TestAddTakesOnlyOneOfBortesIcons(t *testing.T) {
+	s := open(t)
+	c := mustCeiling(t, office)
+	w := where(t, "10.20.1.20:445")
+	for _, icon := range []string{"", "i-book", "i-lock", "I-FOLDER", "i-folder ", strings.Repeat("i", 4096)} {
+		err := s.Update(func(tx *bolt.Tx) error { _, err := Add(tx, c, "File server", w, icon, now); return err })
+		if !errors.Is(err, ErrIcon) {
+			t.Fatalf("%q: %v", icon, err)
+		}
+	}
+	if all := list(t, s); len(all) != 0 {
+		t.Fatalf("a refused icon kept %+v", all)
+	}
+	var p Place
+	if err := s.Update(func(tx *bolt.Tx) error {
+		var err error
+		p, err = Add(tx, c, "File server", w, "i-database", now)
+		return err
+	}); err != nil || p.Icon != "i-database" {
+		t.Fatal(p, err)
+	}
+	if all := list(t, s); len(all) != 1 || all[0].Icon != "i-database" {
+		t.Fatalf("%+v", all)
 	}
 }

@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -30,12 +31,29 @@ type placeRow struct {
 	Groups     []string // the groups that open it, by name
 }
 
+// iconPick is one icon the add form offers, and whether it is chosen.
+type iconPick struct {
+	places.Icon
+	Checked bool
+}
+
 type placesView struct {
 	shell
 	Ceiling []string
 	List    []placeRow
 	Full    bool
+	Icons   []iconPick
+	Guesses string // Borte's guesses by ports, as JSON, for the form to follow the address typed
 }
+
+// guesses are places.Guesses as the add form reads them.
+var guesses = func() string {
+	b, err := json.Marshal(places.Guesses())
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}()
 
 // ceilingRules are the ceiling's rules as the Places page shows them.
 func ceilingRules(c *ceiling.Ceiling) []string {
@@ -48,7 +66,11 @@ func ceilingRules(c *ceiling.Ceiling) []string {
 
 // placesPage lists the places and the ceiling, with the form that adds one.
 func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signedIn) {
-	v := placesView{Ceiling: ceilingRules(a.Ceiling)}
+	v := placesView{Ceiling: ceilingRules(a.Ceiling), Guesses: guesses}
+	// Until an address is typed, Borte's guess is the plain icon.
+	for _, i := range places.Icons() {
+		v.Icons = append(v.Icons, iconPick{Icon: i, Checked: i.ID == "i-places"})
+	}
 	if err := a.Store.View(func(tx *bolt.Tx) error {
 		all, err := places.List(tx)
 		if err != nil {
@@ -61,7 +83,7 @@ func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signe
 		v.shell = a.shellFor(r, tx, in, "places", "Places")
 		for _, p := range all {
 			k := places.KindOf(p.Where)
-			row := placeRow{ID: p.ID, Name: p.Name, Kind: k.Say, Icon: k.Icon, Where: p.Where.String(),
+			row := placeRow{ID: p.ID, Name: p.Name, Kind: k.Say, Icon: p.Icon, Where: p.Where.String(),
 				Outside: places.Outside(a.Ceiling, p.Where)}
 			for _, g := range groups {
 				if g.Opens(p.ID) {
@@ -80,12 +102,13 @@ func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signe
 	a.render(w, http.StatusOK, "places", v)
 }
 
-// addPlace keeps a new place. A place the ceiling does not cover, or one
-// whose name or address another place has, is refused with a sentence for
-// the field it is about, and the refusal is in the audit log.
+// addPlace keeps a new place with the icon the admin chose. A place the
+// ceiling does not cover, or one whose name or address another place has, is
+// refused with a sentence for the field it is about, and the refusal is in
+// the audit log. An icon that is not one of Borte's is refused unread.
 func (a *adminPages) addPlace(w http.ResponseWriter, r *http.Request, in signedIn) {
-	body, ok := object(r, "name", "where")
-	if !ok {
+	body, ok := object(r, "name", "where", "icon")
+	if !ok || !places.ValidIcon(body["icon"]) {
 		answer(w, http.StatusBadRequest, reply{Say: sayRead})
 		return
 	}
@@ -107,7 +130,7 @@ func (a *adminPages) addPlace(w http.ResponseWriter, r *http.Request, in signedI
 	// A refusal is recorded in the same transaction, which then commits.
 	var refused error
 	err = a.Store.Update(func(tx *bolt.Tx) error {
-		_, err := places.Add(tx, a.Ceiling, name, where, now)
+		_, err := places.Add(tx, a.Ceiling, name, where, body["icon"], now)
 		rec := audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: "place-add", Outcome: audit.Done,
 			Say: in.admin.Name + " added the place " + name + ", at " + where.String() + "."}
 		switch {

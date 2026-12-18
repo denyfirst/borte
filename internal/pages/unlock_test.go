@@ -28,7 +28,7 @@ func TestSigningInUnlocksTheAdminsOwnDevice(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		git, err := places.Add(tx, l.ceiling, "Git", w, l.now)
+		git, err := places.Add(tx, l.ceiling, "Git", w, places.Guess(w), l.now)
 		if err != nil {
 			return err
 		}
@@ -125,7 +125,7 @@ func TestSigningInUnlocksNoDeviceUnderAnotherKey(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		git, err := places.Add(tx, l.ceiling, "Git", w, l.now)
+		git, err := places.Add(tx, l.ceiling, "Git", w, places.Guess(w), l.now)
 		if err != nil {
 			return err
 		}

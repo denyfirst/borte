@@ -99,8 +99,8 @@ func TestThePeoplePageListsPeopleAndGroups(t *testing.T) {
 	holds(t, page, "No one yet. Add the first person", "No groups yet. A group opens places", "No places yet. Add them on the",
 		`aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg><span class="rail-label">People</span><span class="count">0</span>`,
 		`<meta name="borte-csrf" content="`+csrf+`">`, `data-open-person>`, `data-open-group>`)
-	l.keeps(token, csrf, "/api/places", `{"name":"Servers","where":"10.20.2.0/24:22"}`)
-	l.keeps(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445"}`)
+	l.keeps(token, csrf, "/api/places", `{"name":"Servers","where":"10.20.2.0/24:22","icon":"i-places"}`)
+	l.keeps(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445","icon":"i-places"}`)
 	all := l.places()
 	files, servers := all[0], all[1]
 	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Engineering","places":`+strs(servers.ID, files.ID)+`,"people":[]}`)
@@ -393,8 +393,8 @@ func TestChangingOrRemovingAPersonNeedsThemThere(t *testing.T) {
 func TestAnAdminMakesAGroupAndChangesIt(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
-	l.keeps(token, csrf, "/api/places", `{"name":"Servers","where":"10.20.2.0/24:22"}`)
-	l.keeps(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445"}`)
+	l.keeps(token, csrf, "/api/places", `{"name":"Servers","where":"10.20.2.0/24:22","icon":"i-places"}`)
+	l.keeps(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445","icon":"i-places"}`)
 	ps := l.places()
 	files, servers := ps[0], ps[1]
 	for _, name := range []string{"Rauf", "Nərmin", "Aysel"} {
@@ -460,7 +460,7 @@ func TestAnAdminMakesAGroupAndChangesIt(t *testing.T) {
 func TestMakingAGroupRefusesWhatCannotBeOne(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
-	l.keeps(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445"}`)
+	l.keeps(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445","icon":"i-places"}`)
 	files := l.places()[0].ID
 	l.keeps(token, csrf, "/api/people", `{"name":"Rauf"}`)
 	rauf := l.everyone()[0].ID
@@ -572,8 +572,8 @@ func TestRemovingAGroupTakesEveryoneOutOfIt(t *testing.T) {
 func TestRemovingAPlaceTakesItOutOfItsGroups(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
-	l.keeps(token, csrf, "/api/places", `{"name":"Servers","where":"10.20.2.0/24:22"}`)
-	l.keeps(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445"}`)
+	l.keeps(token, csrf, "/api/places", `{"name":"Servers","where":"10.20.2.0/24:22","icon":"i-places"}`)
+	l.keeps(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445","icon":"i-places"}`)
 	ps := l.places()
 	files, servers := ps[0], ps[1]
 	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"Ops","places":`+strs(files.ID, servers.ID)+`}`)
@@ -697,7 +697,7 @@ func TestPeopleAuditSentencesFitTheLog(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			p, err := places.Add(tx, l.ceiling, name("Place", i), w, l.now)
+			p, err := places.Add(tx, l.ceiling, name("Place", i), w, places.Guess(w), l.now)
 			if err != nil {
 				return err
 			}

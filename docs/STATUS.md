@@ -52,6 +52,14 @@ pull request or more:
 4. **The store and the admin pages:** a place's icon; web places, their name
    in the browser and their app's address, the certificate step and its
    change, the group dialog, and the unlock page's links.
+   In five parts, one pull request each: (a) a place's icon; (b) web places
+   in the store and on the Places page; (c) an HTTPS app's certificate; (d)
+   the group dialog; (e) the unlock page's links.
+   - *4a done 18 December 2026.* The add form offers Borte's ten icons,
+     Borte's guess for the ports typed chosen until the admin picks
+     another, and every page shows the icon kept. The store is version 5:
+     a store of version 4 gives each place the icon Borte showed for it,
+     and a place over LDAP, whose book left with the design, the plain one.
 5. **The wildcard certificate:** `borte-certd` obtains it beside the pages'
    from `borte-proxy`'s request, and the gate's page shows it.
 6. **`borte-proxy`:** the process and its sockets, the question per request,
