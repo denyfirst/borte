@@ -41,7 +41,7 @@
           </div>
         </div>
         <div class="ways">
-          <button class="way go setup" type="submit" formaction="passkey-choose.html" formnovalidate aria-expanded="true" aria-controls="way-passkey">
+          <button class="way go" type="submit" formaction="passkey-unlocked.html" formnovalidate>
             <span class="way-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg></span>
             <span class="way-name">Passkey</span>
             <span class="way-sub">Fingerprint or face</span>
@@ -54,19 +54,7 @@
             <span class="way-turn" aria-hidden="true"><svg class="icon"><use href="../web/icons.svg#i-chevron"/></svg></span>
           </button>
         </div>
-        <div class="way-open under-go" id="way-passkey">
-          <p class="way-say unused"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-passkey"/></svg><span>Passkey not used. Try it again, or type the code from your app.</span></p>
-          <span class="visually-hidden" id="code-label">The six-digit code from your authenticator app</span>
-          <div class="code" role="group" aria-labelledby="code-label">
-            <input inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="Digit 1" autofocus>
-            <input inputmode="numeric" maxlength="1" aria-label="Digit 2">
-            <input inputmode="numeric" maxlength="1" aria-label="Digit 3">
-            <input inputmode="numeric" maxlength="1" aria-label="Digit 4">
-            <input inputmode="numeric" maxlength="1" aria-label="Digit 5">
-            <input inputmode="numeric" maxlength="1" aria-label="Digit 6">
-          </div>
-          <button class="btn wide signin-go" type="submit"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg><span>Unlock for 10 hours</span></button>
-        </div>
+        <p class="signin-say" role="alert" data-kind="note">Passkey not used. Try it again, or choose App code.</p>
       </form>
       <p class="signin-note"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Only inside the tunnel. The internet sees one UDP port.</p>
     </div>
