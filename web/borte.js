@@ -304,8 +304,9 @@
   // boxes wait in their panel, shut until "App code" is chosen. On the
   // unlock page the panel may open under the Passkey tile instead, with a
   // line of its own: "setup" for a person with no passkey yet, who types
-  // the code once and then saves one, and "none" when this device offered
-  // none of theirs. fold shuts the panel under root again, as a dialog does
+  // the code once and then saves one, "none" when this device offered
+  // none of theirs, and "unused" when it holds one and the prompt was put
+  // away. fold shuts the panel under root again, as a dialog does
   // each time it opens; under opens it beneath the Passkey tile.
   const folds = new Map();
   const unders = new Map();
@@ -441,6 +442,40 @@
     return declines === 1;
   };
 
+  // A prompt put away and a device with none of the person's passkeys
+  // come back from the browser alike, on purpose, so no page can learn
+  // which passkeys a device holds. To tell them apart on the unlock page,
+  // the browser remembers there, by their IDs, the person's passkeys it
+  // has used or saved itself on this device: a passkey from another
+  // device, as through a phone's QR code, is not remembered. Only the IDs
+  // Borte still lists stay, at most ten, and nothing of it leaves the
+  // browser. idsListed is the person's passkeys as the last challenge
+  // listed them.
+  const hereKey = "borte-passkeys-here";
+  const keptHere = () => {
+    try {
+      const ids = JSON.parse(localStorage.getItem(hereKey) || "[]");
+      return Array.isArray(ids) ? ids : [];
+    } catch {
+      return [];
+    }
+  };
+  const keepHere = (ids) => {
+    try {
+      if (ids.length) localStorage.setItem(hereKey, JSON.stringify(ids.slice(-10)));
+      else localStorage.removeItem(hereKey);
+    } catch {
+      // A browser that keeps nothing says "No passkey on this phone yet?".
+    }
+  };
+  const rememberHere = (id) => keepHere([...keptHere().filter((kept) => kept !== id), id]);
+  const holdsOneOf = (ids) => {
+    const here = keptHere().filter((id) => ids.includes(id));
+    keepHere(here);
+    return here.length > 0;
+  };
+  let idsListed = [];
+
   // passkeyFor asks Borte at begin for a challenge, and the browser for
   // one of the passkeys Borte lists, checking the holder's fingerprint,
   // face or PIN. It returns what to send Borte as { body }, Borte's answer
@@ -460,6 +495,7 @@
   async function passkeyGot(begin) {
     const c = inHand(begin) || (await onItsWay(begin, ask));
     if (!c.b.challenge) return { refused: c.b };
+    idsListed = c.b.ids || [];
     const since = Date.now();
     let got;
     try {
@@ -480,15 +516,18 @@
         id: toB64(got.rawId), client: toB64(r.clientDataJSON), auth: toB64(r.authenticatorData),
         signature: toB64(r.signature), handle: r.userHandle ? toB64(r.userHandle) : "",
       },
+      local: got.authenticatorAttachment === "platform",
     };
   }
 
   // usePasskey uses a passkey for a challenge from begin, and sends it to
-  // path: Borte's answer, or null when the prompt was cancelled.
-  async function usePasskey(begin, path) {
+  // path: Borte's answer, or null when the prompt was cancelled. used, if
+  // given, hears the ID of a passkey of the device's own that was used.
+  async function usePasskey(begin, path, used) {
     const p = await passkeyFor(begin);
     if (!p) return null;
     if (p.refused) return p.refused;
+    if (p.local) used?.(p.body.id);
     const r = await ask(path, p.body);
     if (r.status !== 200) askAgain(begin);
     return r;
@@ -2282,17 +2321,19 @@
   // holder's fingerprint, face or PIN, and Borte to keep it under name.
   // send carries both requests to path's begin and to path: ask on the
   // unlock page, a change behind a fresh code on the gate page.
-  async function addPasskey(name, path, send) {
+  // saved, if given, hears the ID of a passkey saved by the device's own
+  // authenticator.
+  async function addPasskey(name, path, send, saved) {
     sending++;
     try {
-      const r = await passkeyMade(name, path + "/begin", path, send);
+      const r = await passkeyMade(name, path + "/begin", path, send, saved);
       if (!r || r.status !== 200) askAgain(path + "/begin");
       return r;
     } finally {
       sending--;
     }
   }
-  async function passkeyMade(name, begin, path, send) {
+  async function passkeyMade(name, begin, path, send, saved) {
     // One on its way may be a refusal that send answers better, as by
     // asking for a fresh code.
     const c = inHand(begin) || (await onItsWay(begin, send));
@@ -2323,8 +2364,10 @@
     const r = made.response;
     const key = typeof r.getPublicKey === "function" ? r.getPublicKey() : null;
     if (!key) return { status: 0, say: "This browser cannot give Borte the new passkey's key. Try another browser." };
+    const id = toB64(made.rawId);
+    if (made.authenticatorAttachment === "platform") saved?.(id);
     return send(path, {
-      name, id: toB64(made.rawId), client: toB64(r.clientDataJSON), auth: toB64(r.getAuthenticatorData()),
+      name, id, client: toB64(r.clientDataJSON), auth: toB64(r.getAuthenticatorData()),
       key: toB64(key), alg: String(r.getPublicKeyAlgorithm()),
     });
   }
@@ -2439,7 +2482,7 @@
     const settle = (r, otherwise) => {
       if (r.status === 200 || r.status === 409) {
         // A code typed under the Passkey tile was typed to save one next:
-        // the open page waits at "Save a passkey".
+        // the open page waits at "Save a passkey", unless it offers none.
         if (f.querySelector(".way-open.under-go:not([hidden])")) history.replaceState(null, "", "#keep");
         location.reload();
         return;
@@ -2461,13 +2504,15 @@
       busy = true;
       byPasskey.disabled = true;
       tell("");
-      const r = await usePasskey("/api/passkey/unlock/begin", "/api/passkey/unlock");
+      const r = await usePasskey("/api/passkey/unlock/begin", "/api/passkey/unlock", rememberHere);
       busy = false;
       if (!r) {
-        // No passkey of theirs here, or the prompt was put away: the code
-        // opens under the tile, to save one once it has unlocked.
+        // The prompt was put away, or found none of theirs here: the code
+        // opens under the tile, with a line for each as far as this
+        // device can tell, and to save one once it has unlocked when it
+        // holds none.
         byPasskey.disabled = false;
-        under(f, "none");
+        under(f, holdsOneOf(idsListed) ? "unused" : "none");
         return;
       }
       settle(r, "Borte could not unlock this device with that passkey.");
@@ -2496,7 +2541,11 @@
     // comes back here waiting at "Save a passkey".
     const keepWish = location.hash === "#keep";
     if (keepWish) history.replaceState(null, "", location.pathname + location.search);
-    const keep = passkeysHere ? f.querySelector("[data-keep]") : null;
+    // A device that holds one of the person's passkeys, as it remembers,
+    // is offered none: the card stays away.
+    const card = passkeysHere ? f.querySelector("[data-keep]") : null;
+    if (card && holdsOneOf([...f.querySelectorAll("[data-passkey-ask]")].map((ask) => ask.dataset.passkeyAsk))) card.hidden = true;
+    const keep = card && !card.hidden ? card : null;
     if (keep) {
       const add = keep.querySelector("[data-passkey-add]");
       keepReady("/api/passkey/add/begin", true);
@@ -2510,7 +2559,7 @@
       add.addEventListener("click", async () => {
         add.disabled = true;
         note("");
-        const r = await addPasskey(add.dataset.name, "/api/passkey/add", ask);
+        const r = await addPasskey(add.dataset.name, "/api/passkey/add", ask, rememberHere);
         add.disabled = false;
         if (!r) return;
         if (r.status === 200 || r.next) {

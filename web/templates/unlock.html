@@ -88,6 +88,7 @@
           <div class="way-open" id="unlock-code">
             <p class="way-say" data-way-say="setup" hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg><span>Type your code once. Then your fingerprint or face saves a passkey on this {{.Noun}}.</span></p>
             <p class="way-say" data-way-say="none" hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg><span>No passkey on this {{.Noun}} yet? Type your code once, then save one here.</span></p>
+            <p class="way-say" data-way-say="unused" hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-passkey"/></svg><span>Passkey not used. Try it again, or type the code from your app.</span></p>
 {{- end}}
           <span class="code-label" id="code-label">The six-digit code from your authenticator app</span>
           <div class="code" role="group" aria-labelledby="code-label"{{if eq .State "waiting"}} aria-disabled="true"{{end}}>

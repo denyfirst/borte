@@ -2,9 +2,10 @@
 
 Date: 15 December 2026; amended 16 December 2026 (the pages: two ways in,
 side by side, after the owner tried them on a phone; then a passkey set up
-from its tile, with the code first) and 17 December 2026 (a use may come
-with no user handle; the challenge asked for before the tap, after the
-owner's iPhone opened the code under the Passkey tile). Status: proposed for
+from its tile, with the code first), 17 December 2026 (a use may come with
+no user handle; the challenge asked for before the tap, after the owner's
+iPhone opened the code under the Passkey tile) and 18 December 2026 (a
+prompt put away on a device that holds a passkey says so). Status: proposed for
 Phase 3, step 8. The owner asked on 14 December 2026 to build passkeys next,
 and asked on 7 December for the safest choice in each case. The choices
 below follow that rule.
@@ -235,16 +236,33 @@ Drawn before any is built, for the owner's approval:
     unlocked. **The code still comes first:** a passkey made without it
     would let whoever holds the device skip the code for good;
   - a person with passkeys whose device offers none of them, or who puts
-    the prompt away, sees the same panel open under the tile: "No passkey
-    on this phone yet?". The page cannot tell which happened, and sends
-    Borte nothing;
+    the prompt away, sees the same panel open under the tile, and the page
+    sends Borte nothing. The browser answers both alike, on purpose, so
+    that no page learns which passkeys a device holds. At the owner's word
+    on 18 December 2026 the page tells them apart as far as the browser
+    remembers (`TestBrowserAPromptPutAwaySaysWhatThisDeviceHolds`):
+    - "Passkey not used. Try it again, or type the code from your app."
+      when the device's own authenticator saved or used one of the
+      person's passkeys there, and Borte still lists it;
+    - "No passkey on this phone yet?" otherwise: a synced passkey this
+      browser has not used yet is not known, nor is one used through a
+      security key or another phone's QR code, which is not the device's
+      own;
+    - the browser keeps those passkeys' IDs alone, in `localStorage` on
+      the pages' own origin, at most ten, and drops one Borte no longer
+      lists. An ID opens nothing: Borte gives the page the same list with
+      each challenge, and the page never sends what it keeps. A memory
+      that does not read as a list of IDs counts as none, and the script
+      keeps nothing else in the browser's storage
+      (`TestThePagesNeedNoInlineStyleOrScriptAndNoHTMLSink`);
   - once the code unlocks the device, one card under the tunnel offers
     **Save a passkey** for the ten minutes, under the name Borte gives it.
     One tap saves it: a phone asks for that tap before its own prompt.
     **Not now** puts the card away until the page is drawn again;
   - the card stays away after a passkey unlocked the device, once one
-    was saved there since the unlock, and when the person keeps ten, when
-    the page says to remove one first
+    was saved there since the unlock, while the browser remembers one of
+    the person's passkeys there, and when the person keeps ten, when the
+    page says to remove one first
     (`TestAFullPersonIsToldWhyNoPasskeyIsOffered`).
 - **The unlock page, open:** the person's passkeys, with **Remove** for
   the ten minutes after the device was last unlocked there, with the code
