@@ -94,7 +94,8 @@ func fuzzRequest(op, x, y, z byte, now time.Time) netwire.Request {
 // FuzzEngineHoldsTheCeiling runs scripts of requests, clock steps and sweeps
 // and checks after every step that nothing reached the kernel outside the
 // ceiling or the tunnel, that the state is consistent, and that the proxy is
-// never told "yes" for a locked device.
+// never told "yes" for a locked device, and is told a device is locked for
+// every place alike or for none.
 func FuzzEngineHoldsTheCeiling(f *testing.F) {
 	f.Add([]byte{0, 1, 5, 0, 3, 0, 1, 0, 5, 0, 8, 0, 12, 0, 1, 0})
 	f.Add([]byte{0, 1, 1, 0, 8, 0, 0, 0, 10, 0, 3, 0, 5, 0, 30, 0, 12, 0, 0, 0, 15, 20, 0, 0, 12, 0, 0, 0})
@@ -141,6 +142,19 @@ func FuzzEngineHoldsTheCeiling(f *testing.F) {
 				}
 				if req.Verb == netwire.May && r.Status == netwire.OK && e.s.unlocked[req.Addr] <= clk.t.Unix() {
 					t.Fatalf("the proxy was told yes for a locked device: %+v", req)
+				}
+				if req.Verb == netwire.May {
+					if _, err := netwire.EncodeReply(req, r); err != nil {
+						t.Fatalf("the proxy was answered what the wire refuses: %+v", r)
+					}
+					if r.Status == netwire.Locked && e.s.unlocked[req.Addr] > clk.t.Unix() {
+						t.Fatalf("the proxy was told an unlocked device is locked: %+v", req)
+					}
+					for place := uint32(1); place <= 4; place++ {
+						if o := do(e, netwire.Request{Verb: netwire.May, Addr: req.Addr, Place: place}); (o.Status == netwire.Locked) != (r.Status == netwire.Locked) {
+							t.Fatalf("locked for place %d but not for %d, or the other way: %+v, %+v", req.Place, place, r, o)
+						}
+					}
 				}
 				if r.Status == netwire.OK && req.Verb == netwire.AddPeer && req.WithPSK == (r.PSK == [32]byte{}) {
 					t.Fatalf("a preshared key where none was asked, or none where one was: %+v", r)

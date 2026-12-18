@@ -39,6 +39,8 @@ func FuzzDecodeRequest(f *testing.F) {
 func FuzzDecodeReply(f *testing.F) {
 	f.Add([]byte{Version, byte(AddPeer), byte(OK)})
 	f.Add([]byte{Version, byte(May), byte(OK), 0, 0, 0, 0, 0x70, 0xdb, 0xd8, 0x80})
+	f.Add([]byte{Version, byte(May), byte(Locked)})
+	f.Add([]byte{Version, byte(RemovePeer), byte(Locked)})
 	f.Add(append([]byte{Version, byte(AddPeer), byte(OK)}, bytes.Repeat([]byte{7}, 64)...))
 	page, err := EncodeReply(Request{Verb: Peers}, Reply{Status: OK, Peers: []PeerInfo{
 		{Key: [32]byte{1}, Addr: netip.MustParseAddr("10.77.0.9"), Admin: true, Endpoint: netip.MustParseAddrPort("203.0.113.7:51820")},
@@ -58,8 +60,11 @@ func FuzzDecodeReply(f *testing.F) {
 			if err != nil || !bytes.Equal(again, data) {
 				t.Fatalf("verb %d: accepted %x, which encodes to %x, %v", s.r.Verb, data, again, err)
 			}
-			if s.r.Verb == May && r.Status != OK && r.Status != Refused {
+			if s.r.Verb == May && r.Status != OK && r.Status != Locked && r.Status != Refused {
 				t.Fatalf("May answered %d", r.Status)
+			}
+			if s.r.Verb != May && r.Status == Locked {
+				t.Fatalf("verb %d answered May's locked", s.r.Verb)
 			}
 		}
 	})

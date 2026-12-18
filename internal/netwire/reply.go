@@ -10,10 +10,11 @@ type Status uint8
 
 const (
 	OK       Status = 0
-	Refused  Status = 1 // outside the ceiling, or (for May) not allowed now
+	Refused  Status = 1 // outside the ceiling; for May, an unknown place, one not granted, or no such device
 	NotFound Status = 2 // no such device, grant or place
 	Invalid  Status = 3 // well-formed, but not a request the helper takes (an address outside the tunnel block)
 	Failed   Status = 4 // the kernel refused; the helper's own log says why
+	Locked   Status = 5 // May only: the device's unlock window is closed, whatever place it asked about
 )
 
 // PeersPerReply bounds one page of Peers, so that a reply stays well under
@@ -68,11 +69,12 @@ func replyFields(req Request) carries {
 	return carries{}
 }
 
-// statusAllowed holds May to two answers, so the proxy cannot tell an unknown
-// place from one the device may not reach.
+// statusAllowed holds May to three answers: yes; locked, which is the same
+// for every place, so it tells nothing of which exist; and no, the same for an
+// unknown place and one the device may not reach. Locked is May's alone.
 func statusAllowed(v Verb, s Status) bool {
 	if v == May {
-		return s == OK || s == Refused
+		return s == OK || s == Locked || s == Refused
 	}
 	return s <= Failed
 }

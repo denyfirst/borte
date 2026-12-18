@@ -234,6 +234,7 @@ func TestReplyCarriesOnlyWhatItsVerbNeeds(t *testing.T) {
 		{may, Reply{Status: OK, Until: 1893456000}, 3 + 8},
 		{may, Reply{Status: OK}, 3 + 8},
 		{may, Reply{Status: Refused}, 3},
+		{may, Reply{Status: Locked}, 3},
 		{remove, Reply{Status: NotFound}, 3},
 		{remove, Reply{Status: OK}, 3},
 	}
@@ -259,18 +260,22 @@ func TestReplyCarriesOnlyWhatItsVerbNeeds(t *testing.T) {
 		req Request
 		r   Reply
 	}{
-		"a PSK nobody asked for":       {addPlain, Reply{Status: OK, ServerKey: server, PSK: psk}},
-		"a PSK on a refusal":           {addPSK, Reply{Status: Refused, PSK: psk}},
-		"a server key on a refusal":    {rotate, Reply{Status: Failed, ServerKey: server}},
-		"a PSK on RemovePeer":          {remove, Reply{Status: OK, PSK: psk}},
-		"an accepted AddPeer, no key":  {addPSK, Reply{Status: OK, PSK: psk}},
-		"an accepted AddPeer, no PSK":  {addPSK, Reply{Status: OK, ServerKey: server}},
-		"May telling NotFound":         {may, Reply{Status: NotFound}},
-		"May telling Invalid":          {may, Reply{Status: Invalid}},
-		"an end time on a refused May": {may, Reply{Status: Refused, Until: 5}},
-		"an end time on RemovePeer":    {remove, Reply{Status: OK, Until: 5}},
-		"an unknown status":            {remove, Reply{Status: 5}},
-		"an unknown verb":              {Request{Verb: 99}, Reply{Status: OK}},
+		"a PSK nobody asked for":        {addPlain, Reply{Status: OK, ServerKey: server, PSK: psk}},
+		"a PSK on a refusal":            {addPSK, Reply{Status: Refused, PSK: psk}},
+		"a server key on a refusal":     {rotate, Reply{Status: Failed, ServerKey: server}},
+		"a PSK on RemovePeer":           {remove, Reply{Status: OK, PSK: psk}},
+		"an accepted AddPeer, no key":   {addPSK, Reply{Status: OK, PSK: psk}},
+		"an accepted AddPeer, no PSK":   {addPSK, Reply{Status: OK, ServerKey: server}},
+		"May telling NotFound":          {may, Reply{Status: NotFound}},
+		"May telling Invalid":           {may, Reply{Status: Invalid}},
+		"an end time on a refused May":  {may, Reply{Status: Refused, Until: 5}},
+		"an end time on a locked May":   {may, Reply{Status: Locked, Until: 5}},
+		"Locked on RemovePeer":          {remove, Reply{Status: Locked}},
+		"Locked on AddPeer":             {addPSK, Reply{Status: Locked}},
+		"an end time on RemovePeer":     {remove, Reply{Status: OK, Until: 5}},
+		"an unknown status":             {remove, Reply{Status: 6}},
+		"May telling an unknown status": {may, Reply{Status: 6}},
+		"an unknown verb":               {Request{Verb: 99}, Reply{Status: OK}},
 	} {
 		if b, err := EncodeReply(bad.req, bad.r); !errors.Is(err, ErrMalformed) || b != nil {
 			t.Errorf("%s: encoded %x, %v", name, b, err)
@@ -286,6 +291,21 @@ func TestReplyCarriesOnlyWhatItsVerbNeeds(t *testing.T) {
 	}
 	if _, err := DecodeReply(may, []byte{2, byte(May), byte(Refused)}); !errors.Is(err, ErrMalformed) {
 		t.Fatal("a reply of another version was read")
+	}
+	// Locked is May's alone, and carries nothing.
+	for _, s := range samples {
+		if s.r.Verb == May {
+			continue
+		}
+		if _, err := DecodeReply(s.r, []byte{Version, byte(s.r.Verb), byte(Locked)}); !errors.Is(err, ErrMalformed) {
+			t.Fatalf("verb %d took May's locked", s.r.Verb)
+		}
+	}
+	if _, err := DecodeReply(may, []byte{Version, byte(May), byte(Locked), 0, 0, 0, 0, 0x70, 0xdb, 0xd8, 0x80}); !errors.Is(err, ErrMalformed) {
+		t.Fatal("a locked May carried an end time")
+	}
+	if _, err := DecodeReply(may, []byte{Version, byte(May), 6}); !errors.Is(err, ErrMalformed) {
+		t.Fatal("May answered a status it has not")
 	}
 }
 
