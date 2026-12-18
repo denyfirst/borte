@@ -691,6 +691,56 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
 .place-card-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-top: auto; }
 .place-card-foot .icon-btn { flex: none; margin-right: calc(-1 * var(--s2)); }
 .place-cards > .note { grid-column: 1 / -1; }
+/* A web place (ADR 0006): its name in the browser as a link, and under it,
+   quieter, the app's own address that only Borte reaches. */
+.how-where.web { display: grid; gap: 2px; }
+.how-where.web a { font-weight: 600; text-decoration: none; }
+.how-where.web a:hover { text-decoration: underline; }
+.how-from { color: var(--ink-faint); }
+.place-card > .check:not(.bad) { color: var(--ink-soft); }
+.place-card > .check:not(.bad) .icon { color: var(--ink-faint); }
+.place-card > .btn { justify-self: start; align-self: flex-start; }
+/* The name in the browser: the part the admin types, and the gate's name
+   after it, in one field. */
+.suffixed { display: flex; align-items: center; padding: 0; }
+.suffixed:focus-within { border-color: var(--tool); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tool) 22%, transparent); }
+.suffixed input { flex: 1 1 4ch; min-width: 4ch; height: 100%; padding: 0 0 0 var(--s3); text-align: right; font: inherit; color: inherit; background: none; border: 0; outline: none; }
+.suffixed .suffix { flex: none; padding-right: var(--s3); color: var(--ink-faint); white-space: nowrap; }
+/* A place's icon, one of Borte's own: its guess is chosen until the admin
+   picks another. */
+.icon-pick { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.icon-pick label { position: relative; display: grid; place-items: center; height: 40px; color: var(--ink-soft); border: 1px solid var(--edge); border-radius: var(--radius); cursor: pointer; }
+.icon-pick label:hover { border-color: var(--ink-faint); }
+.icon-pick input { position: absolute; opacity: 0; pointer-events: none; }
+.icon-pick label:has(input:checked) { color: var(--tool); background: var(--tool-wash); border-color: var(--tool); box-shadow: inset 0 0 0 1px var(--tool); }
+.icon-pick label:has(input:focus-visible) { outline: 2px solid var(--tool); outline-offset: 2px; }
+.icon-pick .icon { width: 20px; height: 20px; }
+/* An HTTPS app's own certificate, shown before the admin trusts it. */
+.trust { display: grid; gap: var(--s3); padding: var(--s4); background: var(--paper-sunk); border-radius: var(--radius-lg); }
+.trust-head { display: flex; align-items: flex-start; gap: var(--s3); }
+.trust-head .tile { color: var(--warn); background: var(--warn-wash); }
+.trust-head b { display: block; font-weight: 650; }
+.trust .cert-facts { margin: 0; }
+.trust .tag { justify-self: start; background: var(--card); }
+/* A certificate that changed: the one trusted, and the one shown now. */
+.cert-pair { display: grid; gap: var(--s3); margin-bottom: var(--s5); }
+.cert-pair > div { display: grid; gap: 4px; min-width: 0; padding: var(--s3) var(--s4); background: var(--paper-sunk); border-radius: var(--radius); }
+.cert-pair > .cert-now { box-shadow: inset 3px 0 0 var(--bad); }
+.cert-pair .fingerprint { font-family: var(--mono); font-size: 0.8rem; color: var(--ink); }
+.cert-pair .faint { font-size: 0.8rem; }
+/* The pages' certificate and the web places' wildcard, one card each. */
+.cert + .cert { margin-top: var(--s4); }
+.cert-body > .eyebrow { margin-bottom: var(--s1); }
+/* A web place on the unlock page: a chip that opens it. */
+a.chip { text-decoration: none; }
+a.chip:hover { border-color: currentColor; }
+.chip > .icon.chip-go { width: 13px; height: 13px; margin-left: -1px; color: inherit; transform: rotate(180deg); }
+/* What borte-proxy shows in a web place's stead: the name asked, as typed. */
+.asked { margin-top: var(--s3); padding: var(--s2) var(--s3); font-family: var(--mono); font-size: 0.86rem; overflow-wrap: anywhere; background: var(--paper-sunk); border-radius: var(--radius); }
+.passage.open .kind.places.stalled { color: var(--warn); }
+.passage.open .kind.places.stalled .kind-mark { background: var(--warn); }
+.passage.open .kind.places.stopped { color: var(--bad); }
+.passage.open .kind.places.stopped .kind-mark { background: var(--bad); }
 .form { display: grid; gap: var(--s4); padding: var(--s5); }
 .field { display: grid; gap: 6px; }
 .field label { font-size: 0.84rem; font-weight: 620; color: var(--ink-soft); }

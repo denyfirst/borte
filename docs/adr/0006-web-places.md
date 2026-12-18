@@ -1,6 +1,7 @@
 # 0006 — Web places: a name and HTTPS inside the tunnel, never on the internet
 
-Date: 2026-11-30. Status: accepted, the owner's decision of 30 November 2026.
+Date: 2026-11-30; amended 18 December 2026 (the details Phase 4's design
+needed). Status: accepted, the owner's decision of 30 November 2026.
 
 ## Context
 
@@ -73,8 +74,8 @@ serve the box's files or reach any address the box can.
   certificate the admin saw and accepted when adding the place. No switch
   turns verification off.
 - **Logs** keep, per connection, the device, the place, the times and the byte
-  totals. Never by default: URLs, query strings, headers or bodies. Opt-in:
-  paths without query strings.
+  totals. Never by default: URLs, query strings, headers or bodies. Paths
+  without query strings may become an opt-in later (see below).
 - **Direct stays.** Per place the admin chooses "Borte opens it" or "Direct".
   A service with its own HTTPS, or one the gateway must not read, stays
   Direct: routed through the ceiling as before, and Borte never sees inside.
@@ -84,6 +85,62 @@ serve the box's files or reach any address the box can.
   then trust Borte's word for who is asking, which is safe only where the proxy
   is the backend's only way in. They may come later as a per-place option
   that checks exactly that.
+
+### The details, decided 18 December 2026
+
+Phase 4's design needed these before any page was drawn:
+
+- **Two names.** A web place has the name people see, like every place, and
+  its name in the browser: one label of 1 to 40 lowercase letters, digits and
+  hyphens, neither first nor last a hyphen, unique among the web places. The
+  form offers it from the first name, and the admin may change it.
+- **An icon,** one of Borte's own, for every place. Borte's guess is chosen
+  already, from the port for a place reached directly and the globe for a
+  web place, and the admin may pick another with one tap. The row holds ten:
+  the web, documents, Git, a dashboard, a screen, a database, files, a
+  terminal, a printer, and a plain one, which a place over LDAP gets.
+  Never the app's own icon or an uploaded image: Borte would have to fetch
+  or keep a file no admin looked at, and an image is one more thing to
+  parse.
+- **The app's address** is `http://` or `https://`, an IP address, and a port
+  if it is not 80 or 443; the ceiling must cover that address and port. No
+  host name, path, user or query: the proxy's output rule holds addresses,
+  and a name would let DNS move the backend after the admin looked.
+- **An HTTPS app's certificate** is looked at when the admin types the
+  address, before the place is added. A certificate from a public authority
+  is checked as a browser checks it, by the name it was made for, which the
+  form shows. Any other is shown with what it was made for, by whom, until
+  when and its SHA-256 fingerprint, and is trusted only as that exact
+  certificate, once the admin ticks "Trust this certificate". When the app
+  shows another one, Borte stops opening the place, its card says so, and
+  trusting the new one asks for a fresh code and is in the audit log.
+- **Web places always need a code,** as `borte-netd` has held them since
+  Phase 1: `May` answers yes only inside an open unlock window. A group's
+  "Always open" offers only places reached directly.
+- **What the proxy shows** instead of a place:
+  - a locked device: "Locked" at every name under the pages' name, with the
+    address it asked for and a link to the unlock page, whether or not a
+    place has that name. `May`'s refusal says whether the device is locked;
+    that is the same for every name, so it tells nothing of which places
+    exist;
+  - an unlocked device: "No place here" for an unknown name and for a place
+    it may not reach alike, with the address it asked for;
+  - a place the device may reach whose app did not answer: "not answering",
+    with the place's name;
+  - a place stopped because its certificate changed: "stopped", with the
+    place's name.
+- **The way back.** Once unlocked, the unlock page links each web place the
+  person may open. The locked page links only to the unlock page, and no
+  address comes back through a parameter, so neither page can be made to
+  send a browser elsewhere.
+- **The wildcard** is obtained beside the pages' certificate, from a request
+  `borte-proxy` makes, and the gate's page shows both. Root may put a
+  wildcard of its own in place, as for the pages.
+- **Paths in the log** wait until an admin asks for them; until then no path
+  is kept, for any place.
+- **Places that exist stay Direct.** How a place is reached is chosen when it
+  is added; to change it, the admin removes it and adds it again, as with
+  every other part of a place today.
 
 ## Consequences
 

@@ -53,7 +53,7 @@ and `check.html` passed at every width it tries. Under today's style
 sheet the Phase 2 mockups no longer fit in three places: their old menu
 between 761 and 960 pixels, the gate's "Everyone out" heading at every
 width, and the longest names in `new-group.html`. The Phase 3 mockups,
-passkeys included, pass at every width.
+passkeys included, and the Phase 4 mockups pass at every width.
 
 ## The screens
 
@@ -246,6 +246,62 @@ are amber. The colours say what the running dashes said, without the
 motion. The mockups that show the tunnel, such as
 [unlock-states.html](unlock-states.html) and [unlocked.html](unlocked.html),
 draw it from the same style sheet.
+
+## Phase 4: web places
+
+Phase 4 draws its pages before building any too
+([STATUS.md](../docs/STATUS.md), Phase 4, step 2), from
+[ADR 0006](../docs/adr/0006-web-places.md) and the details added to it on
+18 December 2026. The admin pages start from the real pages rendered with
+test data; what a person sees is drawn for a phone first. The owner
+approved them the same day.
+
+The owner asked whether the admin chooses the icons. Every place now gets
+an icon from a row of ten of Borte's own, under its name. Borte's guess is
+chosen already, from the port for a place reached directly and the globe
+for a web place, and one tap picks another; never the app's own icon or an
+uploaded image. The owner then asked for clearer icons than a book, for a
+wiki, and a card of three dots, which is the app code's own: a page for
+documents and a bar chart for dashboards took their places. The book
+leaves Borte's places, so a place over LDAP, the only one Borte marked
+with it, will get the plain icon.
+
+A web place is added like any place, and "How people reach it" chooses the
+way: "Borte opens it", for a web app at a name with HTTPS, or "Direct", the
+way every place is reached today. A web place has the name people see and
+its name in the browser, offered from the first, with the gate's name after
+it in the same field. Its app's address is an IP address inside the
+ceiling. One sentence says what will happen: people open the name, and
+Borte reaches the app for them; their devices never do. A web place's card
+links its name and shows its app's address under it, more quietly.
+
+An HTTPS app's certificate is looked at before the place is added. One that
+a public authority made needs nothing more. Any other is shown with what it
+was made for, by whom, until when and its fingerprint, and the admin ticks
+"Trust this certificate". If the app shows another one later, Borte stops
+opening it: the card says so in red, and "Look at it" opens both
+certificates side by side, with "Keep it stopped" and, behind a fresh code,
+"Trust the new one".
+
+A person reaches a web place only inside an open unlock window: web places
+always need a code. Once unlocked, the unlock page's chips for web places
+open them, with an arrow. Instead of a place, `borte-proxy` shows one of
+four pages, in the same style as the unlock page. A locked device sees
+"Locked" at every name, with the address it asked for and "Unlock"; an
+unlocked device sees "No place here" for a name it may not open, whether or
+not a place has it. A place whose app did not answer is "not answering",
+with "Try again"; one whose certificate changed is "stopped" until an admin
+looks.
+
+| File | What it shows |
+|---|---|
+| [web-places.html](web-places.html) | Places with three web places beside the direct ones, one stopped because its certificate changed; adding a web place with the globe chosen for it, its name in the browser, its app's address, and the sentence that says what happens |
+| [web-place-https.html](web-place-https.html) | Adding an HTTPS app with the dashboard picked as its icon, whose certificate no public authority made: what it was made for, by whom, until when, its fingerprint, and "Trust this certificate" |
+| [web-place-changed.html](web-place-changed.html) | "Look at it" on a stopped place: the certificate trusted and the one shown now, "Keep it stopped", and "Trust the new one" behind a fresh code |
+| [web-gate.html](web-gate.html) | The gate's page with two certificates: these pages', and the web places' wildcard, whose key `borte-proxy` made |
+| [web-unlocked.html](web-unlocked.html) | The unlock page, open: the chips of web places open them |
+| [web-locked.html](web-locked.html) | A web place's address on a locked device: "Locked", the address asked for, and "Unlock" |
+| [web-pages.html](web-pages.html) | The proxy's other pages side by side: no place at this name for this device; an app that did not answer; a place stopped because its certificate changed |
 
 ## Rules the mockups keep
 

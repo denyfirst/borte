@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A web place with its own certificate · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+
+    <nav class="rail" aria-label="Borte">
+      <div class="rail-head">
+        <a class="wordmark" href="reach-locks.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+        <p class="rail-gate">gate.example.org</p>
+        <button class="rail-fold" type="button" data-rail-fold aria-expanded="true" aria-label="Fold the menu" title="Fold the menu"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-chevron"/></svg></button>
+      </div>
+      <ul class="nav">
+        <li><a href="reach-locks.html" data-tip="Who can reach what"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg><span class="rail-label">Who can reach what</span></a></li>
+        <li><a href="people-locks.html" data-tip="People"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg><span class="rail-label">People</span><span class="count">9</span></a></li>
+        <li><a href="devices-split.html" data-tip="Devices"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg><span class="rail-label">Devices</span><span class="count">10</span></a></li>
+        <li><a href="web-places.html" data-tip="Places" aria-current="page"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg><span class="rail-label">Places</span><span class="count">8</span></a></li>
+        <li><a href="audit.html" data-tip="Audit log"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg><span class="rail-label">Audit log</span></a></li>
+        <li><a href="web-gate.html" data-tip="The gate"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg><span class="rail-label">The gate</span></a></li>
+      </ul>
+      <div class="rail-foot">
+        <div class="me" data-tip="Leyla Aliyeva">
+          <span class="face small" data-tint="6">LA</span>
+          <div class="me-text"><p class="me-name">Leyla Aliyeva</p><p class="me-where">Admin · <span class="mono">127.0.0.1</span></p><p class="me-clock" title="Borte signs you out after 15 minutes without a click, and after 8 hours in all."><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><span data-ends="1797599359" data-ticks>Signs out in 15 min</span></p></div>
+        </div>
+        <div class="segmented scheme" role="group" aria-label="Theme">
+          <button type="button" data-set-theme="system" data-tip="Auto"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-auto"/></svg><span class="rail-label">Auto</span></button>
+          <button type="button" data-set-theme="light" data-tip="Light"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-sun"/></svg><span class="rail-label">Light</span></button>
+          <button type="button" data-set-theme="dark" data-tip="Dark"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-moon"/></svg><span class="rail-label">Dark</span></button>
+        </div>
+        <button class="rail-item" type="button" data-sign-out data-tip="Sign out"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg><span class="rail-label">Sign out</span></button>
+      </div>
+    </nav>
+    <header class="topbar">
+      <a class="wordmark" href="reach-locks.html">b<span class="wordmark-rest">orte</span><span class="wordmark-stop">.</span></a>
+      <button class="icon-btn" type="button" data-menu-toggle aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-menu"/></svg></button>
+    </header>
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <h1>Places</h1>
+        </div>
+        <section class="card ceiling" aria-labelledby="ceiling-title">
+          <span class="tile"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span>
+          <div class="ceiling-text">
+            <h2 id="ceiling-title">Ceiling</h2>
+            <p class="faint">Set by root at install. No place goes past it.</p>
+          </div>
+          <div class="ceiling-rules"><span class="rule">10.20.0.0/16 · TCP 22, 80, 443, 445 and 631</span><span class="rule">10.20.0.0/16 · UDP 53</span></div>
+        </section>
+        <div class="places-layout section">
+          <div class="place-cards">
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg></span><div class="cell-text"><h3>Accounting</h3><span class="cell-sub">A web app Borte opens</span></div></div>
+              <p class="how-where web"><a href="#">accounting.<wbr>gate.<wbr>example.<wbr>org</a><span class="how-from">from https&#58;//10.20.1.85</span></p>
+              <p class="check bad"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span>Stopped at 09:12: the app showed a certificate you have not trusted.</span></p>
+              <button class="btn secondary small" type="button">Look at it</button>
+              <div class="place-card-foot"><div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Finance</span></div><button class="icon-btn" type="button" data-name="Accounting" aria-label="Remove Accounting" title="Remove"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></button></div>
+            </article>
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg></span><div class="cell-text"><h3>Build servers</h3><span class="cell-sub">SSH on a whole network</span></div></div>
+              <p class="how-where">10.20.2.0/24 · TCP 22</p>
+              <div class="place-card-foot"><div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Contractors</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Engineering</span></div><button class="icon-btn" type="button" data-name="Build servers" aria-label="Remove Build servers" title="Remove"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></button></div>
+            </article>
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg></span><div class="cell-text"><h3>File server</h3><span class="cell-sub">Windows file sharing</span></div></div>
+              <p class="how-where">10.20.1.20 · TCP 445</p>
+              <div class="place-card-foot"><div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Engineering</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Finance</span></div><button class="icon-btn" type="button" data-name="File server" aria-label="Remove File server" title="Remove"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></button></div>
+            </article>
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-git"/></svg></span><div class="cell-text"><h3>Git</h3><span class="cell-sub">A web app Borte opens</span></div></div>
+              <p class="how-where web"><a href="#">git.<wbr>gate.<wbr>example.<wbr>org</a><span class="how-from">from https&#58;//10.20.1.90</span></p>
+              <p class="check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg><span>Its own certificate, trusted on 12 December</span></p>
+              <div class="place-card-foot"><div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Contractors</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Engineering</span></div><button class="icon-btn" type="button" data-name="Git" aria-label="Remove Git" title="Remove"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></button></div>
+            </article>
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg></span><div class="cell-text"><h3>Intranet</h3><span class="cell-sub">A web app over HTTPS</span></div></div>
+              <p class="how-where">10.20.1.80 · TCP 443</p>
+              <div class="place-card-foot"><div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Engineering</span></div><button class="icon-btn" type="button" data-name="Intranet" aria-label="Remove Intranet" title="Remove"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></button></div>
+            </article>
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg></span><div class="cell-text"><h3>Office DNS</h3><span class="cell-sub">DNS</span></div></div>
+              <p class="how-where">10.20.0.53 · UDP 53</p>
+              <div class="place-card-foot"><div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Engineering</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Finance</span></div><button class="icon-btn" type="button" data-name="Office DNS" aria-label="Remove Office DNS" title="Remove"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></button></div>
+            </article>
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-printer"/></svg></span><div class="cell-text"><h3>Printer</h3><span class="cell-sub">Printing over IPP</span></div></div>
+              <p class="how-where">10.20.1.40 · TCP 631</p>
+              <div class="place-card-foot"><div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Engineering</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Finance</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Front desk</span></div><button class="icon-btn" type="button" data-name="Printer" aria-label="Remove Printer" title="Remove"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></button></div>
+            </article>
+            <article class="card place-card">
+              <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-doc"/></svg></span><div class="cell-text"><h3>Wiki</h3><span class="cell-sub">A web app Borte opens</span></div></div>
+              <p class="how-where web"><a href="#">wiki.<wbr>gate.<wbr>example.<wbr>org</a><span class="how-from">from http&#58;//10.20.1.81</span></p>
+              <div class="place-card-foot"><div class="chips"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Engineering</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Finance</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg>Front desk</span></div><button class="icon-btn" type="button" data-name="Wiki" aria-label="Remove Wiki" title="Remove"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></button></div>
+            </article>
+          </div>
+          <form class="card form" id="add" aria-labelledby="add-title" novalidate>
+            <h2 id="add-title">Add a place</h2>
+            <div class="field">
+              <label for="p-name">Name people will see</label>
+              <input class="input" id="p-name" name="name" maxlength="64" autocomplete="off" value="Monitoring">
+            </div>
+            <fieldset class="field">
+              <legend>Icon</legend>
+              <div class="icon-pick">
+                <label title="Web"><input type="radio" name="icon" value="i-globe"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg><span class="visually-hidden">Web</span></label>
+                <label title="Docs"><input type="radio" name="icon" value="i-doc"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-doc"/></svg><span class="visually-hidden">Docs</span></label>
+                <label title="Git"><input type="radio" name="icon" value="i-git"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-git"/></svg><span class="visually-hidden">Git</span></label>
+                <label title="Dashboard"><input type="radio" name="icon" value="i-chart" checked><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chart"/></svg><span class="visually-hidden">Dashboard</span></label>
+                <label title="Screen"><input type="radio" name="icon" value="i-monitor"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-monitor"/></svg><span class="visually-hidden">Screen</span></label>
+                <label title="Database"><input type="radio" name="icon" value="i-database"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg><span class="visually-hidden">Database</span></label>
+                <label title="Files"><input type="radio" name="icon" value="i-folder"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-folder"/></svg><span class="visually-hidden">Files</span></label>
+                <label title="Terminal"><input type="radio" name="icon" value="i-terminal"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span class="visually-hidden">Terminal</span></label>
+                <label title="Printer"><input type="radio" name="icon" value="i-printer"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-printer"/></svg><span class="visually-hidden">Printer</span></label>
+                <label title="Other"><input type="radio" name="icon" value="i-places"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg><span class="visually-hidden">Other</span></label>
+              </div>
+            </fieldset>
+            <fieldset class="field">
+              <legend>How people reach it</legend>
+              <div class="choice">
+                <label><input type="radio" name="how" value="web" checked><b>Borte opens it</b>A web app, at a name with HTTPS</label>
+                <label><input type="radio" name="how" value="direct"><b>Direct</b>The device connects: SSH, RDP, files</label>
+              </div>
+            </fieldset>
+            <div class="field">
+              <label for="p-label">Its name in the browser</label>
+              <div class="input mono suffixed"><input id="p-label" name="label" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" value="monitoring" aria-describedby="p-label-hint"><span class="suffix">.gate.example.org</span></div>
+              <p class="faint" id="p-label-hint">Letters, digits and hyphens. It is known only inside the tunnel, never in a public record.</p>
+            </div>
+            <div class="field">
+              <label for="p-app">Where the app is</label>
+              <input class="input mono" id="p-app" name="app" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" value="https&#58;//10.20.1.95" aria-describedby="p-app-hint">
+              <p class="faint" id="p-app-hint"><span class="mono">http&#58;//</span> or <span class="mono">https&#58;//</span>, an address inside the ceiling, and its port if it is not 80 or 443.</p>
+            </div>
+            <div class="trust" aria-labelledby="trust-title">
+              <div class="trust-head"><span class="tile"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span><p><b id="trust-title">Its own certificate</b><span class="faint">No public authority made it, so Borte cannot check it by name.</span></p></div>
+              <dl class="cert-facts">
+                <dt>Made for</dt><dd class="mono">monitoring.office.lan</dd>
+                <dt>Made by</dt><dd>Itself</dd>
+                <dt>Valid until</dt><dd>3 March 2027</dd>
+                <dt>SHA-256</dt><dd class="mono fingerprint">4C:<wbr>9E:<wbr>21:<wbr>7A:<wbr>D0:<wbr>5B:<wbr>88:<wbr>13:<wbr>F6:<wbr>2E:<wbr>90:<wbr>C4:<wbr>17:<wbr>A3:<wbr>6D:<wbr>05:<wbr>B9:<wbr>E2:<wbr>3F:<wbr>71:<wbr>08:<wbr>CA:<wbr>5D:<wbr>94:<wbr>E6:<wbr>1B:<wbr>7F:<wbr>40:<wbr>AC:<wbr>26:<wbr>D8:<wbr>93</dd>
+              </dl>
+              <p class="faint">Compare it with what the app's own settings or its server show. Borte opens Monitoring only while the app shows this certificate, and stops if it changes.</p>
+              <label class="tag"><input type="checkbox" name="trust" checked><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>Trust this certificate</label>
+            </div>
+            <p class="say"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-reach"/></svg><span>People open https&#58;//monitoring.<wbr>gate.<wbr>example.<wbr>org. Borte reaches https&#58;//10.20.1.95 for them, and only while it shows this certificate.</span></p>
+            <button class="btn wide" type="submit"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-plus"/></svg>Add place</button>
+          </form>
+        </div>
+      </div>
+
+      <footer class="colophon">
+        <p>by <span class="org"><span class="org-deny">deny</span>first<span class="org-stop">.</span></span></p>
+        <p>Collects nothing. What <span class="product">borte<span class="wordmark-stop" aria-hidden="true">.</span></span> knows stays on this gate.</p>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>
