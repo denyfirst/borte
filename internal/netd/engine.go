@@ -490,9 +490,12 @@ func (e *Engine) decide(tx *state, req netwire.Request, now int64) (netwire.Repl
 	return invalid, nil
 }
 
-// may answers the proxy's question from the same state: a granted web
-// place, an enrolled device that has not expired, and an open unlock window.
-// An unknown place and a refused one get the same answer.
+// may answers the proxy's question from the same state. A device that is
+// not enrolled, or whose enrolment has ended, is refused. One whose unlock
+// window is closed is told it is locked before its place is looked at, so
+// that answer is the same for every place and tells nothing of which exist.
+// An unlocked device hears yes only for a web place it is granted, until the
+// earliest end; an unknown place and a refused one get the same no.
 func (e *Engine) may(req netwire.Request, now int64) netwire.Reply {
 	refused := netwire.Reply{Status: netwire.Refused}
 	if req.Verb != netwire.May {
@@ -503,9 +506,15 @@ func (e *Engine) may(req netwire.Request, now int64) netwire.Reply {
 		return refused
 	}
 	p := e.s.peers[key]
-	webUntil, granted := e.s.web[webKey{req.Addr, req.Place}]
+	if !future(p.until, now) {
+		return refused
+	}
 	unlockUntil := e.s.unlocked[req.Addr]
-	if !granted || !future(p.until, now) || !future(webUntil, now) || unlockUntil <= now {
+	if unlockUntil <= now {
+		return netwire.Reply{Status: netwire.Locked}
+	}
+	webUntil, granted := e.s.web[webKey{req.Addr, req.Place}]
+	if !granted || !future(webUntil, now) {
 		return refused
 	}
 	until := unlockUntil // an unlock always ends

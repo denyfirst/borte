@@ -40,6 +40,15 @@ pull request or more:
      dashboards.
 3. **`borte-netd`:** `May`'s refusal says whether the device is locked, the
    same for every name.
+   - *Done 18 December 2026.* `May` has a third answer, `Locked`, the
+     question's alone and carrying nothing. A device still enrolled whose
+     unlock window is closed hears it before its place is looked at, so the
+     answer is the same for its own place, another device's and one that
+     does not exist; an unlocked device hears yes or the same no as before,
+     and an address no device holds, or one whose enrolment ended, is
+     refused. `TestMaySaysLockedTheSameForEveryPlace` and
+     `FuzzEngineHoldsTheCeiling` hold it; the fuzz found the place looked at
+     first within seconds, and that input is kept as a seed.
 4. **The store and the admin pages:** a place's icon; web places, their name
    in the browser and their app's address, the certificate step and its
    change, the group dialog, and the unlock page's links.

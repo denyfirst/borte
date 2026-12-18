@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/netip"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -257,11 +258,11 @@ func TestMayAnswersOnlyForUnlockedGrantedDevices(t *testing.T) {
 	if r := do(e, netwire.Request{Verb: netwire.AddWebPlace, Place: 7, Backend: netip.MustParseAddrPort("10.20.5.10:8080")}); r.Status != netwire.OK {
 		t.Fatalf("AddWebPlace: %+v", r)
 	}
-	if r := ask(); r.Status != netwire.Refused {
-		t.Fatalf("no grant yet: %+v", r)
+	if r := ask(); r.Status != netwire.Locked {
+		t.Fatalf("no grant yet, and locked: %+v", r)
 	}
 	do(e, netwire.Request{Verb: netwire.GrantWebPlace, Addr: dev, Place: 7, Until: clk.at(5 * time.Hour)})
-	if r := ask(); r.Status != netwire.Refused {
+	if r := ask(); r.Status != netwire.Locked {
 		t.Fatalf("granted but locked: %+v", r)
 	}
 	do(e, netwire.Request{Verb: netwire.Unlock, Key: keyN(1), Addr: dev, Until: clk.at(10 * time.Hour)})
@@ -285,7 +286,7 @@ func TestMayAnswersOnlyForUnlockedGrantedDevices(t *testing.T) {
 		t.Fatalf("an open-ended grant ends with the unlock: %+v", r)
 	}
 	do(e, netwire.Request{Verb: netwire.Lock, Addr: dev})
-	if r := ask(); r.Status != netwire.Refused {
+	if r := ask(); r.Status != netwire.Locked {
 		t.Fatalf("after Lock: %+v", r)
 	}
 	do(e, netwire.Request{Verb: netwire.Unlock, Key: keyN(1), Addr: dev, Until: clk.at(time.Hour)})
@@ -296,6 +297,64 @@ func TestMayAnswersOnlyForUnlockedGrantedDevices(t *testing.T) {
 	// A May sent as if on the main socket is never answered from there.
 	if r := e.Handle(context.Background(), netwire.MainSocket, may); r.Status != netwire.Invalid {
 		t.Fatalf("the question on the main socket: %+v", r)
+	}
+}
+
+// A locked device hears the same answer for every place: its own, another
+// device's, or none at all, so the proxy's locked page tells nothing of which
+// places exist. Only a device still enrolled is told it is locked; any other
+// address is refused, as no code would open anything for it.
+func TestMaySaysLockedTheSameForEveryPlace(t *testing.T) {
+	e, _, clk := newTestEngine(t)
+	dev, other := netip.MustParseAddr("10.77.0.10"), netip.MustParseAddr("10.77.0.11")
+	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(1), Addr: dev, Until: clk.at(3 * time.Hour)})
+	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(2), Addr: other})
+	for place, backend := range map[uint32]string{7: "10.20.5.10:8080", 8: "10.20.1.5:443"} {
+		if r := do(e, netwire.Request{Verb: netwire.AddWebPlace, Place: place, Backend: netip.MustParseAddrPort(backend)}); r.Status != netwire.OK {
+			t.Fatalf("AddWebPlace %d: %+v", place, r)
+		}
+	}
+	do(e, netwire.Request{Verb: netwire.GrantWebPlace, Addr: dev, Place: 7})
+	do(e, netwire.Request{Verb: netwire.GrantWebPlace, Addr: other, Place: 8})
+	do(e, netwire.Request{Verb: netwire.Unlock, Key: keyN(2), Addr: other, Until: clk.at(time.Hour)})
+	places := []uint32{7, 8, 9, 1 << 31, ^uint32(0)} // its own, another's, unknown, far ones
+	answers := func(addr netip.Addr) []netwire.Reply {
+		var rs []netwire.Reply
+		for _, p := range places {
+			rs = append(rs, do(e, netwire.Request{Verb: netwire.May, Addr: addr, Place: p}))
+		}
+		return rs
+	}
+	every := func(s netwire.Status) []netwire.Reply {
+		return slices.Repeat([]netwire.Reply{{Status: s}}, len(places))
+	}
+	if got := answers(dev); !reflect.DeepEqual(got, every(netwire.Locked)) {
+		t.Fatalf("a locked device: %+v", got)
+	}
+	// Unlocked, it hears yes for its own place and the same no for the rest.
+	do(e, netwire.Request{Verb: netwire.Unlock, Key: keyN(1), Addr: dev, Until: clk.at(time.Hour)})
+	got := answers(dev)
+	if !reflect.DeepEqual(got[0], netwire.Reply{Status: netwire.OK, Until: clk.at(time.Hour)}) || !reflect.DeepEqual(got[1:], every(netwire.Refused)[1:]) {
+		t.Fatalf("an unlocked device: %+v", got)
+	}
+	// The window ends at its last second, and the device is locked again.
+	clk.add(time.Hour)
+	if got := answers(dev); !reflect.DeepEqual(got, every(netwire.Locked)) {
+		t.Fatalf("at the window's end: %+v", got)
+	}
+	// An address no device holds is refused, never told it is locked.
+	if got := answers(netip.MustParseAddr("10.77.0.99")); !reflect.DeepEqual(got, every(netwire.Refused)) {
+		t.Fatalf("an unknown device: %+v", got)
+	}
+	// So is a device whose enrolment has ended, before the sweep removes it.
+	clk.add(2 * time.Hour)
+	if got := answers(dev); !reflect.DeepEqual(got, every(netwire.Refused)) {
+		t.Fatalf("a device whose enrolment ended: %+v", got)
+	}
+	// Locked travels as May's own answer, with no end time.
+	may := netwire.Request{Verb: netwire.May, Addr: dev, Place: 7}
+	if b, err := netwire.EncodeReply(may, netwire.Reply{Status: netwire.Locked}); err != nil || len(b) != 3 {
+		t.Fatalf("locked travels as %x, %v", b, err)
 	}
 }
 
