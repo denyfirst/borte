@@ -63,7 +63,7 @@ type everything struct {
 	devices []Device
 	people  map[string]Person
 	groups  map[string]Group
-	places  map[string]places.Where
+	places  map[string]places.Where // where devices connect; no web place is here
 }
 
 func read(tx *bolt.Tx) (everything, error) {
@@ -92,7 +92,11 @@ func read(tx *bolt.Tx) (everything, error) {
 		e.groups[g.ID] = g
 	}
 	for _, p := range ps {
-		e.places[p.ID] = p.Where
+		// A device never reaches a web place's app itself: no grant may name
+		// one (ADR 0006).
+		if p.Web == nil {
+			e.places[p.ID] = p.Where
+		}
 	}
 	return e, nil
 }
@@ -162,9 +166,10 @@ func contains(sorted []string, id string) bool {
 // place some group of the person keeps always open is open; the rest need a
 // code. A port both open and behind a code stays in both grants, and the
 // kernel lets it through as open. A place outside the ceiling, or of the
-// other address family, is left out, as borte-netd would refuse it. A device
-// not yet assigned, or past either end, reaches nothing. It returns ErrPorts
-// rather than a grant borte-netd cannot take.
+// other address family, is left out, as borte-netd would refuse it, and so
+// is a web place, whose app no device reaches itself. A device not yet
+// assigned, or past either end, reaches nothing. It returns ErrPorts rather
+// than a grant borte-netd cannot take.
 func Reach(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string][]Grant, error) {
 	e, err := read(tx)
 	if err != nil {
@@ -185,8 +190,8 @@ func Reach(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string][]Grant, 
 		joined := make(map[on][]ceiling.PortRange)
 		in, open := e.opened(p)
 		for _, id := range in {
-			w := e.places[id]
-			if !takes(c, d, w) {
+			w, ok := e.places[id]
+			if !ok || !takes(c, d, w) {
 				continue
 			}
 			k := on{w.Proto, w.Network, !contains(open, id)}
@@ -248,7 +253,7 @@ func Reached(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string]Scope, 
 		var in []string
 		all, _ := e.opened(p)
 		for _, id := range all {
-			if takes(c, d, e.places[id]) {
+			if w, ok := e.places[id]; ok && takes(c, d, w) {
 				in = append(in, id)
 			}
 		}

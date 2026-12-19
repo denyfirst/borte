@@ -94,6 +94,8 @@ type lab struct {
 	cert func(*bolt.Tx) Cert
 	// renew is borted's Renew now; nil offers none.
 	renew func(record func() error) error
+	// webPlaces offers places Borte opens, which borted does not yet.
+	webPlaces bool
 }
 
 // fakeNetd answers every request with one status and records each, as
@@ -201,7 +203,7 @@ func (l *lab) adminPagesAt(host, origin string) http.Handler {
 			}
 		},
 		Ceiling: l.ceiling, Grants: l.syncer, Windows: l.windows, Peers: func() []netwire.PeerInfo { return l.peers },
-		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, Now: now, Log: l.log, Passkeys: l.passkeys}))
+		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, WebPlaces: l.webPlaces, Now: now, Log: l.log, Passkeys: l.passkeys}))
 }
 
 // devicePages builds the pages' listener, the unlock page, over the lab's

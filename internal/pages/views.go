@@ -46,6 +46,8 @@ var views = parseViews(template.New("").Funcs(template.FuncMap{
 	},
 	// split cuts a fingerprint at its colons, where a line may break.
 	"split": func(s string) []string { return strings.Split(s, ":") },
+	// labels cuts a DNS name at its dots, where a line may break.
+	"labels": func(s string) []string { return strings.Split(s, ".") },
 }))
 
 // parseViews parses every template in the binary into t, each with its

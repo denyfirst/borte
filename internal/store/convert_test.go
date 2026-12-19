@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -418,5 +419,38 @@ func TestAPlaceVersion4DidNotWriteLeavesTheFileAsItWas(t *testing.T) {
 		if schema != 4 || after["places"][placeC] != good || after["places"][placeD] != bad {
 			t.Errorf("%s: the file changed: schema %d, %v", bad, schema, after["places"])
 		}
+	}
+}
+
+// A version 5 file keeps every record byte for byte: each place in it is one
+// devices connect to, and stays so. Only the version changes, so a Borte
+// that knows no web place refuses the file rather than fail on one.
+func TestOpenConvertsAVersion5FileWhole(t *testing.T) {
+	place := `{"name":"Intranet","icon":"i-globe","proto":6,"network":"10.20.1.80/32","ports":[[443,443]],"added":1800000000}`
+	dir := version4(t, map[string]string{placeC: place})
+	db, err := bolt.Open(filepath.Join(dir, File), 0o600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Update(func(tx *bolt.Tx) error {
+		return tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, 5))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	_, before := read(t, dir)
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.From() != 5 {
+		t.Errorf("found version %d", s.From())
+	}
+	_ = s.Close()
+	schema, after := read(t, dir)
+	delete(before["meta"], string(keySchema))
+	delete(after["meta"], string(keySchema))
+	if schema != SchemaVersion || !reflect.DeepEqual(before, after) || after["places"][placeC] != place {
+		t.Fatalf("schema %d, %v", schema, after)
 	}
 }

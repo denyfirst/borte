@@ -402,6 +402,15 @@ func TestThePagesNeedNoInlineStyleOrScriptAndNoHTMLSink(t *testing.T) {
 	if err != nil || len(files) < 3 {
 		t.Fatalf("found %d templates: %v", len(files), err)
 	}
+	// The only addresses a page may spell out, each whole and once: the link
+	// to a web place under the gate's own name, and what the add form shows
+	// of an app's address. None makes the browser fetch anything.
+	spelled := map[string][]string{"places.html": {
+		`<a href="https://{{.Web}}">`,
+		`People open https://<span class="nobr" data-web-label></span>`,
+		`placeholder="http://10.20.1.88"`,
+		`<span class="mono">http://</span>, an address inside the ceiling`,
+	}}
 	script := regexp.MustCompile(`<script\b[^>]*>`)
 	for _, f := range files {
 		b, err := os.ReadFile(f)
@@ -409,6 +418,12 @@ func TestThePagesNeedNoInlineStyleOrScriptAndNoHTMLSink(t *testing.T) {
 			t.Fatal(err)
 		}
 		html := string(b)
+		for _, own := range spelled[filepath.Base(f)] {
+			if n := strings.Count(html, own); n != 1 {
+				t.Errorf("%s has %q %d times, want once", filepath.Base(f), own, n)
+			}
+			html = strings.Replace(html, own, "", 1)
+		}
 		for _, banned := range []string{"style=", "<style", "javascript:", "http://", "https://", "//fonts.", "<iframe", "<object", "<embed"} {
 			if strings.Contains(html, banned) {
 				t.Errorf("%s carries %s", filepath.Base(f), banned)

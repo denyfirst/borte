@@ -256,7 +256,7 @@ func TestWhoCanReachWhatShowsThoseConnectedFirstAndAtMostEight(t *testing.T) {
 func TestWhoCanReachWhatEscapesWhatPeopleAndPlacesAreCalled(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
-	l.keeps(token, csrf, "/api/places", `{"name":"<i>\"'&","where":"10.20.1.5:22","icon":"i-places"}`)
+	l.keeps(token, csrf, "/api/places", `{"name":"<i>\"'&","where":"10.20.1.5:22","icon":"i-places","how":"direct"}`)
 	place := l.places()[0].ID
 	l.keeps(token, csrf, "/api/groups", `{"window":"10","name":"<b>\"'&","places":`+strs(place)+`}`)
 	l.keeps(token, csrf, "/api/people", `{"name":"<img src=x>\"'&","groups":`+strs(l.groups()[0].ID)+`}`)
@@ -284,7 +284,7 @@ func TestWhoCanReachWhatSaysManyPlacesInOneShortSentence(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
 	for i := 1; i <= 40; i++ {
-		l.keeps(token, csrf, "/api/places", fmt.Sprintf(`{"name":"Build server in the Bakı office, third floor, rack %02d","where":"10.20.3.%d:22","icon":"i-places"}`, i, i))
+		l.keeps(token, csrf, "/api/places", fmt.Sprintf(`{"name":"Build server in the Bakı office, third floor, rack %02d","where":"10.20.3.%d:22","icon":"i-places","how":"direct"}`, i, i))
 	}
 	var ids []string
 	for _, p := range l.places() {

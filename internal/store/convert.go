@@ -20,6 +20,7 @@ var conversions = map[uint32]func(*bolt.Tx) error{
 	2: fromVersion2,
 	3: fromVersion3,
 	4: fromVersion4,
+	5: fromVersion5,
 }
 
 // ConvertedWindowHours is the window version 2 gives every group it
@@ -178,3 +179,8 @@ func fromVersion4(tx *bolt.Tx) error {
 	}
 	return nil
 }
+
+// fromVersion5 changes nothing: version 6 may also keep places Borte opens,
+// and every place version 5 kept is one devices connect to, as it stays
+// (ADR 0006). The version alone tells an older Borte not to read the file.
+func fromVersion5(*bolt.Tx) error { return nil }

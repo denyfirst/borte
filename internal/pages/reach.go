@@ -231,8 +231,13 @@ func (a *adminPages) reachPage(w http.ResponseWriter, r *http.Request, in signed
 			}
 		}
 		for _, p := range all {
-			v.Places = append(v.Places, reachPlace{ID: p.ID, Name: p.Name, Icon: p.Icon, Where: p.Where.String(),
-				Reached: chosen[p.ID], Locked: behind[p.ID], Outside: places.Outside(a.Ceiling, p.Where) != ""})
+			row := reachPlace{ID: p.ID, Name: p.Name, Icon: p.Icon, Reached: chosen[p.ID], Locked: behind[p.ID], Outside: p.Outside(a.Ceiling) != ""}
+			if p.Web != nil {
+				row.Where = p.Web.Label + "." + a.Name
+			} else {
+				row.Where = p.Where.String()
+			}
+			v.Places = append(v.Places, row)
 		}
 		v.Tally = reachTally(v.Counts, connected)
 		return nil

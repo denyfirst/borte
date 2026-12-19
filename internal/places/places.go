@@ -42,74 +42,130 @@ var (
 	ErrIcon     = errors.New("not one of Borte's icons")
 )
 
-// Place is one place behind the door.
+// Place is one place behind the door, reached one of two ways. Devices
+// connect to Where themselves; or, for a web place, Borte opens Web for them
+// and Where is empty, so that no device's grant can ever be made from it.
 type Place struct {
 	ID    string
 	Name  string
 	Icon  string // one of Icons, by its ID in web/icons.svg
-	Where Where
-	Added int64 // Unix seconds
+	Where Where  // where devices connect; empty for a web place
+	Web   *Web   // what Borte opens; nil for a place reached directly
+	Added int64  // Unix seconds
 }
 
-// record is a place as the store keeps it, under its ID. Every field is
-// required; decode takes only what Add writes.
+// Outside says why the ceiling does not cover where p is, or "" when it
+// does: where devices connect, or where a web place's app is.
+func (p Place) Outside(c *ceiling.Ceiling) string {
+	if p.Web != nil {
+		return Outside(c, p.Web.App.where())
+	}
+	return Outside(c, p.Where)
+}
+
+// Kind says what p is, for people.
+func (p Place) Kind() string {
+	if p.Web != nil {
+		return "A web app Borte opens"
+	}
+	return KindOf(p.Where).Say
+}
+
+// record is a place as the store keeps it, under its ID: proto, network and
+// ports for a place reached directly, or web for a web place, never both
+// and never neither. Every other field is required; decode takes only what
+// Add and AddWeb write.
 type record struct {
 	Name    string       `json:"name"`
 	Icon    string       `json:"icon"`
-	Proto   uint8        `json:"proto"`
-	Network netip.Prefix `json:"network"`
-	Ports   [][2]uint16  `json:"ports"`
+	Proto   uint8        `json:"proto,omitzero"`
+	Network netip.Prefix `json:"network,omitzero"`
+	Ports   [][2]uint16  `json:"ports,omitzero"`
+	Web     *webRecord   `json:"web,omitzero"`
 	Added   int64        `json:"added"`
 }
 
-// Add keeps a new place with one of Borte's icons, refusing a name another
-// place has in any case, a place outside the ceiling or where another place
-// is already, and a 257th. An error for the person says what to do in its
-// text after the colon.
+// webRecord is a web place's name in the browser and its app's address, each
+// in its one form.
+type webRecord struct {
+	Label string `json:"label"`
+	App   string `json:"app"`
+}
+
+// Add keeps a new place devices connect to themselves, with one of Borte's
+// icons. It refuses a name another place has in any case, a place outside
+// the ceiling or where another place is already, and a 257th. An error for
+// the person says what to do in its text after the colon.
 func Add(tx *bolt.Tx, c *ceiling.Ceiling, name string, w Where, icon string, now time.Time) (Place, error) {
-	if !names.Valid(name) {
+	return keep(tx, c, Place{Name: name, Icon: icon, Where: w}, now)
+}
+
+// AddWeb keeps a new web place, as Add does: its app must be inside the
+// ceiling, and no other web place may have its name in the browser. Two web
+// places may share one app's address, since the app tells them apart by the
+// name asked for.
+func AddWeb(tx *bolt.Tx, c *ceiling.Ceiling, name string, w Web, icon string, now time.Time) (Place, error) {
+	return keep(tx, c, Place{Name: name, Icon: icon, Web: &w}, now)
+}
+
+// keep checks a place Add or AddWeb made and writes it under a new ID.
+func keep(tx *bolt.Tx, c *ceiling.Ceiling, p Place, now time.Time) (Place, error) {
+	if !names.Valid(p.Name) {
 		return Place{}, ErrName
 	}
-	if !ValidIcon(icon) {
+	if !ValidIcon(p.Icon) {
 		return Place{}, ErrIcon
 	}
-	if !w.valid() || now.Unix() <= 0 {
+	if !p.valid() || now.Unix() <= 0 {
 		return Place{}, ErrInput
 	}
-	if say := Outside(c, w); say != "" {
+	if say := p.Outside(c); say != "" {
 		return Place{}, fmt.Errorf("%w: %s", ErrOutside, say)
 	}
 	all, err := List(tx)
 	if err != nil {
 		return Place{}, err
 	}
-	for _, p := range all {
+	for _, o := range all {
 		switch {
-		case names.Same(p.Name, name):
+		case names.Same(o.Name, p.Name):
 			return Place{}, ErrTaken
-		case p.Where.Same(w):
-			return Place{}, fmt.Errorf("%w: %s", ErrSame, p.Name+" is there already.")
+		case o.Web != nil && p.Web != nil && o.Web.Label == p.Web.Label:
+			return Place{}, fmt.Errorf("%w: %s", ErrLabelTaken, o.Name+" has that name in the browser. Choose another.")
+		case o.Web == nil && p.Web == nil && o.Where.Same(p.Where):
+			return Place{}, fmt.Errorf("%w: %s", ErrSame, o.Name+" is there already.")
 		}
 	}
 	if len(all) >= MaxPlaces {
 		return Place{}, ErrFull
 	}
-	id, err := store.NewID()
-	if err != nil {
+	if p.ID, err = store.NewID(); err != nil {
 		return Place{}, err
 	}
-	r := record{Name: name, Icon: icon, Proto: uint8(w.Proto), Network: w.Network, Added: now.Unix()}
-	for _, p := range w.Ports {
-		r.Ports = append(r.Ports, [2]uint16{p.First, p.Last})
+	p.Added = now.Unix()
+	r := record{Name: p.Name, Icon: p.Icon, Added: p.Added}
+	if p.Web != nil {
+		r.Web = &webRecord{Label: p.Web.Label, App: p.Web.App.String()}
+	} else {
+		r.Proto, r.Network = uint8(p.Where.Proto), p.Where.Network
+		for _, pr := range p.Where.Ports {
+			r.Ports = append(r.Ports, [2]uint16{pr.First, pr.Last})
+		}
 	}
 	v, err := json.Marshal(r)
 	if err != nil {
 		return Place{}, err
 	}
-	if err := tx.Bucket(store.Places).Put([]byte(id), v); err != nil {
-		return Place{}, err
+	return p, tx.Bucket(store.Places).Put([]byte(p.ID), v)
+}
+
+// valid reports whether p is reached in exactly one way, at what ParseWhere
+// or ParseLabel and ParseApp return.
+func (p Place) valid() bool {
+	if p.Web != nil {
+		return p.Web.valid() && p.Where.Proto == 0 && p.Where.Network == netip.Prefix{} && p.Where.Ports == nil
 	}
-	return r.place(id), nil
+	return p.Where.valid()
 }
 
 // List returns every place, by name in any case, then by ID. A damaged
@@ -117,11 +173,11 @@ func Add(tx *bolt.Tx, c *ceiling.Ceiling, name string, w Where, icon string, now
 func List(tx *bolt.Tx) ([]Place, error) {
 	var out []Place
 	err := tx.Bucket(store.Places).ForEach(func(k, v []byte) error {
-		r, err := decode(k, v)
+		p, err := decode(k, v)
 		if err != nil {
 			return err
 		}
-		out = append(out, r.place(string(k)))
+		out = append(out, p)
 		return nil
 	})
 	if err != nil {
@@ -145,11 +201,7 @@ func ByID(tx *bolt.Tx, id string) (Place, error) {
 	if v == nil {
 		return Place{}, ErrNotFound
 	}
-	r, err := decode([]byte(id), v)
-	if err != nil {
-		return Place{}, err
-	}
-	return r.place(id), nil
+	return decode([]byte(id), v)
 }
 
 // Remove deletes a place and returns it as it was.
@@ -161,29 +213,39 @@ func Remove(tx *bolt.Tx, id string) (Place, error) {
 	return p, tx.Bucket(store.Places).Delete([]byte(id))
 }
 
-func (r record) place(id string) Place {
+// place is the place a record holds, or false when no place can be what it
+// holds.
+func (r record) place(id string) (Place, bool) {
 	p := Place{ID: id, Name: r.Name, Icon: r.Icon, Added: r.Added, Where: Where{Proto: ceiling.Proto(r.Proto), Network: r.Network}}
 	for _, pr := range r.Ports {
 		p.Where.Ports = append(p.Where.Ports, ceiling.PortRange{First: pr[0], Last: pr[1]})
 	}
-	return p
+	if r.Web != nil {
+		app, err := ParseApp(r.Web.App)
+		if err != nil || app.String() != r.Web.App || r.Ports != nil {
+			return Place{}, false
+		}
+		p.Web = &Web{Label: r.Web.Label, App: app}
+	}
+	return p, names.Valid(p.Name) && ValidIcon(p.Icon) && p.Added > 0 && p.valid()
 }
 
-// decode reads a record exactly as Add writes one.
-func decode(id, v []byte) (record, error) {
+// decode reads a place exactly as Add or AddWeb writes one.
+func decode(id, v []byte) (Place, error) {
 	if !store.ValidID(id) || len(v) > maxRecord {
-		return record{}, ErrRecord
+		return Place{}, ErrRecord
 	}
 	d := json.NewDecoder(bytes.NewReader(v))
 	d.DisallowUnknownFields()
 	var r record
 	if err := d.Decode(&r); err != nil || d.Decode(&struct{}{}) != io.EOF {
-		return record{}, ErrRecord
+		return Place{}, ErrRecord
 	}
-	if !names.Valid(r.Name) || !ValidIcon(r.Icon) || r.Added <= 0 || !r.place(string(id)).Where.valid() {
-		return record{}, ErrRecord
+	p, ok := r.place(string(id))
+	if !ok {
+		return Place{}, ErrRecord
 	}
-	return r, nil
+	return p, nil
 }
 
 // Kind is what a place is, said for people, and its icon.

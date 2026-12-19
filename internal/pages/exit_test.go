@@ -261,7 +261,7 @@ func (e exitWorld) valid(l *lab, path string) string {
 	case "/api/devices/end":
 		return js(t, map[string]any{"id": e.laptop.ID, "until": unix(l.now.Add(24 * time.Hour).Unix())})
 	case "/api/places":
-		return js(t, map[string]any{"name": "Wiki", "where": "10.20.3.4:443", "icon": "i-doc"})
+		return js(t, map[string]any{"name": "Wiki", "where": "10.20.3.4:443", "icon": "i-doc", "how": "direct"})
 	case "/api/places/remove":
 		return js(t, map[string]any{"id": e.files})
 	}

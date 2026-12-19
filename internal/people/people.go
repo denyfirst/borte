@@ -316,7 +316,8 @@ func (p Person) In(group string) bool {
 
 // opening checks what an admin chose for a group. The places and the
 // people must all be there, the window one of Windows, and every place kept
-// always open one the group opens.
+// always open one the group opens. A web place is refused until borted tells
+// borte-netd who may open one: the group dialog offers none.
 func opening(tx *bolt.Tx, o Opening) (Opening, error) {
 	if !names.Valid(o.Name) {
 		return Opening{}, ErrName
@@ -338,10 +339,14 @@ func opening(tx *bolt.Tx, o Opening) (Opening, error) {
 		}
 	}
 	for _, id := range opens {
-		if _, err := places.ByID(tx, id); errors.Is(err, places.ErrNotFound) {
+		p, err := places.ByID(tx, id)
+		switch {
+		case errors.Is(err, places.ErrNotFound):
 			return Opening{}, ErrNoPlace
-		} else if err != nil {
+		case err != nil:
 			return Opening{}, err
+		case p.Web != nil:
+			return Opening{}, ErrInput
 		}
 	}
 	in, err := ids(o.People, MaxPeople)

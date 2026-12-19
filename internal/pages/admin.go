@@ -85,6 +85,10 @@ type AdminConfig struct {
 	// Origin is what a request's Origin must be. It is https:// and the
 	// name unless set, which only tests and the design server do.
 	Origin string
+	// WebPlaces offers places Borte opens on the Places page (ADR 0006). borted
+	// leaves it false until borte-proxy opens them, so no admin adds a place
+	// that no one can open.
+	WebPlaces bool
 	// Passkeys holds the passkey challenges borted gives, shared with the
 	// unlock page's.
 	Passkeys *passkey.Challenges

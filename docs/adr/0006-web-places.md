@@ -93,7 +93,9 @@ Phase 4's design needed these before any page was drawn:
 - **Two names.** A web place has the name people see, like every place, and
   its name in the browser: one label of 1 to 40 lowercase letters, digits and
   hyphens, neither first nor last a hyphen, unique among the web places. The
-  form offers it from the first name, and the admin may change it.
+  form offers it from the first name, and the admin may change it. It may
+  not start with `xn--`, which a browser shows as another name, nor look
+  like a key or a code, as no name in Borte may.
 - **An icon,** one of Borte's own, for every place. Borte's guess is chosen
   already, from the port for a place reached directly and the globe for a
   web place, and the admin may pick another with one tap. The row holds ten:
@@ -105,7 +107,9 @@ Phase 4's design needed these before any page was drawn:
 - **The app's address** is `http://` or `https://`, an IP address, and a port
   if it is not 80 or 443; the ceiling must cover that address and port. No
   host name, path, user or query: the proxy's output rule holds addresses,
-  and a name would let DNS move the backend after the admin looked.
+  and a name would let DNS move the backend after the admin looked. Two
+  web places may share one app's address, since one server may hold several
+  sites and tell them apart by the name asked for.
 - **An HTTPS app's certificate** is looked at when the admin types the
   address, before the place is added. A certificate from a public authority
   is checked as a browser checks it, by the name it was made for, which the

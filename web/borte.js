@@ -637,7 +637,7 @@
     }
     const input = field ? form.elements.namedItem(field) : null;
     if (input) {
-      input.classList.add("is-bad");
+      (input.closest(".suffixed") || input).classList.add("is-bad");
       input.focus();
     }
   };
@@ -646,7 +646,8 @@
       if (field === undefined || s.dataset.sayFor === field || s.dataset.sayFor === "") s.hidden = true;
     }
     for (const i of form.querySelectorAll(".input")) {
-      if (field === undefined || i.name === field) i.classList.remove("is-bad");
+      const name = i.matches(".suffixed") ? i.querySelector("input").name : i.name;
+      if (field === undefined || name === field) i.classList.remove("is-bad");
     }
   };
   // After a change, the page it names; a session that ended, the sign-in.
@@ -728,9 +729,12 @@
   const addPlace = document.querySelector("form[data-add-place]");
   if (addPlace) {
     const go = addPlace.querySelector("button[type=submit]");
+    const typed = (name) => addPlace.elements.namedItem(name)?.value.trim() ?? "";
+    // "Borte opens it" or "Direct": each asks for its own fields.
+    const direct = () => typed("how") === "direct";
     addPlace.addEventListener("input", (e) => unsay(addPlace, e.target.name));
-    // The icon follows Borte's guess for the address typed, by its TCP ports,
-    // until the admin picks one.
+    // The icon follows Borte's guess until the admin picks one: the globe for
+    // a place Borte opens, or the address typed, by its TCP ports.
     const guesses = JSON.parse(addPlace.dataset.guesses || "{}");
     const guess = (where) => {
       const at = where.lastIndexOf(":");
@@ -739,28 +743,70 @@
       return Object.hasOwn(guesses, ports) ? guesses[ports] : "i-places";
     };
     let picked = false;
+    const follow = () => {
+      if (picked) return;
+      const r = addPlace.querySelector('input[name="icon"][value="' + (direct() ? guess(typed("where")) : "i-globe") + '"]');
+      if (r) r.checked = true;
+    };
+    // A web place's name in the browser follows the name people will see until
+    // the admin types one: small letters, digits and single hyphens.
+    const label = addPlace.elements.namedItem("label");
+    const plain = { ə: "e", ı: "i", ß: "ss", æ: "ae", œ: "oe", ø: "o", đ: "d", ð: "d", ł: "l", þ: "th" };
+    const suggest = (name) => name.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]/gu, (c) => plain[c] ?? "-")
+      .replace(/-+/g, "-").replace(/^-/, "").slice(0, label.maxLength).replace(/-$/, "");
+    let named = false;
+    // One sentence says what will happen once both are typed.
+    const webSay = addPlace.querySelector("[data-web-say]");
+    const tell = () => {
+      if (!webSay) return;
+      const name = typed("label").toLowerCase();
+      const app = typed("app").replace(/\/$/, "");
+      webSay.hidden = direct() || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(name) || !/^http:\/\/[^\s/]+$/i.test(app);
+      webSay.querySelector("[data-web-label]").textContent = name;
+      webSay.querySelector("[data-web-app]").textContent = app;
+    };
+    const show = () => {
+      for (const f of addPlace.querySelectorAll("[data-way]")) f.hidden = (f.dataset.way === "direct") !== direct();
+      tell();
+    };
     addPlace.addEventListener("change", (e) => {
       if (e.target.name === "icon") picked = true;
+      if (e.target.name === "how") {
+        unsay(addPlace);
+        show();
+        follow();
+      }
     });
-    addPlace.elements.namedItem("where").addEventListener("input", (e) => {
-      if (picked) return;
-      const r = addPlace.querySelector('input[name="icon"][value="' + guess(e.target.value.trim()) + '"]');
-      if (r) r.checked = true;
+    addPlace.addEventListener("input", (e) => {
+      if (e.target.name === "where") follow();
+      if (e.target.name === "label") named = label.value !== "";
+      if (e.target.name === "name" && label && !named) label.value = suggest(e.target.value);
+      tell();
     });
+    // A browser that brings the page back may bring back what was chosen too.
+    show();
     addPlace.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (go.disabled) return;
       unsay(addPlace);
-      const name = addPlace.elements.namedItem("name").value.trim();
-      const where = addPlace.elements.namedItem("where").value.trim();
-      const icon = addPlace.elements.namedItem("icon").value;
-      if (!name) return sayUnder(addPlace, "name", "Give the place a name people know.");
-      if (!where) return sayUnder(addPlace, "where", "Type where the place is, as 10.20.1.20:445.");
+      const place = { name: typed("name"), icon: addPlace.elements.namedItem("icon").value, how: typed("how") };
+      if (!place.name) return sayUnder(addPlace, "name", "Give the place a name people know.");
+      if (direct()) {
+        place.where = typed("where");
+        if (!place.where) return sayUnder(addPlace, "where", "Type where the place is, as 10.20.1.20:445.");
+      } else {
+        place.label = typed("label");
+        place.app = typed("app");
+        if (!place.label) return sayUnder(addPlace, "label", "Give it a name in the browser, as wiki.");
+        if (!place.app) return sayUnder(addPlace, "app", "Type where the app is: its address, and its port if it is not 80.");
+      }
       go.disabled = true;
-      const r = await ask("/api/places", { name, where, icon });
+      const r = await ask("/api/places", place);
       if (moveOn(r)) return;
       go.disabled = false;
       sayUnder(addPlace, r.field || "", r.say || "Borte could not add that place.");
+      // What was refused will not happen, so the sentence waits for a change.
+      if (webSay) webSay.hidden = true;
     });
   }
 
