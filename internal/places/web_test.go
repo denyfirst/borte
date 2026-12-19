@@ -95,7 +95,7 @@ func TestParseAppRefusesWhatLeadsElsewhere(t *testing.T) {
 		start   = "Start with http://, as http://10.20.1.88:8080."
 		name    = "Use the app's IP address, as http://10.20.1.88. A name could lead Borte elsewhere later."
 		after   = "Leave out everything after the address and its port, as http://10.20.1.88:8080."
-		user    = "Leave out the user name and the password: Borte never signs in to an app."
+		user    = "Leave out everything before the @: Borte never signs in to an app."
 		portSay = "A port is a number from 1 to 65535, as 8080."
 		never   = "Borte never opens loopback, link-local, multicast or reserved addresses, or a cloud's metadata address."
 		bracket = "After an IPv6 address in brackets comes a colon and the port, as http://[2001:db8::10]:8080."

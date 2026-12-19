@@ -120,7 +120,7 @@ func ParseApp(typed string) (App, error) {
 	rest = strings.TrimSuffix(rest, "/")
 	switch {
 	case strings.Contains(rest, "@"):
-		return refuse("Leave out the user name and the password: Borte never signs in to an app.")
+		return refuse("Leave out everything before the @: Borte never signs in to an app.")
 	case strings.ContainsAny(rest, `/\?#`):
 		return refuse("Leave out everything after the address and its port, as http://10.20.1.88:8080.")
 	}

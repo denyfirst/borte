@@ -128,7 +128,7 @@ func TestAddingAWebPlaceRefusesWhatCannotBeOne(t *testing.T) {
 		{body("Docs", "docs", "https://10.20.1.82"), "app", "Borte cannot look at an HTTPS app's certificate yet. Use the app's http:// address, or Direct.", http.StatusBadRequest, ""},
 		{body("Docs", "docs", "http://docs.office.lan"), "app", "Use the app's IP address, as http://10.20.1.88. A name could lead Borte elsewhere later.", http.StatusBadRequest, ""},
 		{body("Docs", "docs", "http://127.0.0.1"), "app", "Borte never opens loopback, link-local, multicast or reserved addresses, or a cloud's metadata address.", http.StatusBadRequest, ""},
-		{body("Docs", "docs", "http://admin:secret@10.20.1.82"), "app", "Leave out the user name and the password: Borte never signs in to an app.", http.StatusBadRequest, ""},
+		{body("Docs", "docs", "http://admin:secret@10.20.1.82"), "app", "Leave out everything before the @: Borte never signs in to an app.", http.StatusBadRequest, ""},
 		{body("", "docs", "http://10.20.1.82"), "name", sayPlaceName, http.StatusBadRequest, ""},
 		// What is not one kind of place, whole, is refused unread.
 		{`{"name":"Docs","icon":"i-globe","label":"docs","app":"http://10.20.1.82"}`, "", sayRead, http.StatusBadRequest, ""},
