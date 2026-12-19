@@ -90,7 +90,7 @@ func newLab(t *testing.T) *lab {
 			if err != nil {
 				return err
 			}
-			p, err := places.Add(tx, c, name, w, now)
+			p, err := places.Add(tx, c, name, w, places.Guess(w), now)
 			if err != nil {
 				return err
 			}

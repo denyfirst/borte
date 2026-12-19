@@ -136,6 +136,21 @@ func TestConvertingVersion1KeepsEveryPlaceAlwaysOpen(t *testing.T) {
 				return err
 			}
 		}
+		// Nor did a place have an icon before version 5.
+		for _, id := range []string{files, wiki} {
+			var p map[string]json.RawMessage
+			if err := json.Unmarshal(tx.Bucket(store.Places).Get([]byte(id)), &p); err != nil {
+				return err
+			}
+			delete(p, "icon")
+			v, err := json.Marshal(p)
+			if err != nil {
+				return err
+			}
+			if err := tx.Bucket(store.Places).Put([]byte(id), v); err != nil {
+				return err
+			}
+		}
 		// Version 1 had no bucket for codes or passkeys.
 		for _, b := range [][]byte{store.Codes, store.Passkeys, store.PasskeyHandles} {
 			if err := tx.DeleteBucket(b); err != nil {

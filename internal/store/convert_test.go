@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -292,5 +293,130 @@ func TestOpenConvertsAVersion3FileWhole(t *testing.T) {
 	}
 	if after["codes"][personE] != code || after["groups"][groupA] != group {
 		t.Error("a code or a group changed")
+	}
+}
+
+// version4 writes a file as version 4 left it, holding the places given as
+// version 4 wrote them, and returns its directory.
+func version4(t *testing.T, places map[string]string) string {
+	t.Helper()
+	dir := version1(t, nil)
+	db, err := bolt.Open(filepath.Join(dir, File), 0o600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Update(func(tx *bolt.Tx) error {
+		for _, b := range [][]byte{Codes, Passkeys, PasskeyHandles} {
+			if _, err := tx.CreateBucket(b); err != nil {
+				return err
+			}
+		}
+		for k, v := range places {
+			if err := tx.Bucket(Places).Put([]byte(k), []byte(v)); err != nil {
+				return err
+			}
+		}
+		return tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, 4))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// place4At is a place as version 4 wrote one.
+func place4At(name string, proto int, network, ports string) string {
+	return `{"name":"` + name + `","proto":` + strconv.Itoa(proto) + `,"network":"` + network + `","ports":` + ports + `,"added":1800000000}`
+}
+
+// A version 4 file converts whole: every place gets the icon Borte showed
+// for its ports, LDAP the plain one, and its other fields stay byte for
+// byte; nothing else in the file changes.
+func TestOpenConvertsAVersion4FileWhole(t *testing.T) {
+	cases := []struct{ before, icon string }{
+		{place4At("Build servers", 6, "10.20.2.0/24", "[[22,22]]"), "i-terminal"},
+		{place4At(`Files \u0026 \"scans\"`, 6, "10.20.1.20/32", "[[445,445]]"), "i-folder"},
+		{place4At("Intranet", 6, "10.20.1.80/32", "[[80,80],[443,443]]"), "i-globe"},
+		{place4At("Git", 6, "10.20.1.90/32", "[[9418,9418]]"), "i-git"},
+		{place4At("Directory", 6, "10.20.1.10/32", "[[389,389]]"), "i-places"},
+		{place4At("Office DNS", 17, "10.20.0.53/32", "[[53,53]]"), "i-places"},
+		{place4At("Shares over UDP", 17, "10.20.1.20/32", "[[445,445]]"), "i-places"},
+		{place4At("Apps", 6, "10.20.5.0/24", "[[8000,8100]]"), "i-places"},
+		{place4At("Two", 6, "10.20.5.1/32", "[[22,22],[445,445]]"), "i-places"},
+		{place4At("Range of one", 6, "fd00:20::5/128", "[[22,22]]"), "i-terminal"},
+	}
+	in, want := map[string]string{}, map[string]string{}
+	for i, c := range cases {
+		k := strings.Repeat(string(rune('a'+i)), 32)
+		in[k] = c.before
+		want[k] = strings.Replace(c.before, `","proto":`, `","icon":"`+c.icon+`","proto":`, 1)
+	}
+	dir := version4(t, in)
+	_, before := read(t, dir)
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.From() != 4 {
+		t.Errorf("found version %d", s.From())
+	}
+	_ = s.Close()
+	schema, after := read(t, dir)
+	if schema != SchemaVersion {
+		t.Fatalf("schema %d", schema)
+	}
+	for k, v := range want {
+		if after["places"][k] != v {
+			t.Errorf("place %s:\n got %s\nwant %s", k[:4], after["places"][k], v)
+		}
+	}
+	if len(after["places"]) != len(want) {
+		t.Errorf("%d places", len(after["places"]))
+	}
+	for name, records := range before {
+		if name == "meta" || name == "places" {
+			continue
+		}
+		if len(after[name]) != len(records) {
+			t.Errorf("the %s bucket changed", name)
+		}
+		for k, v := range records {
+			if after[name][k] != v {
+				t.Errorf("the %s bucket's %q changed", name, k)
+			}
+		}
+	}
+}
+
+// A place version 4 did not write stops the conversion, and the file is
+// left as it was: version 4, with every place as it was.
+func TestAPlaceVersion4DidNotWriteLeavesTheFileAsItWas(t *testing.T) {
+	good := place4At("Git", 6, "10.20.1.90/32", "[[9418,9418]]")
+	for _, bad := range []string{
+		strings.Replace(good, `"name":"Git",`, `"name":"Git","icon":"i-git",`, 1),
+		strings.Replace(good, `"name":"Git",`, ``, 1),
+		strings.Replace(good, `"proto":6,`, ``, 1),
+		strings.Replace(good, `"proto":6`, `"proto":"6"`, 1),
+		strings.Replace(good, `"proto":6`, `"proto":600`, 1),
+		strings.Replace(good, `"ports":[[9418,9418]]`, `"ports":"9418"`, 1),
+		strings.Replace(good, `"ports":[[9418,9418]]`, `"ports":[[70000,70000]]`, 1),
+		strings.Replace(good, `,"added":1800000000`, ``, 1),
+		good + `{}`,
+		`{"name":"Git"`,
+		`null`,
+		``,
+	} {
+		dir := version4(t, map[string]string{placeC: good, placeD: bad})
+		if s, err := Open(dir); !errors.Is(err, ErrSchema) {
+			if s != nil {
+				_ = s.Close()
+			}
+			t.Errorf("%s: opened, %v", bad, err)
+			continue
+		}
+		schema, after := read(t, dir)
+		if schema != 4 || after["places"][placeC] != good || after["places"][placeD] != bad {
+			t.Errorf("%s: the file changed: schema %d, %v", bad, schema, after["places"])
+		}
 	}
 }

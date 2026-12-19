@@ -729,16 +729,35 @@
   if (addPlace) {
     const go = addPlace.querySelector("button[type=submit]");
     addPlace.addEventListener("input", (e) => unsay(addPlace, e.target.name));
+    // The icon follows Borte's guess for the address typed, by its TCP ports,
+    // until the admin picks one.
+    const guesses = JSON.parse(addPlace.dataset.guesses || "{}");
+    const guess = (where) => {
+      const at = where.lastIndexOf(":");
+      if (at < 0 || /\/udp$/i.test(where)) return "i-places";
+      const ports = where.slice(at + 1).split(",").map((p) => p.trim()).sort((a, b) => a - b).join(",");
+      return Object.hasOwn(guesses, ports) ? guesses[ports] : "i-places";
+    };
+    let picked = false;
+    addPlace.addEventListener("change", (e) => {
+      if (e.target.name === "icon") picked = true;
+    });
+    addPlace.elements.namedItem("where").addEventListener("input", (e) => {
+      if (picked) return;
+      const r = addPlace.querySelector('input[name="icon"][value="' + guess(e.target.value.trim()) + '"]');
+      if (r) r.checked = true;
+    });
     addPlace.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (go.disabled) return;
       unsay(addPlace);
       const name = addPlace.elements.namedItem("name").value.trim();
       const where = addPlace.elements.namedItem("where").value.trim();
+      const icon = addPlace.elements.namedItem("icon").value;
       if (!name) return sayUnder(addPlace, "name", "Give the place a name people know.");
       if (!where) return sayUnder(addPlace, "where", "Type where the place is, as 10.20.1.20:445.");
       go.disabled = true;
-      const r = await ask("/api/places", { name, where });
+      const r = await ask("/api/places", { name, where, icon });
       if (moveOn(r)) return;
       go.disabled = false;
       sayUnder(addPlace, r.field || "", r.say || "Borte could not add that place.");

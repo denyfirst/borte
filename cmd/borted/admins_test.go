@@ -392,7 +392,7 @@ func TestKeepGrantsAdoptsTheDevicesAndSendsWhatTheyLack(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		pl, err := places.Add(tx, ceil, "Git", w, now)
+		pl, err := places.Add(tx, ceil, "Git", w, places.Guess(w), now)
 		if err != nil {
 			return err
 		}

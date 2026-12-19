@@ -44,7 +44,7 @@ func place(t *testing.T, s *store.Store, name, typed string) string {
 		t.Fatal(err)
 	}
 	var p places.Place
-	if err := s.Update(func(tx *bolt.Tx) error { p, err = places.Add(tx, c, name, w, now); return err }); err != nil {
+	if err := s.Update(func(tx *bolt.Tx) error { p, err = places.Add(tx, c, name, w, places.Guess(w), now); return err }); err != nil {
 		t.Fatal(err)
 	}
 	return p.ID

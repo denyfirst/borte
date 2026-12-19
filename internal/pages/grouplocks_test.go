@@ -81,7 +81,7 @@ func TestAGroupChoosesHowLongAnUnlockLastsAndWhatStaysOpen(t *testing.T) {
 	}
 	card = groupCardOf(t, l.page(w.token, "/people"), "Engineering")
 	holds(t, card, `data-open="`+w.files+`" data-window="4"`,
-		`<use href="/assets/icons.svg#i-terminal"/></svg>Git</span>`,
+		`<use href="/assets/icons.svg#i-git"/></svg>Git</span>`,
 		`Files<svg class="icon chip-end" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg><span class="visually-hidden">, always open</span></span>`,
 		`Each unlock lasts 4 hours</p>`)
 	reach := l.page(w.token, "/")

@@ -68,7 +68,7 @@ func TestThePlacesPageShowsTheCeilingAndThePlaces(t *testing.T) {
 	if n, m := strings.Count(page, "10.20.0.0/16 · "), strings.Count(page, `class="rule"`); n != 2 || m != 2 {
 		t.Fatalf("%d rules, %d pills:\n%s", n, m, page)
 	}
-	for _, p := range []string{`{"name":"File server","where":"10.20.1.20:445"}`, `{"name":"Servers","where":"10.20.2.0/24:22"}`} {
+	for _, p := range []string{`{"name":"File server","where":"10.20.1.20:445","icon":"i-places"}`, `{"name":"Servers","where":"10.20.2.0/24:22","icon":"i-places"}`} {
 		if w := l.change(token, csrf, "/api/places", p); w.Code != http.StatusOK || said(t, w).Next != "/places" {
 			t.Fatalf("%s: %d %s", p, w.Code, w.Body)
 		}
@@ -117,7 +117,7 @@ func TestThePlacesPageShowsTheCeilingAndThePlaces(t *testing.T) {
 func TestAnAdminAddsAPlaceInsideTheCeiling(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
-	w := l.change(token, csrf, "/api/places", `{"where":" 10.20.0.53:53/udp ","name":"  Office DNS "}`)
+	w := l.change(token, csrf, "/api/places", `{"where":" 10.20.0.53:53/udp ","name":"  Office DNS ","icon":"i-places"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
@@ -135,7 +135,7 @@ func TestAnAdminAddsAPlaceInsideTheCeiling(t *testing.T) {
 func TestAddingAPlaceRefusesWhatCannotBeOne(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
-	if w := l.change(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445"}`); w.Code != http.StatusOK {
+	if w := l.change(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445","icon":"i-places"}`); w.Code != http.StatusOK {
 		t.Fatal(w.Code, w.Body)
 	}
 	records := len(l.audit())
@@ -144,28 +144,28 @@ func TestAddingAPlaceRefusesWhatCannotBeOne(t *testing.T) {
 		status           int
 		audited          string // the audit record's sentence, if one is kept
 	}{
-		{`{"name":"Remote desktops","where":"10.20.3.0/24:3389"}`, "where",
+		{`{"name":"Remote desktops","where":"10.20.3.0/24:3389","icon":"i-places"}`, "where",
 			"Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 3389. Ask root to widen it on the server.",
 			http.StatusForbidden, "Leyla Aliyeva could not add the place Remote desktops, at 10.20.3.0/24 · TCP 3389: it is outside the ceiling."},
-		{`{"name":"Elsewhere","where":"10.99.0.1:22"}`, "where",
+		{`{"name":"Elsewhere","where":"10.99.0.1:22","icon":"i-places"}`, "where",
 			"Outside the ceiling: root allowed nothing at 10.99.0.1. Ask root to widen it on the server.", http.StatusForbidden, "it is outside the ceiling."},
-		{`{"name":"FILE SERVER","where":"10.20.1.21:445"}`, "name", sayTaken, http.StatusConflict, "another place has that name."},
-		{`{"name":"Files","where":"10.20.1.20:445"}`, "where", "File server is there already.", http.StatusConflict, "File server is there already."},
-		{`{"name":"Files","where":"10.20.1.20"}`, "where", "Add the port after a colon, as 10.20.1.20:445.", http.StatusBadRequest, ""},
-		{`{"name":"Files","where":"10.20.1.5/24:445"}`, "where", "10.20.1.5/24 is not where a network starts: did you mean 10.20.1.0/24?", http.StatusBadRequest, ""},
-		{`{"name":"Files"}`, "where", "Type where the place is, as 10.20.1.20:445.", http.StatusBadRequest, ""},
-		{`{"name":"","where":"10.20.1.21:445"}`, "name", sayPlaceName, http.StatusBadRequest, ""},
-		{`{"name":"Code 123456","where":"10.20.1.21:445"}`, "name", sayPlaceName, http.StatusBadRequest, ""},
-		{`{"name":"Files\u202e","where":"10.20.1.21:445"}`, "name", sayPlaceName, http.StatusBadRequest, ""},
-		{`{"name":"` + strings.Repeat("x", 65) + `","where":"10.20.1.21:445"}`, "name", sayPlaceName, http.StatusBadRequest, ""},
-		{`{"name":"Files\n","where":"10.20.1.21:445"}`, "", sayRead, http.StatusBadRequest, ""},
+		{`{"name":"FILE SERVER","where":"10.20.1.21:445","icon":"i-places"}`, "name", sayTaken, http.StatusConflict, "another place has that name."},
+		{`{"name":"Files","where":"10.20.1.20:445","icon":"i-places"}`, "where", "File server is there already.", http.StatusConflict, "File server is there already."},
+		{`{"name":"Files","where":"10.20.1.20","icon":"i-places"}`, "where", "Add the port after a colon, as 10.20.1.20:445.", http.StatusBadRequest, ""},
+		{`{"name":"Files","where":"10.20.1.5/24:445","icon":"i-places"}`, "where", "10.20.1.5/24 is not where a network starts: did you mean 10.20.1.0/24?", http.StatusBadRequest, ""},
+		{`{"name":"Files","icon":"i-places"}`, "where", "Type where the place is, as 10.20.1.20:445.", http.StatusBadRequest, ""},
+		{`{"name":"","where":"10.20.1.21:445","icon":"i-places"}`, "name", sayPlaceName, http.StatusBadRequest, ""},
+		{`{"name":"Code 123456","where":"10.20.1.21:445","icon":"i-places"}`, "name", sayPlaceName, http.StatusBadRequest, ""},
+		{`{"name":"Files\u202e","where":"10.20.1.21:445","icon":"i-places"}`, "name", sayPlaceName, http.StatusBadRequest, ""},
+		{`{"name":"` + strings.Repeat("x", 65) + `","where":"10.20.1.21:445","icon":"i-places"}`, "name", sayPlaceName, http.StatusBadRequest, ""},
+		{`{"name":"Files\n","where":"10.20.1.21:445","icon":"i-places"}`, "", sayRead, http.StatusBadRequest, ""},
 		{`{"name":"Files","where":"10.20.1.21:445","groups":"Everyone"}`, "", sayRead, http.StatusBadRequest, ""},
-		{`{"Name":"Files","where":"10.20.1.21:445"}`, "", sayRead, http.StatusBadRequest, ""},
-		{`{"name":"Files","name":"Other","where":"10.20.1.21:445"}`, "", sayRead, http.StatusBadRequest, ""},
-		{`{"name":["Files"],"where":"10.20.1.21:445"}`, "", sayRead, http.StatusBadRequest, ""},
-		{`{"name":"Files","where":"10.20.1.21:445"} {}`, "", sayRead, http.StatusBadRequest, ""},
+		{`{"Name":"Files","where":"10.20.1.21:445","icon":"i-places"}`, "", sayRead, http.StatusBadRequest, ""},
+		{`{"name":"Files","name":"Other","where":"10.20.1.21:445","icon":"i-places"}`, "", sayRead, http.StatusBadRequest, ""},
+		{`{"name":["Files"],"where":"10.20.1.21:445","icon":"i-places"}`, "", sayRead, http.StatusBadRequest, ""},
+		{`{"name":"Files","where":"10.20.1.21:445","icon":"i-places"} {}`, "", sayRead, http.StatusBadRequest, ""},
 		{`["Files","10.20.1.21:445"]`, "", sayRead, http.StatusBadRequest, ""},
-		{`{"name":"Files","where":"` + strings.Repeat("1", 300) + `"}`, "", sayRead, http.StatusBadRequest, ""},
+		{`{"name":"Files","where":"` + strings.Repeat("1", 300) + `","icon":"i-places"}`, "", sayRead, http.StatusBadRequest, ""},
 	} {
 		w := l.change(token, csrf, "/api/places", tc.body)
 		r := said(t, w)
@@ -191,13 +191,13 @@ func TestAddingAPlaceRefusesWhatCannotBeOne(t *testing.T) {
 func TestPlaceChangesNeedASessionAndItsCSRFToken(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
-	if w := l.change(token, csrf, "/api/places", `{"name":"Printer","where":"10.20.1.40:631"}`); w.Code != http.StatusOK {
+	if w := l.change(token, csrf, "/api/places", `{"name":"Printer","where":"10.20.1.40:631","icon":"i-places"}`); w.Code != http.StatusOK {
 		t.Fatal(w.Code, w.Body)
 	}
 	printer := l.places()[0]
 	// Each body is one the change would take: only what is missing refuses it.
 	bodies := map[string]string{
-		"/api/places":        `{"name":"File server","where":"10.20.1.20:445"}`,
+		"/api/places":        `{"name":"File server","where":"10.20.1.20:445","icon":"i-places"}`,
 		"/api/places/remove": `{"id":"` + printer.ID + `"}`,
 	}
 	for path, body := range bodies {
@@ -240,7 +240,7 @@ func TestPlaceChangesNeedASessionAndItsCSRFToken(t *testing.T) {
 func TestRemovingAPlaceTakesOnlyThatOne(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
-	for _, p := range []string{`{"name":"File server","where":"10.20.1.20:445"}`, `{"name":"Printer","where":"10.20.1.40:631"}`} {
+	for _, p := range []string{`{"name":"File server","where":"10.20.1.20:445","icon":"i-places"}`, `{"name":"Printer","where":"10.20.1.40:631","icon":"i-places"}`} {
 		if w := l.change(token, csrf, "/api/places", p); w.Code != http.StatusOK {
 			t.Fatal(w.Code, w.Body)
 		}
@@ -278,7 +278,7 @@ func TestRemovingAPlaceTakesOnlyThatOne(t *testing.T) {
 func TestThePlacesPageEscapesWhatPlacesAreCalled(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
-	if w := l.change(token, csrf, "/api/places", `{"name":"<img src=x>\"'&","where":"10.20.1.20:445"}`); w.Code != http.StatusOK {
+	if w := l.change(token, csrf, "/api/places", `{"name":"<img src=x>\"'&","where":"10.20.1.20:445","icon":"i-places"}`); w.Code != http.StatusOK {
 		t.Fatal(w.Code, w.Body)
 	}
 	page := l.do(call{method: "GET", path: "/places", from: leylaAt, cookie: token}).Body.String()
@@ -292,7 +292,7 @@ func TestThePlacesPageEscapesWhatPlacesAreCalled(t *testing.T) {
 func TestAPlaceOutsideANarrowerCeilingIsMarked(t *testing.T) {
 	l := newLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
-	if w := l.change(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445"}`); w.Code != http.StatusOK {
+	if w := l.change(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445","icon":"i-places"}`); w.Code != http.StatusOK {
 		t.Fatal(w.Code, w.Body)
 	}
 	var err error
@@ -346,4 +346,53 @@ func TestTheAdminPagesNeedTheCeilingTheSyncerTheWindowsTheDevicesTheSetAndTheSet
 			AdminRoutes(c)
 		}()
 	}
+}
+
+// The add form offers Borte's ten icons, the plain one chosen until an
+// address is typed, with the guesses the form follows; the icon the admin
+// sends is kept and shown on every card of that place. An icon that is not
+// one of Borte's is refused unread: nothing is kept or recorded.
+func TestAnAdminChoosesAPlacesIcon(t *testing.T) {
+	l := newLab(t)
+	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
+	page := l.page(token, "/places")
+	if n, m := strings.Count(page, `<input type="radio" name="icon" value="`), strings.Count(page, ` checked>`); n != 10 || m != 1 {
+		t.Fatalf("%d icons, %d chosen:\n%s", n, m, page)
+	}
+	holds(t, page,
+		`<label title="Web"><input type="radio" name="icon" value="i-globe"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-globe"/></svg><span class="visually-hidden">Web</span></label>`,
+		`<input type="radio" name="icon" value="i-places" checked>`,
+		`data-guesses="{&#34;`, `&#34;22&#34;:&#34;i-terminal&#34;`, `&#34;80,443&#34;:&#34;i-globe&#34;`)
+	if strings.Contains(page, `&#34;389&#34;`) || strings.Contains(page, "i-book") {
+		t.Fatal("the form guesses an icon Borte has not")
+	}
+	records := len(l.audit())
+	for _, body := range []string{
+		`{"name":"File server","where":"10.20.1.20:445"}`,
+		`{"name":"File server","where":"10.20.1.20:445","icon":""}`,
+		`{"name":"File server","where":"10.20.1.20:445","icon":"i-book"}`,
+		`{"name":"File server","where":"10.20.1.20:445","icon":"i-lock"}`,
+		`{"name":"File server","where":"10.20.1.20:445","icon":"I-FOLDER"}`,
+		`{"name":"File server","where":"10.20.1.20:445","icon":"i-folder\u0000"}`,
+		`{"name":"File server","where":"10.20.1.20:445","icon":["i-folder"]}`,
+		`{"name":"File server","where":"10.20.1.20:445","icon":"i-folder","icon":"i-git"}`,
+		`{"name":"File server","where":"10.20.1.20:445","Icon":"i-folder"}`,
+		`{"name":"File server","where":"10.20.1.20:445","icon":"` + strings.Repeat("i", 300) + `"}`,
+		`{"name":"File server","where":"10.20.1.20:445","icon":"../borte-icon.svg"}`,
+	} {
+		w := l.change(token, csrf, "/api/places", body)
+		if r := said(t, w); w.Code != http.StatusBadRequest || r.Say != sayRead || r.Field != "" {
+			t.Fatalf("%s: %d %+v", body, w.Code, r)
+		}
+	}
+	if all, n := l.places(), len(l.audit()); len(all) != 0 || n != records {
+		t.Fatalf("a refused icon kept %+v and %d records", all, n-records)
+	}
+	l.keeps(token, csrf, "/api/places", `{"name":"File server","where":"10.20.1.20:445","icon":"i-database"}`)
+	if all := l.places(); len(all) != 1 || all[0].Icon != "i-database" {
+		t.Fatalf("%+v", all)
+	}
+	holds(t, l.page(token, "/places"),
+		`<span class="place-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-database"/></svg></span><div class="cell-text"><h3>File server</h3><span class="cell-sub">Windows file sharing</span>`)
+	holds(t, l.page(token, "/"), `#i-database"/></svg>`)
 }

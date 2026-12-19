@@ -64,7 +64,7 @@ func newUnlockLab(t *testing.T) *unlockLab {
 			if err != nil {
 				return err
 			}
-			p, err := places.Add(tx, u.ceiling, placeName, w, u.now)
+			p, err := places.Add(tx, u.ceiling, placeName, w, places.Guess(w), u.now)
 			if err != nil {
 				return err
 			}
@@ -638,7 +638,7 @@ func TestTheUnlockPageSaysWhatEachDeviceMayKnow(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		p, err := places.Add(tx, u.ceiling, "<b>Wiki</b>", w, u.now)
+		p, err := places.Add(tx, u.ceiling, "<b>Wiki</b>", w, places.Guess(w), u.now)
 		if err != nil {
 			return err
 		}
