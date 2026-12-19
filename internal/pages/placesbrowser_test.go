@@ -3,6 +3,9 @@ package pages
 import (
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/denyfirst/borte/internal/appcert"
 )
 
 // TestBrowserAPlacesIconFollowsItsAddressUntilPicked: in the add form, on a
@@ -229,6 +232,87 @@ func TestBrowserAnAppsCertificateIsTakenInTheForm(t *testing.T) {
 		if got := read(`String(document.documentElement.scrollWidth - document.documentElement.clientWidth)`); got != "0" {
 			t.Errorf("%dpx: the page scrolls sideways by %s", s.width, got)
 		}
+		p.calm()
+	}
+}
+
+// TestBrowserAStoppedPlaceIsDecidedInItsDialog: on a laptop and on a phone,
+// "Look at it" on a stopped place's card shows the certificate trusted and
+// the one shown instead, then what the app shows now. Only that can be
+// trusted, after a fresh code. An app that shows the trusted one again is
+// opened again instead, and one that does not answer opens nothing.
+func TestBrowserAStoppedPlaceIsDecidedInItsDialog(t *testing.T) {
+	br := startBrowser(t)
+	for _, s := range []screen{laptopScreen, phoneScreen} {
+		l, apps, _ := stoppedLab(t)
+		b := browse(t, l, nil)
+		p := b.open(br, t, b.admin, s, false)
+		p.visit("/sign-in")
+		var code string
+		b.at(func() { l.now = l.now.Add(time.Minute); code = l.code("Leyla Aliyeva") })
+		p.typeCode("form[data-sign-in]", code)
+		p.at("/")
+		p.visit("/places")
+		const dialog = `[data-dialog="changed"] `
+		const look, trust, keep = "[data-look-again]", dialog + "[data-confirm]", dialog + "[data-cancel]"
+		read := func(js string) string { t.Helper(); return p.text(js, true) }
+		seen := func(sel string) string {
+			t.Helper()
+			return read(`[...document.querySelectorAll(` + "`" + dialog + sel + "`" + `)].filter((e) => e.checkVisibility()).map((e) => e.innerText.trim()).filter(Boolean).join("|")`)
+		}
+		ready := `!document.querySelector(` + "`" + trust + "`" + `).disabled`
+		if got := read(`document.querySelector(".place-card .check.bad").innerText`); !strings.HasPrefix(got, "Stopped at ") || !strings.HasSuffix(got, ": the app showed a certificate you have not trusted.") {
+			t.Fatalf("%dpx: the card says %q", s.width, got)
+		}
+		p.click(look)
+		p.waitFor(ready, "the certificate the app shows now")
+		if got := seen("h2"); got != "Monitoring's certificate changed" {
+			t.Fatalf("%dpx: the dialog is named %q", s.width, got)
+		}
+		if got := seen(".fingerprint"); got != ownCert.Fingerprint()+"|"+renewed.Fingerprint() {
+			t.Fatalf("%dpx: the dialog shows %q", s.width, got)
+		}
+		if got := seen(".eyebrow"); !strings.Contains(strings.ToLower(got), "|shown since ") {
+			t.Fatalf("%dpx: the dialog dates them %q", s.width, got)
+		}
+		if got := seen("[data-confirm]") + "/" + seen("[data-fresh]"); got != "Trust the new one/" {
+			t.Fatalf("%dpx: with a fresh code, the dialog offers %q", s.width, got)
+		}
+		if got := read(`String(document.documentElement.scrollWidth - document.documentElement.clientWidth) + document.activeElement.hasAttribute("data-cancel")`); got != "0true" {
+			t.Errorf("%dpx: the dialog scrolls sideways or has not the focus: %s", s.width, got)
+		}
+		// Kept stopped, and looked at again while the app does not answer.
+		p.click(keep)
+		p.waitFor(`document.querySelector('[data-dialog="changed"]').hidden`, "the dialog closed")
+		b.at(func() { apps.err = appcert.ErrNoAnswer })
+		p.click(look)
+		p.waitFor(`document.querySelector('`+dialog+`[data-say]').innerText.startsWith("Nothing answers at https://10.20.1.95.")`, "why there is nothing to trust")
+		if read(`String(`+ready+`)`) != "false" {
+			t.Fatalf("%dpx: a certificate no one sees now can be trusted", s.width)
+		}
+		p.click(keep)
+		// The app shows the trusted certificate again.
+		b.at(func() { apps.err = nil; apps.shows["10.20.1.95:443"] = ownCert })
+		p.click(look)
+		p.waitFor(ready, "the trusted certificate")
+		if got := seen("h2") + "/" + seen(".fingerprint") + "/" + seen("[data-confirm]"); got != "Monitoring shows the trusted certificate again/"+ownCert.Fingerprint()+"/Open it again" {
+			t.Fatalf("%dpx: the dialog says %q", s.width, got)
+		}
+		// As the admin decides, it shows another: nothing is trusted unseen.
+		b.at(func() { apps.shows["10.20.1.95:443"] = renewed })
+		p.click(trust)
+		p.waitFor(`document.querySelector('`+dialog+`[data-say]').innerText === "`+sayAnother+`"`, "the other certificate")
+		if got := seen("h2") + "/" + seen(".fingerprint") + "/" + seen("[data-confirm]"); got != "Monitoring's certificate changed/"+ownCert.Fingerprint()+"|"+renewed.Fingerprint()+"/Trust the new one" {
+			t.Fatalf("%dpx: the dialog says %q", s.width, got)
+		}
+		// Eleven minutes on, trusting it asks for a code first.
+		b.at(func() { l.now = l.now.Add(11 * time.Minute) })
+		p.click(trust)
+		p.waitFor(`!document.querySelector('[data-dialog="fresh"]').hidden`, "the code asked for")
+		b.at(func() { code = l.code("Leyla Aliyeva") })
+		p.typeCode("form[data-fresh-form]", code)
+		b.audited("Leyla Aliyeva trusted the certificate Monitoring shows, SHA-256 " + renewed.Fingerprint() + ". Borte opens it again.")
+		p.waitFor(`document.querySelector(".place-card .check")?.textContent.includes("Its own certificate, trusted on")`, "the card with its new certificate")
 		p.calm()
 	}
 }

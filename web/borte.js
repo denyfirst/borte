@@ -89,6 +89,15 @@
   const hours = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   // A day long past, such as the install's, always with its year.
   const dated = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+  // A time in a sentence, by its clock first: "09:12 today", "09:12
+  // yesterday", or "09:12 on 9 Dec".
+  const lately = (d) => {
+    const today = new Date();
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    const day = d.toDateString() === today.toDateString() ? "today"
+      : d.toDateString() === yesterday.toDateString() ? "yesterday" : `on ${shortDay(d)}`;
+    return `${hours.format(d)} ${day}`;
+  };
   // localize says each time under root in the reader's zone, as its
   // data-local asks.
   const localize = (root) => {
@@ -115,6 +124,9 @@
         t.title = when.format(d);
       } else if (t.dataset.local === "dated") {
         t.textContent = dated.format(d);
+        t.title = when.format(d);
+      } else if (t.dataset.local === "lately") {
+        t.textContent = lately(d);
         t.title = when.format(d);
       } else if (t.dataset.local === "on") {
         // "today", "yesterday", or "9 Dec".
@@ -726,6 +738,10 @@
     return e.target.closest("[data-passkey-gone]");
   };
 
+  // A fingerprint in el, where a line may break after each colon.
+  const fingerprintIn = (el, id) => el.replaceChildren(
+    ...id.split(":").flatMap((pair, i) => (i ? [":", document.createElement("wbr"), pair] : [pair])));
+
   // Places: add one with the form.
   const addPlace = document.querySelector("form[data-add-place]");
   if (addPlace) {
@@ -784,9 +800,7 @@
       own.querySelector("[data-cert-by]").textContent = c.by || "Itself";
       own.querySelector("[data-cert-ends]").textContent = c.ended ? "Ended on" : "Valid until";
       own.querySelector("[data-cert-until]").textContent = dated.format(new Date(c.until));
-      // A line may break after each colon of the fingerprint.
-      own.querySelector("[data-cert-sha]").replaceChildren(
-        ...c.id.split(":").flatMap((pair, i) => (i ? [":", document.createElement("wbr"), pair] : [pair])));
+      fingerprintIn(own.querySelector("[data-cert-sha]"), c.id);
     };
     // look asks Borte to look at the app once both fields are typed, or waits
     // for the look already on its way.
@@ -914,6 +928,85 @@
       yes.disabled = false;
       said.querySelector("span").textContent = r.say || "Borte could not remove that place.";
       said.hidden = false;
+    });
+  }
+
+  // Places: look at a stopped place's certificate, then trust it or keep the
+  // place stopped. The dialog opens with what its card holds, and Borte looks
+  // at the app at once: only what it shows now can be trusted. An app that
+  // shows the trusted certificate again may be opened again.
+  const changed = document.querySelector('[data-dialog="changed"]');
+  if (changed) {
+    let looks = 0;
+    const dialog = dialogOf(changed, () => { looks += 1; });
+    const part = (name) => changed.querySelector(`[data-${name}]`);
+    const go = part("confirm");
+    const said = part("say");
+    const hint = part("fresh");
+    const looking = part("looking");
+    let id = "";
+    let held = null;
+    let now = null;
+    const tell = (say) => {
+      said.querySelector("span").textContent = say;
+      said.hidden = !say;
+    };
+    const draw = (box, c) => {
+      const print = box.querySelector(".fingerprint");
+      print.hidden = c.public;
+      fingerprintIn(print, c.public ? "" : c.id);
+      box.querySelector(".faint").textContent = c.public ? `A public certificate, for ${c.for}`
+        : `${c.for ? `For ${c.for}` : "It names nothing"}, ${c.ended ? "ended" : "until"} ${dated.format(new Date(c.until))}`;
+    };
+    // present draws the certificate the app shows, since a time or now.
+    const present = (c, since) => {
+      now = c;
+      const back = c.id === held.id;
+      for (const el of changed.querySelectorAll("[data-if]")) el.hidden = (el.dataset.if === "back") !== back;
+      part("since").textContent = since ? `Shown since ${lately(since)}` : "Shown now";
+      draw(part("cert-now"), c);
+    };
+    for (const b of document.querySelectorAll("[data-look-again]")) {
+      b.addEventListener("click", async () => {
+        const c = JSON.parse(b.dataset.changed);
+        const since = new Date(c.stopped);
+        id = b.dataset.lookAgain;
+        held = c.held;
+        for (const n of changed.querySelectorAll("[data-name]")) n.textContent = b.dataset.name;
+        part("stopped").textContent = lately(since);
+        part("trusted").textContent = longDay(new Date(c.trusted));
+        draw(part("cert-held"), held);
+        present(c.shown, since);
+        tell("");
+        hint.hidden = isFresh();
+        go.disabled = true;
+        looking.hidden = false;
+        dialog.open(b, part("cancel"));
+        looks += 1;
+        const mine = looks;
+        const r = await ask("/api/places/look/again", { id });
+        if (mine !== looks || moveOn(r)) return;
+        looking.hidden = true;
+        if (!r.cert) return refused(r);
+        if (r.cert.id !== now.id) present(r.cert);
+        go.disabled = false;
+      });
+    }
+    // Opened again or gone by now, the page shows it as it is.
+    const refused = (r) => {
+      if (r.status === 404 || (r.status === 409 && !r.cert)) return location.assign("/places");
+      tell(r.say || "Borte could not do that. Try again.");
+    };
+    go.addEventListener("click", async () => {
+      go.disabled = true;
+      tell("");
+      const r = await change("/api/places/trust", { id, cert: now.id }, go);
+      if (moveOn(r)) return;
+      go.disabled = false;
+      hint.hidden = isFresh();
+      if (r.cancelled) return go.focus();
+      if (r.cert) present(r.cert);
+      refused(r);
     });
   }
 

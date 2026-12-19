@@ -297,7 +297,7 @@ looks.
 |---|---|
 | [web-places.html](web-places.html) | Places with three web places beside the direct ones, one stopped because its certificate changed; adding a web place with the globe chosen for it, its name in the browser, its app's address, and the sentence that says what happens |
 | [web-place-https.html](web-place-https.html) | Adding an HTTPS app with the dashboard picked as its icon, whose certificate no public authority made: what it was made for, by whom, until when, its fingerprint, and "Trust this certificate" |
-| [web-place-changed.html](web-place-changed.html) | "Look at it" on a stopped place: the certificate trusted and the one shown now, "Keep it stopped", and "Trust the new one" behind a fresh code |
+| [web-place-changed.html](web-place-changed.html) | "Look at it" on a stopped place: the certificate trusted and the one shown now, "Keep it stopped", and "Trust the new one" behind a fresh code. When the app shows the trusted certificate again, the same dialog shows that one alone and offers "Open it again" |
 | [web-gate.html](web-gate.html) | The gate's page with two certificates: these pages', and the web places' wildcard, whose key `borte-proxy` made |
 | [web-unlocked.html](web-unlocked.html) | The unlock page, open: the chips of web places open them |
 | [web-locked.html](web-locked.html) | A web place's address on a locked device: "Locked", the address asked for, and "Unlock" |

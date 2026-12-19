@@ -73,9 +73,16 @@ pull request or more:
      its name, any other with what it was made for, by whom, until when and
      its SHA-256, to be trusted by hand. The place keeps it, still in
      version 6, which no gate runs yet. `appcert.Look` looks; step 6 has
-     `borte-proxy` call it. The second half is a certificate that changed:
-     the place stops, its card says so, and the admin trusts the new one or
-     keeps it stopped.
+     `borte-proxy` call it.
+   - *4c, second half, done 20 December 2026.* A place whose app shows
+     another certificate stops: the store keeps the one shown and since
+     when, the audit log says so, and so does the place's card. "Look at
+     it" shows both certificates and what the app shows now; the admin
+     keeps it stopped, or trusts the new one behind a fresh code. The place
+     stays stopped even when the app shows the trusted one again, and the
+     dialog then offers "Open it again". `pages.StopPlace` keeps a stop;
+     step 6 has `borted` call it for `borte-proxy`'s report. The store is
+     still version 6, which no gate runs yet.
 5. **The wildcard certificate:** `borte-certd` obtains it beside the pages'
    from `borte-proxy`'s request, and the gate's page shows it.
 6. **`borte-proxy`:** the process and its sockets, the question per request,
