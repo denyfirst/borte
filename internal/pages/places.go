@@ -10,6 +10,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/hostname"
 	"github.com/denyfirst/borte/internal/names"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
@@ -21,12 +22,15 @@ const (
 	sayTaken     = "A place has that name already. Choose another."
 	sayFull      = "Borte keeps at most 256 places. Remove one first."
 	sayGone      = "That place is gone already."
+	sayLongName  = "With this gate's name after it, that name is longer than a name on the network may be. Choose a shorter one."
 )
 
 type placeRow struct {
 	ID, Name   string
 	Kind, Icon string
-	Where      string
+	Where      string   // where devices connect, or "" for a web place
+	Web        string   // a web place's whole name in the browser, or ""
+	App        string   // and its app's address
 	Outside    string   // why the ceiling no longer covers it, or ""
 	Groups     []string // the groups that open it, by name
 }
@@ -44,6 +48,10 @@ type placesView struct {
 	Full    bool
 	Icons   []iconPick
 	Guesses string // Borte's guesses by ports, as JSON, for the form to follow the address typed
+	// WebPlaces offers places Borte opens, chosen until the admin chooses
+	// Direct.
+	WebPlaces bool
+	MaxLabel  int
 }
 
 // guesses are places.Guesses as the add form reads them.
@@ -66,10 +74,15 @@ func ceilingRules(c *ceiling.Ceiling) []string {
 
 // placesPage lists the places and the ceiling, with the form that adds one.
 func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signedIn) {
-	v := placesView{Ceiling: ceilingRules(a.Ceiling), Guesses: guesses}
-	// Until an address is typed, Borte's guess is the plain icon.
+	v := placesView{Ceiling: ceilingRules(a.Ceiling), Guesses: guesses, WebPlaces: a.WebPlaces, MaxLabel: places.MaxLabel}
+	// Borte's guess is the globe for a web place, and the plain icon for a
+	// place reached directly until its address is typed.
+	guess := "i-places"
+	if a.WebPlaces {
+		guess = "i-globe"
+	}
 	for _, i := range places.Icons() {
-		v.Icons = append(v.Icons, iconPick{Icon: i, Checked: i.ID == "i-places"})
+		v.Icons = append(v.Icons, iconPick{Icon: i, Checked: i.ID == guess})
 	}
 	if err := a.Store.View(func(tx *bolt.Tx) error {
 		all, err := places.List(tx)
@@ -82,9 +95,12 @@ func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signe
 		}
 		v.shell = a.shellFor(r, tx, in, "places", "Places")
 		for _, p := range all {
-			k := places.KindOf(p.Where)
-			row := placeRow{ID: p.ID, Name: p.Name, Kind: k.Say, Icon: p.Icon, Where: p.Where.String(),
-				Outside: places.Outside(a.Ceiling, p.Where)}
+			row := placeRow{ID: p.ID, Name: p.Name, Kind: p.Kind(), Icon: p.Icon, Outside: p.Outside(a.Ceiling)}
+			if p.Web != nil {
+				row.Web, row.App = p.Web.Label+"."+a.Name, p.Web.App.String()
+			} else {
+				row.Where = p.Where.String()
+			}
 			for _, g := range groups {
 				if g.Opens(p.ID) {
 					row.Groups = append(row.Groups, g.Name)
@@ -102,17 +118,19 @@ func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signe
 	a.render(w, http.StatusOK, "places", v)
 }
 
-// addPlace keeps a new place with the icon the admin chose. A place the
-// ceiling does not cover, or one whose name or address another place has, is
-// refused with a sentence for the field it is about, and the refusal is in
-// the audit log. An icon that is not one of Borte's is refused unread.
+// addPlace keeps a new place with the icon the admin chose: one devices
+// connect to at "where", or one Borte opens, with its name in the browser
+// and its app's address. A place the ceiling does not cover, or one whose
+// name, name in the browser or address another place has, is refused with a
+// sentence for the field it is about, and the refusal is in the audit log.
+// An icon that is not one of Borte's, or a field of the other kind of place,
+// is refused unread.
 func (a *adminPages) addPlace(w http.ResponseWriter, r *http.Request, in signedIn) {
-	body, ok := object(r, "name", "where", "icon")
-	if !ok || !places.ValidIcon(body["icon"]) {
-		answer(w, http.StatusBadRequest, reply{Say: sayRead})
-		return
-	}
-	if !validTyped(body["name"]) || !validTyped(body["where"]) {
+	body, ok := object(r, "name", "icon", "how", "where", "label", "app")
+	web := body["how"] == "web" && a.WebPlaces
+	if !ok || !places.ValidIcon(body["icon"]) ||
+		!validTyped(body["name"]) || !validTyped(body["where"]) || !validTyped(body["label"]) || !validTyped(body["app"]) ||
+		!web && body["how"] != "direct" || web && body["where"] != "" || !web && body["label"]+body["app"] != "" {
 		answer(w, http.StatusBadRequest, reply{Say: sayRead})
 		return
 	}
@@ -121,24 +139,56 @@ func (a *adminPages) addPlace(w http.ResponseWriter, r *http.Request, in signedI
 		answer(w, http.StatusBadRequest, reply{Say: sayPlaceName, Field: "name"})
 		return
 	}
-	where, err := places.ParseWhere(body["where"])
-	if err != nil {
-		answer(w, http.StatusBadRequest, reply{Say: places.Say(err), Field: "where"})
-		return
-	}
+	// p is the place as typed, which the audit log names; add keeps it.
+	p := places.Place{Name: name}
 	now := a.Now()
+	var add func(tx *bolt.Tx) error
+	at := "where" // the field its address was typed in
+	if web {
+		at = "app"
+		label, err := places.ParseLabel(body["label"])
+		if err != nil {
+			answer(w, http.StatusBadRequest, reply{Say: places.Say(err), Field: "label"})
+			return
+		}
+		if !hostname.Valid(label + "." + a.Name) {
+			answer(w, http.StatusBadRequest, reply{Say: sayLongName, Field: "label"})
+			return
+		}
+		app, err := places.ParseApp(body["app"])
+		if err != nil {
+			answer(w, http.StatusBadRequest, reply{Say: places.Say(err), Field: at})
+			return
+		}
+		p.Web = &places.Web{Label: label, App: app}
+		add = func(tx *bolt.Tx) error {
+			_, err := places.AddWeb(tx, a.Ceiling, name, *p.Web, body["icon"], now)
+			return err
+		}
+	} else {
+		where, err := places.ParseWhere(body["where"])
+		if err != nil {
+			answer(w, http.StatusBadRequest, reply{Say: places.Say(err), Field: at})
+			return
+		}
+		p.Where = where
+		add = func(tx *bolt.Tx) error {
+			_, err := places.Add(tx, a.Ceiling, name, where, body["icon"], now)
+			return err
+		}
+	}
 	// A refusal is recorded in the same transaction, which then commits.
 	var refused error
-	err = a.Store.Update(func(tx *bolt.Tx) error {
-		_, err := places.Add(tx, a.Ceiling, name, where, body["icon"], now)
+	err := a.Store.Update(func(tx *bolt.Tx) error {
+		err := add(tx)
 		rec := audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: "place-add", Outcome: audit.Done,
-			Say: in.admin.Name + " added the place " + name + ", at " + where.String() + "."}
+			Say: in.admin.Name + " added the " + placeSays(p) + "."}
 		switch {
 		case err == nil:
-		case errors.Is(err, places.ErrOutside), errors.Is(err, places.ErrTaken), errors.Is(err, places.ErrSame), errors.Is(err, places.ErrFull):
+		case errors.Is(err, places.ErrOutside), errors.Is(err, places.ErrTaken), errors.Is(err, places.ErrLabelTaken), errors.Is(err, places.ErrSame), errors.Is(err, places.ErrFull):
 			refused = err
 			rec.Outcome = audit.Refused
-			rec.Say = in.admin.Name + " could not add the place " + name + ", at " + where.String() + ": " + refusedBecause(err)
+			rec.Say = in.admin.Name + " could not add the " + placeSays(p) + ": " + refusedBecause(err)
 		default:
 			return err
 		}
@@ -152,9 +202,11 @@ func (a *adminPages) addPlace(w http.ResponseWriter, r *http.Request, in signedI
 	case err == nil:
 		answer(w, http.StatusOK, reply{Next: "/places"})
 	case errors.Is(err, places.ErrOutside):
-		answer(w, http.StatusForbidden, reply{Say: places.Say(err), Field: "where"})
+		answer(w, http.StatusForbidden, reply{Say: places.Say(err), Field: at})
 	case errors.Is(err, places.ErrSame):
-		answer(w, http.StatusConflict, reply{Say: places.Say(err), Field: "where"})
+		answer(w, http.StatusConflict, reply{Say: places.Say(err), Field: at})
+	case errors.Is(err, places.ErrLabelTaken):
+		answer(w, http.StatusConflict, reply{Say: places.Say(err), Field: "label"})
 	case errors.Is(err, places.ErrTaken):
 		answer(w, http.StatusConflict, reply{Say: sayTaken, Field: "name"})
 	case errors.Is(err, places.ErrFull):
@@ -165,6 +217,15 @@ func (a *adminPages) addPlace(w http.ResponseWriter, r *http.Request, in signedI
 	}
 }
 
+// placeSays names a place and where it is, as the audit log says them. It
+// leaves out the gate's own name, which every web place's name ends with.
+func placeSays(p places.Place) string {
+	if p.Web != nil {
+		return "web place " + p.Name + ", named " + p.Web.Label + " in the browser, from " + p.Web.App.String()
+	}
+	return "place " + p.Name + ", at " + p.Where.String()
+}
+
 // refusedBecause is a refusal's reason as the audit log says it.
 func refusedBecause(err error) string {
 	switch {
@@ -172,6 +233,8 @@ func refusedBecause(err error) string {
 		return "it is outside the ceiling."
 	case errors.Is(err, places.ErrTaken):
 		return "another place has that name."
+	case errors.Is(err, places.ErrLabelTaken):
+		return "another web place has that name in the browser."
 	case errors.Is(err, places.ErrSame):
 		return places.Say(err)
 	default:
@@ -197,7 +260,7 @@ func (a *adminPages) removePlace(w http.ResponseWriter, r *http.Request, in sign
 		if err != nil {
 			return err
 		}
-		say := in.admin.Name + " removed the place " + gone.Name + ", at " + gone.Where.String() + "."
+		say := in.admin.Name + " removed the " + placeSays(gone) + "."
 		if len(opened) > 0 {
 			var groups []string
 			for _, g := range opened {

@@ -704,8 +704,8 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
    after it, in one field. */
 .suffixed { display: flex; align-items: center; padding: 0; }
 .suffixed:focus-within { border-color: var(--tool); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tool) 22%, transparent); }
-.suffixed input { flex: 1 1 4ch; min-width: 4ch; height: 100%; padding: 0 0 0 var(--s3); text-align: right; font: inherit; color: inherit; background: none; border: 0; outline: none; }
-.suffixed .suffix { flex: none; padding-right: var(--s3); color: var(--ink-faint); white-space: nowrap; }
+.suffixed input { flex: 1 0 14ch; min-width: 0; height: 100%; padding: 0 0 0 var(--s3); text-align: right; font: inherit; color: inherit; background: none; border: 0; outline: none; }
+.suffixed .suffix { flex: 0 1 auto; min-width: 0; overflow: hidden; padding-right: var(--s3); color: var(--ink-faint); white-space: nowrap; text-overflow: ellipsis; }
 /* A place's icon, one of Borte's own: its guess is chosen until the admin
    picks another. */
 .icon-pick { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
@@ -758,7 +758,7 @@ a.chip:hover { border-color: currentColor; }
 .check.ok { color: var(--ok); }
 .choice { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
 .choice label {
-  position: relative; display: grid; gap: 2px; padding: var(--s3);
+  position: relative; display: grid; align-content: start; gap: 2px; padding: var(--s3);
   font-size: 0.84rem; color: var(--ink-soft);
   border: 1px solid var(--edge); border-radius: var(--radius); cursor: pointer;
 }
