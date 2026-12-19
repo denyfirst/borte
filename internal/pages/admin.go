@@ -17,6 +17,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/denyfirst/borte/internal/admins"
+	"github.com/denyfirst/borte/internal/appcert"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/grants"
@@ -85,10 +86,11 @@ type AdminConfig struct {
 	// Origin is what a request's Origin must be. It is https:// and the
 	// name unless set, which only tests and the design server do.
 	Origin string
-	// WebPlaces offers places Borte opens on the Places page (ADR 0006). borted
-	// leaves it false until borte-proxy opens them, so no admin adds a place
-	// that no one can open.
-	WebPlaces bool
+	// Look has borte-proxy look at the certificate the app at shows when it
+	// is asked for name (ADR 0006), which borted may not reach itself. Nil
+	// offers no places Borte opens: borted leaves it nil until borte-proxy
+	// opens them, so no admin adds a place that no one can open.
+	Look func(ctx context.Context, at netip.AddrPort, name string) (appcert.Cert, error)
 	// Passkeys holds the passkey challenges borted gives, shared with the
 	// unlock page's.
 	Passkeys *passkey.Challenges
@@ -103,8 +105,9 @@ type Gate struct {
 
 type adminPages struct {
 	AdminConfig
-	chain *chainCheck
-	party passkey.Party // where passkeys are made and used: the name, at Origin
+	chain   *chainCheck
+	party   passkey.Party // where passkeys are made and used: the name, at Origin
+	looking chan struct{} // holds one value while Borte looks at an app's certificate
 }
 
 // AdminRoutes returns the admin page's routes: the pages' static files, the
@@ -116,7 +119,7 @@ func AdminRoutes(c AdminConfig) *http.ServeMux {
 		!c.Gate.Block.IsValid() || c.Gate.Installed.IsZero() {
 		panic("the admin pages need the ceiling, the grants' syncer, the windows, borte-netd's devices, the passkey challenges, the admin-device set and the settings")
 	}
-	a := &adminPages{AdminConfig: c, chain: &chainCheck{}}
+	a := &adminPages{AdminConfig: c, chain: &chainCheck{}, looking: make(chan struct{}, 1)}
 	a.Origin = cmp.Or(a.Origin, "https://"+a.Name)
 	a.party = passkey.Party{Name: a.Name, Origin: a.Origin}
 	mux := http.NewServeMux()
@@ -195,6 +198,7 @@ func (a *adminPages) routes() []route {
 		a.change("POST /api/devices/end", a.endDevice),
 		a.change("POST /api/devices/lock", a.lockDevice),
 		a.change("POST /api/places", a.addPlace),
+		a.change("POST /api/places/look", a.lookPlace),
 		a.change("POST /api/places/remove", a.removePlace),
 		a.change("POST /api/certificate/renew", a.renewNow),
 		a.change("POST /api/passkeys/add/begin", a.beginOwnAdd),
@@ -238,6 +242,8 @@ type reply struct {
 	FreshUntil int64  `json:"fresh_until,omitempty"`
 	Fresh      bool   `json:"fresh,omitempty"` // the change needs a fresh code first
 	Field      string `json:"field,omitempty"` // the form's field Say is about
+	// Cert is the certificate an app shows, for the admin to decide on.
+	Cert *certSays `json:"cert,omitempty"`
 }
 
 func answer(w http.ResponseWriter, status int, r reply) {

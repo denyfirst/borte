@@ -21,6 +21,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/denyfirst/borte/internal/admins"
+	"github.com/denyfirst/borte/internal/appcert"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/netwire"
@@ -80,6 +81,7 @@ var suite = map[string]access{
 	"POST /api/devices/lock":              change,
 	"POST /api/places":                    change,
 	"POST /api/places/remove":             change,
+	"POST /api/places/look":               change,
 	"POST /api/certificate/renew":         change,
 	"POST /api/passkeys/add/begin":        change,
 	"POST /api/passkeys/add":              change,
@@ -163,6 +165,9 @@ type exitWorld struct {
 
 func newExitWorld(l *lab) exitWorld {
 	l.t.Helper()
+	// The gate opens web places too, so the suite calls every route.
+	l.look = (&apps{shows: map[string]appcert.Cert{"10.20.3.4:443": ownCert}}).look
+	l.serve()
 	e := exitWorld{world: newWorld(l)}
 	// Leyla's admin device is Rauf's too, so it has a place to unlock.
 	l.enrol(append(l.peers, netwire.PeerInfo{Key: [32]byte{1, 9}, Addr: leylaAt, Admin: true})...)
@@ -264,6 +269,8 @@ func (e exitWorld) valid(l *lab, path string) string {
 		return js(t, map[string]any{"name": "Wiki", "where": "10.20.3.4:443", "icon": "i-doc", "how": "direct"})
 	case "/api/places/remove":
 		return js(t, map[string]any{"id": e.files})
+	case "/api/places/look":
+		return js(t, map[string]any{"label": "wiki", "app": "https://10.20.3.4"})
 	}
 	t.Fatalf("no valid body for %s", path)
 	return ""

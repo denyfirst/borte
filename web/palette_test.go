@@ -409,7 +409,7 @@ func TestThePagesNeedNoInlineStyleOrScriptAndNoHTMLSink(t *testing.T) {
 		`<a href="https://{{.Web}}">`,
 		`People open https://<span class="nobr" data-web-label></span>`,
 		`placeholder="http://10.20.1.88"`,
-		`<span class="mono">http://</span>, an address inside the ceiling`,
+		`<span class="mono">http://</span> or <span class="mono">https://</span>, an address inside the ceiling`,
 	}}
 	script := regexp.MustCompile(`<script\b[^>]*>`)
 	for _, f := range files {

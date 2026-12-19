@@ -22,6 +22,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/denyfirst/borte/internal/admins"
+	"github.com/denyfirst/borte/internal/appcert"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/factor"
@@ -94,8 +95,9 @@ type lab struct {
 	cert func(*bolt.Tx) Cert
 	// renew is borted's Renew now; nil offers none.
 	renew func(record func() error) error
-	// webPlaces offers places Borte opens, which borted does not yet.
-	webPlaces bool
+	// look offers places Borte opens, and looks at their apps' certificates,
+	// which borted does not yet.
+	look func(ctx context.Context, at netip.AddrPort, name string) (appcert.Cert, error)
 }
 
 // fakeNetd answers every request with one status and records each, as
@@ -203,7 +205,7 @@ func (l *lab) adminPagesAt(host, origin string) http.Handler {
 			}
 		},
 		Ceiling: l.ceiling, Grants: l.syncer, Windows: l.windows, Peers: func() []netwire.PeerInfo { return l.peers },
-		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, WebPlaces: l.webPlaces, Now: now, Log: l.log, Passkeys: l.passkeys}))
+		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, Look: l.look, Now: now, Log: l.log, Passkeys: l.passkeys}))
 }
 
 // devicePages builds the pages' listener, the unlock page, over the lab's

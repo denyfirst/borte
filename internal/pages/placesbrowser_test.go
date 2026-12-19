@@ -70,7 +70,7 @@ func TestBrowserAPlacesIconFollowsItsAddressUntilPicked(t *testing.T) {
 func TestBrowserAWebPlaceIsAddedFromItsForm(t *testing.T) {
 	br := startBrowser(t)
 	for _, s := range []screen{laptopScreen, phoneScreen} {
-		l := webLab(t)
+		l, _ := webLab(t)
 		b := browse(t, l, nil)
 		p := b.open(br, t, b.admin, s, false)
 		p.visit("/sign-in")
@@ -155,6 +155,77 @@ func TestBrowserAWebPlaceIsAddedFromItsForm(t *testing.T) {
 		b.audited("Leyla Aliyeva added the web place Accounting, named erp in the browser, from http://10.20.1.85.")
 		p.at("/places")
 		p.waitFor(`document.querySelector(".place-card .how-where.web a")?.getAttribute("href") === "https://erp." + location.hostname`, "the card with the web place's link")
+		if got := read(`String(document.documentElement.scrollWidth - document.documentElement.clientWidth)`); got != "0" {
+			t.Errorf("%dpx: the page scrolls sideways by %s", s.width, got)
+		}
+		p.calm()
+	}
+}
+
+// TestBrowserAnAppsCertificateIsTakenInTheForm: in the add form, on a laptop
+// and on a phone, an HTTPS app's certificate is looked at once its address
+// is typed. Its own waits for "Trust this certificate", which starts
+// unticked and goes when the address changes; a public one is shown by its
+// name. Pressing the button too early shows the certificate and adds
+// nothing.
+func TestBrowserAnAppsCertificateIsTakenInTheForm(t *testing.T) {
+	br := startBrowser(t)
+	for _, s := range []screen{laptopScreen, phoneScreen} {
+		l, _ := webLab(t)
+		b := browse(t, l, nil)
+		p := b.open(br, t, b.admin, s, false)
+		p.visit("/sign-in")
+		var code string
+		b.at(func() { code = l.code("Leyla Aliyeva") })
+		p.typeCode("form[data-sign-in]", code)
+		p.at("/")
+		p.visit("/places")
+		const form = "form[data-add-place] "
+		field := func(name string) string { return form + `input[name="` + name + `"]` }
+		read := func(js string) string { t.Helper(); return p.text(js, true) }
+		// shows says which certificate is on the form, and whether it is ticked.
+		const shows = `(() => {
+			const seen = (s) => !document.querySelector(s).hidden;
+			return [seen("[data-cert-own]") && "own", seen("[data-cert-public]") && "public", seen("[data-web-say]") && "sentence",
+				document.querySelector("input[name=trust]").checked && "ticked"].filter(Boolean).join(" ");
+		})()`
+		if got := read(shows); got != "" {
+			t.Fatalf("%dpx: at first, %q", s.width, got)
+		}
+		p.fill(field("name"), 0, "Monitoring")
+		p.fill(field("app"), 0, "https://10.20.1.95")
+		p.click(form + `button[type=submit]`)
+		p.waitFor(shows+` === "own sentence"`, "the app's own certificate, unticked")
+		facts := read(`[...document.querySelectorAll("[data-cert-own] dd")].map((d) => d.textContent).join("|")`)
+		if !strings.HasPrefix(facts, "monitoring.office.lan|Itself|") || !strings.HasSuffix(facts, "|"+ownCert.Fingerprint()) {
+			t.Fatalf("%dpx: the form says %q", s.width, facts)
+		}
+		// Unticked, it is not added, and the form says what to do.
+		p.waitFor(`!document.querySelector("form[data-add-place] button[type=submit]").disabled`, "the button back")
+		p.click(form + `button[type=submit]`)
+		p.waitFor(`!document.querySelector('[data-say-for="cert"]').hidden`, "the reason under the certificate")
+		p.click(form + `.trust .tag`)
+		if got := read(shows) + read(`String(document.querySelector('[data-say-for="cert"]').hidden)`); got != "own sentence tickedtrue" {
+			t.Fatalf("%dpx: ticked, %q", s.width, got)
+		}
+		// Another address takes the certificate and its tick away.
+		p.fill(field("app"), 0, "https://10.20.1.96")
+		if got := read(shows); got != "" && got != "public sentence" {
+			t.Fatalf("%dpx: after the address changed, %q", s.width, got)
+		}
+		p.click(field("name"))
+		p.waitFor(shows+` === "public sentence"`, "the public certificate")
+		if got := read(`document.querySelector("[data-cert-public] b").textContent`); got != "wiki.example.com" {
+			t.Fatalf("%dpx: the public certificate is for %q", s.width, got)
+		}
+		p.fill(field("app"), 0, "https://10.20.1.95")
+		p.click(field("name"))
+		p.waitFor(shows+` === "own sentence"`, "the app's own certificate again, unticked")
+		p.click(form + `.trust .tag`)
+		p.click(form + `button[type=submit]`)
+		b.audited("Leyla Aliyeva trusted the certificate Monitoring shows, SHA-256 " + ownCert.Fingerprint() + ".")
+		p.at("/places")
+		p.waitFor(`document.querySelector(".place-card .check")?.textContent.includes("Its own certificate, trusted on")`, "the card with its certificate")
 		if got := read(`String(document.documentElement.scrollWidth - document.documentElement.clientWidth)`); got != "0" {
 			t.Errorf("%dpx: the page scrolls sideways by %s", s.width, got)
 		}

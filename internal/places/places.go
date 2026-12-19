@@ -58,7 +58,7 @@ type Place struct {
 // does: where devices connect, or where a web place's app is.
 func (p Place) Outside(c *ceiling.Ceiling) string {
 	if p.Web != nil {
-		return Outside(c, p.Web.App.where())
+		return p.Web.App.Outside(c)
 	}
 	return Outside(c, p.Where)
 }
@@ -86,10 +86,11 @@ type record struct {
 }
 
 // webRecord is a web place's name in the browser and its app's address, each
-// in its one form.
+// in its one form, and what an https:// app is held to.
 type webRecord struct {
-	Label string `json:"label"`
-	App   string `json:"app"`
+	Label string      `json:"label"`
+	App   string      `json:"app"`
+	Cert  *certRecord `json:"cert,omitzero"`
 }
 
 // Add keeps a new place devices connect to themselves, with one of Borte's
@@ -101,7 +102,8 @@ func Add(tx *bolt.Tx, c *ceiling.Ceiling, name string, w Where, icon string, now
 }
 
 // AddWeb keeps a new web place, as Add does: its app must be inside the
-// ceiling, and no other web place may have its name in the browser. Two web
+// ceiling, an https:// app must have the certificate it is held to, and no
+// other web place may have its name in the browser. Two web
 // places may share one app's address, since the app tells them apart by the
 // name asked for.
 func AddWeb(tx *bolt.Tx, c *ceiling.Ceiling, name string, w Web, icon string, now time.Time) (Place, error) {
@@ -121,6 +123,9 @@ func keep(tx *bolt.Tx, c *ceiling.Ceiling, p Place, now time.Time) (Place, error
 	}
 	if say := p.Outside(c); say != "" {
 		return Place{}, fmt.Errorf("%w: %s", ErrOutside, say)
+	}
+	if p.Web != nil && !p.Web.held() {
+		return Place{}, ErrCert
 	}
 	all, err := List(tx)
 	if err != nil {
@@ -145,7 +150,7 @@ func keep(tx *bolt.Tx, c *ceiling.Ceiling, p Place, now time.Time) (Place, error
 	p.Added = now.Unix()
 	r := record{Name: p.Name, Icon: p.Icon, Added: p.Added}
 	if p.Web != nil {
-		r.Web = &webRecord{Label: p.Web.Label, App: p.Web.App.String()}
+		r.Web = p.Web.record()
 	} else {
 		r.Proto, r.Network = uint8(p.Where.Proto), p.Where.Network
 		for _, pr := range p.Where.Ports {
@@ -221,11 +226,10 @@ func (r record) place(id string) (Place, bool) {
 		p.Where.Ports = append(p.Where.Ports, ceiling.PortRange{First: pr[0], Last: pr[1]})
 	}
 	if r.Web != nil {
-		app, err := ParseApp(r.Web.App)
-		if err != nil || app.String() != r.Web.App || r.Ports != nil {
+		var ok bool
+		if p.Web, ok = r.Web.web(); !ok || r.Ports != nil {
 			return Place{}, false
 		}
-		p.Web = &Web{Label: r.Web.Label, App: app}
 	}
 	return p, names.Valid(p.Name) && ValidIcon(p.Icon) && p.Added > 0 && p.valid()
 }
