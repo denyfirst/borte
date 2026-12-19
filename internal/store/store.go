@@ -30,12 +30,13 @@ const File = "borted.db"
 // SchemaVersion is the layout this code reads and writes. Version 2 gave
 // each group a window and the places it keeps always open, version 3 each
 // person a code ([ADR 0010]), version 4 people and admins their passkeys
-// ([ADR 0011]), and version 5 each place its icon ([ADR 0006]).
+// ([ADR 0011]), version 5 each place its icon, and version 6 places that
+// Borte opens ([ADR 0006]).
 //
 // [ADR 0006]: https://github.com/denyfirst/borte/blob/main/docs/adr/0006-web-places.md
 // [ADR 0010]: https://github.com/denyfirst/borte/blob/main/docs/adr/0010-unlocking.md
 // [ADR 0011]: https://github.com/denyfirst/borte/blob/main/docs/adr/0011-passkeys.md
-const SchemaVersion = 5
+const SchemaVersion = 6
 
 // Buckets this version keeps. Meta holds the schema version and the audit
 // log's head; Audit holds the log itself; Admins holds the admins,

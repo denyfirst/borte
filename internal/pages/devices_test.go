@@ -82,8 +82,8 @@ func newWorld(l *lab) world {
 	l.t.Helper()
 	var w world
 	w.token, w.csrf = l.signIn("Leyla Aliyeva", leylaAt)
-	l.keeps(w.token, w.csrf, "/api/places", `{"name":"Git","where":"10.20.1.0/24:22","icon":"i-git"}`)
-	l.keeps(w.token, w.csrf, "/api/places", `{"name":"Files","where":"10.20.2.5:445","icon":"i-places"}`)
+	l.keeps(w.token, w.csrf, "/api/places", `{"name":"Git","where":"10.20.1.0/24:22","icon":"i-git","how":"direct"}`)
+	l.keeps(w.token, w.csrf, "/api/places", `{"name":"Files","where":"10.20.2.5:445","icon":"i-places","how":"direct"}`)
 	for _, p := range l.places() {
 		if p.Name == "Git" {
 			w.git = p.ID
@@ -449,8 +449,8 @@ func TestAChangeThatOpensMorePortsThanAGrantTakesIsRefused(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	l.keeps(w.token, w.csrf, "/api/places", `{"name":"Low","where":"10.20.9.0/24:`+odd(1, 40)+`","icon":"i-places"}`)
-	l.keeps(w.token, w.csrf, "/api/places", `{"name":"High","where":"10.20.9.0/24:`+odd(81, 25)+`","icon":"i-places"}`)
+	l.keeps(w.token, w.csrf, "/api/places", `{"name":"Low","where":"10.20.9.0/24:`+odd(1, 40)+`","icon":"i-places","how":"direct"}`)
+	l.keeps(w.token, w.csrf, "/api/places", `{"name":"High","where":"10.20.9.0/24:`+odd(81, 25)+`","icon":"i-places","how":"direct"}`)
 	var low, high string
 	for _, p := range l.places() {
 		switch p.Name {

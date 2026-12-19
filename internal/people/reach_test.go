@@ -573,3 +573,80 @@ func TestReachLocksWhatNoGroupKeepsOpen(t *testing.T) {
 		t.Fatalf("a grant needs a code with every place open:\n%s", said(got[l.laptop.ID]))
 	}
 }
+
+// No grant reaches a web place's app, whatever the store holds: a group
+// that names one, kept open or not, gives neither an IPv4 nor an IPv6
+// device an address, and the pages say neither reaches it. Scopes still
+// counts it, so a change that opens one will ask for a fresh code. A group
+// is not given one through AddGroup or ChangeGroup yet.
+func TestNoGrantReachesAWebPlacesApp(t *testing.T) {
+	l := newReachLab(t)
+	c, err := ceiling.Parse([]byte(wide))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := reach(t, l.s, wide, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var web []string
+	for label, at := range map[string]string{"erp": "http://10.20.9.9:8069", "erp6": "http://[fd00:20::9]:443"} {
+		app, err := places.ParseApp(at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := l.s.Update(func(tx *bolt.Tx) error {
+			p, err := places.AddWeb(tx, c, "The "+label, places.Web{Label: label, App: app}, "i-globe", now)
+			web = append(web, p.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	slices.Sort(web)
+	for _, o := range []Opening{{Name: "ERP", Window: DefaultWindow, Places: web, AlwaysOpen: []string{}}, {Name: "ERP", Window: DefaultWindow, Places: web, AlwaysOpen: web}} {
+		if _, err := addGroup(l.s, o); !errors.Is(err, ErrInput) {
+			t.Fatalf("a group took a web place: %v", err)
+		}
+		if err := l.s.Update(func(tx *bolt.Tx) error { _, _, _, err := ChangeGroup(tx, l.finance.ID, o); return err }); !errors.Is(err, ErrInput) {
+			t.Fatalf("a group was given a web place: %v", err)
+		}
+	}
+	for _, open := range []string{"[]", `["` + strings.Join(web, `","`) + `"]`} {
+		if err := l.s.Update(func(tx *bolt.Tx) error {
+			return tx.Bucket(store.Groups).Put([]byte(l.everyone.ID), []byte(`{"name":"Everyone","places":["`+strings.Join(web, `","`)+`"],"always_open":`+open+`,"window_hours":10,"added":1800000000}`))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := reach(t, l.s, wide, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for id, gs := range got {
+			for _, g := range gs {
+				if !slices.ContainsFunc(before[id], func(b Grant) bool { return b.Where.Network == g.Where.Network }) {
+					t.Errorf("always open %s: a device was granted %s", open, g.Where)
+				}
+			}
+		}
+		var reached, scopes map[string]Scope
+		if err := l.s.View(func(tx *bolt.Tx) error {
+			var e1, e2 error
+			reached, e1 = Reached(tx, c, now)
+			scopes, e2 = Scopes(tx, now)
+			return errors.Join(e1, e2)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range []Device{l.laptop, l.phone} {
+			for _, id := range web {
+				if slices.Contains(reached[d.ID].Places, id) {
+					t.Errorf("%s is said to reach a web place", d.Name)
+				}
+				if !slices.Contains(scopes[d.ID].Places, id) {
+					t.Errorf("Scopes misses a web place for %s", d.Name)
+				}
+			}
+		}
+	}
+}

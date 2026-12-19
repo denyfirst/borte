@@ -186,6 +186,9 @@ func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request, in signe
 		}
 		v.shell = a.shellFor(r, tx, in, "people", "People")
 		for _, p := range all {
+			if p.Web != nil {
+				continue // no group opens a web place yet (people.AddGroup)
+			}
 			v.Places = append(v.Places, placePick{ID: p.ID, Name: p.Name, Icon: p.Icon, Host: p.Where.Host(), Service: p.Where.Service()})
 		}
 		// Names are said in the order the lists keep them, by name.

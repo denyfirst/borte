@@ -60,6 +60,14 @@ pull request or more:
      another, and every page shows the icon kept. The store is version 5:
      a store of version 4 gives each place the icon Borte showed for it,
      and a place over LDAP, whose book left with the design, the plain one.
+   - *4b done 19 December 2026.* The store, now version 6, keeps web places:
+     a name in the browser and an app's `http://` address, with no address
+     for devices, so no grant can be made from one. The add form asks "How
+     people reach it", offers the name in the browser from the first name
+     and says in one sentence what will happen; a web place's card links its
+     name. `borted` does not offer them yet (`AdminConfig.WebPlaces`):
+     step 6 turns them on with `borte-proxy`. An `https://` app waits for
+     4c, and a group for 4d, when `borte-netd` learns of web places.
 5. **The wildcard certificate:** `borte-certd` obtains it beside the pages'
    from `borte-proxy`'s request, and the gate's page shows it.
 6. **`borte-proxy`:** the process and its sockets, the question per request,

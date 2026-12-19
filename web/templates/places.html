@@ -24,7 +24,11 @@
 {{- range .List}}
             <article class="card place-card">
               <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span><div class="cell-text"><h3>{{.Name}}</h3><span class="cell-sub">{{.Kind}}</span></div></div>
+{{- if .Web}}
+              <p class="how-where web"><a href="https://{{.Web}}">{{range $i, $l := labels .Web}}{{if $i}}.<wbr>{{end}}{{$l}}{{end}}</a><span class="how-from">from {{.App}}</span></p>
+{{- else}}
               <p class="how-where">{{.Where}}</p>
+{{- end}}
 {{- with .Outside}}
               <p class="check bad"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span>{{.}}</span></p>
 {{- end}}
@@ -49,7 +53,31 @@
 {{- end}}
               </div>
             </fieldset>
-            <div class="field">
+{{- if .WebPlaces}}
+            <fieldset class="field">
+              <legend>How people reach it</legend>
+              <div class="choice">
+                <label><input type="radio" name="how" value="web" checked><b>Borte opens it</b>A web app, at a name with HTTPS</label>
+                <label><input type="radio" name="how" value="direct"><b>Direct</b>The device connects: SSH, RDP, files</label>
+              </div>
+            </fieldset>
+            <div class="field" data-way="web">
+              <label for="p-label">Its name in the browser</label>
+              <div class="input mono suffixed"><input id="p-label" name="label" maxlength="{{.MaxLabel}}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="wiki" aria-describedby="p-label-hint p-label-say"><span class="suffix" title="{{.Name}}">.{{.Name}}</span></div>
+              <p class="faint" id="p-label-hint">Letters, digits and hyphens. It is known only inside the tunnel, never in a public record.</p>
+              <p class="check bad" id="p-label-say" data-say-for="label" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+            </div>
+            <div class="field" data-way="web">
+              <label for="p-app">Where the app is</label>
+              <input class="input mono" id="p-app" name="app" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://10.20.1.88" aria-describedby="p-app-hint p-app-say">
+              <p class="faint" id="p-app-hint"><span class="mono">http://</span>, an address inside the ceiling, and its port if it is not 80.</p>
+              <p class="check bad" id="p-app-say" data-say-for="app" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+            </div>
+            <p class="say" data-web-say hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-reach"/></svg><span>People open https://<span class="nobr" data-web-label></span>{{range labels .Name}}.<wbr>{{.}}{{end}}. Borte reaches <span data-web-app></span> for them; their devices never do.</span></p>
+{{- else}}
+            <input type="hidden" name="how" value="direct">
+{{- end}}
+            <div class="field" data-way="direct"{{if .WebPlaces}} hidden{{end}}>
               <label for="p-where">Where it is</label>
               <input class="input mono" id="p-where" name="where" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="10.20.1.20:445" aria-describedby="p-where-hint p-where-say">
               <p class="faint" id="p-where-hint">An address or a network, a colon, and its ports. Add <span class="mono">/udp</span> for UDP.</p>
