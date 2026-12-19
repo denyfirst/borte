@@ -628,8 +628,9 @@
     });
   }
 
-  // A refused change says why under the field it is about, and marks it.
-  const sayUnder = (form, field, text) => {
+  // A refused change says why under the field it is about, and marks it. The
+  // focus goes there unless the person has moved on and it should stay.
+  const sayUnder = (form, field, text, stay) => {
     for (const s of form.querySelectorAll("[data-say-for]")) {
       if (s.dataset.sayFor !== field) continue;
       s.querySelector("span").textContent = text;
@@ -638,7 +639,7 @@
     const input = field ? form.elements.namedItem(field) : null;
     if (input) {
       (input.closest(".suffixed") || input).classList.add("is-bad");
-      input.focus();
+      if (!stay) input.focus();
     }
   };
   const unsay = (form, field) => {
@@ -755,13 +756,66 @@
     const suggest = (name) => name.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]/gu, (c) => plain[c] ?? "-")
       .replace(/-+/g, "-").replace(/^-/, "").slice(0, label.maxLength).replace(/-$/, "");
     let named = false;
+    // An HTTPS app's certificate is shown before the admin decides: a
+    // public one by its name, any other with what it says of itself and
+    // "Trust this certificate". shown is the one on the page, by its ID; what
+    // is typed after it was looked at takes it away.
+    const own = addPlace.querySelector("[data-cert-own]");
+    const known = addPlace.querySelector("[data-cert-public]");
+    const looking = addPlace.querySelector("[data-cert-looking]");
+    const trust = addPlace.elements.namedItem("trust");
+    const secure = () => !direct() && /^https:/i.test(typed("app"));
+    let shown = null;
+    let looks = 0;
+    let onWay = null;
+    const forget = () => {
+      looks += 1;
+      shown = onWay = null;
+      if (!own) return;
+      own.hidden = known.hidden = looking.hidden = true;
+      trust.checked = false;
+    };
+    const present = (c) => {
+      forget();
+      shown = c;
+      (c.public ? known : own).hidden = false;
+      (c.public ? known : own).querySelector("[data-cert-for]").textContent = c.for || "It does not say";
+      if (c.public) return;
+      own.querySelector("[data-cert-by]").textContent = c.by || "Itself";
+      own.querySelector("[data-cert-ends]").textContent = c.ended ? "Ended on" : "Valid until";
+      own.querySelector("[data-cert-until]").textContent = dated.format(new Date(c.until));
+      // A line may break after each colon of the fingerprint.
+      own.querySelector("[data-cert-sha]").replaceChildren(
+        ...c.id.split(":").flatMap((pair, i) => (i ? [":", document.createElement("wbr"), pair] : [pair])));
+    };
+    // look asks Borte to look at the app once both fields are typed, or waits
+    // for the look already on its way.
+    const look = () => {
+      if (shown || !secure() || !typed("label")) return Promise.resolve();
+      if (onWay) return onWay;
+      forget();
+      const mine = looks;
+      looking.hidden = false;
+      onWay = (async () => {
+        const r = await ask("/api/places/look", { label: typed("label"), app: typed("app") });
+        if (mine !== looks) return;
+        onWay = null;
+        looking.hidden = true;
+        if (moveOn(r)) return;
+        if (r.cert) present(r.cert);
+        else sayUnder(addPlace, r.field || "", r.say || "Borte could not look at the app's certificate.", true);
+        tell();
+      })();
+      return onWay;
+    };
     // One sentence says what will happen once both are typed.
     const webSay = addPlace.querySelector("[data-web-say]");
     const tell = () => {
       if (!webSay) return;
       const name = typed("label").toLowerCase();
       const app = typed("app").replace(/\/$/, "");
-      webSay.hidden = direct() || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(name) || !/^http:\/\/[^\s/]+$/i.test(app);
+      webSay.hidden = direct() || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(name) || !/^https?:\/\/[^\s/]+$/i.test(app) || (secure() && !shown);
+      webSay.querySelector("[data-web-held]").hidden = !shown || shown.public;
       webSay.querySelector("[data-web-label]").textContent = name;
       webSay.querySelector("[data-web-app]").textContent = app;
     };
@@ -773,14 +827,19 @@
       if (e.target.name === "icon") picked = true;
       if (e.target.name === "how") {
         unsay(addPlace);
+        forget();
         show();
         follow();
       }
+      if (e.target.name === "trust") unsay(addPlace, "cert");
+      if (["label", "app", "name", "how"].includes(e.target.name)) look();
     });
     addPlace.addEventListener("input", (e) => {
       if (e.target.name === "where") follow();
       if (e.target.name === "label") named = label.value !== "";
       if (e.target.name === "name" && label && !named) label.value = suggest(e.target.value);
+      // The app may show another certificate at another name.
+      if (["label", "app"].includes(e.target.name) || e.target.name === "name" && !named) forget();
       tell();
     });
     // A browser that brings the page back may bring back what was chosen too.
@@ -799,12 +858,28 @@
         place.app = typed("app");
         if (!place.label) return sayUnder(addPlace, "label", "Give it a name in the browser, as wiki.");
         if (!place.app) return sayUnder(addPlace, "app", "Type where the app is: its address, and its port if it is not 80.");
+        if (secure()) {
+          // This press shows the certificate, and the next one adds the place.
+          if (!shown) {
+            go.disabled = true;
+            await look();
+            go.disabled = false;
+            if (shown) (shown.public ? go : trust).focus();
+            return;
+          }
+          if (!shown.public && !trust.checked) {
+            trust.focus();
+            return sayUnder(addPlace, "cert", "Compare the certificate, then tick \"Trust this certificate\".");
+          }
+          place.cert = shown.id;
+        }
       }
       go.disabled = true;
       const r = await ask("/api/places", place);
       if (moveOn(r)) return;
       go.disabled = false;
-      sayUnder(addPlace, r.field || "", r.say || "Borte could not add that place.");
+      if (r.cert) present(r.cert);
+      sayUnder(addPlace, r.cert?.public ? "" : r.field || "", r.say || "Borte could not add that place.");
       // What was refused will not happen, so the sentence waits for a change.
       if (webSay) webSay.hidden = true;
     });

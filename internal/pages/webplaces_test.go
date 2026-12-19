@@ -1,27 +1,57 @@
 package pages
 
 import (
+	"context"
 	"net/http"
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	bolt "go.etcd.io/bbolt"
 
+	"github.com/denyfirst/borte/internal/appcert"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/names"
 	"github.com/denyfirst/borte/internal/places"
 )
 
+// ownCert is an app's own certificate, as a look at it returns.
+var ownCert = appcert.Cert{SHA256: [32]byte{0x4c, 0x9e, 0x21, 31: 0x93}, For: "monitoring.office.lan", Until: t0.Add(90 * 24 * time.Hour).Unix()}
+
+// looked is one look the pages asked for.
+type looked struct {
+	at   netip.AddrPort
+	name string
+}
+
+// apps stands in for borte-proxy: what each app shows when it is looked at,
+// or why it shows nothing, and every look asked for.
+type apps struct {
+	shows map[string]appcert.Cert
+	err   error
+	asked []looked
+}
+
+func (p *apps) look(_ context.Context, at netip.AddrPort, name string) (appcert.Cert, error) {
+	p.asked = append(p.asked, looked{at, name})
+	if p.err != nil {
+		return appcert.Cert{}, p.err
+	}
+	return p.shows[at.String()], nil
+}
+
 // webLab is a lab whose Places page offers places Borte opens, as borted's
-// will once borte-proxy opens them.
-func webLab(t *testing.T) *lab {
+// will once borte-proxy opens them. Its app at 10.20.1.95 shows a
+// certificate of its own, and the one at 10.20.1.96 a public one.
+func webLab(t *testing.T) (*lab, *apps) {
 	t.Helper()
+	p := &apps{shows: map[string]appcert.Cert{"10.20.1.95:443": ownCert, "10.20.1.96:443": {Name: "wiki.example.com"}}}
 	l := newLab(t)
-	l.webPlaces = true
+	l.look = p.look
 	l.serve()
-	return l
+	return l, p
 }
 
 const wikiBody = `{"name":"Wiki","icon":"i-doc","how":"web","label":"wiki","app":"http://10.20.1.81"}`
@@ -43,13 +73,17 @@ func TestWebPlacesAreNotOfferedUntilBorteOpensThem(t *testing.T) {
 	if r := said(t, w); w.Code != http.StatusBadRequest || r.Say != sayRead || len(l.places()) != 0 || len(l.audit()) != records {
 		t.Fatalf("%d %+v, %d places", w.Code, r, len(l.places()))
 	}
+	w = l.change(token, csrf, "/api/places/look", `{"label":"wiki","app":"https://10.20.1.95"}`)
+	if r := said(t, w); w.Code != http.StatusBadRequest || r.Say != sayRead {
+		t.Fatalf("a look with nothing to look with: %d %+v", w.Code, r)
+	}
 }
 
 // An admin adds an app Borte opens: its card links its name in the browser
 // and shows the app's address, "Who can reach what" names it, and the audit
 // log says both. The group dialog offers it to no group yet.
 func TestAnAdminAddsAWebPlace(t *testing.T) {
-	l := webLab(t)
+	l, _ := webLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
 	page := l.page(token, "/places")
 	holds(t, page,
@@ -103,7 +137,7 @@ func TestAnAdminAddsAWebPlace(t *testing.T) {
 }
 
 func TestAddingAWebPlaceRefusesWhatCannotBeOne(t *testing.T) {
-	l := webLab(t)
+	l, _ := webLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
 	l.keeps(token, csrf, "/api/places", wikiBody)
 	records := len(l.audit())
@@ -125,12 +159,14 @@ func TestAddingAWebPlaceRefusesWhatCannotBeOne(t *testing.T) {
 		{body("Docs", "docs.evil", "http://10.20.1.82"), "label", "Use 1 to 40 letters, digits and hyphens, with no hyphen at either end.", http.StatusBadRequest, ""},
 		{body("Docs", "docs-123456", "http://10.20.1.82"), "label", "That looks like a key or a code. Choose a name people would read.", http.StatusBadRequest, ""},
 		{body("Docs", "docs", ""), "app", "Type where the app is, as http://10.20.1.88:8080.", http.StatusBadRequest, ""},
-		{body("Docs", "docs", "https://10.20.1.82"), "app", "Borte cannot look at an HTTPS app's certificate yet. Use the app's http:// address, or Direct.", http.StatusBadRequest, ""},
+		{body("Docs", "docs", "ftp://10.20.1.82"), "app", "Start with http:// or https://, as http://10.20.1.88:8080.", http.StatusBadRequest, ""},
 		{body("Docs", "docs", "http://docs.office.lan"), "app", "Use the app's IP address, as http://10.20.1.88. A name could lead Borte elsewhere later.", http.StatusBadRequest, ""},
 		{body("Docs", "docs", "http://127.0.0.1"), "app", "Borte never opens loopback, link-local, multicast or reserved addresses, or a cloud's metadata address.", http.StatusBadRequest, ""},
 		{body("Docs", "docs", "http://admin:secret@10.20.1.82"), "app", "Leave out everything before the @: Borte never signs in to an app.", http.StatusBadRequest, ""},
 		{body("", "docs", "http://10.20.1.82"), "name", sayPlaceName, http.StatusBadRequest, ""},
 		// What is not one kind of place, whole, is refused unread.
+		{`{"name":"Docs","icon":"i-globe","how":"web","label":"docs","app":"http://10.20.1.82","cert":"` + ownCert.ID() + `"}`, "", sayRead, http.StatusBadRequest, ""},
+		{`{"name":"Docs","icon":"i-globe","how":"direct","where":"10.20.1.82:80","cert":"` + ownCert.ID() + `"}`, "", sayRead, http.StatusBadRequest, ""},
 		{`{"name":"Docs","icon":"i-globe","label":"docs","app":"http://10.20.1.82"}`, "", sayRead, http.StatusBadRequest, ""},
 		{`{"name":"Docs","icon":"i-globe","how":"","label":"docs","app":"http://10.20.1.82"}`, "", sayRead, http.StatusBadRequest, ""},
 		{`{"name":"Docs","icon":"i-globe","how":"WEB","label":"docs","app":"http://10.20.1.82"}`, "", sayRead, http.StatusBadRequest, ""},
@@ -190,7 +226,7 @@ func TestTheLongestWebPlaceFitsTheAuditLog(t *testing.T) {
 // 240 bytes, a long label is refused and a short one kept.
 func TestAWebPlacesWholeNameFitsDNS(t *testing.T) {
 	gate := strings.Repeat("g", 60) + "." + strings.Repeat("h", 60) + "." + strings.Repeat("i", 60) + "." + strings.Repeat("j", 45) + ".example.org"
-	l := webLab(t)
+	l, _ := webLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
 	l.h = l.adminPagesAt(gate, "")
 	send := func(label string) (int, reply) {
@@ -210,7 +246,7 @@ func TestAWebPlacesWholeNameFitsDNS(t *testing.T) {
 
 // Narrowing the ceiling marks a web place whose app it no longer covers.
 func TestAWebPlaceOutsideANarrowerCeilingIsMarked(t *testing.T) {
-	l := webLab(t)
+	l, _ := webLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
 	l.keeps(token, csrf, "/api/places", wikiBody)
 	var err error

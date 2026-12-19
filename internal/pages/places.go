@@ -5,12 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
-	"github.com/denyfirst/borte/internal/hostname"
 	"github.com/denyfirst/borte/internal/names"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
@@ -28,11 +28,13 @@ const (
 type placeRow struct {
 	ID, Name   string
 	Kind, Icon string
-	Where      string   // where devices connect, or "" for a web place
-	Web        string   // a web place's whole name in the browser, or ""
-	App        string   // and its app's address
-	Outside    string   // why the ceiling no longer covers it, or ""
-	Groups     []string // the groups that open it, by name
+	Where      string    // where devices connect, or "" for a web place
+	Web        string    // a web place's whole name in the browser, or ""
+	App        string    // and its app's address
+	CertName   string    // the name an https:// app's public certificate is for, or ""
+	Trusted    time.Time // when an admin trusted the app's own certificate, or zero
+	Outside    string    // why the ceiling no longer covers it, or ""
+	Groups     []string  // the groups that open it, by name
 }
 
 // iconPick is one icon the add form offers, and whether it is chosen.
@@ -49,7 +51,7 @@ type placesView struct {
 	Icons   []iconPick
 	Guesses string // Borte's guesses by ports, as JSON, for the form to follow the address typed
 	// WebPlaces offers places Borte opens, chosen until the admin chooses
-	// Direct.
+	// Direct: borted can look at an app's certificate.
 	WebPlaces bool
 	MaxLabel  int
 }
@@ -74,11 +76,11 @@ func ceilingRules(c *ceiling.Ceiling) []string {
 
 // placesPage lists the places and the ceiling, with the form that adds one.
 func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signedIn) {
-	v := placesView{Ceiling: ceilingRules(a.Ceiling), Guesses: guesses, WebPlaces: a.WebPlaces, MaxLabel: places.MaxLabel}
+	v := placesView{Ceiling: ceilingRules(a.Ceiling), Guesses: guesses, WebPlaces: a.Look != nil, MaxLabel: places.MaxLabel}
 	// Borte's guess is the globe for a web place, and the plain icon for a
 	// place reached directly until its address is typed.
 	guess := "i-places"
-	if a.WebPlaces {
+	if v.WebPlaces {
 		guess = "i-globe"
 	}
 	for _, i := range places.Icons() {
@@ -98,6 +100,10 @@ func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signe
 			row := placeRow{ID: p.ID, Name: p.Name, Kind: p.Kind(), Icon: p.Icon, Outside: p.Outside(a.Ceiling)}
 			if p.Web != nil {
 				row.Web, row.App = p.Web.Label+"."+a.Name, p.Web.App.String()
+				row.CertName = p.Web.Cert.Name
+				if p.Web.App.TLS && !p.Web.Cert.Public() {
+					row.Trusted = time.Unix(p.Web.Trusted, 0)
+				}
 			} else {
 				row.Where = p.Where.String()
 			}
@@ -123,14 +129,15 @@ func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signe
 // and its app's address. A place the ceiling does not cover, or one whose
 // name, name in the browser or address another place has, is refused with a
 // sentence for the field it is about, and the refusal is in the audit log.
-// An icon that is not one of Borte's, or a field of the other kind of place,
-// is refused unread.
+// An https:// app is added only with the certificate the admin took, which
+// Borte looks at once more first. An icon that is not one of Borte's, or a
+// field of the other kind of place, is refused unread.
 func (a *adminPages) addPlace(w http.ResponseWriter, r *http.Request, in signedIn) {
-	body, ok := object(r, "name", "icon", "how", "where", "label", "app")
-	web := body["how"] == "web" && a.WebPlaces
+	body, ok := object(r, "name", "icon", "how", "where", "label", "app", "cert")
+	web := body["how"] == "web" && a.Look != nil
 	if !ok || !places.ValidIcon(body["icon"]) ||
-		!validTyped(body["name"]) || !validTyped(body["where"]) || !validTyped(body["label"]) || !validTyped(body["app"]) ||
-		!web && body["how"] != "direct" || web && body["where"] != "" || !web && body["label"]+body["app"] != "" {
+		!validTyped(body["name"]) || !validTyped(body["where"]) || !validTyped(body["label"]) || !validTyped(body["app"]) || !validTyped(body["cert"]) ||
+		!web && body["how"] != "direct" || web && body["where"] != "" || !web && body["label"]+body["app"]+body["cert"] != "" {
 		answer(w, http.StatusBadRequest, reply{Say: sayRead})
 		return
 	}
@@ -146,21 +153,20 @@ func (a *adminPages) addPlace(w http.ResponseWriter, r *http.Request, in signedI
 	at := "where" // the field its address was typed in
 	if web {
 		at = "app"
-		label, err := places.ParseLabel(body["label"])
-		if err != nil {
-			answer(w, http.StatusBadRequest, reply{Say: places.Say(err), Field: "label"})
+		typed, ok := a.webTyped(w, body)
+		if !ok {
 			return
 		}
-		if !hostname.Valid(label + "." + a.Name) {
-			answer(w, http.StatusBadRequest, reply{Say: sayLongName, Field: "label"})
+		if !typed.App.TLS && body["cert"] != "" {
+			answer(w, http.StatusBadRequest, reply{Say: sayRead})
 			return
 		}
-		app, err := places.ParseApp(body["app"])
-		if err != nil {
-			answer(w, http.StatusBadRequest, reply{Say: places.Say(err), Field: at})
+		// Borte connects to no app outside the ceiling: AddWeb refuses one
+		// below, with no certificate looked at.
+		if typed.App.TLS && typed.App.Outside(a.Ceiling) == "" && !a.hold(w, r, &typed, body["cert"], now) {
 			return
 		}
-		p.Web = &places.Web{Label: label, App: app}
+		p.Web = &typed
 		add = func(tx *bolt.Tx) error {
 			_, err := places.AddWeb(tx, a.Ceiling, name, *p.Web, body["icon"], now)
 			return err
@@ -184,6 +190,11 @@ func (a *adminPages) addPlace(w http.ResponseWriter, r *http.Request, in signedI
 		rec := audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: "place-add", Outcome: audit.Done,
 			Say: in.admin.Name + " added the " + placeSays(p) + "."}
 		switch {
+		case err == nil && p.Web != nil && p.Web.App.TLS:
+			if _, err := audit.Append(tx, rec); err != nil {
+				return err
+			}
+			rec.Action, rec.Say = "place-trust", trustSays(in.admin.Name, p)
 		case err == nil:
 		case errors.Is(err, places.ErrOutside), errors.Is(err, places.ErrTaken), errors.Is(err, places.ErrLabelTaken), errors.Is(err, places.ErrSame), errors.Is(err, places.ErrFull):
 			refused = err

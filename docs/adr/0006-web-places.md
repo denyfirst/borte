@@ -118,6 +118,19 @@ Phase 4's design needed these before any page was drawn:
   certificate, once the admin ticks "Trust this certificate". When the app
   shows another one, Borte stops opening the place, its card says so, and
   trusting the new one asks for a fresh code and is in the audit log.
+  - `borte-proxy` is the one that looks, with `borte-netd` letting it reach
+    the address for that look alone, and only once `borted` found it inside
+    the ceiling. `borted` still connects to nothing inside.
+  - A look ends inside the TLS handshake, at the app's certificate. It
+    trusts no authority, so the handshake never completes, the app hears
+    nothing but the name asked for, and no verification is turned off.
+  - Borte looks again as the place is added and keeps it only if the app
+    still shows the certificate the admin took.
+  - A public certificate is known by its first name of at most 128
+    characters. One with no such name is known by its fingerprint, like any
+    other certificate.
+  - An app's own certificate that has ended is still that certificate: the
+    form says it ended, and the admin decides.
 - **Web places always need a code,** as `borte-netd` has held them since
   Phase 1: `May` answers yes only inside an open unlock window. A group's
   "Always open" offers only places reached directly.

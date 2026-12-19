@@ -9,6 +9,7 @@ import (
 
 	bolt "go.etcd.io/bbolt"
 
+	"github.com/denyfirst/borte/internal/appcert"
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/store"
 )
@@ -70,6 +71,9 @@ func TestParseLabelReadsOneSafeLabel(t *testing.T) {
 	}
 }
 
+// ownCert is an app's own certificate, as a look at it returns.
+var ownCert = appcert.Cert{SHA256: [32]byte{0x4c, 31: 0x93}, For: "monitoring.office.lan", By: "Office CA", Until: 1_900_000_000}
+
 func TestParseAppReadsAnAddressAndAPort(t *testing.T) {
 	for _, tc := range []struct{ typed, want, at string }{
 		{"http://10.20.1.88", "http://10.20.1.88", "10.20.1.88:80"},
@@ -79,9 +83,14 @@ func TestParseAppReadsAnAddressAndAPort(t *testing.T) {
 		{"http://10.20.1.88:443", "http://10.20.1.88:443", "10.20.1.88:443"},
 		{"http://[2001:db8::10]", "http://[2001:db8::10]", "[2001:db8::10]:80"},
 		{"http://[2001:DB8:0::10]:8080", "http://[2001:db8::10]:8080", "[2001:db8::10]:8080"},
+		{"https://10.20.1.88", "https://10.20.1.88", "10.20.1.88:443"},
+		{" HTTPS://10.20.1.88:443/", "https://10.20.1.88", "10.20.1.88:443"},
+		{"https://10.20.1.88:80", "https://10.20.1.88:80", "10.20.1.88:80"},
+		{"https://[2001:db8::10]", "https://[2001:db8::10]", "[2001:db8::10]:443"},
+		{"https://[2001:db8::10]:8443", "https://[2001:db8::10]:8443", "[2001:db8::10]:8443"},
 	} {
 		a, err := ParseApp(tc.typed)
-		if err != nil || a.String() != tc.want || a.At != netip.MustParseAddrPort(tc.at) {
+		if err != nil || a.String() != tc.want || a.At != netip.MustParseAddrPort(tc.at) || a.TLS != strings.HasPrefix(tc.want, "https") {
 			t.Errorf("%q: %v %v", tc.typed, a, err)
 		}
 		if again, err := ParseApp(a.String()); err != nil || again != a {
@@ -92,7 +101,7 @@ func TestParseAppReadsAnAddressAndAPort(t *testing.T) {
 
 func TestParseAppRefusesWhatLeadsElsewhere(t *testing.T) {
 	const (
-		start   = "Start with http://, as http://10.20.1.88:8080."
+		start   = "Start with http:// or https://, as http://10.20.1.88:8080."
 		name    = "Use the app's IP address, as http://10.20.1.88. A name could lead Borte elsewhere later."
 		after   = "Leave out everything after the address and its port, as http://10.20.1.88:8080."
 		user    = "Leave out everything before the @: Borte never signs in to an app."
@@ -105,7 +114,8 @@ func TestParseAppRefusesWhatLeadsElsewhere(t *testing.T) {
 		{"http://" + strings.Repeat("1", MaxTyped), "That is longer than any app's address."},
 		{"10.20.1.88", start}, {"10.20.1.88:8080", start}, {"//10.20.1.88", start}, {"ftp://10.20.1.88", start},
 		{"file:///etc/passwd", start}, {"unix:///run/borte.sock", start}, {"javascript:alert(1)", start}, {" ://10.20.1.88", start},
-		{"https://10.20.1.88", "Borte cannot look at an HTTPS app's certificate yet. Use the app's http:// address, or Direct."},
+		{"httpss://10.20.1.88", start}, {"https:10.20.1.88", start}, {"https://wiki.office.lan", name}, {"https://10.20.1.88/login", after},
+		{"https://admin:admin@10.20.1.88", user}, {"https://127.0.0.1", never}, {"https://10.20.1.88:", portSay},
 		{"http://", name}, {"http:///", name}, {"http://wiki.office.lan", name}, {"http://localhost:8080", name}, {"http://10.20.1", name},
 		{"http://010.020.001.088", name}, {"http://0x0a140158", name}, {"http://169083224", name}, {"http://10.20.1.88.", name}, {"http://10.20.1.88%00", name},
 		{"http://10.20.1.88 ", ""}, {"http:// 10.20.1.88", name}, {"http://10.20.1.88\t:80", name},
@@ -217,6 +227,13 @@ func TestAddWebRefusesWhatCannotBeAWebPlace(t *testing.T) {
 		{"Docs", webAt(t, "WIKI", "http://10.20.1.90"), ErrLabelTaken, "Wiki has that name in the browser. Choose another."},
 		{"Docs", webAt(t, "docs", "http://10.20.1.90:8080"), ErrOutside, "Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 8080. Ask root to widen it on the server."},
 		{"Docs", webAt(t, "docs", "http://10.99.0.1"), ErrOutside, "Outside the ceiling: root allowed nothing at 10.99.0.1. Ask root to widen it on the server."},
+		{"Docs", webAt(t, "docs", "https://10.99.0.1"), ErrOutside, ""}, // refused before any look at its certificate
+		{"Docs", webAt(t, "docs", "https://10.20.1.90"), ErrCert, ""},
+		{"Docs", Web{Label: "docs", App: App{At: good.App.At, TLS: true}, Cert: ownCert}, ErrCert, ""},
+		{"Docs", Web{Label: "docs", App: App{At: good.App.At, TLS: true}, Trusted: 1}, ErrCert, ""},
+		{"Docs", Web{Label: "docs", App: App{At: good.App.At, TLS: true}, Cert: appcert.Cert{Name: "wiki"}, Trusted: 1}, ErrCert, ""},
+		{"Docs", Web{Label: "docs", App: good.App, Cert: ownCert, Trusted: 1}, ErrCert, ""},
+		{"Docs", Web{Label: "docs", App: good.App, Trusted: 1}, ErrCert, ""},
 		{"Docs", webAt(t, "docs", "http://10.20.0.53:53"), ErrOutside, ""}, // UDP 53 is not TCP 53
 		{"", good, ErrName, ""},
 		{"Docs\n", good, ErrName, ""},
@@ -241,6 +258,79 @@ func TestAddWebRefusesWhatCannotBeAWebPlace(t *testing.T) {
 	for name, w := range map[string]Web{"Docs": webAt(t, "docs", "http://10.20.1.81"), "Portal": webAt(t, "portal", "http://10.20.1.80")} {
 		if _, err := addWeb(t, s, name, w); err != nil {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// An HTTPS app's place keeps the certificate it is held to, and reads it
+// back whole.
+func TestAnHTTPSAppIsKeptWithItsCertificate(t *testing.T) {
+	s := open(t)
+	public := appcert.Cert{Name: "*.example.com"}
+	for name, c := range map[string]appcert.Cert{"Monitoring": ownCert, "Wiki": public} {
+		w := webAt(t, strings.ToLower(name), "https://10.20.1.95")
+		w.Cert, w.Trusted = c, now.Unix()
+		if p, err := addWeb(t, s, name, w); err != nil || *p.Web != w {
+			t.Fatalf("%+v, %v", p.Web, err)
+		}
+	}
+	all := list(t, s)
+	if len(all) != 2 || all[0].Web.Cert != ownCert || all[1].Web.Cert != public || all[0].Web.Trusted != now.Unix() || all[0].Web.App.String() != "https://10.20.1.95" {
+		t.Fatalf("%+v %+v", all[0].Web, all[1].Web)
+	}
+	for _, p := range all {
+		if p.Where.valid() || p.Where.Network.IsValid() {
+			t.Fatalf("%+v", p.Where)
+		}
+	}
+}
+
+// What an HTTPS app is held to is read only as AddWeb writes it: no
+// certificate, or half of one, is damage, never an app opened unchecked.
+func TestADamagedCertificateFailsTheList(t *testing.T) {
+	sum := strings.Repeat("4c9e", 16)
+	own := `{"name":"Wiki","icon":"i-doc","web":{"label":"wiki","app":"https://10.20.1.81","cert":{"sha256":"` + sum + `","for":"wiki.office.lan","by":"Office CA","until":1800000000,"trusted":1800000000}},"added":1800000000}`
+	public := `{"name":"Wiki","icon":"i-doc","web":{"label":"wiki","app":"https://10.20.1.81","cert":{"name":"wiki.example.com","trusted":1800000000}},"added":1800000000}`
+	id := strings.Repeat("a", 32)
+	put := func(v string) error {
+		s := open(t)
+		_ = s.Update(func(tx *bolt.Tx) error { return tx.Bucket(store.Places).Put([]byte(id), []byte(v)) })
+		return s.View(func(tx *bolt.Tx) error { _, err := List(tx); return err })
+	}
+	for _, good := range []string{own, public} {
+		if err := put(good); err != nil {
+			t.Fatalf("%s: %v", good, err)
+		}
+	}
+	for _, tc := range [][3]string{
+		{own, `https://`, `http://`},
+		{own, `"sha256":"` + sum + `",`, ``},
+		{own, sum, sum[2:]},
+		{own, sum, sum + "00"},
+		{own, sum, strings.ToUpper(sum)},
+		{own, sum, strings.Repeat("0", 64)},
+		{own, sum, strings.Repeat("g", 64)},
+		{own, `"sha256"`, `"name":"wiki.example.com","sha256"`},
+		{own, `wiki.office.lan`, `wiki\noffice`},
+		{own, `Office CA`, ` Office CA`},
+		{own, `"until":1800000000,`, ``},
+		{own, `,"trusted":1800000000`, ``},
+		{own, `"trusted":1800000000`, `"trusted":-1`},
+		{own, `"trusted":1800000000`, `"trusted":1800000000,"verify":false`},
+		{public, `https://`, `http://`},
+		{public, `"name":"wiki.example.com",`, ``},
+		{public, `wiki.example.com`, `wiki`},
+		{public, `wiki.example.com`, `WIKI.example.com`},
+		{public, `"cert":{"name":"wiki.example.com","trusted":1800000000}`, `"cert":null`},
+		{public, `,"cert":{"name":"wiki.example.com","trusted":1800000000}`, ``},
+		{public, `"cert":{"name":"wiki.example.com","trusted":1800000000}`, `"cert":{}`},
+	} {
+		bad := strings.Replace(tc[0], tc[1], tc[2], 1)
+		if bad == tc[0] {
+			t.Fatalf("%q changes nothing", tc[1])
+		}
+		if err := put(bad); !errors.Is(err, ErrRecord) {
+			t.Errorf("%s: %v", bad, err)
 		}
 	}
 }

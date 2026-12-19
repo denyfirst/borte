@@ -65,9 +65,17 @@ pull request or more:
      for devices, so no grant can be made from one. The add form asks "How
      people reach it", offers the name in the browser from the first name
      and says in one sentence what will happen; a web place's card links its
-     name. `borted` does not offer them yet (`AdminConfig.WebPlaces`):
+     name. `borted` does not offer them yet (`AdminConfig.Look`):
      step 6 turns them on with `borte-proxy`. An `https://` app waits for
      4c, and a group for 4d, when `borte-netd` learns of web places.
+   - *4c, first half, done 19 December 2026.* The add form takes an
+     `https://` app. It shows the certificate the app shows: a public one by
+     its name, any other with what it was made for, by whom, until when and
+     its SHA-256, to be trusted by hand. The place keeps it, still in
+     version 6, which no gate runs yet. `appcert.Look` looks; step 6 has
+     `borte-proxy` call it. The second half is a certificate that changed:
+     the place stops, its card says so, and the admin trusts the new one or
+     keeps it stopped.
 5. **The wildcard certificate:** `borte-certd` obtains it beside the pages'
    from `borte-proxy`'s request, and the gate's page shows it.
 6. **`borte-proxy`:** the process and its sockets, the question per request,
