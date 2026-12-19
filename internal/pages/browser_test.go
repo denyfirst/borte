@@ -194,6 +194,12 @@ func startBrowser(t *testing.T) *browser {
 			_ = cmd.Process.Kill()
 			<-b.exited
 		}
+		// The browser's own processes may outlive it for a moment, and on
+		// Windows the log they hold open cannot be removed until they end. On
+		// a busy computer that takes longer than the test's own cleanup waits.
+		for deadline := time.Now().Add(20 * time.Second); os.Remove(out.Name()) != nil && time.Now().Before(deadline); {
+			time.Sleep(50 * time.Millisecond)
+		}
 	})
 	said := func() string {
 		got, _ := os.ReadFile(out.Name())
