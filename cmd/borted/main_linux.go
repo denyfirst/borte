@@ -176,8 +176,13 @@ func run(cfg config, log *slog.Logger) error {
 	var renewing func(record func() error) error
 	if renewer != nil {
 		pictures = renewer
-		renewing = func(record func() error) error { return renewNow(ctx, db.View, certs.Current, renewer, record) }
+		renewing = func(record func() error) error {
+			return renewNow(ctx, db.View, issuer.Pages, func() *x509.Certificate { return leafOf(certs.Current()) }, renewer, record)
+		}
 	}
+	// The web places' card and its Renew now come with their renewer,
+	// which borte-proxy's step wires (ADR 0009); until then the page shows
+	// the pages' card alone.
 	// One set of passkey challenges for both listeners, so its bound holds
 	// for all of them.
 	passkeys := passkey.NewChallenges(time.Now)
@@ -187,7 +192,7 @@ func run(cfg config, log *slog.Logger) error {
 		InSet: adminSet.holds, Revoked: adminSet.drop, Ceiling: ceil, Grants: syncer, Windows: windows,
 		Enrol:       pages.Enrolment{Endpoint: settings.Peer(), DNS: settings.Pages, AllowedIPs: settings.AllowedIPs, Addrs: install.DeviceAddrs(settings.Block)},
 		Gate:        pages.Gate{Block: settings.Block, Installed: settings.Installed},
-		Certificate: func(tx *bolt.Tx) pages.Cert { return certCard(tx, certs.Current, pictures) },
+		Certificate: func(tx *bolt.Tx) pages.Cert { return certCard(tx, issuer.Pages, leafOf(certs.Current()), pictures) },
 		RenewNow:    renewing,
 		Peers:       adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages"), Passkeys: passkeys})
 	unlockPage := pages.DeviceRoutes(pages.DeviceConfig{Name: cfg.Name, Store: db, Keys: keys, Ceiling: ceil, Windows: windows,

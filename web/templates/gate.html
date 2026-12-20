@@ -39,20 +39,32 @@
             <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span>Lost every admin device or every code? Root runs <code>sudo borte admin add</code> on the server. There is no other way in.</span></p>
           </div>
         </section>
-{{- with .Cert}}
+{{- with .Certs}}
         <section class="section">
-          <div class="section-head"><h2>Certificate</h2></div>
+          <div class="section-head"><h2>Certificate{{if gt (len .) 1}}s{{end}}</h2></div>
+{{- range .}}
           <div class="card cert" data-tone="{{.Tone}}">
-            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-{{if eq .Tone "ok"}}lock{{else}}alert{{end}}"/></svg></span>
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-{{if eq .Tone "ok"}}lock{{else if eq .Tone "wait"}}clock{{else}}alert{{end}}"/></svg></span>
             <div class="cert-body">
+{{- if .Eyebrow}}
+              <p class="eyebrow">{{if .Places}}Web places{{else}}These pages{{end}}</p>
+{{- end}}
+{{- if .None}}
+              <h3>No certificate yet</h3>
+{{- else}}
               <h3>{{if .Expired}}Ended on{{else}}Valid until{{end}} <time datetime="{{iso .Until}}" data-local="date">{{date .Until}}</time>{{if not .Expired}}<span class="cert-left" data-ticks>{{.Left}}</span>{{end}}</h3>
               <svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="{{.Life}}" height="6" data-ticks/></svg>
+{{- end}}
               <p class="chips cert-chips">
+{{- if not .None}}
                 <span class="chip">From {{.From}}</span>
 {{- if not .Ours}}
                 <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg>Put in place by root</span>
 {{- end}}
-{{- if and .Orders .Ours .Stuck}}
+{{- end}}
+{{- if .WaitsForPages}}
+                <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Waits for these pages' certificate</span>
+{{- else if and .Orders .Ours .Stuck}}
                 <span class="chip warn"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg>Not renewing</span>
 {{- else if and .Orders .Ours}}
                 <span class="chip ok"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>Renews on its own</span>
@@ -61,33 +73,50 @@
 {{- end}}
 {{- else if .Orders}}
                 <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Getting one from {{.Orders}}</span>
-{{- else if .Ours}}
+{{- else if or .Ours .None}}
                 <span class="chip none">Renewals off</span>
 {{- else}}
                 <span class="chip none">Borte does not renew it</span>
 {{- end}}
               </p>
 {{- if .Running}}
-              <div class="banner" role="status" data-running="{{version .Running}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><p>Borte is getting a new certificate now, at the step “{{.Running}}”.</p></div>
+              <div class="banner" role="status" data-running="{{version .Running}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><p>{{if .None}}Borte is getting it now, at the step “{{.Running}}”. Until it comes, browsers refuse the web places.{{else}}Borte is getting a new certificate now, at the step “{{.Running}}”.{{end}}</p></div>
 {{- end}}
-{{- if .Failed}}
-              <div class="banner {{.Tone}}" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>{{if .FailedAt.IsZero}}Borte cannot renew it: {{.Failed}}.{{else}}The last try, <time datetime="{{iso .FailedAt}}" data-local>{{when .FailedAt}}</time>, failed: {{.Failed}}.{{end}}
+{{- if .WaitsForPages}}
+              <div class="banner" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-info"/></svg><p>Borte's {{.Orders}} account comes with these pages' certificate, so this one waits for it, and Borte asks again as soon as it is in place.{{if .None}} Until then, browsers refuse the web places.{{end}}</p></div>
+{{- else if .Failed}}
+              <div class="banner {{.Tone}}" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>{{if .FailedAt.IsZero}}Borte cannot {{if .None}}get one{{else}}renew it{{end}}: {{.Failed}}.{{else}}The last try, <time datetime="{{iso .FailedAt}}" data-local>{{when .FailedAt}}</time>, failed: {{.Failed}}.{{end}}
 {{- if and (not .Next.IsZero) (not .Running)}} Borte tries again around <time datetime="{{iso .Next}}" data-local>{{when .Next}}</time>.{{end}}
-{{- if .Expired}} The certificate has ended, so browsers refuse these pages.{{else if .Near}} The certificate ends <span data-ticks>{{.Ends}}</span>.{{end}}
-{{- if and .CAARefused .CAA}} The CAA record below would allow Borte's account.{{end}}</p></div>
+{{- if .Expired}} The certificate has ended, so browsers refuse {{if .Places}}the web places{{else}}these pages{{end}}.{{else if .Near}} The certificate ends <span data-ticks>{{.Ends}}</span>.{{end}}
+{{- if and .CAARefused .CAA}} The CAA record below would allow Borte's account.{{end}}
+{{- if and .CAARefused .Places}} A record <code>issuewild ";"</code> at <span class="mono">{{.Name}}</span>, which install advised, refuses every wildcard: remove that one at your DNS host, and keep the <code>issue</code> record.{{end}}
+{{- if .None}} Until then, browsers refuse the web places.{{end}}</p></div>
 {{- else if .Expired}}
-              <div class="banner bad" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>It has ended, so browsers refuse these pages until a new one is in place.</p></div>
+              <div class="banner bad" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>It has ended, so browsers refuse {{if .Places}}the web places{{else}}these pages{{end}} until a new one is in place.</p></div>
 {{- else if .Near}}
               <div class="banner {{.Tone}}" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>It ends <span data-ticks>{{.Ends}}</span>, and Borte does not renew a certificate root put in place.</p></div>
+{{- else if and .None (not .Running)}}
+              <div class="banner" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><p>{{if .Orders}}Borte gets it on its own{{if not .Next.IsZero}}, next around <time datetime="{{iso .Next}}" data-local>{{when .Next}}</time>{{end}}. Until it comes, browsers refuse the web places.{{else}}Borte gets none while renewals are off. Until root puts one in place, browsers refuse the web places.{{end}}</p></div>
 {{- end}}
               <p class="check bad" data-renew-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
               <dl class="cert-facts">
                 <dt>Names</dt><dd class="mono">{{.Names}}</dd>
+{{- if .Places}}
+{{- if or .Ours (and .None .Orders)}}
+                <dt>Proved by</dt><dd>The same DNS record as these pages' certificate, so install asked for nothing more</dd>
+{{- end}}
+{{- if or (not .None) .Orders}}
+                <dt>Key</dt><dd>{{.Key}}{{if or .Ours .None}}, made by <span class="mono">borte-proxy</span> and never sent anywhere, not even to Borte's other parts{{end}}</dd>
+{{- end}}
+{{- else}}
 {{- if .Ours}}
                 <dt>Proved by</dt><dd>A DNS record at <span class="mono">_acme-challenge.{{.Name}}</span> or where its CNAME leads, written with root's deSEC token and removed after the check</dd>
 {{- end}}
                 <dt>Key</dt><dd>{{.Key}}{{if .Ours}}, made on this server and never sent anywhere{{end}}</dd>
+{{- end}}
+{{- if not .None}}
                 <dt>SHA-256</dt><dd class="mono fingerprint">{{range $i, $p := split .SHA256}}{{if $i}}:<wbr>{{end}}{{$p}}{{end}}</dd>
+{{- end}}
 {{- if .CAA}}
                 <dt>CAA record</dt><dd><span class="faint">Optional, at your DNS host: only Borte's {{.Orders}} account may issue for this name, and only by DNS.</span><code class="caa">{{.Name}}. CAA {{.CAA}}</code></dd>
 {{- end}}
@@ -95,16 +124,19 @@
             </div>
 {{- if or .RenewOpen .RenewLater}}
             <div class="actions">
-              <button class="btn secondary small" type="button" data-renew{{if .RenewLater}} data-from="{{.RenewFrom.Unix}}" aria-describedby="renew-later" disabled{{end}}>Renew now</button>
+              <button class="btn secondary small" type="button" data-renew{{if .Places}}="places"{{end}}{{if .RenewLater}} data-from="{{.RenewFrom.Unix}}" aria-describedby="renew-later{{if .Places}}-places{{end}}" disabled{{end}}>Renew now</button>
 {{- if .RenewLater}}
-              <span class="renew-later" id="renew-later" title="{{if .RenewWeek}}A week after Borte's last certificate, which keeps Let's Encrypt's weekly limit clear{{else}}Fifteen minutes after the last try{{end}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Opens {{if .RenewWeek}}<time datetime="{{iso .RenewFrom}}" data-local="date">{{date .RenewFrom}}</time>{{else}}at <time datetime="{{iso .RenewFrom}}" data-local="clock">{{hhmm .RenewFrom}}</time>{{end}}<span class="visually-hidden">, {{if .RenewWeek}}a week after Borte's last certificate, which keeps Let's Encrypt's weekly limit clear{{else}}fifteen minutes after the last try{{end}}</span></span>
+              <span class="renew-later" id="renew-later{{if .Places}}-places{{end}}" title="{{if .RenewWeek}}A week after Borte's last certificate, which keeps Let's Encrypt's weekly limit clear{{else}}Fifteen minutes after the last try{{end}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Opens {{if .RenewWeek}}<time datetime="{{iso .RenewFrom}}" data-local="date">{{date .RenewFrom}}</time>{{else}}at <time datetime="{{iso .RenewFrom}}" data-local="clock">{{hhmm .RenewFrom}}</time>{{end}}<span class="visually-hidden">, {{if .RenewWeek}}a week after Borte's last certificate, which keeps Let's Encrypt's weekly limit clear{{else}}fifteen minutes after the last try{{end}}</span></span>
 {{- end}}
             </div>
 {{- end}}
             <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span>
+{{- if .Places}}Root can put one of its own in place here too, with <code>sudo borte certificate --places --chain FILE --key FILE</code>. The names under it stay out of public logs either way.
+{{- else}}
 {{- if .Orders}}To use a certificate of your own instead, root runs <code>sudo borte certificate --chain FILE --key FILE</code> on the server, and Borte stops renewing.
-{{- else}}To let Borte get one from Let's Encrypt and renew it, root runs <code>sudo borte certificate --lets-encrypt</code> on the server. A new one of root's own goes in with <code>sudo borte certificate --chain FILE --key FILE</code>.{{end}} These pages never take a private key.</span></p>
+{{- else}}To let Borte get one from Let's Encrypt and renew it, root runs <code>sudo borte certificate --lets-encrypt</code> on the server. A new one of root's own goes in with <code>sudo borte certificate --chain FILE --key FILE</code>.{{end}} These pages never take a private key.{{end}}</span></p>
           </div>
+{{- end}}
         </section>
 {{- end}}
         <section class="section">

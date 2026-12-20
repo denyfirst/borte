@@ -54,7 +54,7 @@ func TestTheCardSaysWhatBortedKnows(t *testing.T) {
 	}
 	inUse := func() *tls.Certificate { return &tls.Certificate{Leaf: leaf} }
 	card := func(current func() *tls.Certificate, r pictured) (c pages.Cert) {
-		_ = db.View(func(tx *bolt.Tx) error { c = certCard(tx, current, r); return nil })
+		_ = db.View(func(tx *bolt.Tx) error { c = certCard(tx, issuer.Pages, leafOf(current()), r); return nil })
 		return c
 	}
 	keep := func(f func(tx *bolt.Tx) error) {
@@ -151,6 +151,88 @@ func TestTheCardSaysWhatBortedKnows(t *testing.T) {
 	}
 }
 
+// TestTheWebPlacesCardSaysWhatItsRenewerKnows: the web places' card is
+// drawn from their own renewer and their own mark, in their own words. An
+// order that found no account waits for the pages' one; a holder that does
+// not say which certificate it holds is named, and then the card offers no
+// Renew now, since the order would go through it.
+func TestTheWebPlacesCardSaysWhatItsRenewerKnows(t *testing.T) {
+	db, err := store.Open(storetest.Dir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"*.gate.example.org"},
+		NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}, &x509.Certificate{SerialNumber: big.NewInt(1)}, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := func(which issuer.Which, leaf *x509.Certificate, r pictured) (c pages.Cert) {
+		_ = db.View(func(tx *bolt.Tx) error { c = certCard(tx, which, leaf, r); return nil })
+		return c
+	}
+	if err := db.Update(func(tx *bolt.Tx) error { return renew.Agree(tx, leYes) }); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Unix(1_800_000_000, 0)
+	running := picture{Running: issuer.StageVisible, Next: at, Directory: leDir}
+
+	// None yet, the first on its way.
+	if c := card(issuer.Places, nil, running); !c.Places || c.Leaf != nil || c.Ours || c.Orders != "Let's Encrypt" ||
+		c.Running != issuer.StageVisible.String() || c.Failed != "" || c.WaitsForPages || !c.Renew {
+		t.Errorf("the first on its way: %+v", c)
+	}
+	// The pages' mark is not the web places'.
+	if err := db.Update(func(tx *bolt.Tx) error { return renew.Mark(tx, issuer.Pages, leaf, leDir) }); err != nil {
+		t.Fatal(err)
+	}
+	if c := card(issuer.Places, leaf, running); c.Ours {
+		t.Errorf("the pages' mark counted for the web places: %+v", c)
+	}
+	if err := db.Update(func(tx *bolt.Tx) error { return renew.Mark(tx, issuer.Places, leaf, leDir) }); err != nil {
+		t.Fatal(err)
+	}
+	if c := card(issuer.Places, leaf, running); !c.Ours || c.Leaf != leaf {
+		t.Errorf("the web places' own mark: %+v", c)
+	}
+
+	// No account yet: the web places' order waits for the pages'; the
+	// pages' own order finding none is a failure like any.
+	noAccount := picture{Last: renew.Try{At: at, Err: &issuer.Failure{Stage: issuer.StageAccount, Reason: issuer.ReasonNoAccount}}, Next: at, Directory: leDir}
+	if c := card(issuer.Places, nil, noAccount); !c.WaitsForPages || c.Failed != renew.Said(issuer.Places, noAccount.Last.Err) {
+		t.Errorf("the web places with no account: %+v", c)
+	}
+	if c := card(issuer.Pages, leaf, noAccount); c.WaitsForPages || c.Failed == "" {
+		t.Errorf("the pages with no account: %+v", c)
+	}
+	// Any other failure is said in the web places' words.
+	gone := picture{Last: renew.Try{At: at, Err: errors.New("connection refused")}, Directory: leDir}
+	if c := card(issuer.Places, nil, gone); c.WaitsForPages || c.Failed != renew.Said(issuer.Places, gone.Last.Err) || c.Failed == renew.Said(issuer.Pages, gone.Last.Err) {
+		t.Errorf("a failure of the web places' order: %+v", c)
+	}
+
+	// borte-proxy silent: named, over the failure before, with no Renew now.
+	silent := noAccount
+	silent.Untold, silent.UntoldBy = at, "borte-proxy"
+	const proxySilent = "borte-proxy does not say which certificate it holds; see: journalctl -u borte-proxy"
+	if c := card(issuer.Places, leaf, silent); c.Failed != proxySilent || !c.FailedAt.IsZero() || c.WaitsForPages || c.Renew || !c.RenewFrom.IsZero() {
+		t.Errorf("borte-proxy silent: %+v", c)
+	}
+	// borte-certd silent on when: Renew now stays, as on the pages' card.
+	silent.UntoldBy = "borte-certd"
+	if c := card(issuer.Places, leaf, silent); c.Failed != untold || !c.Renew {
+		t.Errorf("borte-certd silent for the web places: %+v", c)
+	}
+}
+
 // asking is the renewer as Renew now sees it.
 type asking struct {
 	ctx      context.Context
@@ -191,24 +273,37 @@ func TestRenewNowReachesTheRenewer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inUse := func() *tls.Certificate { return &tls.Certificate{Leaf: leaf} }
+	inUse := func() *x509.Certificate { return leaf }
 	type ours struct{}
 	ctx := context.WithValue(context.Background(), ours{}, "borted")
 	record := func() error { return nil }
 
 	a := &asking{}
-	if err := renewNow(ctx, db.View, inUse, a, record); err != nil || !a.recorded || a.ctx != ctx || !a.got.IsZero() {
+	if err := renewNow(ctx, db.View, issuer.Pages, inUse, a, record); err != nil || !a.recorded || a.ctx != ctx || !a.got.IsZero() {
 		t.Errorf("root's certificate: %v, %+v", err, a)
 	}
 	if err := db.Update(func(tx *bolt.Tx) error { return renew.Mark(tx, issuer.Pages, leaf, leDir) }); err != nil {
 		t.Fatal(err)
 	}
 	a = &asking{}
-	if err := renewNow(ctx, db.View, inUse, a, record); err != nil || !a.recorded || !a.got.Equal(began) {
+	if err := renewNow(ctx, db.View, issuer.Pages, inUse, a, record); err != nil || !a.recorded || !a.got.Equal(began) {
 		t.Errorf("the certificate Borte got: %v, %+v", err, a)
 	}
+	// Each certificate counts its own week: the pages' mark is none of the
+	// web places', until Borte keeps one for them too.
 	a = &asking{}
-	if err := renewNow(ctx, db.View, func() *tls.Certificate { return nil }, a, record); err != nil || !a.got.IsZero() {
+	if err := renewNow(ctx, db.View, issuer.Places, inUse, a, record); err != nil || !a.recorded || !a.got.IsZero() {
+		t.Errorf("the web places' Renew now on the pages' mark: %v, %+v", err, a)
+	}
+	if err := db.Update(func(tx *bolt.Tx) error { return renew.Mark(tx, issuer.Places, leaf, leDir) }); err != nil {
+		t.Fatal(err)
+	}
+	a = &asking{}
+	if err := renewNow(ctx, db.View, issuer.Places, inUse, a, record); err != nil || !a.recorded || !a.got.Equal(began) {
+		t.Errorf("the web places' certificate Borte got: %v, %+v", err, a)
+	}
+	a = &asking{}
+	if err := renewNow(ctx, db.View, issuer.Pages, func() *x509.Certificate { return nil }, a, record); err != nil || !a.got.IsZero() {
 		t.Errorf("no certificate: %v, %+v", err, a)
 	}
 
@@ -231,7 +326,7 @@ func TestRenewNowReachesTheRenewer(t *testing.T) {
 		{other, func(err error) bool { return err == other }},
 	} {
 		a := &asking{err: c.err}
-		if err := renewNow(ctx, db.View, inUse, a, record); !c.want(err) || a.recorded {
+		if err := renewNow(ctx, db.View, issuer.Pages, inUse, a, record); !c.want(err) || a.recorded {
 			t.Errorf("%v: %v", c.err, err)
 		}
 	}
@@ -239,7 +334,7 @@ func TestRenewNowReachesTheRenewer(t *testing.T) {
 	// A store that cannot be read asks nothing.
 	_ = db.Close()
 	a = &asking{}
-	if err := renewNow(ctx, db.View, inUse, a, record); err == nil || a.ctx != nil {
+	if err := renewNow(ctx, db.View, issuer.Pages, inUse, a, record); err == nil || a.ctx != nil {
 		t.Errorf("with the store closed: %v, %+v", err, a)
 	}
 }

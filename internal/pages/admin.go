@@ -72,6 +72,12 @@ type AdminConfig struct {
 	// once record has kept who asked, or says why not: ErrRenewRunning,
 	// ErrRenewOff, a *RenewLater, or record's error.
 	RenewNow func(record func() error) error
+	// PlacesCertificate is what borted says of the web places' wildcard, as
+	// Certificate is of the pages'; its card follows theirs. Nil, or a
+	// false second answer, shows none: borted has no web places' renewer.
+	PlacesCertificate func(tx *bolt.Tx) (Cert, bool)
+	// RenewPlaces is RenewNow for the web places' wildcard.
+	RenewPlaces func(record func() error) error
 	// Grants keeps borte-netd's grants as the store says. Each change to
 	// people, groups, places or devices syncs them once it is kept.
 	Grants *grants.Syncer
@@ -203,6 +209,7 @@ func (a *adminPages) routes() []route {
 		a.change("POST /api/places/trust", a.trustPlace),
 		a.change("POST /api/places/remove", a.removePlace),
 		a.change("POST /api/certificate/renew", a.renewNow),
+		a.change("POST /api/certificate/places/renew", a.renewPlaces),
 		a.change("POST /api/passkeys/add/begin", a.beginOwnAdd),
 		a.change("POST /api/passkeys/add", a.addOwn),
 		a.change("POST /api/passkeys/remove", a.removeOwn),

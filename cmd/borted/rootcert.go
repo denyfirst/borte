@@ -25,6 +25,16 @@ const (
 // noCertd is the refusal when borted was started without borte-certd.
 const noCertd = "borted runs without borte-certd: install Borte again with borte install"
 
+// untoldBy is what the gate's page says while by does not say: borte-certd
+// when the certificate in use is due, or the holder of its key which one
+// it holds.
+func untoldBy(by string) string {
+	if by == "" || by == "borte-certd" {
+		return untold
+	}
+	return by + " does not say which certificate it holds; see: journalctl -u " + by
+}
+
 // untold is what the gate's page says while borte-certd does not say when
 // to renew the certificate in use, so Borte orders nothing.
 const untold = "borte-certd does not say when it is due; see: journalctl -u borte-certd"

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The web places' certificate, its other states · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <link rel="stylesheet" href="states.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="states cards">
+    <figure class="state-shot">
+      <figcaption class="eyebrow">The first one, on its way</figcaption>
+      <div class="card cert" data-tone="wait">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg></span>
+        <div class="cert-body">
+          <p class="eyebrow">Web places</p>
+          <h3>No certificate yet</h3>
+          <p class="chips cert-chips">
+            <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg>Getting one from Let&#39;s Encrypt</span>
+          </p>
+          <div class="banner" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><p>Borte is getting it now, at the step “Waiting a few minutes until every name server has the record”. Until it comes, browsers refuse the web places.</p></div>
+          <dl class="cert-facts">
+            <dt>Names</dt><dd class="mono">*.gate.example.org</dd>
+            <dt>Proved by</dt><dd>The same DNS record as these pages' certificate, so install asked for nothing more</dd>
+            <dt>Key</dt><dd>ECDSA P-256, made by <span class="mono">borte-proxy</span> and never sent anywhere, not even to Borte's other parts</dd>
+          </dl>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>Root can put one of its own in place here too, with <code>sudo borte certificate --places --chain FILE --key FILE</code>. The names under it stay out of public logs either way.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Waiting for these pages' certificate</figcaption>
+      <div class="card cert" data-tone="wait">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg></span>
+        <div class="cert-body">
+          <p class="eyebrow">Web places</p>
+          <h3>No certificate yet</h3>
+          <p class="chips cert-chips">
+            <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg>Waits for these pages' certificate</span>
+          </p>
+          <div class="banner" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-info"/></svg><p>Borte's Let&#39;s Encrypt account comes with these pages' certificate, so this one waits for it, and Borte asks again as soon as it is in place. Until then, browsers refuse the web places.</p></div>
+          <dl class="cert-facts">
+            <dt>Names</dt><dd class="mono">*.gate.example.org</dd>
+            <dt>Proved by</dt><dd>The same DNS record as these pages' certificate, so install asked for nothing more</dd>
+            <dt>Key</dt><dd>ECDSA P-256, made by <span class="mono">borte-proxy</span> and never sent anywhere, not even to Borte's other parts</dd>
+          </dl>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>Root can put one of its own in place here too, with <code>sudo borte certificate --places --chain FILE --key FILE</code>. The names under it stay out of public logs either way.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">The first try failed: the CAA record refuses wildcards</figcaption>
+      <div class="card cert" data-tone="bad">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
+        <div class="cert-body">
+          <p class="eyebrow">Web places</p>
+          <h3>No certificate yet</h3>
+          <p class="chips cert-chips">
+            <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg>Getting one from Let&#39;s Encrypt</span>
+          </p>
+          <div class="banner bad" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>The last try, <time datetime="2027-01-12T09:42:00Z" data-local>today at 09:42</time>, failed: the domain's CAA record does not allow this Let&#39;s Encrypt account. Borte tries again around <time datetime="2027-01-12T10:42:00Z" data-local>today at 10:42</time>. A record <code>issuewild ";"</code> at <span class="mono">gate.example.org</span>, which install advised, refuses every wildcard: remove that one at your DNS host, and keep the <code>issue</code> record. Until then, browsers refuse the web places.</p></div>
+          <p class="check bad" data-renew-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span></span></p>
+          <dl class="cert-facts">
+            <dt>Names</dt><dd class="mono">*.gate.example.org</dd>
+            <dt>Proved by</dt><dd>The same DNS record as these pages' certificate, so install asked for nothing more</dd>
+            <dt>Key</dt><dd>ECDSA P-256, made by <span class="mono">borte-proxy</span> and never sent anywhere, not even to Borte's other parts</dd>
+          </dl>
+        </div>
+        <div class="actions">
+          <button class="btn secondary small" type="button" data-renew aria-describedby="renew-later-3" disabled>Renew now</button>
+          <span class="renew-later" id="renew-later-3" title="Fifteen minutes after the last try"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg>Opens at <time datetime="2027-01-12T09:57:00Z" data-local="clock">09:57</time><span class="visually-hidden">, fifteen minutes after the last try</span></span>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>Root can put one of its own in place here too, with <code>sudo borte certificate --places --chain FILE --key FILE</code>. The names under it stay out of public logs either way.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">borte-proxy does not answer</figcaption>
+      <div class="card cert" data-tone="warn">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
+        <div class="cert-body">
+          <p class="eyebrow">Web places</p>
+          <h3>Valid until <time datetime="2027-03-02T09:10:00Z" data-local="date">2 March 2027</time><span class="cert-left" data-ticks>49 days left</span></h3>
+          <svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="544" height="6" data-ticks/></svg>
+          <p class="chips cert-chips">
+            <span class="chip">From Let&#39;s Encrypt</span>
+            <span class="chip warn"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg>Not renewing</span>
+          </p>
+          <div class="banner warn" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>Borte cannot renew it: <span class="mono">borte-proxy</span> does not say which certificate it holds; see: <code>journalctl -u borte-proxy</code>. Borte tries again around <time datetime="2027-01-12T10:10:00Z" data-local>today at 10:10</time>.</p></div>
+          <dl class="cert-facts">
+            <dt>Names</dt><dd class="mono">*.gate.example.org</dd>
+            <dt>Proved by</dt><dd>The same DNS record as these pages' certificate, so install asked for nothing more</dd>
+            <dt>Key</dt><dd>ECDSA P-256, made by <span class="mono">borte-proxy</span> and never sent anywhere, not even to Borte's other parts</dd>
+            <dt>SHA-256</dt><dd class="mono fingerprint">B2:<wbr>47:<wbr>1D:<wbr>E9:<wbr>60:<wbr>3C:<wbr>A8:<wbr>15:<wbr>7F:<wbr>D4:<wbr>22:<wbr>9B:<wbr>0E:<wbr>61:<wbr>C3:<wbr>58:<wbr>F0:<wbr>2A:<wbr>96:<wbr>4D:<wbr>7B:<wbr>E5:<wbr>13:<wbr>8C:<wbr>30:<wbr>AF:<wbr>59:<wbr>D2:<wbr>06:<wbr>74:<wbr>BE:<wbr>1C</dd>
+          </dl>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>Root can put one of its own in place here too, with <code>sudo borte certificate --places --chain FILE --key FILE</code>. The names under it stay out of public logs either way.</span></p>
+      </div>
+    </figure>
+  </main>
+</body>
+</html>

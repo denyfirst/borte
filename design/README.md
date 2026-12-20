@@ -299,6 +299,7 @@ looks.
 | [web-place-https.html](web-place-https.html) | Adding an HTTPS app with the dashboard picked as its icon, whose certificate no public authority made: what it was made for, by whom, until when, its fingerprint, and "Trust this certificate" |
 | [web-place-changed.html](web-place-changed.html) | "Look at it" on a stopped place: the certificate trusted and the one shown now, "Keep it stopped", and "Trust the new one" behind a fresh code. When the app shows the trusted certificate again, the same dialog shows that one alone and offers "Open it again" |
 | [web-gate.html](web-gate.html) | The gate's page with two certificates: these pages', and the web places' wildcard, whose key `borte-proxy` made |
+| [web-gate-states.html](web-gate-states.html) | The web places' card in its other states: the first certificate on its way; waiting for these pages' certificate, which brings the account; a first try a CAA record refused, with what to remove; `borte-proxy` not answering |
 | [web-unlocked.html](web-unlocked.html) | The unlock page, open: the chips of web places open them |
 | [web-locked.html](web-locked.html) | A web place's address on a locked device: "Locked", the address asked for, and "Unlock" |
 | [web-pages.html](web-pages.html) | The proxy's other pages side by side: no place at this name for this device; an app that did not answer; a place stopped because its certificate changed |

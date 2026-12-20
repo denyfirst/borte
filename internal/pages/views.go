@@ -48,6 +48,13 @@ var views = parseViews(template.New("").Funcs(template.FuncMap{
 	"split": func(s string) []string { return strings.Split(s, ":") },
 	// labels cuts a DNS name at its dots, where a line may break.
 	"labels": func(s string) []string { return strings.Split(s, ".") },
+	// lower starts a sentence of the page's inside another.
+	"lower": func(s string) string {
+		if s == "" {
+			return s
+		}
+		return strings.ToLower(s[:1]) + s[1:]
+	},
 }))
 
 // parseViews parses every template in the binary into t, each with its
@@ -190,9 +197,9 @@ type shell struct {
 	Ends   int64  // the session ends then, Unix seconds
 	Left   int    // and that many minutes from now
 	Counts counts // how many people and places the menu shows
-	// Gate is "warn" or "bad" when the pages' certificate needs a look,
-	// which the menu marks beside the gate; "" otherwise.
-	Gate string
+	// Gate is "warn" or "bad" when a certificate needs a look, which the
+	// menu marks beside the gate; "" otherwise. GateSay names it.
+	Gate, GateSay string
 	// Own is "open" or "locked" while the session's device reaches a place
 	// that needs its person's code, and "" otherwise. OwnUntil is when an
 	// open window ends; OwnWindow is how long an unlock lasts.
@@ -214,9 +221,7 @@ func (a *adminPages) shellFor(r *http.Request, tx *bolt.Tx, in signedIn, page, t
 	s := shell{frame: frame{Title: title, Theme: theme(r), Folded: folded(r), CSRF: in.CSRF()}, Name: a.Name, Page: page,
 		Me:   adminRow{Name: in.admin.Name, Initials: initials(in.admin.Name), Tint: tint(in.admin.ID), Device: in.admin.Device.String()},
 		Ends: ends.Unix(), Left: int((ends.Sub(a.Now()) + time.Minute - 1) / time.Minute), Counts: counts{People: tx.Bucket(store.People).Stats().KeyN, Devices: tx.Bucket(store.Devices).Stats().KeyN, Places: tx.Bucket(store.Places).Stats().KeyN}}
-	if c := a.certificate(tx); c != nil && c.Tone != "ok" {
-		s.Gate = c.Tone
-	}
+	s.Gate, s.GateSay = marked(a.certificates(tx))
 	if kept, err := passkey.List(tx, passkey.Admin(in.admin.ID)); err == nil {
 		s.Passkeys = len(kept) > 0
 	}
@@ -252,13 +257,42 @@ func (a *adminPages) ownDevice(tx *bolt.Tx, in signedIn, now time.Time) (people.
 	return people.Device{}, people.Scope{}, false
 }
 
-// certificate draws the certificate card from what borted says, in tx;
-// nil when borted says nothing or the pages have no certificate.
-func (a *adminPages) certificate(tx *bolt.Tx) *certView {
-	if a.Certificate == nil {
-		return nil
+// certificates draws the certificate cards from what borted says, in tx:
+// the pages', when borted says and they have one, then the web places',
+// when borted has a renewer for it. Each names itself when there are two.
+func (a *adminPages) certificates(tx *bolt.Tx) []*certView {
+	var cards []*certView
+	if a.Certificate != nil {
+		if v := certOf(a.Certificate(tx), a.Name, a.Now()); v != nil {
+			cards = append(cards, v)
+		}
 	}
-	return certOf(a.Certificate(tx), a.Name, a.Now())
+	if a.PlacesCertificate != nil {
+		if c, ok := a.PlacesCertificate(tx); ok {
+			c.Places = true
+			cards = append(cards, certOf(c, a.Name, a.Now()))
+		}
+	}
+	for _, v := range cards {
+		v.Eyebrow = len(cards) > 1
+	}
+	return cards
+}
+
+// marked is how the menu marks the gate for cards: the worst tone that
+// needs a look, and which certificate it is; "" when none does. A web
+// places' card that waits for its first certificate needs none.
+func marked(cards []*certView) (tone, say string) {
+	rank := map[string]int{"warn": 1, "bad": 2}
+	for _, v := range cards {
+		if rank[v.Tone] > rank[tone] {
+			tone, say = v.Tone, "The certificate needs a look"
+			if v.Places {
+				say = "The web places' certificate needs a look"
+			}
+		}
+	}
+	return tone, say
 }
 
 type gateView struct {
@@ -268,7 +302,7 @@ type gateView struct {
 	Mine       ownPasskeys // the signed-in admin's own passkeys
 	FreshUntil int64       // when the session's last code stops counting; 0 for never
 	Out        outView
-	Cert       *certView
+	Certs      []*certView
 }
 
 // gateFacts are the gate's page's first row, beside the pages' name.
@@ -300,7 +334,7 @@ func (a *adminPages) gate(w http.ResponseWriter, r *http.Request, in signedIn) {
 			v.FreshUntil = in.FreshUntil().Unix()
 		}
 		v.shell = a.shellFor(r, tx, in, "gate", "The gate")
-		v.Cert = a.certificate(tx)
+		v.Certs = a.certificates(tx)
 		v.Out = outSays(v.Counts.Devices)
 		return nil
 	}); err != nil {

@@ -371,9 +371,13 @@ them.
 
 ### Certificate on the gate's page
 
-The card follows its approved design, with one difference: until Phase 4 it
-names only the pages' name, because the wildcard is a second certificate
-with its own key ([ADR 0006](0006-web-places.md)).
+Each certificate has its own card: the pages' and the web places' wildcard,
+which has its own key ([ADR 0006](0006-web-places.md)). With both, the
+section is "Certificates", the pages' card comes first, and each is named
+above its title. `borted` gives the web places' card once it runs their
+renewer, which Phase 4's step 6 wires; until then the pages' card stands
+alone, unnamed. The cards follow their approved designs, `web-gate.html`
+and, for the web places' other states, `web-gate-states.html`.
 
 - **It says where the certificate came from.** It names the CA by the
   issuer's organisation, else its common name, and only when that is short
@@ -395,7 +399,28 @@ with its own key ([ADR 0006](0006-web-places.md)).
   proved them, for its own; the key's kind, and for Borte's own that it was
   made on the server and never sent anywhere; and the SHA-256 fingerprint
   as browsers show it, so an admin can compare the two.
-- **"Renew now" sits beside the card** while Borte renews. When it may not
+- **The web places' card says the same of its own certificate,** and what
+  only it can:
+  - while there is none yet, what Borte does to get the first, and that
+    browsers refuse every web place until it comes;
+  - that it waits for the pages' certificate while there is no ACME account
+    yet, since the account comes with that order. This is no failure, so
+    the card is not red, and it offers no Renew now, which could not help;
+  - when the `CAA` record refuses the account, that a record
+    `issuewild ";"`, which install advised, refuses every wildcard, and
+    that the `issue` record stays;
+  - while `borte-proxy` does not say which certificate it holds, that it
+    does not, and where its log is. The card then offers no Renew now: the
+    order would go through `borte-proxy`.
+
+  It offers no `CAA` record of its own: the pages' one names the account
+  that orders both. Its key, for Borte's own, is made by `borte-proxy` and
+  never sent anywhere, not even to Borte's other parts.
+- **The menu marks the gate for the card that needs a look most,** and says
+  which certificate. A web places' card waiting for its first needs none:
+  nothing is wrong yet.
+- **"Renew now" sits beside each card** while Borte renews it, and asks for
+  that certificate alone; the audit record names which. When it may not
   start yet, the card says from when, to a whole minute, and the button
   turns on by itself then. The order runs in `borted` itself, not in the
   page's request, so leaving the page does not stop it. While an order

@@ -5,3 +5,5 @@
 .state-shot figcaption { padding-left: var(--s1); }
 .state-shot .signin-card { max-width: 440px; }
 .state-chips { margin-top: var(--s3); margin-bottom: 0; }
+/* web-gate-states.html: whole certificate cards, at the width the gate's page gives one. */
+.states.cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 620px), 1fr)); max-width: 1320px; }

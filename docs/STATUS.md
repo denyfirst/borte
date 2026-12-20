@@ -128,6 +128,18 @@ pull request or more:
      `borte-certd`'s two real sockets on Linux
      (`TestBothCertificatesComeThroughBorteCertd`). `borted` runs only the
      pages' renewer until step 6 gives it `borte-proxy` to ask.
+   - *5c done 21 December 2026.* The gate's page shows each certificate on
+     its own card, the pages' first, each named above its title
+     ([ADR 0009](adr/0009-borte-certd.md#certificate-on-the-gates-page)).
+     The web places' card says what Borte does while there is none yet,
+     waits for the pages' account without calling that a failure, says
+     which `CAA` record refuses a wildcard, and names `borte-proxy` when it
+     does not answer, with no Renew now then. Each card's Renew now asks
+     for its own certificate, and the record names which
+     (`TestTheWebPlacesCardFollowsThePagesCard`,
+     `TestBrowserEachCertificatesRenewNowAsksForItsOwn`). `borted` gives
+     the second card once step 6 gives it the web places' renewer; until
+     then the pages' card stands alone, as before.
 6. **`borte-proxy`:** the process and its sockets, the question per request,
    the `Host` and the TLS name, the headers Borte removes and sets, the
    limits, WebSocket, connections closed within one second when access ends,

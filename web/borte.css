@@ -902,6 +902,7 @@ a.chip:hover { border-color: currentColor; }
 .cert .actions { flex-direction: column; align-items: stretch; }
 .cert[data-tone="warn"] .cert-mark { color: var(--warn); background: var(--warn-wash); }
 .cert[data-tone="bad"] .cert-mark { color: var(--bad); background: var(--bad-wash); }
+.cert[data-tone="wait"] .cert-mark { color: var(--ink-soft); background: var(--paper-sunk); }
 .cert-body { min-width: 0; }
 .cert-body .banner { margin-top: var(--s3); align-items: flex-start; }
 .cert-body .banner p { font-size: 0.86rem; }
