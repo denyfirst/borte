@@ -403,13 +403,16 @@ func TestThePagesNeedNoInlineStyleOrScriptAndNoHTMLSink(t *testing.T) {
 		t.Fatalf("found %d templates: %v", len(files), err)
 	}
 	// The only addresses a page may spell out, each whole and once: the link
-	// to a web place under the gate's own name, and what the add form shows
-	// of an app's address. None makes the browser fetch anything.
+	// to a web place under the gate's own name, on the Places page and on an
+	// unlocked device's, and what the add form shows of an app's address.
+	// None makes the browser fetch anything.
 	spelled := map[string][]string{"places.html": {
 		`<a href="https://{{.Web}}">`,
 		`People open https://<span class="nobr" data-web-label></span>`,
 		`placeholder="http://10.20.1.88"`,
 		`<span class="mono">http://</span> or <span class="mono">https://</span>, an address inside the ceiling`,
+	}, "unlock.html": {
+		`<a class="chip ok" href="https://{{.Go}}" title="Opens {{.Go}}">`,
 	}}
 	script := regexp.MustCompile(`<script\b[^>]*>`)
 	for _, f := range files {

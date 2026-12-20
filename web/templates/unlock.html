@@ -61,7 +61,11 @@
           <p class="unlock-label"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg>{{if eq .State "open"}}Open with your {{else}}With your {{end}}{{if .Passkeys}}<span data-passkey-only hidden>passkey or </span>{{end}}code</p>
           <div class="chips">
 {{- range .Coded}}
+{{- if .Go}}
+            <a class="chip ok" href="https://{{.Go}}" title="Opens {{.Go}}"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg>{{.Name}}<svg class="icon chip-go" aria-hidden="true"><use href="/assets/icons.svg#i-chevron"/></svg></a>
+{{- else}}
             <span class="chip{{if eq $.State "open"}} ok{{end}}"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg>{{.Name}}</span>
+{{- end}}
 {{- end}}
           </div>
 {{- with .Open}}

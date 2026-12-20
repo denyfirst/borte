@@ -731,8 +731,10 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
 /* The pages' certificate and the web places' wildcard, one card each. */
 .cert + .cert { margin-top: var(--s4); }
 .cert-body > .eyebrow { margin-bottom: var(--s1); }
-/* A web place on the unlock page: a chip that opens it. */
-a.chip { text-decoration: none; }
+/* A web place on the unlock page: a chip that opens it. A finger may land
+   three pixels past its edge, half of the gap to the next one. */
+a.chip { position: relative; text-decoration: none; }
+a.chip::after { content: ""; position: absolute; inset: -4px; border-radius: inherit; }
 a.chip:hover { border-color: currentColor; }
 .chip > .icon.chip-go { width: 13px; height: 13px; margin-left: -1px; color: inherit; transform: rotate(180deg); }
 /* What borte-proxy shows in a web place's stead: the name asked, as typed. */
@@ -1104,6 +1106,9 @@ button.remove-instead:hover { text-decoration: underline; }
 .unlock-label { display: flex; align-items: center; gap: 6px; font-size: 0.72rem; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); }
 .unlock-label:not(:first-child) { margin-top: var(--s2); }
 .unlock-label .icon { width: 13px; height: 13px; }
+/* A place's name is read whole: a long one takes a second line on a phone
+   rather than push the page sideways. */
+.unlock-places .chip { height: auto; min-height: 26px; padding-top: 2px; padding-bottom: 2px; white-space: normal; overflow-wrap: anywhere; border-radius: 13px; }
 /* An open window: how much is left, as a bar that empties. */
 .window { margin-bottom: var(--s5); }
 .window-left { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }

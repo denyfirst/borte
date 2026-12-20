@@ -297,9 +297,17 @@ func (p *devicePages) unlockPage(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		open := h.peer.Unlocked > now.Unix()
 		named := make(map[string]placeChip, len(all))
 		for _, pl := range all {
-			named[pl.ID] = placeChip{Name: pl.Name, Icon: pl.Icon}
+			chip := placeChip{Name: pl.Name, Icon: pl.Icon}
+			// Only an unlocked device is told a web place's name in the
+			// browser. A stopped one is linked too: borte-proxy says why
+			// it does not open.
+			if open && pl.Web != nil {
+				chip.Go = pl.Web.Label + "." + p.Name
+			}
+			named[pl.ID] = chip
 		}
 		for _, id := range s.Places {
 			if slices.Contains(s.Open, id) {
@@ -319,7 +327,7 @@ func (p *devicePages) unlockPage(w http.ResponseWriter, r *http.Request) {
 			v.Passkeys = append(v.Passkeys, rowOf(k))
 		}
 		v.Full = len(keys) >= passkey.Max
-		if h.peer.Unlocked > now.Unix() {
+		if open {
 			v.AddUntil = unlock.MayAddUntil(code, h.device.ID, now)
 		}
 		// A passkey that unlocks notes its use at the same second the code
@@ -339,7 +347,6 @@ func (p *devicePages) unlockPage(w http.ResponseWriter, r *http.Request) {
 		if s.Until != 0 && s.Until < now.Add(s.Window).Unix() {
 			v.Cut = time.Unix(s.Until, 0)
 		}
-		open := h.peer.Unlocked > now.Unix()
 		waiting := code.Wait > now.Unix()
 		switch {
 		case s.Window == 0:
