@@ -316,3 +316,72 @@ func TestBrowserAStoppedPlaceIsDecidedInItsDialog(t *testing.T) {
 		p.calm()
 	}
 }
+
+// TestBrowserAGroupIsGivenAWebPlace: in the group dialog, on a laptop and on
+// a phone, a web place is picked by its name in the browser. "Always open,
+// no code" appears only once a place reached directly is picked, and lists
+// only such places; the sentence says the web place needs a code. What is
+// saved is kept, and the dialog opened again shows it.
+func TestBrowserAGroupIsGivenAWebPlace(t *testing.T) {
+	br := startBrowser(t)
+	for _, s := range []screen{laptopScreen, phoneScreen} {
+		l, _, _ := wikiLab(t)
+		b := browse(t, l, nil)
+		p := b.open(br, t, b.admin, s, false)
+		p.visit("/sign-in")
+		var code string
+		b.at(func() { l.now = l.now.Add(time.Minute); code = l.code("Leyla Aliyeva") })
+		p.typeCode("form[data-sign-in]", code)
+		p.at("/")
+		p.visit("/people")
+		read := func(js string) string { t.Helper(); return p.text(js, true) }
+		pick := func(place string) string {
+			return `[data-group-form] .pick:has(input[name="places"][data-name="` + place + `"])`
+		}
+		// open lists what may stay always open, and whether it is ticked.
+		open := func() string {
+			t.Helper()
+			return read(`[...document.querySelectorAll('[data-open-set] input[name="open"]')].filter((i) => i.closest("label").checkVisibility()).map((i) => i.dataset.name + (i.checked ? "+" : "")).join(" ") + (document.querySelector("[data-open-set]").checkVisibility() ? "" : "hidden")`)
+		}
+		says := func() string {
+			t.Helper()
+			return read(`document.querySelector("[data-group-form] [data-reach]").innerText`)
+		}
+		p.click(`[data-group][data-name="Engineering"]`)
+		if got := open(); got != "Git" {
+			t.Fatalf("%dpx: at first, may stay open: %q", s.width, got)
+		}
+		if got, host := read(`document.querySelector('`+pick("Wiki")+` .pick-sub').innerText`), read(`location.hostname`); got != "wiki."+host {
+			t.Fatalf("%dpx: the web place is offered as %q", s.width, got)
+		}
+		p.click(pick("Wiki"))
+		if got := open(); got != "Git" {
+			t.Fatalf("%dpx: with a web place, may stay open: %q", s.width, got)
+		}
+		p.click(`[data-open-set] .tag:has([data-name="Git"])`)
+		if got := says(); got != "Rauf reaches Wiki with a code, 10 hours at a time, and Git always." {
+			t.Fatalf("%dpx: the dialog says %q", s.width, got)
+		}
+		// With the web place alone, nothing may stay open, and Git's tick goes.
+		p.click(pick("Git"))
+		if got := open() + "/" + says(); got != "hidden/Rauf reaches Wiki with a code, 10 hours at a time." {
+			t.Fatalf("%dpx: a web place alone: %q", s.width, got)
+		}
+		p.click(pick("Git"))
+		if got := open(); got != "Git" {
+			t.Fatalf("%dpx: Git picked again: %q", s.width, got)
+		}
+		if got := read(`String(document.documentElement.scrollWidth - document.documentElement.clientWidth) + [...document.querySelectorAll("[data-group-form] .pick")].some((e) => e.scrollWidth > e.clientWidth)`); got != "0false" {
+			t.Errorf("%dpx: the dialog is too wide: %s", s.width, got)
+		}
+		p.click(`[data-group-form] button[type=submit]`)
+		b.audited("Leyla Aliyeva changed the group Engineering, now opening Git and Wiki with a code, 10 hours at a time, with Rauf in it.")
+		p.at("/people")
+		p.waitFor(`document.querySelector('[data-group][data-name="Engineering"]')?.dataset.places.split(" ").length === 2`, "the group's card with both places")
+		p.click(`[data-group][data-name="Engineering"]`)
+		if got := read(`[...document.querySelectorAll('[data-group-form] input[name="places"]')].filter((i) => i.checked).map((i) => i.dataset.name).sort().join(" ")`) + "/" + open(); got != "Git Wiki/Git" {
+			t.Fatalf("%dpx: opened again, the dialog shows %q", s.width, got)
+		}
+		p.calm()
+	}
+}

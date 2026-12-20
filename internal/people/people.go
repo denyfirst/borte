@@ -56,7 +56,7 @@ var (
 	ErrNotFound      = errors.New("no such person")
 	ErrGroupNotFound = errors.New("no such group")
 	ErrWindow        = errors.New("an unlock lasts 1, 4, 10 or 24 hours")
-	ErrAlwaysOpen    = errors.New("a place kept always open must be one the group opens")
+	ErrAlwaysOpen    = errors.New("a place kept always open must be one the group opens, and not a web place")
 	ErrNoGroup       = errors.New("a group named is not there")
 	ErrNoPlace       = errors.New("a place named is not there")
 	ErrNoPerson      = errors.New("a person named is not there")
@@ -316,8 +316,8 @@ func (p Person) In(group string) bool {
 
 // opening checks what an admin chose for a group. The places and the
 // people must all be there, the window one of Windows, and every place kept
-// always open one the group opens. A web place is refused until borted tells
-// borte-netd who may open one: the group dialog offers none.
+// always open one the group opens that devices connect to themselves: a web
+// place always needs a code (ADR 0006).
 func opening(tx *bolt.Tx, o Opening) (Opening, error) {
 	if !names.Valid(o.Name) {
 		return Opening{}, ErrName
@@ -345,8 +345,8 @@ func opening(tx *bolt.Tx, o Opening) (Opening, error) {
 			return Opening{}, ErrNoPlace
 		case err != nil:
 			return Opening{}, err
-		case p.Web != nil:
-			return Opening{}, ErrInput
+		case p.Web != nil && contains(open, id):
+			return Opening{}, ErrAlwaysOpen
 		}
 	}
 	in, err := ids(o.People, MaxPeople)

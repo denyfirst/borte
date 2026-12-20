@@ -3,8 +3,10 @@
 // admin makes, and each time borte-netd's devices are read again whole, it
 // adopts the devices borte-netd holds and sends each device the grants its
 // person's groups make, each with its whole port list and the person's
-// end, taking back what no longer applies. It keeps what borte-netd took,
-// so a step that fails is tried again and nothing is sent twice.
+// end, taking back what no longer applies. It tells borte-netd of a web
+// place's app while some device may open the place, and no longer, so
+// borte-proxy can connect to no other app. It keeps what borte-netd took, so
+// a step that fails is tried again and nothing is sent twice.
 package grants
 
 import (
@@ -12,6 +14,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"net/netip"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -24,6 +28,7 @@ import (
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/people"
+	"github.com/denyfirst/borte/internal/places"
 	"github.com/denyfirst/borte/internal/store"
 )
 
@@ -178,15 +183,17 @@ func called(tx *bolt.Tx, d people.Device) string {
 	return d.Addr.String() + ", not yet assigned,"
 }
 
-// Sync sends borte-netd what each device's grants lack and takes back what
-// they no longer hold, then returns how many devices still wait for
-// borte-netd. It records what borte-netd took after each device, whatever
-// happens next. It stops at the first request borte-netd does not answer.
+// Sync takes back the web places no device may open any more, then sends
+// borte-netd what each device's grants lack and takes back what they no
+// longer hold, and returns how many devices still wait for borte-netd. It
+// records what borte-netd took after each device, whatever happens next. It
+// stops at the first request borte-netd does not answer.
 func (s *Syncer) Sync(ctx context.Context) (waiting int, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var devices []people.Device
-	var want, sent map[string][]people.Grant
+	var want, sent map[string]people.Holding
+	web := webPlaces{known: make(map[string]places.Place), asked: make(map[string]netwire.Status)}
 	if err := s.Store.View(func(tx *bolt.Tx) error {
 		var err error
 		if devices, err = people.Devices(tx); err != nil {
@@ -195,17 +202,31 @@ func (s *Syncer) Sync(ctx context.Context) (waiting int, err error) {
 		if want, err = people.Reach(tx, s.Ceiling, s.Now()); err != nil {
 			return err
 		}
-		sent, err = people.Sent(tx)
+		if sent, err = people.Sent(tx); err != nil {
+			return err
+		}
+		if web.held, err = places.Backends(tx); err != nil {
+			return err
+		}
+		all, err := places.List(tx)
+		for _, p := range all {
+			if p.Web != nil {
+				web.known[p.ID] = p
+			}
+		}
 		return err
 	}); err != nil {
 		return 0, err
 	}
+	if err := s.closeWeb(ctx, web, sent, want); err != nil {
+		return waitingFor(devices, sent, want), err
+	}
 	for i, d := range devices {
 		revoke, grant := people.Diff(sent[d.ID], want[d.ID])
-		if len(revoke)+len(grant) == 0 {
+		if revoke.Empty() && grant.Empty() {
 			continue
 		}
-		held, done, err := s.apply(ctx, d, sent[d.ID], revoke, grant)
+		held, done, err := s.apply(ctx, d, sent[d.ID], revoke, grant, web)
 		if werr := s.Store.Update(func(tx *bolt.Tx) error { return people.SetSent(tx, d.ID, held) }); werr != nil {
 			return 0, werr
 		}
@@ -219,12 +240,101 @@ func (s *Syncer) Sync(ctx context.Context) (waiting int, err error) {
 	return waiting, nil
 }
 
+// webPlaces are the web places as one sync meets them, by ID.
+type webPlaces struct {
+	known map[string]places.Place   // those Borte keeps
+	held  map[string]netip.AddrPort // the apps borte-netd may hold, when the sync began
+	asked map[string]netwire.Status // what borte-netd answered when told of one
+}
+
+// closeWeb takes back every web place no device may open any more, with one
+// request for each: borte-proxy can no longer connect to its app, and
+// borte-netd drops what any device held of it. So it goes from each
+// device's record in the same transaction, and from sent: a device given
+// the place again later is sent it again.
+func (s *Syncer) closeWeb(ctx context.Context, web webPlaces, sent, want map[string]people.Holding) error {
+	wanted := make(map[string]bool)
+	for _, h := range want {
+		for _, g := range h.Web {
+			wanted[g.Place] = true
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(web.held)) {
+		if wanted[id] {
+			continue
+		}
+		reply, err := s.Netd.Ask(ctx, netwire.Request{Verb: netwire.RemoveWebPlace, Place: places.Number(id)})
+		if err != nil {
+			return err
+		}
+		// One borte-netd does not hold, as its answer was lost or its ceiling
+		// got narrower, is taken back.
+		if reply.Status != netwire.OK && reply.Status != netwire.NotFound {
+			s.Log.Warn("borte-netd did not take a web place back", "place", id, "status", int(reply.Status))
+			continue
+		}
+		of := func(g people.WebGrant) bool { return g.Place == id }
+		if err := s.Store.Update(func(tx *bolt.Tx) error {
+			for device, h := range sent {
+				if !slices.ContainsFunc(h.Web, of) {
+					continue
+				}
+				h.Web = slices.DeleteFunc(slices.Clone(h.Web), of)
+				if err := people.SetSent(tx, device, h); err != nil {
+					return err
+				}
+				sent[device] = h
+			}
+			return places.ForgetBackend(tx, id)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// openWeb tells borte-netd of a web place's app, once a sync, before any
+// device is given the place, and returns what it answered. The app is kept
+// first: borte-netd may hold it from the moment it is asked.
+func (s *Syncer) openWeb(ctx context.Context, web webPlaces, id string) (netwire.Status, error) {
+	if status, ok := web.asked[id]; ok {
+		return status, nil
+	}
+	p, ok := web.known[id]
+	if !ok {
+		return netwire.NotFound, nil // Reach names only places in the same store
+	}
+	if web.held[id] != p.Web.App.At {
+		if err := s.Store.Update(func(tx *bolt.Tx) error { return places.SetBackend(tx, p) }); err != nil {
+			return 0, err
+		}
+	}
+	reply, err := s.Netd.Ask(ctx, netwire.Request{Verb: netwire.AddWebPlace, Place: places.Number(id), Backend: p.Web.App.At})
+	if err != nil {
+		return 0, err
+	}
+	web.asked[id] = reply.Status
+	return reply.Status, nil
+}
+
 // apply asks borte-netd for one device's changes, taking back first, and
 // returns what it holds after: sent with each step it took. done is false
 // when it refused a step, which is tried again at the next sync.
-func (s *Syncer) apply(ctx context.Context, d people.Device, sent, revoke, grant []people.Grant) (held []people.Grant, done bool, err error) {
-	held, done = slices.Clone(sent), true
-	for _, g := range revoke {
+func (s *Syncer) apply(ctx context.Context, d people.Device, sent, revoke, grant people.Holding, web webPlaces) (held people.Holding, done bool, err error) {
+	held, done = people.Holding{Grants: slices.Clone(sent.Grants), Web: slices.Clone(sent.Web)}, true
+	for _, g := range revoke.Web {
+		reply, err := s.Netd.Ask(ctx, netwire.Request{Verb: netwire.RevokeWebPlace, Addr: d.Addr, Place: places.Number(g.Place)})
+		if err != nil {
+			return held, false, err
+		}
+		if reply.Status == netwire.OK || reply.Status == netwire.NotFound {
+			held.Web = slices.DeleteFunc(held.Web, g.Shares)
+			continue
+		}
+		s.Log.Warn("borte-netd did not take a web place back from a device", "device", d.Addr.String(), "place", g.Place, "status", int(reply.Status))
+		done = false
+	}
+	for _, g := range revoke.Grants {
 		reply, err := s.Netd.Ask(ctx, netwire.Request{Verb: netwire.RevokeGrant, Addr: d.Addr, Proto: g.Where.Proto, Network: g.Where.Network,
 			NeedsUnlock: g.NeedsUnlock})
 		if err != nil {
@@ -232,20 +342,20 @@ func (s *Syncer) apply(ctx context.Context, d people.Device, sent, revoke, grant
 		}
 		// A grant borte-netd no longer holds, ended or swept, is taken back.
 		if reply.Status == netwire.OK || reply.Status == netwire.NotFound {
-			held = slices.DeleteFunc(held, g.Shares)
+			held.Grants = slices.DeleteFunc(held.Grants, g.Shares)
 			continue
 		}
 		s.Log.Warn("borte-netd did not take a grant back", "device", d.Addr.String(), "network", g.Where.Network.String(), "status", int(reply.Status))
 		done = false
 	}
-	for _, g := range grant {
+	for _, g := range grant.Grants {
 		reply, err := s.Netd.Ask(ctx, netwire.Request{Verb: netwire.Grant, Addr: d.Addr, Proto: g.Where.Proto, Network: g.Where.Network,
 			Ports: g.Where.Ports, Until: g.Until, NeedsUnlock: g.NeedsUnlock})
 		if err != nil {
 			return held, false, err
 		}
 		if reply.Status == netwire.OK {
-			held = append(slices.DeleteFunc(held, g.Shares), g)
+			held.Grants = append(slices.DeleteFunc(held.Grants, g.Shares), g)
 			continue
 		}
 		// NotFound: the device left borte-netd, and the next read drops it.
@@ -253,7 +363,37 @@ func (s *Syncer) apply(ctx context.Context, d people.Device, sent, revoke, grant
 		s.Log.Warn("borte-netd did not take a grant", "device", d.Addr.String(), "network", g.Where.Network.String(), "status", int(reply.Status))
 		done = false
 	}
+	for _, g := range grant.Web {
+		status, err := s.openWeb(ctx, web, g.Place)
+		if err != nil {
+			return held, false, err
+		}
+		if status == netwire.OK {
+			reply, err := s.Netd.Ask(ctx, netwire.Request{Verb: netwire.GrantWebPlace, Addr: d.Addr, Place: places.Number(g.Place), Until: g.Until})
+			if err != nil {
+				return held, false, err
+			}
+			status = reply.Status
+		}
+		if status == netwire.OK {
+			held.Web = append(slices.DeleteFunc(held.Web, g.Shares), g)
+			continue
+		}
+		s.Log.Warn("borte-netd did not give a device a web place", "device", d.Addr.String(), "place", g.Place, "status", int(status))
+		done = false
+	}
 	return held, done, nil
+}
+
+// waitingFor counts the devices borte-netd does not hold as want says.
+func waitingFor(devices []people.Device, sent, want map[string]people.Holding) int {
+	n := 0
+	for _, d := range devices {
+		if revoke, grant := people.Diff(sent[d.ID], want[d.ID]); !revoke.Empty() || !grant.Empty() {
+			n++
+		}
+	}
+	return n
 }
 
 // Waiting counts the devices whose grants borte-netd has not taken yet.
@@ -270,11 +410,5 @@ func Waiting(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	n := 0
-	for _, d := range devices {
-		if revoke, grant := people.Diff(sent[d.ID], want[d.ID]); len(revoke)+len(grant) > 0 {
-			n++
-		}
-	}
-	return n, nil
+	return waitingFor(devices, sent, want), nil
 }

@@ -147,7 +147,14 @@ func keep(tx *bolt.Tx, c *ceiling.Ceiling, p Place, now time.Time) (Place, error
 	if len(all) >= MaxPlaces {
 		return Place{}, ErrFull
 	}
-	if p.ID, err = store.NewID(); err != nil {
+	if p.Web == nil {
+		p.ID, err = store.NewID()
+	} else if inUse, nerr := numbers(tx, all); nerr != nil {
+		err = nerr
+	} else {
+		p.ID, err = freeID(inUse, drawID)
+	}
+	if err != nil {
 		return Place{}, err
 	}
 	p.Added = now.Unix()
@@ -182,13 +189,22 @@ func (p Place) valid() bool {
 }
 
 // List returns every place, by name in any case, then by ID. A damaged
-// record fails the whole list rather than hide a place.
+// record fails the whole list rather than hide a place, and so do two web
+// places borte-netd could not tell apart.
 func List(tx *bolt.Tx) ([]Place, error) {
 	var out []Place
+	taken := make(map[uint32]bool)
 	err := tx.Bucket(store.Places).ForEach(func(k, v []byte) error {
 		p, err := decode(k, v)
 		if err != nil {
 			return err
+		}
+		if p.Web != nil {
+			n := Number(p.ID)
+			if taken[n] {
+				return ErrRecord
+			}
+			taken[n] = true
 		}
 		out = append(out, p)
 		return nil
@@ -235,7 +251,7 @@ func (r record) place(id string) (Place, bool) {
 	}
 	if r.Web != nil {
 		var ok bool
-		if p.Web, ok = r.Web.web(); !ok || r.Ports != nil {
+		if p.Web, ok = r.Web.web(); !ok || r.Ports != nil || Number(id) == 0 {
 			return Place{}, false
 		}
 	}

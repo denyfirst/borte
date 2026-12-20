@@ -130,11 +130,16 @@ func (s state) snapshot() Snapshot {
 	return out
 }
 
-// EncodeSnapshot writes a snapshot as the state file holds it.
+// EncodeSnapshot writes a snapshot as the state file holds it. It refuses
+// one the next start could not read back: the change that made it so large
+// is then not made, and no device loses what it holds at a restart.
 func EncodeSnapshot(s Snapshot) ([]byte, error) {
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return nil, err
+	}
+	if len(b) >= MaxSnapshot {
+		return nil, fmt.Errorf("%w: it would be larger than the next start reads", ErrSnapshot)
 	}
 	return append(b, '\n'), nil
 }

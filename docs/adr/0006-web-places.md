@@ -147,6 +147,16 @@ Phase 4's design needed these before any page was drawn:
 - **Web places always need a code,** as `borte-netd` has held them since
   Phase 1: `May` answers yes only inside an open unlock window. A group's
   "Always open" offers only places reached directly.
+- **`borte-netd` knows an app only while someone may open it.** A group
+  opens a web place to the devices of its people by the place's number, the
+  first 32 bits of its random ID; no grant ever names the app's address.
+  - `borted` tells `borte-netd` of the app before it gives the first device
+    the place, and takes the app back, with one request, once no device may
+    open it. So `borte-proxy`'s output rule holds no app no one uses.
+  - `borted` keeps the app in its store before it asks, so it never loses
+    sight of one `borte-netd` holds, whatever answer is lost.
+  - A new web place never takes the number of another, nor one of a place
+    since removed whose app `borte-netd` may still hold.
 - **What the proxy shows** instead of a place:
   - a locked device: "Locked" at every name under the pages' name, with the
     address it asked for and a link to the unlock page, whether or not a

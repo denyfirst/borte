@@ -86,6 +86,7 @@ type groupCard struct {
 type placePick struct {
 	ID, Name, Icon string
 	Host, Service  string // where it is, in two parts, so the ports wrap whole
+	Web            string // or a web place's whole name in the browser; it always needs a code
 }
 
 type personPick struct {
@@ -100,6 +101,7 @@ type peopleView struct {
 	Groups     []groupCard
 	Tags       []groupTag
 	Places     []placePick
+	WebPlaces  bool // one of them is a web place
 	Picks      []personPick
 	PeopleFull bool
 	GroupsFull bool
@@ -186,10 +188,13 @@ func (a *adminPages) peoplePage(w http.ResponseWriter, r *http.Request, in signe
 		}
 		v.shell = a.shellFor(r, tx, in, "people", "People")
 		for _, p := range all {
+			pick := placePick{ID: p.ID, Name: p.Name, Icon: p.Icon}
 			if p.Web != nil {
-				continue // no group opens a web place yet (people.AddGroup)
+				pick.Web, v.WebPlaces = p.Web.Label+"."+a.Name, true
+			} else {
+				pick.Host, pick.Service = p.Where.Host(), p.Where.Service()
 			}
-			v.Places = append(v.Places, placePick{ID: p.ID, Name: p.Name, Icon: p.Icon, Host: p.Where.Host(), Service: p.Where.Service()})
+			v.Places = append(v.Places, pick)
 		}
 		// Names are said in the order the lists keep them, by name.
 		for _, g := range groups {

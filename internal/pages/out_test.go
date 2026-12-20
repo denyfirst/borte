@@ -52,9 +52,9 @@ func (l *lab) admins() []admins.Admin {
 	return all
 }
 
-func (l *lab) sent() map[string][]people.Grant {
+func (l *lab) sent() map[string]people.Holding {
 	l.t.Helper()
-	var all map[string][]people.Grant
+	var all map[string]people.Holding
 	if err := l.db.View(func(tx *bolt.Tx) error {
 		var err error
 		all, err = people.Sent(tx)
