@@ -4,7 +4,7 @@
 <body>
   <div class="shell">
 {{template "rail" .}}
-    <main class="page">
+    <main class="page" data-fresh-until="{{.FreshUntil}}">
       <div class="page-inner">
         <div class="page-head">
           <h1>Places</h1>
@@ -26,7 +26,10 @@
               <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span><div class="cell-text"><h3>{{.Name}}</h3><span class="cell-sub">{{.Kind}}</span></div></div>
 {{- if .Web}}
               <p class="how-where web"><a href="https://{{.Web}}">{{range $i, $l := labels .Web}}{{if $i}}.<wbr>{{end}}{{$l}}{{end}}</a><span class="how-from">from {{.App}}</span></p>
-{{- if not .Trusted.IsZero}}
+{{- if .Changed}}
+              <p class="check bad"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span>Stopped at <time datetime="{{iso .Stopped}}" data-local="lately">{{hhmm .Stopped}} on {{date .Stopped}}</time>: the app showed a certificate you have not trusted.</span></p>
+              <button class="btn secondary small" type="button" data-look-again="{{.ID}}" data-name="{{.Name}}" data-changed="{{.Changed}}">Look at it</button>
+{{- else if not .Trusted.IsZero}}
               <p class="check"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg><span>Its own certificate, trusted on <time datetime="{{iso .Trusted}}" data-local="date">{{date .Trusted}}</time></span></p>
 {{- else if .CertName}}
               <p class="check"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg><span>A public certificate, for {{.CertName}}</span></p>
@@ -124,6 +127,33 @@
       </div>
     </section>
   </div>
+{{- if .WebPlaces}}
+  <div class="scrim" data-dialog="changed" hidden>
+    <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="changed-title" aria-describedby="changed-text">
+      <div class="dialog-body">
+        <span class="dialog-mark bad"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg></span>
+        <h2 id="changed-title"><span data-name></span><span data-if="changed">'s certificate changed</span><span data-if="back" hidden> shows the trusted certificate again</span></h2>
+        <div class="dialog-text" id="changed-text">
+          <p>Borte stopped opening <span data-name></span> at <span data-stopped></span>, when the app showed a certificate you had not trusted.</p>
+          <p data-if="changed">If its admin renewed it, compare the new one with theirs. If no one did, something may stand between Borte and the app: keep it stopped and ask.</p>
+          <p data-if="back" hidden>If its admin did not put the trusted one back, something may have stood between Borte and the app: ask before you open it.</p>
+        </div>
+        <div class="cert-pair">
+          <div data-cert-held><p class="eyebrow">Trusted on <span data-trusted></span></p><p class="fingerprint"></p><p class="faint"></p></div>
+          <div class="cert-now" data-cert-now data-if="changed"><p class="eyebrow" data-since></p><p class="fingerprint"></p><p class="faint"></p></div>
+        </div>
+        <p class="faint" data-looking role="status" hidden>Looking at the certificate the app shows now…</p>
+        <p class="check bad" data-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+        <p class="fresh" data-fresh hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg><span><span data-if="changed">Trusting it</span><span data-if="back" hidden>Opening it</span> asks for a fresh code first.</span></p>
+        <div class="dialog-foot">
+          <button class="btn secondary" type="button" data-cancel>Keep it stopped</button>
+          <button class="btn" type="button" data-confirm><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg><span data-if="changed">Trust the new one</span><span data-if="back" hidden>Open it again</span></button>
+        </div>
+      </div>
+    </section>
+  </div>
+{{template "fresh" .}}
+{{- end}}
 </body>
 </html>
 {{end}}

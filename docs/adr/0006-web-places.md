@@ -131,6 +131,19 @@ Phase 4's design needed these before any page was drawn:
     other certificate.
   - An app's own certificate that has ended is still that certificate: the
     form says it ended, and the admin decides.
+  - `borte-proxy` checks the certificate on every connection to the app, so
+    it opens none under another one. When it meets one, it tells `borted`,
+    which keeps the stop: the first certificate that was not the one held
+    to, and when.
+  - A stopped place stays stopped until an admin decides, even when the app
+    shows the trusted certificate again: something may have stood between
+    Borte and the app, and an admin should know. An app that does not
+    answer stops nothing.
+  - "Look at it" shows the certificate trusted and the one the app shows
+    now. "Trust the new one" asks for a fresh code, then Borte looks once
+    more and opens the place only if the app still shows the certificate
+    the admin took. When the app shows the trusted one again, the admin
+    opens the place the same way, with "Open it again".
 - **Web places always need a code,** as `borte-netd` has held them since
   Phase 1: `May` answers yes only inside an open unlock window. A group's
   "Always open" offers only places reached directly.

@@ -7,6 +7,9 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
 
 	"github.com/denyfirst/borte/internal/appcert"
 	"github.com/denyfirst/borte/internal/ceiling"
@@ -27,6 +30,8 @@ var (
 	// ErrCert is an HTTPS app with no certificate to hold it to, or a plain
 	// one with one.
 	ErrCert = errors.New("an https:// app needs its certificate looked at first")
+	// ErrNotStopped is a certificate to trust for a place Borte opens.
+	ErrNotStopped = errors.New("that place is not stopped")
 )
 
 // Web is how Borte opens a web place (ADR 0006): its name in the browser,
@@ -40,6 +45,12 @@ type Web struct {
 	// opens no HTTPS app without one.
 	Cert    appcert.Cert
 	Trusted int64
+	// Shown is another certificate the app showed, and Stopped when Borte
+	// stopped opening the place for it, in Unix seconds. Both are empty
+	// while Borte opens it. A place stays stopped until an admin decides,
+	// even when the app shows Cert again: something stood there.
+	Shown   appcert.Cert
+	Stopped int64
 }
 
 // App is where a web place's app is: one address and port Borte reaches over
@@ -81,12 +92,16 @@ func (a App) where() Where {
 }
 
 // held reports whether w has what its app is held to: an https:// app a
-// certificate an admin trusted, and a plain one none.
+// certificate an admin trusted, with another one if it is stopped, and a
+// plain one none.
 func (w Web) held() bool {
 	if !w.App.TLS {
-		return w.Cert == appcert.Cert{} && w.Trusted == 0
+		return w.Cert == appcert.Cert{} && w.Trusted == 0 && w.Shown == appcert.Cert{} && w.Stopped == 0
 	}
-	return w.Cert.Valid() && w.Trusted > 0
+	if w.Stopped == 0 {
+		return w.Cert.Valid() && w.Trusted > 0 && w.Shown == appcert.Cert{}
+	}
+	return w.Cert.Valid() && w.Trusted > 0 && w.Shown.Valid() && w.Stopped > 0 && w.Shown.ID() != w.Cert.ID()
 }
 
 // valid reports whether w's name and app are exactly what ParseLabel and
@@ -193,27 +208,49 @@ func ParseApp(typed string) (App, error) {
 	return app, nil
 }
 
-// certRecord is what an https:// app is held to as the store keeps it: the
-// name of a public certificate, or the SHA-256 of any other with what it
-// says of itself.
+// certRecord is an app's certificate as the store keeps it: the name of a
+// public one, or the SHA-256 of any other with what it says of itself; and
+// when an admin trusted it, or when Borte stopped for it.
 type certRecord struct {
-	Name    string `json:"name,omitzero"`
-	SHA256  string `json:"sha256,omitzero"`
-	For     string `json:"for,omitzero"`
-	By      string `json:"by,omitzero"`
-	Until   int64  `json:"until,omitzero"`
-	Trusted int64  `json:"trusted"`
+	Name   string `json:"name,omitzero"`
+	SHA256 string `json:"sha256,omitzero"`
+	For    string `json:"for,omitzero"`
+	By     string `json:"by,omitzero"`
+	Until  int64  `json:"until,omitzero"`
+	At     int64  `json:"at"`
+}
+
+func recordOf(c appcert.Cert, at int64) *certRecord {
+	r := &certRecord{Name: c.Name, For: c.For, By: c.By, Until: c.Until, At: at}
+	if !c.Public() {
+		r.SHA256 = hex.EncodeToString(c.SHA256[:])
+	}
+	return r
+}
+
+// cert is the certificate r holds, or false when its SHA-256 is not in the
+// one form recordOf writes. Whether it can be one at all, held says.
+func (r *certRecord) cert() (appcert.Cert, bool) {
+	c := appcert.Cert{Name: r.Name, For: r.For, By: r.By, Until: r.Until}
+	if r.SHA256 == "" {
+		return c, true
+	}
+	sum, err := hex.DecodeString(r.SHA256)
+	if err != nil || len(sum) != len(c.SHA256) || hex.EncodeToString(sum) != r.SHA256 {
+		return appcert.Cert{}, false
+	}
+	copy(c.SHA256[:], sum)
+	return c, true
 }
 
 // record is w as the store keeps it.
 func (w Web) record() *webRecord {
 	r := &webRecord{Label: w.Label, App: w.App.String()}
 	if w.App.TLS {
-		c := w.Cert
-		r.Cert = &certRecord{Name: c.Name, For: c.For, By: c.By, Until: c.Until, Trusted: w.Trusted}
-		if !c.Public() {
-			r.Cert.SHA256 = hex.EncodeToString(c.SHA256[:])
-		}
+		r.Cert = recordOf(w.Cert, w.Trusted)
+	}
+	if w.Stopped != 0 {
+		r.Stopped = recordOf(w.Shown, w.Stopped)
 	}
 	return r
 }
@@ -226,15 +263,60 @@ func (r *webRecord) web() (*Web, bool) {
 		return nil, false
 	}
 	w := &Web{Label: r.Label, App: app}
-	if c := r.Cert; c != nil {
-		w.Cert, w.Trusted = appcert.Cert{Name: c.Name, For: c.For, By: c.By, Until: c.Until}, c.Trusted
-		if c.SHA256 != "" {
-			sum, err := hex.DecodeString(c.SHA256)
-			if err != nil || len(sum) != len(w.Cert.SHA256) || hex.EncodeToString(sum) != c.SHA256 {
-				return nil, false
-			}
-			copy(w.Cert.SHA256[:], sum)
+	var ok bool
+	if r.Cert != nil {
+		if w.Cert, ok = r.Cert.cert(); !ok {
+			return nil, false
 		}
+		w.Trusted = r.Cert.At
+	}
+	if r.Stopped != nil {
+		if w.Shown, ok = r.Stopped.cert(); !ok || r.Stopped.At == 0 {
+			return nil, false
+		}
+		w.Stopped = r.Stopped.At
 	}
 	return w, w.held()
+}
+
+// Stop keeps that Borte stopped opening the web place with that ID, whose
+// app showed shown instead of the certificate it is held to. It returns the
+// place and whether this stopped it: one already stopped keeps the first
+// certificate and time, and one held to shown by now is not stopped.
+func Stop(tx *bolt.Tx, id string, shown appcert.Cert, now time.Time) (Place, bool, error) {
+	p, err := ByID(tx, id)
+	if err != nil {
+		return Place{}, false, err
+	}
+	if p.Web == nil || !p.Web.App.TLS || !shown.Valid() || now.Unix() <= 0 {
+		return Place{}, false, ErrCert
+	}
+	if p.Web.Stopped != 0 || shown.ID() == p.Web.Cert.ID() {
+		return p, false, nil
+	}
+	p.Web.Shown, p.Web.Stopped = shown, now.Unix()
+	return p, true, write(tx, p)
+}
+
+// Trust has Borte open a stopped web place again, held to shown from now:
+// the certificate an admin decided on after Borte looked at it once more. It
+// returns the place and whether shown is new to it: the one it was held to
+// all along stays trusted since it was.
+func Trust(tx *bolt.Tx, id string, shown appcert.Cert, now time.Time) (Place, bool, error) {
+	p, err := ByID(tx, id)
+	if err != nil {
+		return Place{}, false, err
+	}
+	if p.Web == nil || p.Web.Stopped == 0 {
+		return Place{}, false, ErrNotStopped
+	}
+	if !shown.Valid() || now.Unix() <= 0 {
+		return Place{}, false, ErrCert
+	}
+	anew := shown.ID() != p.Web.Cert.ID()
+	if anew {
+		p.Web.Cert, p.Web.Trusted = shown, now.Unix()
+	}
+	p.Web.Shown, p.Web.Stopped = appcert.Cert{}, 0
+	return p, anew, write(tx, p)
 }

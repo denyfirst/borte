@@ -27,8 +27,9 @@ import (
 // MaxPlaces is the most places Borte keeps.
 const MaxPlaces = 256
 
-// maxRecord bounds one stored place.
-const maxRecord = 2048
+// maxRecord bounds one stored place: a stopped web place holds two
+// certificates, and JSON writes some characters of a name as six.
+const maxRecord = 4096
 
 var (
 	ErrName     = errors.New("a place's name is 1 to 64 bytes on one line, with no space at either end and nothing that looks like a key or a code")
@@ -74,7 +75,7 @@ func (p Place) Kind() string {
 // record is a place as the store keeps it, under its ID: proto, network and
 // ports for a place reached directly, or web for a web place, never both
 // and never neither. Every other field is required; decode takes only what
-// Add and AddWeb write.
+// write writes.
 type record struct {
 	Name    string       `json:"name"`
 	Icon    string       `json:"icon"`
@@ -86,11 +87,13 @@ type record struct {
 }
 
 // webRecord is a web place's name in the browser and its app's address, each
-// in its one form, and what an https:// app is held to.
+// in its one form, what an https:// app is held to, and what it showed
+// instead while the place is stopped.
 type webRecord struct {
-	Label string      `json:"label"`
-	App   string      `json:"app"`
-	Cert  *certRecord `json:"cert,omitzero"`
+	Label   string      `json:"label"`
+	App     string      `json:"app"`
+	Cert    *certRecord `json:"cert,omitzero"`
+	Stopped *certRecord `json:"stopped,omitzero"`
 }
 
 // Add keeps a new place devices connect to themselves, with one of Borte's
@@ -124,7 +127,7 @@ func keep(tx *bolt.Tx, c *ceiling.Ceiling, p Place, now time.Time) (Place, error
 	if say := p.Outside(c); say != "" {
 		return Place{}, fmt.Errorf("%w: %s", ErrOutside, say)
 	}
-	if p.Web != nil && !p.Web.held() {
+	if p.Web != nil && (!p.Web.held() || p.Web.Stopped != 0) {
 		return Place{}, ErrCert
 	}
 	all, err := List(tx)
@@ -148,6 +151,11 @@ func keep(tx *bolt.Tx, c *ceiling.Ceiling, p Place, now time.Time) (Place, error
 		return Place{}, err
 	}
 	p.Added = now.Unix()
+	return p, write(tx, p)
+}
+
+// write puts p in the store, under its ID.
+func write(tx *bolt.Tx, p Place) error {
 	r := record{Name: p.Name, Icon: p.Icon, Added: p.Added}
 	if p.Web != nil {
 		r.Web = p.Web.record()
@@ -159,9 +167,9 @@ func keep(tx *bolt.Tx, c *ceiling.Ceiling, p Place, now time.Time) (Place, error
 	}
 	v, err := json.Marshal(r)
 	if err != nil {
-		return Place{}, err
+		return err
 	}
-	return p, tx.Bucket(store.Places).Put([]byte(p.ID), v)
+	return tx.Bucket(store.Places).Put([]byte(p.ID), v)
 }
 
 // valid reports whether p is reached in exactly one way, at what ParseWhere
@@ -234,7 +242,7 @@ func (r record) place(id string) (Place, bool) {
 	return p, names.Valid(p.Name) && ValidIcon(p.Icon) && p.Added > 0 && p.valid()
 }
 
-// decode reads a place exactly as Add or AddWeb writes one.
+// decode reads a place exactly as write writes one.
 func decode(id, v []byte) (Place, error) {
 	if !store.ValidID(id) || len(v) > maxRecord {
 		return Place{}, ErrRecord

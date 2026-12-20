@@ -199,6 +199,8 @@ func (a *adminPages) routes() []route {
 		a.change("POST /api/devices/lock", a.lockDevice),
 		a.change("POST /api/places", a.addPlace),
 		a.change("POST /api/places/look", a.lookPlace),
+		a.change("POST /api/places/look/again", a.lookAgain),
+		a.change("POST /api/places/trust", a.trustPlace),
 		a.change("POST /api/places/remove", a.removePlace),
 		a.change("POST /api/certificate/renew", a.renewNow),
 		a.change("POST /api/passkeys/add/begin", a.beginOwnAdd),

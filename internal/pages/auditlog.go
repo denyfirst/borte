@@ -53,6 +53,7 @@ var kinds = map[string]kind{
 	"place-add":         {"i-places", "Place"},
 	"place-remove":      {"i-places", "Place"},
 	"place-trust":       {"i-lock", "Certificate"},
+	"place-stop":        {"i-ban", "Stopped"},
 	"audit-download":    {"i-download", "Copy"},
 	"certificate":       {"i-lock", "Certificate"},
 	"certificate-renew": {"i-lock", "Certificate"},

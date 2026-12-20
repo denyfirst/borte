@@ -33,6 +33,8 @@ type placeRow struct {
 	App        string    // and its app's address
 	CertName   string    // the name an https:// app's public certificate is for, or ""
 	Trusted    time.Time // when an admin trusted the app's own certificate, or zero
+	Stopped    time.Time // when Borte stopped opening it, or zero
+	Changed    string    // and both certificates, as JSON for the dialog
 	Outside    string    // why the ceiling no longer covers it, or ""
 	Groups     []string  // the groups that open it, by name
 }
@@ -52,8 +54,9 @@ type placesView struct {
 	Guesses string // Borte's guesses by ports, as JSON, for the form to follow the address typed
 	// WebPlaces offers places Borte opens, chosen until the admin chooses
 	// Direct: borted can look at an app's certificate.
-	WebPlaces bool
-	MaxLabel  int
+	WebPlaces  bool
+	MaxLabel   int
+	FreshUntil int64 // when the session's last code stops counting; 0 for never
 }
 
 // guesses are places.Guesses as the add form reads them.
@@ -96,6 +99,9 @@ func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signe
 			return err
 		}
 		v.shell = a.shellFor(r, tx, in, "places", "Places")
+		if !in.Fresh.IsZero() {
+			v.FreshUntil = in.FreshUntil().Unix()
+		}
 		for _, p := range all {
 			row := placeRow{ID: p.ID, Name: p.Name, Kind: p.Kind(), Icon: p.Icon, Outside: p.Outside(a.Ceiling)}
 			if p.Web != nil {
@@ -103,6 +109,12 @@ func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signe
 				row.CertName = p.Web.Cert.Name
 				if p.Web.App.TLS && !p.Web.Cert.Public() {
 					row.Trusted = time.Unix(p.Web.Trusted, 0)
+				}
+				if p.Web.Stopped != 0 {
+					row.Stopped = time.Unix(p.Web.Stopped, 0)
+					if row.Changed, err = changedOf(*p.Web, a.Now()); err != nil {
+						return err
+					}
 				}
 			} else {
 				row.Where = p.Where.String()

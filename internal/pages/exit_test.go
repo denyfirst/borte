@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
@@ -27,6 +28,7 @@ import (
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/passkey/passkeytest"
+	"github.com/denyfirst/borte/internal/places"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/unlock"
 )
@@ -82,6 +84,8 @@ var suite = map[string]access{
 	"POST /api/places":                    change,
 	"POST /api/places/remove":             change,
 	"POST /api/places/look":               change,
+	"POST /api/places/look/again":         change,
+	"POST /api/places/trust":              change,
 	"POST /api/certificate/renew":         change,
 	"POST /api/passkeys/add/begin":        change,
 	"POST /api/passkeys/add":              change,
@@ -161,6 +165,7 @@ type exitWorld struct {
 	ownAdd           string                     // a new passkey of Leyla's, for a challenge her session holds
 	leylasAuth       *passkeytest.Authenticator // keeps Leyla's passkey
 	used             map[string]string          // Leyla's passkey used, by path, each for its own challenge
+	stopped          string                     // the ID of a web place Borte stopped, whose app shows ownCert
 }
 
 func newExitWorld(l *lab) exitWorld {
@@ -169,6 +174,16 @@ func newExitWorld(l *lab) exitWorld {
 	l.look = (&apps{shows: map[string]appcert.Cert{"10.20.3.4:443": ownCert}}).look
 	l.serve()
 	e := exitWorld{world: newWorld(l)}
+	// One of them is stopped: its app shows another certificate.
+	if err := l.db.Update(func(tx *bolt.Tx) error {
+		web := places.Web{Label: "monitoring", App: places.App{At: netip.MustParseAddrPort("10.20.3.4:443"), TLS: true}, Cert: renewed, Trusted: l.now.Unix()}
+		p, err := places.AddWeb(tx, l.ceiling, "Monitoring", web, "i-chart", l.now)
+		e.stopped = p.ID
+		return err
+	}); err != nil {
+		l.t.Fatal(err)
+	}
+	l.stop("Monitoring", ownCert)
 	// Leyla's admin device is Rauf's too, so it has a place to unlock.
 	l.enrol(append(l.peers, netwire.PeerInfo{Key: [32]byte{1, 9}, Addr: leylaAt, Admin: true})...)
 	var leylas string
@@ -271,6 +286,10 @@ func (e exitWorld) valid(l *lab, path string) string {
 		return js(t, map[string]any{"id": e.files})
 	case "/api/places/look":
 		return js(t, map[string]any{"label": "wiki", "app": "https://10.20.3.4"})
+	case "/api/places/look/again":
+		return js(t, map[string]any{"id": e.stopped})
+	case "/api/places/trust":
+		return js(t, map[string]any{"id": e.stopped, "cert": ownCert.ID()})
 	}
 	t.Fatalf("no valid body for %s", path)
 	return ""
@@ -628,6 +647,8 @@ var named = []struct{ path, field, kind string }{
 	{"/api/devices/end", "id", "device"},
 	{"/api/devices/lock", "id", "device"},
 	{"/api/places/remove", "id", "place"},
+	{"/api/places/look/again", "id", "place"},
+	{"/api/places/trust", "id", "place"},
 }
 
 // Every object a change names is named by a random ID and checked against

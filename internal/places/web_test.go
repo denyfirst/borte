@@ -6,11 +6,13 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/denyfirst/borte/internal/appcert"
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/names"
 	"github.com/denyfirst/borte/internal/store"
 )
 
@@ -234,6 +236,9 @@ func TestAddWebRefusesWhatCannotBeAWebPlace(t *testing.T) {
 		{"Docs", Web{Label: "docs", App: App{At: good.App.At, TLS: true}, Cert: appcert.Cert{Name: "wiki"}, Trusted: 1}, ErrCert, ""},
 		{"Docs", Web{Label: "docs", App: good.App, Cert: ownCert, Trusted: 1}, ErrCert, ""},
 		{"Docs", Web{Label: "docs", App: good.App, Trusted: 1}, ErrCert, ""},
+		{"Docs", Web{Label: "docs", App: good.App, Shown: ownCert, Stopped: 1}, ErrCert, ""},
+		// A place is added open, never stopped.
+		{"Docs", Web{Label: "docs", App: App{At: good.App.At, TLS: true}, Cert: ownCert, Trusted: 1, Shown: appcert.Cert{Name: "wiki.example.com"}, Stopped: 1}, ErrCert, ""},
 		{"Docs", webAt(t, "docs", "http://10.20.0.53:53"), ErrOutside, ""}, // UDP 53 is not TCP 53
 		{"", good, ErrName, ""},
 		{"Docs\n", good, ErrName, ""},
@@ -285,19 +290,165 @@ func TestAnHTTPSAppIsKeptWithItsCertificate(t *testing.T) {
 	}
 }
 
+// A stopped place keeps the first certificate that was not the one it is
+// held to, through every later report, until an admin decides. It then opens
+// held to the one decided on, and one it was held to before stays trusted
+// since it was.
+func TestAStoppedPlaceWaitsForAnAdmin(t *testing.T) {
+	s := open(t)
+	held := webAt(t, "git", "https://10.20.1.90")
+	held.Cert, held.Trusted = ownCert, now.Unix()
+	git, err := addWeb(t, s, "Git", held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewed, public := ownCert, appcert.Cert{Name: "git.example.com"}
+	renewed.SHA256[0]++
+	minute := func(n int) time.Time { return now.Add(time.Duration(n) * time.Minute) }
+	stop := func(c appcert.Cert, at time.Time) (stopped bool, err error) {
+		err = s.Update(func(tx *bolt.Tx) error { var err error; _, stopped, err = Stop(tx, git.ID, c, at); return err })
+		return stopped, err
+	}
+	trust := func(c appcert.Cert, at time.Time) (anew bool, err error) {
+		err = s.Update(func(tx *bolt.Tx) error { var err error; _, anew, err = Trust(tx, git.ID, c, at); return err })
+		return anew, err
+	}
+	is := func(step string, want Web) {
+		t.Helper()
+		if all := list(t, s); len(all) != 1 || *all[0].Web != want || all[0].ID != git.ID || all[0].Name != "Git" || all[0].Icon != git.Icon || all[0].Added != git.Added {
+			t.Fatalf("%s: %+v", step, *all[0].Web)
+		}
+	}
+	// Nothing stops a place whose app shows what it is held to, whatever else
+	// a report says of it; and a place that is open has nothing to decide.
+	same := ownCert
+	same.For = "another.office.lan"
+	if on, err := stop(same, minute(1)); on || err != nil {
+		t.Fatal(on, err)
+	}
+	if _, err := trust(renewed, minute(1)); !errors.Is(err, ErrNotStopped) {
+		t.Fatal(err)
+	}
+	is("open", held)
+	if on, err := stop(renewed, minute(2)); !on || err != nil {
+		t.Fatal(on, err)
+	}
+	stopped := held
+	stopped.Shown, stopped.Stopped = renewed, minute(2).Unix()
+	is("stopped", stopped)
+	// Later reports change nothing, the trusted certificate's included.
+	for _, c := range []appcert.Cert{public, renewed, ownCert} {
+		if on, err := stop(c, minute(3)); on || err != nil {
+			t.Fatal(on, err)
+		}
+		is("reported again", stopped)
+	}
+	// What no look returns is neither a report nor a decision.
+	for _, c := range []appcert.Cert{{}, {Name: "git"}, {SHA256: [32]byte{1}}, {Name: "git.example.com", For: "git"}} {
+		if _, err := stop(c, minute(3)); !errors.Is(err, ErrCert) {
+			t.Fatalf("%+v: %v", c, err)
+		}
+		if _, err := trust(c, minute(3)); !errors.Is(err, ErrCert) {
+			t.Fatalf("%+v: %v", c, err)
+		}
+	}
+	if _, err := trust(renewed, time.Unix(0, 0)); !errors.Is(err, ErrCert) {
+		t.Fatal(err)
+	}
+	is("still stopped", stopped)
+	if anew, err := trust(renewed, minute(4)); !anew || err != nil {
+		t.Fatal(anew, err)
+	}
+	held.Cert, held.Trusted = renewed, minute(4).Unix()
+	is("trusted anew", held)
+	// The certificate it was held to before is another one now.
+	if on, err := stop(ownCert, minute(5)); !on || err != nil {
+		t.Fatal(on, err)
+	}
+	if anew, err := trust(renewed, minute(6)); anew || err != nil {
+		t.Fatal(anew, err)
+	}
+	is("back", held)
+	// A public certificate takes the place of one of the app's own.
+	if on, err := stop(public, minute(7)); !on || err != nil {
+		t.Fatal(on, err)
+	}
+	if anew, err := trust(public, minute(8)); !anew || err != nil {
+		t.Fatal(anew, err)
+	}
+	held.Cert, held.Trusted = public, minute(8).Unix()
+	is("held to a name", held)
+}
+
+// Only a place held to a certificate can stop, or be trusted again.
+func TestOnlyAnHTTPSPlaceStops(t *testing.T) {
+	s := open(t)
+	wiki, err := addWeb(t, s, "Wiki", webAt(t, "wiki", "http://10.20.1.81"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := add(t, s, "Files", "10.20.1.20:445")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id          string
+		stop, trust error
+	}{
+		{wiki.ID, ErrCert, ErrNotStopped}, {files.ID, ErrCert, ErrNotStopped},
+		{strings.Repeat("a", 32), ErrNotFound, ErrNotFound}, {"", ErrNotFound, ErrNotFound},
+	} {
+		_ = s.Update(func(tx *bolt.Tx) error {
+			if _, on, err := Stop(tx, tc.id, ownCert, now); on || !errors.Is(err, tc.stop) {
+				t.Errorf("stop %q: %v %v", tc.id, on, err)
+			}
+			if _, on, err := Trust(tx, tc.id, ownCert, now); on || !errors.Is(err, tc.trust) {
+				t.Errorf("trust %q: %v %v", tc.id, on, err)
+			}
+			return nil
+		})
+	}
+}
+
+// The longest stopped place there can be, with two certificates whose every
+// character JSON writes as six, reads back whole.
+func TestTheLongestStoppedPlaceReadsBack(t *testing.T) {
+	s := open(t)
+	long := strings.Repeat("<", names.Max)
+	w := webAt(t, strings.Repeat("wiki-app", MaxLabel/8), "https://[2001:db8:1111:2222:3333:4444:5555:6666]:65535")
+	w.Cert, w.Trusted = appcert.Cert{SHA256: [32]byte{1}, For: long, By: long, Until: 1 << 40}, now.Unix()
+	var p Place
+	if err := s.Update(func(tx *bolt.Tx) error {
+		var err error
+		if p, err = AddWeb(tx, mustCeiling(t, "allow 2001:db8::/32 tcp 65535\n"), long, w, "i-terminal", now); err != nil {
+			return err
+		}
+		shown := w.Cert
+		shown.SHA256[0]++
+		p, _, err = Stop(tx, p.ID, shown, now)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if all := list(t, s); len(all) != 1 || *all[0].Web != *p.Web || all[0].Web.Stopped == 0 {
+		t.Fatalf("%+v", all)
+	}
+}
+
 // What an HTTPS app is held to is read only as AddWeb writes it: no
 // certificate, or half of one, is damage, never an app opened unchecked.
 func TestADamagedCertificateFailsTheList(t *testing.T) {
 	sum := strings.Repeat("4c9e", 16)
-	own := `{"name":"Wiki","icon":"i-doc","web":{"label":"wiki","app":"https://10.20.1.81","cert":{"sha256":"` + sum + `","for":"wiki.office.lan","by":"Office CA","until":1800000000,"trusted":1800000000}},"added":1800000000}`
-	public := `{"name":"Wiki","icon":"i-doc","web":{"label":"wiki","app":"https://10.20.1.81","cert":{"name":"wiki.example.com","trusted":1800000000}},"added":1800000000}`
+	own := `{"name":"Wiki","icon":"i-doc","web":{"label":"wiki","app":"https://10.20.1.81","cert":{"sha256":"` + sum + `","for":"wiki.office.lan","by":"Office CA","until":1800000000,"at":1800000000}},"added":1800000000}`
+	public := `{"name":"Wiki","icon":"i-doc","web":{"label":"wiki","app":"https://10.20.1.81","cert":{"name":"wiki.example.com","at":1800000000}},"added":1800000000}`
 	id := strings.Repeat("a", 32)
 	put := func(v string) error {
 		s := open(t)
 		_ = s.Update(func(tx *bolt.Tx) error { return tx.Bucket(store.Places).Put([]byte(id), []byte(v)) })
 		return s.View(func(tx *bolt.Tx) error { _, err := List(tx); return err })
 	}
-	for _, good := range []string{own, public} {
+	stopped := strings.Replace(public, `}},"added"`, `},"stopped":{"sha256":"`+sum+`","until":1800000000,"at":1800000001}},"added"`, 1)
+	for _, good := range []string{own, public, stopped} {
 		if err := put(good); err != nil {
 			t.Fatalf("%s: %v", good, err)
 		}
@@ -314,16 +465,28 @@ func TestADamagedCertificateFailsTheList(t *testing.T) {
 		{own, `wiki.office.lan`, `wiki\noffice`},
 		{own, `Office CA`, ` Office CA`},
 		{own, `"until":1800000000,`, ``},
-		{own, `,"trusted":1800000000`, ``},
-		{own, `"trusted":1800000000`, `"trusted":-1`},
-		{own, `"trusted":1800000000`, `"trusted":1800000000,"verify":false`},
+		{own, `,"at":1800000000`, ``},
+		{own, `"at":1800000000`, `"at":-1`},
+		{own, `"at":1800000000`, `"at":1800000000,"verify":false`},
 		{public, `https://`, `http://`},
 		{public, `"name":"wiki.example.com",`, ``},
 		{public, `wiki.example.com`, `wiki`},
 		{public, `wiki.example.com`, `WIKI.example.com`},
-		{public, `"cert":{"name":"wiki.example.com","trusted":1800000000}`, `"cert":null`},
-		{public, `,"cert":{"name":"wiki.example.com","trusted":1800000000}`, ``},
-		{public, `"cert":{"name":"wiki.example.com","trusted":1800000000}`, `"cert":{}`},
+		{public, `"cert":{"name":"wiki.example.com","at":1800000000}`, `"cert":null`},
+		{public, `,"cert":{"name":"wiki.example.com","at":1800000000}`, ``},
+		{public, `"cert":{"name":"wiki.example.com","at":1800000000}`, `"cert":{}`},
+		{stopped, `https://`, `http://`},
+		{stopped, `"cert":{"name":"wiki.example.com","at":1800000000},`, ``},
+		{stopped, `,"at":1800000001`, ``},
+		{stopped, `"at":1800000001`, `"at":0`},
+		{stopped, `"at":1800000001`, `"at":-1`},
+		{stopped, sum, sum[2:]},
+		{stopped, sum, strings.ToUpper(sum)},
+		{stopped, sum, strings.Repeat("0", 64)},
+		{stopped, `"until":1800000000,`, ``},
+		{stopped, `"sha256":"` + sum + `","until":1800000000`, `"name":"wiki.example.com"`}, // the one it is held to
+		{stopped, `"stopped":{"sha256":"` + sum + `","until":1800000000,"at":1800000001}`, `"stopped":{}`},
+		{stopped, `"stopped":{`, `"stopped":{"open":true,`},
 	} {
 		bad := strings.Replace(tc[0], tc[1], tc[2], 1)
 		if bad == tc[0] {

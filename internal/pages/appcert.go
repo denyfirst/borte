@@ -2,14 +2,19 @@ package pages
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
+	bolt "go.etcd.io/bbolt"
+
 	"github.com/denyfirst/borte/internal/appcert"
+	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/hostname"
 	"github.com/denyfirst/borte/internal/places"
+	"github.com/denyfirst/borte/internal/store"
 )
 
 const (
@@ -18,6 +23,8 @@ const (
 	sayPublic   = "The app shows a public certificate. Check that its name is the app's, then add the place."
 	sayAnother  = "The app shows another certificate now. Look at this one before you trust it."
 	sayPlainApp = "Type the app's https:// address, as https://10.20.1.88."
+	sayBack     = "The app shows the certificate you trust again."
+	sayOpens    = "Borte opens that place already."
 )
 
 // certSays is the certificate an app shows as the add form shows it, before
@@ -38,12 +45,13 @@ func saysOf(c appcert.Cert, now time.Time) *certSays {
 	return &certSays{ID: c.ID(), For: c.For, By: c.By, Until: time.Unix(c.Until, 0).UTC().Format(time.RFC3339), Ended: c.Until <= now.Unix()}
 }
 
-// lookAt has Borte look at the certificate of app, which the ceiling covers,
-// under the place's whole name. One look runs at a time, so that no session
+// lookAt has Borte look at the certificate of web's app, which the ceiling
+// covers, under the place's whole name. One look runs at a time, so that no session
 // can make Borte knock on many doors at once, and another waits its turn for
 // as long as a look may take. When there is no certificate to show, it
 // answers the request itself and returns false.
-func (a *adminPages) lookAt(w http.ResponseWriter, r *http.Request, app places.App, name string) (appcert.Cert, bool) {
+func (a *adminPages) lookAt(w http.ResponseWriter, r *http.Request, web places.Web) (appcert.Cert, bool) {
+	app, name := web.App, web.Label+"."+a.Name
 	turn, cancel := context.WithTimeout(r.Context(), appcert.Wait)
 	defer cancel()
 	select {
@@ -60,7 +68,11 @@ func (a *adminPages) lookAt(w http.ResponseWriter, r *http.Request, app places.A
 	case errors.Is(err, appcert.ErrNoAnswer):
 		answer(w, http.StatusBadGateway, reply{Say: "Nothing answers at " + app.String() + ". Check the address, and that the app is running.", Field: "app"})
 	case errors.Is(err, appcert.ErrNotHTTPS):
-		answer(w, http.StatusBadGateway, reply{Say: "What answers at " + app.String() + " does not speak HTTPS as browsers do today. If the app is a plain one, type http://.", Field: "app"})
+		say := "What answers at " + app.String() + " does not speak HTTPS as browsers do today."
+		if web.Trusted == 0 { // it is being added
+			say += " If the app is a plain one, type http://."
+		}
+		answer(w, http.StatusBadGateway, reply{Say: say, Field: "app"})
 	default:
 		a.Log.Error("looking at an app's certificate", "why", fmt.Sprint(err))
 		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
@@ -85,7 +97,7 @@ func (a *adminPages) lookPlace(w http.ResponseWriter, r *http.Request, _ signedI
 	case web.App.Outside(a.Ceiling) != "":
 		answer(w, http.StatusForbidden, reply{Say: web.App.Outside(a.Ceiling), Field: "app"})
 	default:
-		if c, ok := a.lookAt(w, r, web.App, web.Label+"."+a.Name); ok {
+		if c, ok := a.lookAt(w, r, web); ok {
 			answer(w, http.StatusOK, reply{Cert: saysOf(c, a.Now())})
 		}
 	}
@@ -95,7 +107,7 @@ func (a *adminPages) lookPlace(w http.ResponseWriter, r *http.Request, _ signedI
 // it is the one the admin took, by its ID. Otherwise it answers with the
 // certificate shown now and returns false: nothing is added unseen.
 func (a *adminPages) hold(w http.ResponseWriter, r *http.Request, web *places.Web, taken string, now time.Time) bool {
-	c, ok := a.lookAt(w, r, web.App, web.Label+"."+a.Name)
+	c, ok := a.lookAt(w, r, *web)
 	if !ok {
 		return false
 	}
@@ -120,6 +132,146 @@ func trustSays(admin string, p places.Place) string {
 		return admin + " lets Borte open " + p.Name + " while it shows a public certificate for " + c.Name + "."
 	}
 	return admin + " trusted the certificate " + p.Name + " shows, SHA-256 " + p.Web.Cert.Fingerprint() + "."
+}
+
+// changedCert is a stopped place's two certificates as its card holds them
+// for the dialog: the one an admin trusted, and the one the app showed
+// instead, each since when.
+type changedCert struct {
+	Held    *certSays `json:"held"`
+	Trusted string    `json:"trusted"`
+	Shown   *certSays `json:"shown"`
+	Stopped string    `json:"stopped"`
+}
+
+// changedOf is web's changedCert as JSON, for a stopped place.
+func changedOf(web places.Web, now time.Time) (string, error) {
+	b, err := json.Marshal(changedCert{Held: saysOf(web.Cert, now), Trusted: time.Unix(web.Trusted, 0).UTC().Format(time.RFC3339),
+		Shown: saysOf(web.Shown, now), Stopped: time.Unix(web.Stopped, 0).UTC().Format(time.RFC3339)})
+	return string(b), err
+}
+
+// StopPlace keeps that Borte stopped opening the web place with that ID,
+// whose app showed shown instead of the certificate it is held to, and
+// records it. A report that stops nothing is no error: the place may be
+// gone, stopped already, or held to shown by now.
+//
+// It only keeps and shows the stop. borte-proxy checks the certificate on
+// every connection to an app, so it opens none under another one, whether
+// or not its report has come.
+func StopPlace(db *store.Store, id string, shown appcert.Cert, now time.Time) error {
+	err := db.Update(func(tx *bolt.Tx) error {
+		p, stopped, err := places.Stop(tx, id, shown, now)
+		if err != nil || !stopped {
+			return err
+		}
+		say := "SHA-256 " + shown.Fingerprint()
+		if shown.Public() {
+			say = "a public one for " + shown.Name
+		}
+		_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "Borte", Action: "place-stop", Outcome: audit.Done,
+			Say: "Borte stopped opening " + p.Name + ": its app showed another certificate, " + say + "."})
+		return err
+	})
+	if errors.Is(err, places.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// stoppedPlace reads the stopped place a request names by its ID. What is
+// not one, or is outside the ceiling by now, it answers itself and returns
+// false: Borte looks at no app it would not open.
+func (a *adminPages) stoppedPlace(w http.ResponseWriter, id string) (places.Place, bool) {
+	var p places.Place
+	err := a.Store.View(func(tx *bolt.Tx) error {
+		var err error
+		p, err = places.ByID(tx, id)
+		return err
+	})
+	switch {
+	case errors.Is(err, places.ErrNotFound):
+		answer(w, http.StatusNotFound, reply{Say: sayGone})
+	case err != nil:
+		a.Log.Error("reading a place", "why", err.Error())
+		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
+	case p.Web == nil || p.Web.Stopped == 0:
+		answer(w, http.StatusConflict, reply{Say: sayOpens})
+	case p.Outside(a.Ceiling) != "":
+		answer(w, http.StatusForbidden, reply{Say: p.Outside(a.Ceiling)})
+	default:
+		return p, true
+	}
+	return places.Place{}, false
+}
+
+// lookAgain shows the certificate a stopped place's app shows now, for the
+// admin to decide on, and changes nothing.
+func (a *adminPages) lookAgain(w http.ResponseWriter, r *http.Request, _ signedIn) {
+	body, ok := object(r, "id")
+	if !ok || a.Look == nil {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	p, ok := a.stoppedPlace(w, body["id"])
+	if !ok {
+		return
+	}
+	if c, ok := a.lookAt(w, r, *p.Web); ok {
+		answer(w, http.StatusOK, reply{Cert: saysOf(c, a.Now())})
+	}
+}
+
+// trustPlace has Borte open a stopped place again, held to the certificate
+// the admin took, by its ID. It asks for a fresh code, then looks at the app
+// once more: when the app shows another certificate by then, it answers with
+// that one and the place stays stopped.
+func (a *adminPages) trustPlace(w http.ResponseWriter, r *http.Request, in signedIn) {
+	body, ok := object(r, "id", "cert")
+	if !ok || a.Look == nil || !validTyped(body["cert"]) {
+		answer(w, http.StatusBadRequest, reply{Say: sayRead})
+		return
+	}
+	now := a.Now()
+	p, ok := a.stoppedPlace(w, body["id"])
+	if !ok || !codeFresh(w, in, "Opening "+p.Name+" again", now) {
+		return
+	}
+	c, ok := a.lookAt(w, r, *p.Web)
+	if !ok {
+		return
+	}
+	if c.ID() != body["cert"] {
+		say := sayAnother
+		if c.ID() == p.Web.Cert.ID() {
+			say = sayBack
+		}
+		answer(w, http.StatusConflict, reply{Say: say, Cert: saysOf(c, now)})
+		return
+	}
+	err := a.Store.Update(func(tx *bolt.Tx) error {
+		p, anew, err := places.Trust(tx, p.ID, c, now)
+		if err != nil {
+			return err
+		}
+		say := trustSays(in.admin.Name, p) + " Borte opens it again."
+		if !anew {
+			say = in.admin.Name + " had Borte open " + p.Name + " again: its app shows the certificate trusted before."
+		}
+		_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: "place-trust", Outcome: audit.Done, Say: say})
+		return err
+	})
+	switch {
+	case err == nil:
+		answer(w, http.StatusOK, reply{Next: "/places"})
+	case errors.Is(err, places.ErrNotFound):
+		answer(w, http.StatusNotFound, reply{Say: sayGone})
+	case errors.Is(err, places.ErrNotStopped):
+		answer(w, http.StatusConflict, reply{Say: sayOpens})
+	default:
+		a.Log.Error("opening a place again", "why", err.Error())
+		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
+	}
 }
 
 // webTyped reads a web place's name in the browser and its app's address as
