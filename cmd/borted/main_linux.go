@@ -10,17 +10,14 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/netip"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -36,13 +33,13 @@ import (
 	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/issuer"
+	"github.com/denyfirst/borte/internal/keypair"
 	"github.com/denyfirst/borte/internal/logsafe"
 	"github.com/denyfirst/borte/internal/lookup"
 	"github.com/denyfirst/borte/internal/netclient"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/passkey"
-	"github.com/denyfirst/borte/internal/privfile"
 	"github.com/denyfirst/borte/internal/renew"
 	"github.com/denyfirst/borte/internal/resolver"
 	"github.com/denyfirst/borte/internal/seal"
@@ -126,8 +123,8 @@ func run(cfg config, log *slog.Logger) error {
 	var bg sync.WaitGroup
 	defer bg.Wait()
 
-	certs := &pagesCert{cfg: cfg, owner: owner, certs: pages.NewCertificates(cfg.Name), log: log}
-	certs.load()
+	certs := keypair.NewHolder(cfg.Name, cfg.StateDir, owner, keypair.PagesFiles, log)
+	certs.Load()
 
 	sockets, err := activation.Take(
 		activation.Want{Name: install.AdminListener, Kind: activation.TCP, At: netip.AddrPortFrom(cfg.Admin, httpsPort)},
@@ -179,7 +176,7 @@ func run(cfg config, log *slog.Logger) error {
 	var renewing func(record func() error) error
 	if renewer != nil {
 		pictures = renewer
-		renewing = func(record func() error) error { return renewNow(ctx, db.View, certs.certs.Current, renewer, record) }
+		renewing = func(record func() error) error { return renewNow(ctx, db.View, certs.Current, renewer, record) }
 	}
 	// One set of passkey challenges for both listeners, so its bound holds
 	// for all of them.
@@ -190,7 +187,7 @@ func run(cfg config, log *slog.Logger) error {
 		InSet: adminSet.holds, Revoked: adminSet.drop, Ceiling: ceil, Grants: syncer, Windows: windows,
 		Enrol:       pages.Enrolment{Endpoint: settings.Peer(), DNS: settings.Pages, AllowedIPs: settings.AllowedIPs, Addrs: install.DeviceAddrs(settings.Block)},
 		Gate:        pages.Gate{Block: settings.Block, Installed: settings.Installed},
-		Certificate: func(tx *bolt.Tx) pages.Cert { return certCard(tx, certs.certs.Current, pictures) },
+		Certificate: func(tx *bolt.Tx) pages.Cert { return certCard(tx, certs.Current, pictures) },
 		RenewNow:    renewing,
 		Peers:       adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages"), Passkeys: passkeys})
 	unlockPage := pages.DeviceRoutes(pages.DeviceConfig{Name: cfg.Name, Store: db, Keys: keys, Ceiling: ceil, Windows: windows,
@@ -202,7 +199,7 @@ func run(cfg config, log *slog.Logger) error {
 	var servers []*http.Server
 	stopped := make(chan error, 5)
 	for _, l := range handlers {
-		srv := pages.NewServer(l.h, certs.certs, log.With("listener", l.listener))
+		srv := pages.NewServer(l.h, certs.Certificates, log.With("listener", l.listener))
 		servers = append(servers, srv)
 		ln := sockets.TCP[l.listener]
 		go func() { stopped <- srv.ServeTLS(ln, "", "") }()
@@ -229,7 +226,7 @@ func run(cfg config, log *slog.Logger) error {
 	for {
 		select {
 		case <-reload:
-			certs.load()
+			certs.Load()
 		case err := <-stopped:
 			shutdown(servers)
 			if ctx.Err() != nil {
@@ -274,58 +271,13 @@ func checkAudit(db *store.Store, log *slog.Logger) {
 	log.Error("the audit log is broken", "records_that_hold", c.Records, "why", c.Why)
 }
 
-// pagesCert holds the pages' certificate and its files in borted's
-// directory. Reading the files again and keeping a new certificate take
-// turns, so a certificate read before a new one was kept never replaces
-// it.
-type pagesCert struct {
-	mu    sync.Mutex
-	cfg   config
-	owner uint32
-	certs *pages.Certificates
-	log   *slog.Logger
-}
-
-// load reads the pages' certificate at start and on SIGHUP. A certificate
-// that is refused never replaces the one in use.
-func (p *pagesCert) load() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	cert, err := pages.ReadCertificate(p.cfg.StateDir, p.owner, p.cfg.Name, time.Now())
-	switch {
-	case errors.Is(err, fs.ErrNotExist) && p.certs.Current() == nil:
-		p.log.Warn("borted has no certificate yet, so every handshake is refused until one is in place",
-			"certificate", filepath.Join(p.cfg.StateDir, pages.CertFile), "key", filepath.Join(p.cfg.StateDir, pages.KeyFile))
-	case err != nil:
-		p.log.Error("the certificate was not taken; the one in use, if any, stays", "why", err.Error())
-	default:
-		p.certs.Set(cert)
-		p.log.Info("serving the certificate", "name", p.cfg.Name, "until", cert.Leaf.NotAfter.UTC().Format(time.RFC3339))
-	}
-}
-
-// keep writes a new certificate and its key in borted's directory, the key
-// first, and serves it. If borted stops between the two, the files do not
-// match at the next start; borted then has no certificate, and the
-// renewer orders one at once.
-func (p *pagesCert) keep(chainPEM, keyPEM []byte, cert *tls.Certificate) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if err := privfile.Write(p.cfg.StateDir, pages.KeyFile, p.owner, keyPEM); err != nil {
-		return err
-	}
-	if err := privfile.Write(p.cfg.StateDir, pages.CertFile, p.owner, chainPEM); err != nil {
-		return err
-	}
-	p.certs.Set(cert)
-	p.log.Info("serving the certificate", "name", p.cfg.Name, "until", cert.Leaf.NotAfter.UTC().Format(time.RFC3339))
-	return nil
-}
-
 // newRenewer keeps the pages' certificate from Let's Encrypt through
-// borte-certd, under the agreement root said yes to.
-func newRenewer(cfg config, db *store.Store, certd *certclient.Client, certs *pagesCert, log *slog.Logger) *renew.Renewer {
+// borte-certd, under the agreement root said yes to. borted holds its key
+// in certs.
+func newRenewer(cfg config, db *store.Store, certd *certclient.Client, certs *keypair.Holder, log *slog.Logger) *renew.Renewer {
+	get := keypair.Getter{Name: cfg.Name, Certd: certd, Keep: certs.Keep, Now: time.Now}
 	return &renew.Renewer{
+		Which: issuer.Pages,
 		Name:  cfg.Name,
 		Certd: certd,
 		Agreed: func() (issuer.Yes, error) {
@@ -337,10 +289,14 @@ func newRenewer(cfg config, db *store.Store, certd *certclient.Client, certs *pa
 			})
 			return yes, err
 		},
-		Current: certs.certs.Current,
-		Keep:    certs.keep,
-		Kept: func(leaf *x509.Certificate) error {
-			return db.Update(func(tx *bolt.Tx) error { return renew.Mark(tx, leaf) })
+		Current: func(context.Context) (*x509.Certificate, error) { return leafOf(certs.Current()), nil },
+		Get:     get.Get,
+		Kept: func(leaf *x509.Certificate, directory string) error {
+			return db.Update(func(tx *bolt.Tx) error { return renew.Mark(tx, issuer.Pages, leaf, directory) })
+		},
+		From: func(leaf *x509.Certificate) (directory string) {
+			_ = db.View(func(tx *bolt.Tx) error { directory = renew.From(tx, issuer.Pages, leaf); return nil })
+			return directory
 		},
 		Record: func(r audit.Record) error {
 			return db.Update(func(tx *bolt.Tx) error {

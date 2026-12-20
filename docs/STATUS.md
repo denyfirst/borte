@@ -114,6 +114,20 @@ pull request or more:
      the upgrade says so. A gate that has Borte already needs the new
      socket unit and `borte-certd`'s new unit together, with `borte-certd`
      stopped first.
+   - *5b done 21 December 2026.* The key, the request, the checks and the
+     files of either certificate are one package, `internal/keypair`, which
+     `borted` uses for the pages and `borte-proxy` will use for the web
+     places, so `borte-proxy` links none of the pages or the store. Each
+     certificate has its renewer in `borted`
+     ([ADR 0009](adr/0009-borte-certd.md#the-web-places-wildcard)). The web
+     places' order gives way, unrecorded, when `borte-certd` begins none,
+     and waits for the ACME account the pages' order makes. Every order
+     that failed is tried again when its wait ends, and a certificate from
+     another CA than root's yes names is due at once. The store notes the
+     CA beside each certificate Borte got. Both certificates come through
+     `borte-certd`'s two real sockets on Linux
+     (`TestBothCertificatesComeThroughBorteCertd`). `borted` runs only the
+     pages' renewer until step 6 gives it `borte-proxy` to ask.
 6. **`borte-proxy`:** the process and its sockets, the question per request,
    the `Host` and the TLS name, the headers Borte removes and sets, the
    limits, WebSocket, connections closed within one second when access ends,
@@ -1569,7 +1583,7 @@ The steps, in order, each one pull request or more:
         root's unit names its socket; part 3 writes that unit.
       - Each order makes a new key in `borted`, and only a request for the
         pages' name leaves it
-        (`TestTheRequestAsksForThePagesNameAloneWithANewKey`).
+        (`TestTheRequestAsksForItsOneNameAloneWithANewKey`).
       - `borted` keeps what comes back only after the checks an uploaded
         certificate passes, and only when each certificate of the chain
         signed the one before it (`TestAChainBortedWouldNotTakeIsRefused`).

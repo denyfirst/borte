@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/denyfirst/borte/internal/install"
-	"github.com/denyfirst/borte/internal/pages"
+	"github.com/denyfirst/borte/internal/keypair"
 	"github.com/denyfirst/borte/internal/privfile"
 	"github.com/denyfirst/borte/internal/rootwire"
 )
@@ -106,7 +106,7 @@ func readCertificate(name, chainPath, keyPath string, now time.Time) (chain, key
 	if key, err = readGiven(keyPath); err != nil {
 		return nil, nil, nil, fmt.Errorf("--key %s: %w", keyPath, err)
 	}
-	cert, err := pages.ParseCertificate(chain, key, name, now)
+	cert, err := keypair.ParseCertificate(chain, key, name, now)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("nothing was changed: %w", err)
 	}
@@ -120,7 +120,7 @@ func giveCertificate(dir string, uid, gid uint32, chain, key []byte) error {
 	for _, f := range []struct {
 		name string
 		data []byte
-	}{{pages.KeyFile, key}, {pages.CertFile, chain}} {
+	}{{keypair.PagesFiles.Key, key}, {keypair.PagesFiles.Cert, chain}} {
 		if err := privfile.Give(dir, f.name, uid, gid, f.data); err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("borted's directory %s is missing: has borted started? See: systemctl status borted", dir)
@@ -132,7 +132,7 @@ func giveCertificate(dir string, uid, gid uint32, chain, key []byte) error {
 }
 
 // readGiven reads a file root named: a regular file of at most
-// pages.MaxCertFile bytes. It is opened without waiting, so a pipe cannot
+// keypair.MaxFile bytes. It is opened without waiting, so a pipe cannot
 // hold the command.
 func readGiven(path string) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0) // #nosec G304 -- root names its own file.
@@ -147,12 +147,12 @@ func readGiven(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("it is not a regular file")
 	}
-	data, err := io.ReadAll(io.LimitReader(f, pages.MaxCertFile+1))
+	data, err := io.ReadAll(io.LimitReader(f, keypair.MaxFile+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > pages.MaxCertFile {
-		return nil, fmt.Errorf("it is larger than %d KiB, more than a certificate and its chain", pages.MaxCertFile>>10)
+	if len(data) > keypair.MaxFile {
+		return nil, fmt.Errorf("it is larger than %d KiB, more than a certificate and its chain", keypair.MaxFile>>10)
 	}
 	return data, nil
 }

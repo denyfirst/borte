@@ -1,4 +1,10 @@
-package pages
+// Package keypair holds one of the gate's certificates and the key made
+// for it, in the process that made the key: the pages' in borted, the web
+// places' in borte-proxy. Each order makes a new key, and only a
+// certificate request for the one name the certificate holds leaves the
+// process. What comes back is taken only after the checks a certificate
+// root gives passes, and is kept in the process's own directory.
+package keypair
 
 import (
 	"crypto/ecdsa"
@@ -13,21 +19,31 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/denyfirst/borte/internal/hostname"
 )
 
-// The certificate's files in borted's own directory: the chain, leaf first,
-// and its private key. Both are borted's alone.
+// Files names a certificate's two files in its holder's own directory: the
+// chain, leaf first, and its private key. Both are the holder's alone.
+type Files struct{ Cert, Key string }
+
+var (
+	// PagesFiles are the pages' certificate and key, in borted's directory.
+	PagesFiles = Files{Cert: "pages.crt", Key: "pages.key"}
+	// PlacesFiles are the web places' certificate and key, in
+	// borte-proxy's directory.
+	PlacesFiles = Files{Cert: "places.crt", Key: "places.key"}
+)
+
 const (
-	CertFile = "pages.crt"
-	KeyFile  = "pages.key"
-	// MaxCertFile bounds each file: a chain of a few certificates is a few
+	// MaxFile bounds each file: a chain of a few certificates is a few
 	// kilobytes.
-	MaxCertFile = 64 << 10
+	MaxFile = 64 << 10
 	// maxChain bounds the certificates in the chain.
 	maxChain = 6
 )
 
-// ErrCertificate is returned for a certificate the pages will not serve.
+// ErrCertificate is returned for a certificate that will not be served.
 // Its text, after the colon, tells the person what to fix.
 var ErrCertificate = errors.New("the certificate cannot be used")
 
@@ -35,20 +51,22 @@ func refuse(why string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrCertificate, fmt.Sprintf(why, a...))
 }
 
-// ParseCertificate reads the pages' certificate and its key and accepts
-// them only for the pages' name, now:
+// ParseCertificate reads a certificate and its key and accepts them only
+// for name, now. name is the pages' name, or the web places' wildcard
+// under it:
 //
 //   - the chain holds certificates only, leaf first, and the key file one
 //     private key, the leaf's;
-//   - the leaf names the pages' name and nothing else: no other name, no
-//     wildcard, no address, so a key that serves the pages can never stand
-//     in for a web place or another of the organisation's names;
+//   - the leaf names name and nothing else: no other name, no address, and
+//     for the pages no wildcard, so the pages' key can never stand in for a
+//     web place, nor the web places' key for the pages or another of the
+//     organisation's names;
 //   - it is for serving TLS, is not a CA, and is valid now;
 //   - its key is ECDSA P-256 or P-384, or RSA of at least 2048 bits, the
 //     kinds every browser takes.
 func ParseCertificate(chainPEM, keyPEM []byte, name string, now time.Time) (*tls.Certificate, error) {
-	if len(chainPEM) > MaxCertFile || len(keyPEM) > MaxCertFile {
-		return nil, refuse("a file is larger than %d KiB", MaxCertFile>>10)
+	if len(chainPEM) > MaxFile || len(keyPEM) > MaxFile {
+		return nil, refuse("a file is larger than %d KiB", MaxFile>>10)
 	}
 	var chain [][]byte
 	for rest := chainPEM; ; {
@@ -66,7 +84,7 @@ func ParseCertificate(chainPEM, keyPEM []byte, name string, now time.Time) (*tls
 		chain = append(chain, b.Bytes)
 	}
 	if len(chain) == 0 || len(chain) > maxChain {
-		return nil, refuse("the certificate file must hold 1 to %d certificates, the pages' own first", maxChain)
+		return nil, refuse("the certificate file must hold 1 to %d certificates, the one for %s first", maxChain, name)
 	}
 	if n := countBlocks(keyPEM); n != 1 {
 		return nil, refuse("the key file must hold exactly one private key")
@@ -147,15 +165,20 @@ func certNames(c *x509.Certificate) string {
 	return strings.Join(all, ", ")
 }
 
-// Certificates holds the certificate the pages serve. It starts empty, when
-// borted has none yet, and can be replaced while connections are open.
+// Certificates holds the certificate served for one name. It starts empty,
+// when its process has none yet, and can be replaced while connections are
+// open.
 type Certificates struct {
 	name    string
 	current atomic.Pointer[tls.Certificate]
 }
 
-// NewCertificates returns an empty holder for the pages' name.
+// NewCertificates returns an empty holder for name: the pages' name, or
+// the web places' wildcard under it.
 func NewCertificates(name string) *Certificates { return &Certificates{name: name} }
+
+// Name is the one name the certificate held may have.
+func (c *Certificates) Name() string { return c.name }
 
 // Set replaces the certificate served from the next handshake on.
 func (c *Certificates) Set(cert *tls.Certificate) { c.current.Store(cert) }
@@ -164,14 +187,15 @@ func (c *Certificates) Set(cert *tls.Certificate) { c.current.Store(cert) }
 func (c *Certificates) Current() *tls.Certificate { return c.current.Load() }
 
 var (
-	errNoCertificate = errors.New("borted has no certificate yet")
-	errUnknownName   = errors.New("a handshake for a name other than the pages'")
+	errNoCertificate = errors.New("no certificate yet")
+	errUnknownName   = errors.New("a handshake for a name the certificate is not for")
 )
 
-// get picks the certificate for a handshake: only for the pages' name, so a
-// connection by address or for another name is refused before HTTP.
-func (c *Certificates) get(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	if hello.ServerName != c.name {
+// Get picks the certificate for a handshake: only for its name, or for one
+// name a label under the wildcard's, so a connection by address or for
+// another name is refused before HTTP.
+func (c *Certificates) Get(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	if !Covers(c.name, hello.ServerName) {
 		return nil, errUnknownName
 	}
 	cert := c.current.Load()
@@ -179,4 +203,16 @@ func (c *Certificates) get(hello *tls.ClientHelloInfo) (*tls.Certificate, error)
 		return nil, errNoCertificate
 	}
 	return cert, nil
+}
+
+// Covers reports whether a certificate for name serves asked: name itself,
+// or, when name is a wildcard, a name of one more label under it, as
+// browsers match it. Names are in small letters, as browsers send them.
+func Covers(name, asked string) bool {
+	base, wild := strings.CutPrefix(name, "*.")
+	if !wild {
+		return asked == name
+	}
+	label, rest, _ := strings.Cut(asked, ".")
+	return label != "" && rest == base && hostname.Valid(asked)
 }

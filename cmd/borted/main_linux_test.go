@@ -31,6 +31,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/install"
+	"github.com/denyfirst/borte/internal/keypair"
 	"github.com/denyfirst/borte/internal/logsafe"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/pages"
@@ -413,7 +414,7 @@ func TestBortedServesThePagesFromTheSocketsSystemdPassed(t *testing.T) {
 	c := startBorted(t, dir, s.files(), socketNames, s.rootPath, s.port, s.dnsPort)
 	adminAt, pagesAt := "127.0.0.2:"+strconv.Itoa(s.port), "127.0.0.1:"+strconv.Itoa(s.port)
 	waitFor(t, c, "borte-netd answers")
-	for _, said := range []string{"the audit log is whole", "borted has no certificate yet"} {
+	for _, said := range []string{"the audit log is whole", "there is no certificate yet"} {
 		waitFor(t, c, said)
 	}
 	// Not even a process of borted's own user, as this test is, can read
@@ -431,10 +432,10 @@ func TestBortedServesThePagesFromTheSocketsSystemdPassed(t *testing.T) {
 
 	// Root puts one in place and tells borted.
 	me := uint32(os.Geteuid()) // #nosec G115 -- a Linux UID fits in uint32.
-	if err := privfile.Write(dir, pages.CertFile, me, chain); err != nil {
+	if err := privfile.Write(dir, keypair.PagesFiles.Cert, me, chain); err != nil {
 		t.Fatal(err)
 	}
-	if err := privfile.Write(dir, pages.KeyFile, me, key); err != nil {
+	if err := privfile.Write(dir, keypair.PagesFiles.Key, me, key); err != nil {
 		t.Fatal(err)
 	}
 	_ = c.cmd.Process.Signal(syscall.SIGHUP)
@@ -489,10 +490,10 @@ func TestBortedServesThePagesFromTheSocketsSystemdPassed(t *testing.T) {
 
 	// A certificate for another name is refused, and the one in use stays.
 	other, otherKey, _ := pagestest.Issue(t, "other.example.org")
-	if err := privfile.Write(dir, pages.CertFile, me, other); err != nil {
+	if err := privfile.Write(dir, keypair.PagesFiles.Cert, me, other); err != nil {
 		t.Fatal(err)
 	}
-	if err := privfile.Write(dir, pages.KeyFile, me, otherKey); err != nil {
+	if err := privfile.Write(dir, keypair.PagesFiles.Key, me, otherKey); err != nil {
 		t.Fatal(err)
 	}
 	_ = c.cmd.Process.Signal(syscall.SIGHUP)

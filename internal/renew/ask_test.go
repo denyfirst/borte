@@ -8,6 +8,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/certwire"
 	"github.com/denyfirst/borte/internal/issuer"
+	"github.com/denyfirst/borte/internal/keypair"
 )
 
 const day = 24 * time.Hour
@@ -47,7 +48,7 @@ func TestRenewNowKeepsLetsEncryptsLimitsClear(t *testing.T) {
 	w.certd.mu.Lock()
 	w.certd.issue = nil
 	w.certd.mu.Unlock()
-	if _, err := w.r.Order(ctx, yes, nil); !errors.Is(err, ErrKeep) {
+	if _, err := w.r.Order(ctx, yes, nil); !errors.Is(err, keypair.ErrKeep) {
 		t.Fatalf("a certificate not written: %v", err)
 	}
 	if l := w.r.AskFrom(time.Time{}); !sameLater(l, Later{At: t0.Add(time.Hour + GotSpacing), Week: true}) {
@@ -56,7 +57,7 @@ func TestRenewNowKeepsLetsEncryptsLimitsClear(t *testing.T) {
 
 	// A wait ends on the minute after, never before, as the page names it.
 	w.at(time.Hour + TrySpacing + time.Second)
-	if _, err := w.r.Order(ctx, yes, nil); !errors.Is(err, ErrKeep) {
+	if _, err := w.r.Order(ctx, yes, nil); !errors.Is(err, keypair.ErrKeep) {
 		t.Fatalf("a second certificate not written: %v", err)
 	}
 	if l := w.r.AskFrom(time.Time{}); !sameLater(l, Later{At: t0.Add(time.Hour + TrySpacing + time.Minute + GotSpacing), Week: true}) {

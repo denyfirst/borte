@@ -23,6 +23,7 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/certwire"
 	"github.com/denyfirst/borte/internal/issuer"
+	"github.com/denyfirst/borte/internal/keypair"
 	"github.com/denyfirst/borte/internal/renew"
 	"github.com/denyfirst/borte/internal/rootwire"
 )
@@ -150,8 +151,14 @@ func newCertRoot(t *testing.T) *certRoot {
 	r, _ := newRoot(t)
 	c := &certRoot{root: r, certd: newCertdFake(t)}
 	r.certd = c.certd
+	get := keypair.Getter{Name: r.cfg.Name, Certd: c.certd, Keep: func(_, _ []byte, cert *tls.Certificate) error {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.kept = cert
+		return nil
+	}}
 	r.renewer = &renew.Renewer{
-		Name: r.cfg.Name, Certd: c.certd,
+		Which: issuer.Pages, Name: r.cfg.Name, Certd: c.certd, Get: get.Get,
 		Agreed: func() (issuer.Yes, error) {
 			var yes issuer.Yes
 			err := r.db.View(func(tx *bolt.Tx) error {
@@ -161,16 +168,10 @@ func newCertRoot(t *testing.T) *certRoot {
 			})
 			return yes, err
 		},
-		Current: func() *tls.Certificate {
+		Current: func(context.Context) (*x509.Certificate, error) {
 			c.mu.Lock()
 			defer c.mu.Unlock()
-			return c.kept
-		},
-		Keep: func(_, _ []byte, cert *tls.Certificate) error {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			c.kept = cert
-			return nil
+			return leafOf(c.kept), nil
 		},
 		Record: func(rec audit.Record) error {
 			return r.db.Update(func(tx *bolt.Tx) error {
