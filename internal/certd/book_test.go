@@ -68,23 +68,23 @@ func TestTheJournalKeepsItsRecordsAndRefusesAnythingElse(t *testing.T) {
 func TestTheBookKeepsTheAccountAndTheLastOutcome(t *testing.T) {
 	f := newFiles()
 	b, err := OpenBook(f)
-	if err != nil || b.status(dir) != (certwire.Status{Directory: dir}) {
-		t.Fatalf("a new book: %+v, %v", b.status(dir), err)
+	if err != nil || b.status(dir, issuer.Pages) != (certwire.Status{Directory: dir}) {
+		t.Fatalf("a new book: %+v, %v", b.status(dir, issuer.Pages), err)
 	}
 	failed := certwire.Outcome{At: t0, Stage: issuer.StageToken, Reason: issuer.ReasonToken}
-	if err := b.ended(failed, ""); err != nil {
+	if err := b.ended(issuer.Pages, failed, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.ended(certwire.Outcome{At: t0.Add(time.Hour)}, account); err != nil {
+	if err := b.ended(issuer.Pages, certwire.Outcome{At: t0.Add(time.Hour)}, account); err != nil {
 		t.Fatal(err)
 	}
 	// An order that found no account keeps the one known.
-	if err := b.ended(failed, ""); err != nil {
+	if err := b.ended(issuer.Pages, failed, ""); err != nil {
 		t.Fatal(err)
 	}
 	again, err := OpenBook(f)
-	if err != nil || again.status(dir) != (certwire.Status{Directory: dir, Account: account, Last: failed}) {
-		t.Fatalf("read back %+v, %v", again.status(dir), err)
+	if err != nil || again.status(dir, issuer.Pages) != (certwire.Status{Directory: dir, Account: account, Last: failed}) {
+		t.Fatalf("read back %+v, %v", again.status(dir, issuer.Pages), err)
 	}
 	// What the protocol could not carry is not kept.
 	for what, o := range map[string]certwire.Outcome{
@@ -93,15 +93,15 @@ func TestTheBookKeepsTheAccountAndTheLastOutcome(t *testing.T) {
 		"a reason alone":     {At: t0, Reason: issuer.ReasonToken},
 		"after 2100":         {At: time.Unix(certwire.MaxTime+1, 0)},
 	} {
-		if err := b.ended(o, ""); !errors.Is(err, ErrDamaged) {
+		if err := b.ended(issuer.Pages, o, ""); !errors.Is(err, ErrDamaged) {
 			t.Errorf("%s: kept", what)
 		}
 	}
-	if err := b.ended(failed, "http://acme.test/acct/7"); !errors.Is(err, ErrDamaged) {
+	if err := b.ended(issuer.Pages, failed, "http://acme.test/acct/7"); !errors.Is(err, ErrDamaged) {
 		t.Error("an account that is not HTTPS was kept")
 	}
 	f.writeErr = errors.New("disk full")
-	if err := b.ended(failed, ""); err == nil {
+	if err := b.ended(issuer.Pages, failed, ""); err == nil {
 		t.Error("a book that could not be written said it was kept")
 	}
 }
@@ -121,15 +121,15 @@ func TestADamagedBookStartsEmptyAndSaysSo(t *testing.T) {
 		f := newFiles()
 		f.files[BookFile] = []byte(content)
 		b, err := OpenBook(f)
-		if !errors.Is(err, ErrDamaged) || b == nil || b.status(dir) != (certwire.Status{Directory: dir}) {
+		if !errors.Is(err, ErrDamaged) || b == nil || b.status(dir, issuer.Pages) != (certwire.Status{Directory: dir}) {
 			t.Errorf("%s: %v, %+v", what, err, b)
 		}
 	}
 	f := newFiles()
 	f.files[BookFile] = []byte(`{"account":"https://acme.test/acct/7","at":"2026-12-07T09:00:00Z","stage":2,"reason":3}`)
 	b, err := OpenBook(f)
-	if err != nil || b.status(dir).Account != account || b.status(dir).Last.Reason != issuer.ReasonToken {
-		t.Errorf("a whole book: %+v, %v", b.status(dir), err)
+	if err != nil || b.status(dir, issuer.Pages).Account != account || b.status(dir, issuer.Pages).Last.Reason != issuer.ReasonToken {
+		t.Errorf("a whole book: %+v, %v", b.status(dir, issuer.Pages), err)
 	}
 }
 

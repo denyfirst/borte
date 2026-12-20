@@ -30,11 +30,11 @@ func unitValues(t *testing.T, files []install.File, unit, key string) []string {
 }
 
 // TestTheInstallersUnitsAreOnesBorteCertdTakes: the command line the
-// installer writes is one borte-certd accepts as it is, with borted's UID,
-// the pages' name, Let's Encrypt and the resolvers in their order, and its
-// socket is the one borte-certd asks systemd for and borted dials. With
-// the staging drop-in, only the CA changes, to Let's Encrypt's staging
-// service.
+// installer writes is one borte-certd accepts as it is, with borted's and
+// borte-proxy's UIDs, the pages' name, Let's Encrypt and the resolvers in
+// their order, and its sockets are the two borte-certd asks systemd for,
+// the one borted dials and the one borte-proxy will. With the staging
+// drop-in, only the CA changes, to Let's Encrypt's staging service.
 func TestTheInstallersUnitsAreOnesBorteCertdTakes(t *testing.T) {
 	a := install.Answers{
 		Endpoint: "gate.example.com", Name: "borte.example.org", Port: 51820,
@@ -91,7 +91,7 @@ func TestTheInstallersUnitsAreOnesBorteCertdTakes(t *testing.T) {
 	}
 	setFrom(unitValues(t, files, install.CertdUnit, "Environment"))
 	cfg := run()
-	if cfg.BortedUID != a.BortedUID || cfg.Name != a.Name || cfg.Directory != a.Directory || !slices.Equal(cfg.Resolvers, a.Upstreams) ||
+	if cfg.BortedUID != a.BortedUID || cfg.ProxyUID != a.ProxyUID || cfg.Name != a.Name || cfg.Directory != a.Directory || !slices.Equal(cfg.Resolvers, a.Upstreams) ||
 		cfg.StateDir != install.CertdDir || cfg.LabRoots != "" {
 		t.Fatalf("borte-certd would run with %+v", cfg)
 	}
@@ -114,13 +114,22 @@ func TestTheInstallersUnitsAreOnesBorteCertdTakes(t *testing.T) {
 	if !reflect.DeepEqual(staged, want) {
 		t.Fatalf("with the staging drop-in, borte-certd would run with %+v", staged)
 	}
-	for key, want := range map[string]string{
-		"ListenSequentialPacket": install.CertdSocket,
-		"FileDescriptorName":     install.CertdListener,
-		"Service":                install.CertdUnit,
+	for unit, keys := range map[string]map[string]string{
+		install.CertdSocketUnit: {
+			"ListenSequentialPacket": install.CertdSocket,
+			"FileDescriptorName":     install.CertdListener,
+			"Service":                install.CertdUnit,
+		},
+		install.CertdPlacesSocketUnit: {
+			"ListenSequentialPacket": install.CertdPlacesSocket,
+			"FileDescriptorName":     install.CertdPlacesListener,
+			"Service":                install.CertdUnit,
+		},
 	} {
-		if got := unitValues(t, files, install.CertdSocketUnit, key); !slices.Equal(got, []string{want}) {
-			t.Errorf("the socket's %s is %v; want %s", key, got, want)
+		for key, want := range keys {
+			if got := unitValues(t, files, unit, key); !slices.Equal(got, []string{want}) {
+				t.Errorf("%s's %s is %v; want %s", unit, key, got, want)
+			}
 		}
 	}
 	if got := unitValues(t, files, install.CertdUnit, "LoadCredentialEncrypted"); !slices.Equal(got, []string{install.TokenCredential}) {

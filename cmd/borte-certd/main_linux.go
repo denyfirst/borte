@@ -1,12 +1,13 @@
 //go:build linux
 
-// Command borte-certd gets the pages' certificate from Let's Encrypt by
-// DNS-01 ([ADR 0009]). It is the one Borte process that talks to the
-// internet beyond the resolvers: to the CA, to deSEC and to the name
-// servers of the zone it writes in. It runs as its own user with no
-// capability, holds the ACME account key and the DNS token, and never the
-// pages' key: borted sends it only a certificate request, on the socket
-// systemd hands over, from borted's user alone.
+// Command borte-certd gets the gate's two certificates from Let's Encrypt
+// by DNS-01 ([ADR 0009]): the pages' and the web places'. It is the one
+// Borte process that talks to the internet beyond the resolvers: to the CA,
+// to deSEC and to the name servers of the zone it writes in. It runs as its
+// own user with no capability, holds the ACME account key and the DNS
+// token, and never a certificate's key: borted sends it only a request for
+// the pages', and borte-proxy one for the web places', each on a socket of
+// its own that systemd hands over, from that one user alone.
 //
 // [ADR 0009]: https://github.com/denyfirst/borte/blob/main/docs/adr/0009-borte-certd.md
 package main
@@ -57,8 +58,8 @@ func run(cfg config, log *slog.Logger) error {
 		return errors.New("borte-certd must run as its own user with no privilege, not as root")
 	}
 	me := uint32(os.Geteuid()) // #nosec G115 -- a Linux UID fits in uint32.
-	if me == cfg.BortedUID {
-		return errors.New("borte-certd must run as a user of its own, not as borted's")
+	if me == cfg.BortedUID || me == cfg.ProxyUID {
+		return errors.New("borte-certd must run as a user of its own, not as borted's or borte-proxy's")
 	}
 	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
 		return fmt.Errorf("protecting borte-certd's memory: %w", err)
@@ -96,12 +97,13 @@ func run(cfg config, log *slog.Logger) error {
 		Journal:  certd.Journal{Files: files},
 	}
 
-	listeners, err := activation.SeqpacketListeners(install.CertdListener)
+	listeners, err := activation.SeqpacketListeners(install.CertdListener, install.CertdPlacesListener)
 	if err != nil {
-		return fmt.Errorf("the socket: %w", err)
+		return fmt.Errorf("the sockets: %w", err)
 	}
-	ln := listeners[install.CertdListener]
-	defer ln.Close()
+	borted, proxy := listeners[install.CertdListener], listeners[install.CertdPlacesListener]
+	defer borted.Close()
+	defer proxy.Close()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
@@ -110,18 +112,18 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	log.Info("borte-certd is ready", "directory", cfg.Directory)
 	// What a crash left at deSEC goes first; an order that comes meanwhile
-	// waits for the next try.
+	// waits for the next try, and one that came before it removes it itself.
 	go func() {
 		switch err := iss.Recover(ctx); {
-		case err == nil:
+		case err == nil, errors.Is(err, issuer.ErrBusy):
 		case errors.Is(err, issuer.ErrNoToken):
 			log.Warn("a challenge record an earlier order wrote stays until root gives a token")
 		default:
 			log.Warn("a challenge record an earlier order wrote could not be removed yet; the next order tries again")
 		}
 	}()
-	return certd.Serve(ctx, certd.Config{BortedUID: cfg.BortedUID, Name: cfg.Name, Directory: cfg.Directory,
-		Orders: iss, Book: book, Log: log}, ln)
+	return certd.Serve(ctx, certd.Config{BortedUID: cfg.BortedUID, ProxyUID: cfg.ProxyUID, Name: cfg.Name, Directory: cfg.Directory,
+		Orders: iss, Book: book, Log: log}, borted, proxy)
 }
 
 // labRoots reads a lab's CA certificates, or returns nil, the system's,

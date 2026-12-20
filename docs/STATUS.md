@@ -98,6 +98,22 @@ pull request or more:
      name now takes a second line on a phone; it pushed the page sideways.
 5. **The wildcard certificate:** `borte-certd` obtains it beside the pages'
    from `borte-proxy`'s request, and the gate's page shows it.
+   In four parts, one pull request each: (a) `borte-certd`'s half; (b) the
+   renewer in `borted` for both certificates, and `borte-proxy`'s half: its
+   key, its request and its files; (c) the gate's page with the two; (d) a
+   wildcard of root's own.
+   - *5a done 20 December 2026.* `borte-certd` has a second socket, for
+     `borte-proxy` alone, and an order there is for `*.<name>` and nothing
+     else ([ADR 0009](adr/0009-borte-certd.md#the-web-places-wildcard)).
+     The pages' order goes first, the wildcard's begin fifteen minutes
+     apart, and the wildcard's makes no ACME account. The lab orders both
+     from Pebble through one record
+     (`TestLabIssuesTheWebPlacesCertificateThroughTheSameRecord`). Nothing
+     asks for the wildcard yet. `INSTALL.md`'s `issuewild ";"` record
+     refuses every wildcard, so it goes when step 6 first orders one, and
+     the upgrade says so. A gate that has Borte already needs the new
+     socket unit and `borte-certd`'s new unit together, with `borte-certd`
+     stopped first.
 6. **`borte-proxy`:** the process and its sockets, the question per request,
    the `Host` and the TLS name, the headers Borte removes and sets, the
    limits, WebSocket, connections closed within one second when access ends,
@@ -1521,7 +1537,7 @@ The steps, in order, each one pull request or more:
         `internal/certd` and `internal/certwire`. No unit runs it yet; part
         3 does.
       - It admits only `borted`'s user, and a connection carries one
-        request in its one form (`TestServeAnswersBortedAndNoOneElse`,
+        request in its one form (`TestServeAnswersEachUserOnItsOwnSocketAlone`,
         `FuzzDecodeCertRequest`, `FuzzDecodeCertReply`). The verbs are when
         to renew, issue, the state, and the CA's subscriber agreement, which
         root reads before saying yes; ADR 0009 now names the fourth.
@@ -1592,7 +1608,7 @@ The steps, in order, each one pull request or more:
         (`TestTheInstallersUnitsAreOnesBorteCertdTakes`).
       - Only its socket is enabled, root's and open to `borted`'s group
         alone, and `borted`'s unit never pulls `borte-certd` in
-        (`TestBorteCertdsSocketIsBortedsAlone`,
+        (`TestEachOfBorteCertdsSocketsIsOneUsersAlone`,
         `TestBortedRunsWithNoPrivilegeInASandbox`).
       - `borte-netd`'s output chain lets `borte-certd`'s UID send DNS to
         its resolvers wherever they live, then nothing to the gateway, a

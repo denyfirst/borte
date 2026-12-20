@@ -18,15 +18,16 @@ import (
 func TestStagesAndReasonsKeepTheirNumbersAndHavePlainWords(t *testing.T) {
 	// The numbers are borte-certd's wire form.
 	if StageRequest != 1 || StageFinish != 10 || ReasonBusy != 1 || ReasonJournal != 20 || ReasonCANoTerms != 21 || ReasonNoToken != 22 || ReasonCAOther != 23 ||
-		ReasonTokenWide != 24 || ReasonTokenID != 25 || ReasonTokenUnreadable != 26 {
-		t.Error("a stage or reason changed its number")
+		ReasonTokenWide != 24 || ReasonTokenID != 25 || ReasonTokenUnreadable != 26 || ReasonNoAccount != 27 || ReasonTooSoon != 28 ||
+		Pages != 1 || Places != 2 {
+		t.Error("a stage, reason or certificate changed its number")
 	}
 	for s := StageRequest; s <= StageFinish; s++ {
 		if w := s.String(); w == "" || w == "An unknown step" || strings.ContainsAny(w, "\n%") {
 			t.Errorf("stage %d: %q", s, w)
 		}
 	}
-	for r := ReasonBusy; r <= ReasonTokenUnreadable; r++ {
+	for r := ReasonBusy; r <= ReasonTooSoon; r++ {
 		if w := r.String(); w == "" || w == "an unknown reason" || strings.ContainsAny(w, "\n%") {
 			t.Errorf("reason %d: %q", r, w)
 		}
@@ -36,9 +37,35 @@ func TestStagesAndReasonsKeepTheirNumbersAndHavePlainWords(t *testing.T) {
 			t.Errorf("stage %d is taken", s)
 		}
 	}
-	for _, r := range []Reason{0, ReasonTokenUnreadable + 1, 255} {
+	for _, r := range []Reason{0, ReasonTooSoon + 1, 255} {
 		if r.Valid() || r.String() != "an unknown reason" {
 			t.Errorf("reason %d is taken", r)
+		}
+	}
+}
+
+// TestTheTwoCertificatesShareNoName: one holds the pages' name alone, the
+// other the wildcard under it alone, which does not cover it.
+func TestTheTwoCertificatesShareNoName(t *testing.T) {
+	if Pages.Holds(gate) != gate || Places.Holds(gate) != "*."+gate {
+		t.Errorf("they hold %q and %q", Pages.Holds(gate), Places.Holds(gate))
+	}
+	for _, w := range []Which{0, 3, 255} {
+		if w.Valid() || w.Holds(gate) != "" || w.String() != "an unknown certificate" {
+			t.Errorf("certificate %d is taken", w)
+		}
+	}
+	ca, caKey := testCA(t)
+	key := newKey(t)
+	for which, covers := range map[Which]map[string]bool{
+		Pages:  {gate: true, "wiki." + gate: false, "borte.test": false},
+		Places: {gate: false, "wiki." + gate: true, "a.wiki." + gate: false, "www.borte.test": false},
+	} {
+		leaf := issue(t, key.Public(), ca, caKey, func(c *x509.Certificate) { c.DNSNames = []string{which.Holds(gate)} })
+		for name, want := range covers {
+			if got := leaf.VerifyHostname(name) == nil; got != want {
+				t.Errorf("%v covers %s: %v", which, name, got)
+			}
 		}
 	}
 }
@@ -107,7 +134,7 @@ func TestOneOrderRunsAtATime(t *testing.T) {
 	i := &Issuer{Journal: &memJournal{}, Provider: &fakeProvider{}}
 	i.busy.Lock()
 	var f *Failure
-	if _, err := i.Issue(context.Background(), Order{Name: gate}, nil); !errors.As(err, &f) || f.Reason != ReasonBusy {
+	if _, err := i.Issue(context.Background(), Order{Which: Pages, Name: gate}, nil); !errors.As(err, &f) || f.Reason != ReasonBusy {
 		t.Errorf("a second order: %v", err)
 	}
 	if err := i.Recover(context.Background()); !errors.Is(err, ErrBusy) {
@@ -123,7 +150,7 @@ func TestARefusedRequestOrdersNothing(t *testing.T) {
 	var stages []Stage
 	csr := request(t, newKey(t), func(r *x509.CertificateRequest) { r.DNSNames = []string{"other.borte.test"} })
 	var f *Failure
-	if _, err := i.Issue(context.Background(), Order{Name: gate, Request: csr}, func(s Stage) { stages = append(stages, s) }); !errors.As(err, &f) ||
+	if _, err := i.Issue(context.Background(), Order{Which: Pages, Name: gate, Request: csr}, func(s Stage) { stages = append(stages, s) }); !errors.As(err, &f) ||
 		f.Stage != StageRequest || f.Reason != ReasonRequest {
 		t.Errorf("a request for another name: %v", err)
 	}
@@ -158,7 +185,7 @@ func TestAnOrderRunsOnlyOnTheCARootSaidYesTo(t *testing.T) {
 		j := &memJournal{recs: []Record{left}}
 		i := &Issuer{CA: c.ca, Journal: j, Provider: p, DNS: d}
 		var stages []Stage
-		_, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: c.yes}, func(s Stage) { stages = append(stages, s) })
+		_, err := i.Issue(context.Background(), Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: c.yes}, func(s Stage) { stages = append(stages, s) })
 		if c.ok {
 			if !isFailure(err, StageToken, ReasonTokenPower) || !slices.Equal(stages, []Stage{StageRequest, StageToken}) {
 				t.Errorf("%s: %v after %v", name, err, stages)
@@ -177,7 +204,7 @@ func TestATokenWithTooMuchPowerOrdersNothing(t *testing.T) {
 	p := &fakeProvider{checkErr: desec.ErrTokenPower}
 	i := &Issuer{CA: testClient(), Journal: &memJournal{}, Provider: p, DNS: &fakeDNS{}}
 	var f *Failure
-	if _, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, nil); !errors.As(err, &f) ||
+	if _, err := i.Issue(context.Background(), Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, nil); !errors.As(err, &f) ||
 		f.Stage != StageToken || f.Reason != ReasonTokenPower {
 		t.Errorf("a token that manages tokens: %v", err)
 	}
@@ -191,7 +218,7 @@ func TestAnOrderFirstRemovesWhatAnEarlierOrderLeft(t *testing.T) {
 	j := &memJournal{recs: []Record{left}}
 	p := &fakeProvider{checkErr: desec.ErrTokenPower}
 	i := &Issuer{CA: testClient(), Journal: j, Provider: p, DNS: &fakeDNS{}}
-	if _, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, nil); err == nil {
+	if _, err := i.Issue(context.Background(), Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, nil); err == nil {
 		t.Fatal("a token with too much power ordered")
 	}
 	if !slices.Equal(p.Calls(), []string{"remove _acme-challenge." + gate, "check"}) {
@@ -208,12 +235,12 @@ func TestAnOrderWhoseContextEndedSaysItWasStopped(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var f *Failure
-	if _, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, nil); !errors.As(err, &f) ||
+	if _, err := i.Issue(ctx, Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, nil); !errors.As(err, &f) ||
 		f.Stage != StageToken || f.Reason != ReasonStopped {
 		t.Errorf("a stopped order: %v", err)
 	}
 	// Without the context ending, the same failure is the provider's.
-	if _, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, nil); !errors.As(err, &f) ||
+	if _, err := i.Issue(context.Background(), Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, nil); !errors.As(err, &f) ||
 		f.Reason != ReasonProvider {
 		t.Errorf("the provider out of reach: %v", err)
 	}

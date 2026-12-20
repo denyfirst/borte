@@ -26,7 +26,8 @@ type Files interface {
 const (
 	// JournalFile holds the challenge records written and not yet removed.
 	JournalFile = "journal.json"
-	// BookFile holds the account's address and how the last order ended.
+	// BookFile holds the account's address and how each certificate's last
+	// order ended.
 	BookFile = "book.json"
 	// KeyFile holds the ACME account key.
 	KeyFile = "account.key"
@@ -87,29 +88,42 @@ func (j Journal) Save(recs []issuer.Record) error {
 }
 
 // Book is what `borte-certd` says about itself: the account's address and
-// how the last order ended, kept in BookFile, and the stage of the order
-// running.
+// how each certificate's last order ended, kept in BookFile, and the stage
+// of the order running.
 type Book struct {
 	files Files
 	mu    sync.Mutex
+	which issuer.Which // the certificate of the order running
 	stage issuer.Stage // of the order running; 0 when none runs
 	kept  kept
 }
 
-// kept is BookFile's content.
+// kept is BookFile's content: the account, how the pages' last order
+// ended, and how the web places' did. A book from before the web places
+// has none of theirs.
 type kept struct {
-	Account string    `json:"account,omitempty"`
-	At      time.Time `json:"at,omitzero"`
-	Stage   uint8     `json:"stage,omitempty"`
-	Reason  uint8     `json:"reason,omitempty"`
+	Account string `json:"account,omitempty"`
+	end
+	Places end `json:"places,omitzero"`
+}
+
+// end is how an order ended, as the book keeps it.
+type end struct {
+	At     time.Time `json:"at,omitzero"`
+	Stage  uint8     `json:"stage,omitempty"`
+	Reason uint8     `json:"reason,omitempty"`
+}
+
+func (e end) valid() bool {
+	return certwire.ValidOutcome(e.outcome()) && e.At.Location() == time.UTC
+}
+
+func (e end) outcome() certwire.Outcome {
+	return certwire.Outcome{At: e.At, Stage: issuer.Stage(e.Stage), Reason: issuer.Reason(e.Reason)}
 }
 
 func (k kept) valid() bool {
-	return (k.Account == "" || issuer.ValidAddress(k.Account)) && certwire.ValidOutcome(k.outcome())
-}
-
-func (k kept) outcome() certwire.Outcome {
-	return certwire.Outcome{At: k.At, Stage: issuer.Stage(k.Stage), Reason: issuer.Reason(k.Reason)}
+	return (k.Account == "" || issuer.ValidAddress(k.Account)) && k.end.valid() && k.Places.valid()
 }
 
 // OpenBook reads the book. A missing file is an empty book; a damaged one
@@ -125,27 +139,35 @@ func OpenBook(files Files) (*Book, error) {
 		return b, err
 	}
 	var k kept
-	if err := strict(data, &k); err != nil || !k.valid() || k.At.Location() != time.UTC {
+	if err := strict(data, &k); err != nil || !k.valid() {
 		return b, ErrDamaged
 	}
 	b.kept = k
 	return b, nil
 }
 
-// running notes the stage of the order running.
-func (b *Book) running(s issuer.Stage) {
+// running notes the stage of which's order, the one running.
+func (b *Book) running(which issuer.Which, s issuer.Stage) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.stage = s
+	b.which, b.stage = which, s
 }
 
-// ended notes how the order running ended, and the account's address when
-// the issuer knows it, and keeps both.
-func (b *Book) ended(o certwire.Outcome, account string) error {
+// ended notes how which's order, the one running, ended, and the account's
+// address when the issuer knows it, and keeps both.
+func (b *Book) ended(which issuer.Which, o certwire.Outcome, account string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.stage = 0
-	k := kept{Account: b.kept.Account, At: o.At, Stage: uint8(o.Stage), Reason: uint8(o.Reason)}
+	k, e := b.kept, end{At: o.At, Stage: uint8(o.Stage), Reason: uint8(o.Reason)}
+	switch which {
+	case issuer.Pages:
+		k.end = e
+	case issuer.Places:
+		k.Places = e
+	default:
+		return ErrDamaged
+	}
 	if account != "" {
 		k.Account = account
 	}
@@ -160,9 +182,16 @@ func (b *Book) ended(o certwire.Outcome, account string) error {
 	return b.files.Write(BookFile, data)
 }
 
-// status is the book as State's answer.
-func (b *Book) status(directory string) certwire.Status {
+// status is the book as State's answer about which.
+func (b *Book) status(directory string, which issuer.Which) certwire.Status {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return certwire.Status{Directory: directory, Account: b.kept.Account, Running: b.stage, Last: b.kept.outcome()}
+	st := certwire.Status{Directory: directory, Account: b.kept.Account, Last: b.kept.outcome()}
+	if which == issuer.Places {
+		st.Last = b.kept.Places.outcome()
+	}
+	if b.which == which {
+		st.Running = b.stage
+	}
+	return st
 }

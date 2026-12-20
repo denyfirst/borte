@@ -79,7 +79,7 @@ func (f *certdFake) Terms(context.Context) (string, error) {
 	return f.terms, f.termsErr
 }
 
-func (f *certdFake) State(context.Context) (certwire.Status, error) {
+func (f *certdFake) State(context.Context, issuer.Which) (certwire.Status, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.status, f.stateErr

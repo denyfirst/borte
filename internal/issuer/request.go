@@ -31,13 +31,17 @@ var (
 var oidSubjectAltName = asn1.ObjectIdentifier{2, 5, 29, 17}
 
 // CheckRequest reads csr, a certificate request in DER, and takes it only
-// for name: signed by its own key, an ECDSA P-256 key, asking for name and
-// nothing else — no other name, no wildcard, no address, no extension but
-// the names — with no subject but name, if any.
-func CheckRequest(csr []byte, name string) (*x509.CertificateRequest, error) {
-	if !hostname.Valid(name) || len(csr) == 0 || len(csr) > MaxRequest {
+// as one for which, at a gate whose pages are at name: signed by its own
+// key, an ECDSA P-256 key, asking for the one name that certificate holds
+// and nothing else — no other name, no address, no extension but the names
+// — with no subject but that name, if any. So a request for the pages'
+// certificate never asks for a wildcard, and one for the web places' never
+// for the pages' name.
+func CheckRequest(csr []byte, which Which, name string) (*x509.CertificateRequest, error) {
+	if !which.Valid() || !hostname.Valid(name) || len(csr) == 0 || len(csr) > MaxRequest {
 		return nil, ErrRequest
 	}
+	holds := which.Holds(name)
 	req, err := x509.ParseCertificateRequest(csr)
 	if err != nil || req.CheckSignature() != nil {
 		return nil, ErrRequest
@@ -46,11 +50,11 @@ func CheckRequest(csr []byte, name string) (*x509.CertificateRequest, error) {
 	switch {
 	case !ok || key.Curve != elliptic.P256() || req.SignatureAlgorithm != x509.ECDSAWithSHA256:
 		return nil, ErrRequest
-	case !slices.Equal(req.DNSNames, []string{name}):
+	case !slices.Equal(req.DNSNames, []string{holds}):
 		return nil, ErrRequest
 	case len(req.IPAddresses)+len(req.EmailAddresses)+len(req.URIs) != 0:
 		return nil, ErrRequest
-	case len(req.Subject.Names) > 1 || len(req.Subject.Names) == 1 && req.Subject.CommonName != name:
+	case len(req.Subject.Names) > 1 || len(req.Subject.Names) == 1 && req.Subject.CommonName != holds:
 		return nil, ErrRequest
 	}
 	for _, e := range req.Extensions {

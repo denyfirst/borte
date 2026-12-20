@@ -187,9 +187,9 @@ func sameCA(w io.Writer, got, want string) error {
 }
 
 // turnCA points borte-certd at the CA root chose, under top, and turns
-// its socket on, so root can read that CA's agreement. back puts both as
-// they were: the staging drop-in as it was, or gone, and the socket off
-// when it was off. When turnCA fails, it has put them back itself.
+// its sockets on, so root can read that CA's agreement. back puts all as
+// they were: the staging drop-in as it was, or gone, and the sockets off
+// when borted's was off. When turnCA fails, it has put them back itself.
 func turnCA(top string, staging bool, systemctl func(args ...string) error) (back func() error, err error) {
 	path := filepath.Join(top, filepath.FromSlash(install.StagingDropIn))
 	was, err := os.ReadFile(path) // #nosec G304 -- a fixed path under root's own unit directory.
@@ -211,7 +211,7 @@ func turnCA(top string, staging bool, systemctl func(args ...string) error) (bac
 	back = func() error {
 		var errs []error
 		if !on {
-			errs = append(errs, systemctl("disable", "--now", install.CertdSocketUnit), systemctl("stop", install.CertdUnit))
+			errs = append(errs, systemctl(append([]string{"disable", "--now"}, install.CertdSockets...)...), systemctl("stop", install.CertdUnit))
 		}
 		if changed {
 			_, err := putDropIn(top, string(was), had)
@@ -222,9 +222,10 @@ func turnCA(top string, staging bool, systemctl func(args ...string) error) (bac
 		}
 		return errors.Join(errs...)
 	}
-	steps := [][]string{{"enable", "--now", install.CertdSocketUnit}}
+	enable := append([]string{"enable", "--now"}, install.CertdSockets...)
+	steps := [][]string{enable}
 	if changed {
-		steps = [][]string{{"daemon-reload"}, {"enable", "--now", install.CertdSocketUnit}, {"try-restart", install.CertdUnit}}
+		steps = [][]string{{"daemon-reload"}, enable, {"try-restart", install.CertdUnit}}
 	}
 	for _, step := range steps {
 		if err := systemctl(step...); err != nil {

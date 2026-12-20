@@ -232,12 +232,12 @@ func newWorld(t *testing.T) *world {
 	if w.book, err = OpenBook(w.files); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{BortedUID: 981, Name: gate, Directory: dir, Orders: w.orders, Book: w.book,
+	cfg := Config{BortedUID: 981, ProxyUID: 982, Name: gate, Directory: dir, Orders: w.orders, Book: w.book,
 		Log: slog.New(slog.NewTextHandler(w.log, nil))}
 	if err := cfg.check(); err != nil {
 		t.Fatal(err)
 	}
-	w.s = &server{cfg: cfg, log: cfg.Log, now: func() time.Time { return t0.Add(1500 * time.Millisecond) }}
+	w.s = newServer(cfg, func() time.Time { return t0.Add(1500 * time.Millisecond) })
 	return w
 }
 
@@ -254,7 +254,7 @@ func encode(t *testing.T, r certwire.Request) []byte {
 func (w *world) ask(t *testing.T, r certwire.Request) []certwire.Reply {
 	t.Helper()
 	c := conn(encode(t, r))
-	w.s.serveConn(context.Background(), c)
+	w.s.serveConn(context.Background(), issuer.Pages, c)
 	return c.answers(t, r.Verb)
 }
 
@@ -301,17 +301,17 @@ func TestIssueSendsEachStageThenTheChain(t *testing.T) {
 	}
 	// The order is for the pages' name from root's unit, with borted's
 	// request and the terms root agreed to.
-	if want := (issuer.Order{Name: gate, Request: csr, Yes: yes}); len(w.orders.orders) != 1 ||
-		w.orders.orders[0].Name != want.Name || !bytes.Equal(w.orders.orders[0].Request, csr) || w.orders.orders[0].Yes != yes {
+	if want := (issuer.Order{Which: issuer.Pages, Name: gate, Request: csr, Yes: yes}); len(w.orders.orders) != 1 ||
+		w.orders.orders[0].Which != want.Which || w.orders.orders[0].Name != want.Name || !bytes.Equal(w.orders.orders[0].Request, csr) || w.orders.orders[0].Yes != yes {
 		t.Errorf("ordered %+v", w.orders.orders)
 	}
-	st := w.book.status(dir)
+	st := w.book.status(dir, issuer.Pages)
 	if st.Running != 0 || !st.Last.Issued() || !st.Last.At.Equal(t0.Add(time.Second)) || st.Account != account {
 		t.Errorf("the book says %+v", st)
 	}
 	again, err := OpenBook(w.files)
-	if err != nil || again.status(dir) != st {
-		t.Errorf("the book kept %+v, %v", again.status(dir), err)
+	if err != nil || again.status(dir, issuer.Pages) != st {
+		t.Errorf("the book kept %+v, %v", again.status(dir, issuer.Pages), err)
 	}
 }
 
@@ -333,7 +333,7 @@ func TestIssueSendsAFailureAsAStageAndAReasonOnly(t *testing.T) {
 		if end.Kind != certwire.KindFailed || end.Stage != issuer.StageOrder || end.Reason != issuer.ReasonCALimit || end.Wait != c.want {
 			t.Errorf("a wait of %v: %+v", c.wait, end)
 		}
-		st := w.book.status(dir)
+		st := w.book.status(dir, issuer.Pages)
 		if st.Last.Issued() || st.Last.Stage != issuer.StageOrder || st.Last.Reason != issuer.ReasonCALimit || st.Running != 0 {
 			t.Errorf("the book says %+v", st)
 		}
@@ -362,7 +362,7 @@ func TestABusyRefusalLeavesTheBookAlone(t *testing.T) {
 	if len(got) != 1 || got[0].Kind != certwire.KindFailed || got[0].Reason != issuer.ReasonBusy {
 		t.Fatalf("answered %+v", got)
 	}
-	if st := w.book.status(dir); st.Last != (certwire.Outcome{}) {
+	if st := w.book.status(dir, issuer.Pages); st.Last != (certwire.Outcome{}) {
 		t.Errorf("the book says %+v", st)
 	}
 	if _, err := w.files.Read(BookFile, maxFile); !errors.Is(err, fs.ErrNotExist) {
@@ -375,7 +375,7 @@ func TestABusyRefusalLeavesTheBookAlone(t *testing.T) {
 func TestTheOrderStopsWhenBortedLeavesOrSaysMore(t *testing.T) {
 	for what, act := range map[string]func(*fakeConn){
 		"leaves":          func(c *fakeConn) { _ = c.Close() },
-		"says more":       func(c *fakeConn) { c.push([]byte{certwire.Version, byte(certwire.State)}, nil) },
+		"says more":       func(c *fakeConn) { c.push([]byte{certwire.Version, byte(certwire.State), 1}, nil) },
 		"sends a refused": func(c *fakeConn) { c.push(nil, errRefusedPacket) },
 		"cannot be told": func(c *fakeConn) {
 			c.mu.Lock()
@@ -391,10 +391,10 @@ func TestTheOrderStopsWhenBortedLeavesOrSaysMore(t *testing.T) {
 			act(c)
 		}
 		done := make(chan struct{})
-		go func() { defer close(done); w.s.serveConn(context.Background(), c) }()
+		go func() { defer close(done); w.s.serveConn(context.Background(), issuer.Pages, c) }()
 		if what != "cannot be told" {
 			// While borted waits, silent, the order runs.
-			for w.book.status(dir).Running != issuer.StageRequest {
+			for w.book.status(dir, issuer.Pages).Running != issuer.StageRequest {
 				time.Sleep(time.Millisecond)
 			}
 			select {
@@ -409,7 +409,7 @@ func TestTheOrderStopsWhenBortedLeavesOrSaysMore(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatalf("borted %s: the order runs on", what)
 		}
-		if st := w.book.status(dir); st.Last.Reason != issuer.ReasonStopped || st.Running != 0 {
+		if st := w.book.status(dir, issuer.Pages); st.Last.Reason != issuer.ReasonStopped || st.Running != 0 {
 			t.Errorf("borted %s: the book says %+v", what, st)
 		}
 	}
@@ -422,9 +422,9 @@ func TestAnOrderEndsWithBorteCertd(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		w.s.serveConn(ctx, conn(encode(t, certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes})))
+		w.s.serveConn(ctx, issuer.Pages, conn(encode(t, certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes})))
 	}()
-	for w.book.status(dir).Running == 0 {
+	for w.book.status(dir, issuer.Pages).Running == 0 {
 		time.Sleep(time.Millisecond)
 	}
 	cancel()
@@ -446,32 +446,32 @@ func TestAChainThatCannotTravelIsAFailure(t *testing.T) {
 	if end := got[len(got)-1]; end.Kind != certwire.KindFailed || end.Stage != issuer.StageFinish || end.Reason != issuer.ReasonCertificate {
 		t.Errorf("answered %+v", end)
 	}
-	if w.book.status(dir).Last.Reason != issuer.ReasonCertificate {
+	if w.book.status(dir, issuer.Pages).Last.Reason != issuer.ReasonCertificate {
 		t.Error("the book says it was issued")
 	}
 }
 
 func TestStateSaysTheRunningStageAndTheLastOutcome(t *testing.T) {
 	w := newWorld(t)
-	got := w.ask(t, certwire.Request{Verb: certwire.State})
+	got := w.ask(t, certwire.Request{Verb: certwire.State, Which: issuer.Pages})
 	if len(got) != 1 || got[0].Status != (certwire.Status{Directory: dir}) {
 		t.Fatalf("a new book: %+v", got)
 	}
 	w.orders.wait, w.orders.stages = true, []issuer.Stage{issuer.StageRequest, issuer.StageToken, issuer.StageAccount}
 	c := conn(encode(t, certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes}))
 	done := make(chan struct{})
-	go func() { defer close(done); w.s.serveConn(context.Background(), c) }()
+	go func() { defer close(done); w.s.serveConn(context.Background(), issuer.Pages, c) }()
 	deadline := time.Now().Add(10 * time.Second)
-	for w.book.status(dir).Running != issuer.StageAccount && time.Now().Before(deadline) {
+	for w.book.status(dir, issuer.Pages).Running != issuer.StageAccount && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	if got := w.ask(t, certwire.Request{Verb: certwire.State}); got[0].Status.Running != issuer.StageAccount {
+	if got := w.ask(t, certwire.Request{Verb: certwire.State, Which: issuer.Pages}); got[0].Status.Running != issuer.StageAccount {
 		t.Errorf("while running: %+v", got[0].Status)
 	}
 	c.leave()
 	<-done
 	w.orders.account = account
-	got = w.ask(t, certwire.Request{Verb: certwire.State})
+	got = w.ask(t, certwire.Request{Verb: certwire.State, Which: issuer.Pages})
 	if s := got[0].Status; s.Running != 0 || s.Last.Reason != issuer.ReasonStopped || s.Last.Stage != issuer.StageVisible {
 		t.Errorf("after: %+v", s)
 	}
@@ -505,9 +505,11 @@ func TestAnythingMalformedEndsTheConnectionUnanswered(t *testing.T) {
 		"another version":   conn([]byte{certwire.Version + 1, byte(certwire.State)}),
 		"version 1":         conn([]byte{1, byte(certwire.State)}),
 		"version 1's order": conn(append([]byte{1, byte(certwire.Issue), 0, byte(len(csr))}, append(csr, append([]byte{0, byte(len(terms))}, terms...)...)...)),
-		"a byte past State": conn([]byte{certwire.Version, byte(certwire.State), 0}),
+		"State of neither":  conn([]byte{certwire.Version, byte(certwire.State), 0}),
+		"a byte past State": conn([]byte{certwire.Version, byte(certwire.State), 1, 0}),
+		"version 2's State": conn([]byte{2, byte(certwire.State)}),
 	} {
-		w.s.serveConn(context.Background(), c)
+		w.s.serveConn(context.Background(), issuer.Pages, c)
 		if len(c.written) != 0 || !c.closed {
 			t.Errorf("%s: answered %x, closed %v", what, c.written, c.closed)
 		}
@@ -519,12 +521,14 @@ func TestAnythingMalformedEndsTheConnectionUnanswered(t *testing.T) {
 
 func TestConfigRefusesWhatWouldBlurWhoAsksAndForWhat(t *testing.T) {
 	book, _ := OpenBook(newFiles())
-	good := Config{BortedUID: 981, Name: gate, Directory: dir, Orders: &fakeOrders{}, Book: book}
+	good := Config{BortedUID: 981, ProxyUID: 982, Name: gate, Directory: dir, Orders: &fakeOrders{}, Book: book}
 	if good.check() != nil {
 		t.Fatal("a good configuration was refused")
 	}
 	for what, edit := range map[string]func(*Config){
 		"root as borted": func(c *Config) { c.BortedUID = 0 },
+		"root as proxy":  func(c *Config) { c.ProxyUID = 0 },
+		"one user":       func(c *Config) { c.ProxyUID = c.BortedUID },
 		"no name":        func(c *Config) { c.Name = "" },
 		"a wildcard":     func(c *Config) { c.Name = "*.borte.test" },
 		"an address":     func(c *Config) { c.Name = "10.77.0.1" },
@@ -549,7 +553,7 @@ func TestAWaitingConnectionEndsWithBorteCertd(t *testing.T) {
 	c := conn()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); w.s.serveConn(ctx, c) }()
+	go func() { defer close(done); w.s.serveConn(ctx, issuer.Pages, c) }()
 	cancel()
 	select {
 	case <-done:

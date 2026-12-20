@@ -14,7 +14,7 @@ import (
 const le = "https://acme-v02.api.letsencrypt.org/directory"
 
 func base(extra ...string) []string {
-	return append([]string{"-borted-uid", "991", "-name", "gate.borte.test", "-directory", le, "-resolver", "127.0.0.53:53"}, extra...)
+	return append([]string{"-borted-uid", "991", "-proxy-uid", "992", "-name", "gate.borte.test", "-directory", le, "-resolver", "127.0.0.53:53"}, extra...)
 }
 
 func TestConfigTakesWhatRootsUnitSays(t *testing.T) {
@@ -22,10 +22,10 @@ func TestConfigTakesWhatRootsUnitSays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := config{BortedUID: 991, Name: "gate.borte.test", Directory: le,
+	want := config{BortedUID: 991, ProxyUID: 992, Name: "gate.borte.test", Directory: le,
 		Resolvers: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53"), netip.MustParseAddrPort("[2001:db8::53]:53")},
 		DeSEC:     desec.Endpoint, StateDir: "/var/lib/borte-certd"}
-	if !slices.Equal(cfg.Resolvers, want.Resolvers) || cfg.BortedUID != want.BortedUID || cfg.Name != want.Name ||
+	if !slices.Equal(cfg.Resolvers, want.Resolvers) || cfg.BortedUID != want.BortedUID || cfg.ProxyUID != want.ProxyUID || cfg.Name != want.Name ||
 		cfg.Directory != want.Directory || cfg.DeSEC != want.DeSEC || cfg.StateDir != want.StateDir || cfg.LabRoots != "" {
 		t.Errorf("read %+v", cfg)
 	}
@@ -57,6 +57,12 @@ func TestConfigRefusesWhatCannotBeServed(t *testing.T) {
 		with("-borted-uid", "+991"),
 		with("-borted-uid", "0991"),
 		with("-borted-uid", "4294967296"),
+		without("-proxy-uid"),
+		with("-proxy-uid", "0"),
+		with("-proxy-uid", "-992"),
+		with("-proxy-uid", "0992"),
+		with("-proxy-uid", "4294967296"),
+		with("-proxy-uid", "991"), // borted's
 		without("-name"),
 		with("-name", "*.borte.test"),
 		with("-name", "Gate.borte.test"),

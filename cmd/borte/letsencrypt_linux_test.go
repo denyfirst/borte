@@ -237,10 +237,10 @@ func TestTheOrderNamesTheCARootRead(t *testing.T) {
 }
 
 // TestRootsStepPutsTheCAAndTheSocketBackUnlessItOrders: root's step points
-// borte-certd at the CA root chose and turns its socket on, so root can
-// read that CA's agreement. Leaving before the order puts both back as
+// borte-certd at the CA root chose and turns its sockets on, so root can
+// read that CA's agreement. Leaving before the order puts all back as
 // they were: the staging drop-in's text as it was, or gone, and the
-// socket off when a certificate of root's own had turned it off. A drop-in
+// sockets off when a certificate of root's own had turned it off. A drop-in
 // root wrote without its last line's end gets one, which systemd reads
 // the same.
 func TestRootsStepPutsTheCAAndTheSocketBackUnlessItOrders(t *testing.T) {
@@ -249,8 +249,8 @@ func TestRootsStepPutsTheCAAndTheSocketBackUnlessItOrders(t *testing.T) {
 	}
 	const handMade = "[Service]\nEnvironment=BORTE_CERTD_DIRECTORY=https://ca.example.org/dir\n"
 	const none = "-"
-	const check, on, reload, restart = "is-enabled --quiet borte-certd.socket", "enable --now borte-certd.socket", "daemon-reload", "try-restart borte-certd.service"
-	const off, stop = "disable --now borte-certd.socket", "stop borte-certd.service"
+	const check, on, reload, restart = "is-enabled --quiet borte-certd.socket", "enable --now borte-certd.socket borte-certd-places.socket", "daemon-reload", "try-restart borte-certd.service"
+	const off, stop = "disable --now borte-certd.socket borte-certd-places.socket", "stop borte-certd.service"
 	for name, c := range map[string]struct {
 		dropIn    string // none when there is none
 		socketOn  bool
@@ -316,7 +316,7 @@ func TestAStepThatFailsPutsTheCAAndTheSocketBack(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("the drop-in is written as root writes units")
 	}
-	for _, failing := range []string{"daemon-reload", "enable --now borte-certd.socket", "try-restart borte-certd.service"} {
+	for _, failing := range []string{"daemon-reload", "enable --now borte-certd.socket borte-certd-places.socket", "try-restart borte-certd.service"} {
 		top := t.TempDir()
 		if err := os.Chmod(top, 0o755); err != nil {
 			t.Fatal(err)
@@ -338,7 +338,7 @@ func TestAStepThatFailsPutsTheCAAndTheSocketBack(t *testing.T) {
 		if err == nil || back != nil || !strings.Contains(err.Error(), "exit status 1") {
 			t.Errorf("%s failing: %v", failing, err)
 		}
-		if want := []string{"disable --now borte-certd.socket", "stop borte-certd.service", "daemon-reload"}; !slices.Equal(calls[len(calls)-3:], want) {
+		if want := []string{"disable --now borte-certd.socket borte-certd-places.socket", "stop borte-certd.service", "daemon-reload"}; !slices.Equal(calls[len(calls)-3:], want) {
 			t.Errorf("%s failing: took %q", failing, calls)
 		}
 		if _, err := os.Stat(filepath.Join(top, filepath.FromSlash(install.StagingDropIn))); !errors.Is(err, os.ErrNotExist) {
@@ -366,7 +366,7 @@ func TestAStepThatFailsPutsTheCAAndTheSocketBack(t *testing.T) {
 	calls, putting = nil, true
 	err = back()
 	if err == nil || !strings.Contains(err.Error(), "stop borte-certd.service: exit status 5") ||
-		!slices.Equal(calls, []string{"disable --now borte-certd.socket", "stop borte-certd.service", "daemon-reload"}) {
+		!slices.Equal(calls, []string{"disable --now borte-certd.socket borte-certd-places.socket", "stop borte-certd.service", "daemon-reload"}) {
 		t.Errorf("put back with %q: %v", calls, err)
 	}
 	if _, err := os.Stat(filepath.Join(top, filepath.FromSlash(install.StagingDropIn))); !errors.Is(err, os.ErrNotExist) {

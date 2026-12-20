@@ -132,7 +132,7 @@ func (f *fakeCertd) When(_ context.Context, h issuer.Held) (issuer.Renewal, erro
 	return f.renewal, f.whenErr
 }
 
-func (f *fakeCertd) State(context.Context) (certwire.Status, error) {
+func (f *fakeCertd) State(context.Context, issuer.Which) (certwire.Status, error) {
 	f.mu.Lock()
 	hook := f.onState
 	f.mu.Unlock()
@@ -150,7 +150,7 @@ func (f *fakeCertd) Issue(ctx context.Context, csr []byte, yes issuer.Yes, stage
 	f.yeses = append(f.yeses, yes)
 	issue, block, started, then, stopping := f.issue, f.block, f.started, f.then, f.stopping
 	f.mu.Unlock()
-	req, err := issuer.CheckRequest(csr, gate)
+	req, err := issuer.CheckRequest(csr, issuer.Pages, gate)
 	if err != nil {
 		f.t.Errorf("borted sent a request borte-certd refuses: %v", err)
 		return nil, err
@@ -269,7 +269,7 @@ func TestTheRequestAsksForThePagesNameAloneWithANewKey(t *testing.T) {
 		key *ecdsa.PrivateKey
 		csr []byte
 	}{{k1, csr1}, {k2, csr2}} {
-		req, err := issuer.CheckRequest(c.csr, gate)
+		req, err := issuer.CheckRequest(c.csr, issuer.Pages, gate)
 		if err != nil {
 			t.Fatalf("borte-certd would refuse it: %v", err)
 		}
@@ -283,7 +283,7 @@ func TestTheRequestAsksForThePagesNameAloneWithANewKey(t *testing.T) {
 		if bytes.Contains(c.csr, raw) {
 			t.Error("the request carries the private key")
 		}
-		if _, err := issuer.CheckRequest(c.csr, "other.example.org"); err == nil {
+		if _, err := issuer.CheckRequest(c.csr, issuer.Pages, "other.example.org"); err == nil {
 			t.Error("the request would serve another name")
 		}
 	}

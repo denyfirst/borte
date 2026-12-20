@@ -563,10 +563,12 @@
   // Pages that keep up with the gate. The unlock page and the admin pages
   // carry their state, a digest of what they show, and check it every 15
   // seconds while in view, every 2 while an order for the certificate runs,
-  // and at once on coming back. A page whose state changed loads anew once
-  // no dialog or question is open, nothing typed would be lost and nothing
-  // is on its way to Borte. Borte counts neither a check nor a page loaded
-  // by itself as a click, so a session still ends when its admin is idle.
+  // and at once on coming back. A check asked for while one runs follows
+  // it, since the answer on its way may be from before. A page whose state
+  // changed loads anew once no dialog or question is open, nothing typed
+  // would be lost and nothing is on its way to Borte. Borte counts neither
+  // a check nor a page loaded by itself as a click, so a session still ends
+  // when its admin is idle.
   const liveState = document.querySelector('meta[name="borte-live"]')?.content;
   if (liveState) {
     const every = document.querySelector("[data-running]") ? 2000 : 15000;
@@ -579,9 +581,15 @@
       !document.querySelector(".scrim:not([hidden]), .lock-ask:not([hidden])") && shell?.dataset.menu !== "open";
     let stale = false;
     let looking = false;
+    let again = false;
     const look = async () => {
-      if (document.hidden || looking) return;
+      if (document.hidden) return;
+      if (looking) {
+        again = true;
+        return;
+      }
       if (!stale) {
+        again = false;
         looking = true;
         let res;
         try {
@@ -598,7 +606,9 @@
           looking = false;
         }
       }
-      if (stale && quiet()) location.reload();
+      if (stale) {
+        if (quiet()) location.reload();
+      } else if (again) look();
     };
     setInterval(look, every);
     document.addEventListener("visibilitychange", look);

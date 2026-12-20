@@ -26,6 +26,9 @@ func FuzzDecodeCertRequest(f *testing.F) {
 		if err != nil || !bytes.Equal(again, b) {
 			t.Fatalf("took %x as %+v, written back as %x (%v)", b, r, again, err)
 		}
+		if (r.Verb == State) != r.Which.Valid() {
+			t.Fatalf("took verb %d about certificate %d", r.Verb, r.Which)
+		}
 		switch r.Verb {
 		case When:
 			if !r.Held.NotBefore.Before(r.Held.NotAfter) || r.Held.ID != "" && !issuer.ValidCertID(r.Held.ID) {

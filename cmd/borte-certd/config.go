@@ -21,8 +21,9 @@ import (
 // config is borte-certd's whole configuration. It comes from the command
 // line in the root-owned systemd unit the installer writes.
 type config struct {
-	BortedUID uint32           // the only user that may ask
-	Name      string           // the pages' name, the only one ordered for
+	BortedUID uint32           // the only user on borted's socket, which orders the pages' certificate
+	ProxyUID  uint32           // the only user on borte-proxy's, which orders the web places'
+	Name      string           // the pages' name; every order is for it or the wildcard under it
 	Directory string           // the CA's directory
 	Resolvers []netip.AddrPort // the host's resolvers
 	DeSEC     string           // deSEC's API
@@ -53,10 +54,11 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	fs := flag.NewFlagSet("borte-certd", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var c config
-	var uid string
+	var borted, proxy string
 	var rs resolvers
-	fs.StringVar(&uid, "borted-uid", "", "borted's UID, the only user that may ask")
-	fs.StringVar(&c.Name, "name", "", "the pages' name, the only one ordered for")
+	fs.StringVar(&borted, "borted-uid", "", "borted's UID, the only user that may order the pages' certificate")
+	fs.StringVar(&proxy, "proxy-uid", "", "borte-proxy's UID, the only user that may order the web places' certificate")
+	fs.StringVar(&c.Name, "name", "", "the pages' name; every order is for it or the wildcard under it")
 	fs.StringVar(&c.Directory, "directory", "", "the CA's ACME directory, such as Let's Encrypt's")
 	fs.Var(&rs, "resolver", fmt.Sprintf("a resolver's address and port; up to %d, asked in order", lookup.MaxUpstreams))
 	fs.StringVar(&c.DeSEC, "desec", desec.Endpoint, "deSEC's API")
@@ -68,12 +70,20 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	if fs.NArg() != 0 {
 		return config{}, fmt.Errorf("%w: unexpected argument %q", errUsage, fs.Arg(0))
 	}
-	n, err := strconv.ParseUint(uid, 10, 32)
-	if err != nil || n == 0 || strconv.FormatUint(n, 10) != uid {
-		return config{}, fmt.Errorf("%w: -borted-uid must be borted's UID, never 0", errUsage)
+	for _, u := range []struct {
+		flag, value string
+		into        *uint32
+	}{{"borted-uid", borted, &c.BortedUID}, {"proxy-uid", proxy, &c.ProxyUID}} {
+		n, err := strconv.ParseUint(u.value, 10, 32)
+		if err != nil || n == 0 || strconv.FormatUint(n, 10) != u.value {
+			return config{}, fmt.Errorf("%w: -%s must be that user's UID, never 0", errUsage, u.flag)
+		}
+		*u.into = uint32(n)
 	}
-	c.BortedUID, c.Resolvers = uint32(n), rs
+	c.Resolvers = rs
 	switch {
+	case c.BortedUID == c.ProxyUID:
+		return config{}, fmt.Errorf("%w: borted and borte-proxy must be two users", errUsage)
 	case !hostname.Valid(c.Name):
 		return config{}, fmt.Errorf("%w: -name must be the pages' name", errUsage)
 	case !issuer.ValidAddress(c.Directory):

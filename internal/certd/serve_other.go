@@ -11,7 +11,7 @@ import (
 var errLinuxOnly = errors.New("certd: borte-certd runs on Linux only")
 
 // Serve runs on Linux only.
-func Serve(context.Context, Config, *net.UnixListener) error { return errLinuxOnly }
+func Serve(context.Context, Config, *net.UnixListener, *net.UnixListener) error { return errLinuxOnly }
 
 // Dir is Files in a directory of borte-certd's own, on Linux only.
 type Dir struct {

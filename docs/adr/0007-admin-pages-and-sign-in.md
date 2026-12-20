@@ -242,7 +242,8 @@ protocol and network, so whoever sends grants must send whole port lists.
   `borted` started again so loads anew, with the passkey challenge it asks
   for before the tap ([ADR 0011](0011-passkeys.md)). While in view, a page
   asks for its state again every 15 seconds, every 2 while an order for the
-  certificate runs, and at once on coming back. The check is a `GET` of the
+  certificate runs, and at once on coming back, or as soon as a check
+  already on its way is answered. The check is a `GET` of the
   page's own path with `Borte-Live: 1` from these pages by
   `Sec-Fetch-Site`, and needs what the page needs. Its answer is the state
   alone, as JSON, not stored, so it says nothing the page does not already

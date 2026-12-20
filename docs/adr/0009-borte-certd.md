@@ -1,6 +1,7 @@
 # 0009 — `borte-certd`: the pages' certificate from Let's Encrypt
 
-Date: 6 December 2026. Status: proposed for Phase 2, step 8.
+Date: 6 December 2026; amended 20 December 2026 (the web places'
+wildcard). Status: proposed for Phase 2, step 8.
 
 ## Context
 
@@ -83,9 +84,10 @@ Some facts as of 6 December 2026 shape the answer:
   made for each certificate. `borted` sends `borte-certd` only a certificate
   request. The key never leaves `borted`, just as the wildcard's key never
   leaves `borte-proxy` ([ADR 0006](0006-web-places.md)).
-- **`borte-certd` takes only a request for the pages' name.** It refuses any
-  other name, wildcard, address or key type. In Phase 4 it takes only the
-  wildcard from `borte-proxy`, over a socket of the proxy's own.
+- **`borte-certd` takes only a request for the pages' name from `borted`.**
+  It refuses any other name, wildcard, address or key type. From
+  `borte-proxy`, over a socket of the proxy's own, it takes only one for the
+  wildcard ([below](#the-web-places-wildcard)).
 - **`borted` keeps a certificate only after its own checks.** It applies
   the same checks as for an uploaded certificate: the pages' name and
   nothing else, its own key, a whole chain, and in date. A whole chain also
@@ -102,15 +104,17 @@ Some facts as of 6 December 2026 shape the answer:
 
 ### How `borted` and `borte-certd` talk
 
-- **systemd makes `borte-certd`'s socket.** It is a Unix seqpacket socket
-  owned by root, of group `borted`, mode 0660. `borte-certd` serves only
-  `borted`'s UID, checked by `SO_PEERCRED`, as `borte-netd` does.
+- **systemd makes `borted`'s socket to `borte-certd`.** It is a Unix
+  seqpacket socket owned by root, of group `borted`, mode 0660.
+  `borte-certd` serves only `borted`'s UID on it, checked by `SO_PEERCRED`,
+  as `borte-netd` does.
 - **The verbs are few:**
-  - when to renew the certificate in use;
+  - when to renew a certificate in use;
   - issue for this request, which answers with each stage and then the
     chain, or a reason in plain words;
-  - the state: the CA, the account, the order running, and how the last
-    one ended (the next check is `borted`'s own);
+  - the state: the CA, the account, and for one of the two certificates the
+    order running and how the last one ended (the next check is `borted`'s
+    own);
   - the subscriber agreement the CA names now, for root to read before
     saying yes. An order carries root's yes: the CA's directory and the
     agreement it named. `borte-certd` runs the order only when that is the
@@ -155,7 +159,55 @@ Some facts as of 6 December 2026 shape the answer:
 5. **Delete the record.** Always, also after a failure. On its next start,
    `borte-certd` also deletes any value it wrote that a crash left behind.
 
-Only one order runs at a time.
+Only one order runs at a time, of either certificate.
+
+### The web places' wildcard
+
+Added 20 December 2026, for Phase 4. [ADR 0006](0006-web-places.md) gives
+web places one wildcard, `*.<name>`, whose key `borte-proxy` makes. It is
+obtained beside the pages' certificate, and root does nothing more for it:
+the same record and the same narrow token prove both.
+
+- **Each key's holder orders for its own name alone.** `borte-certd` has a
+  second socket, root's and of group `borte-proxy`, and serves only
+  `borte-proxy`'s UID on it. An order that comes on it is for the wildcard,
+  and one on `borted`'s for the pages' name. The socket says which; nothing
+  in the request does. So a compromised `borte-proxy` cannot get a
+  certificate for the pages' name, nor a compromised `borted` one for a web
+  place.
+- **`borte-proxy`'s socket takes orders alone.** When to renew, the state
+  and the agreement are `borted`'s to ask, and end a connection there
+  unanswered.
+- **`borted` decides when, for both.** It keeps root's yes, the audit log,
+  the limits and the gate's page, so it asks when each is due. When the
+  wildcard is, it has `borte-proxy` order it under root's yes. `borte-proxy`
+  makes the key and the request, checks what comes back as `borted` checks
+  its own, and keeps both files. `borted` hears the stages and then the
+  certificate, never the key.
+- **The wildcard's order makes no ACME account.** An account is made only by
+  the pages' order, with the yes `borted` sends itself. Before there is one,
+  the wildcard's order stops and says that the account comes with the
+  pages' certificate.
+- **The pages' order goes first.** It stops the wildcard's order if one
+  runs, waits until that has removed its record, and lets none begin while
+  it waits or runs. So `borte-proxy`, which reads what devices and apps send
+  it, cannot keep the pages from their certificate.
+- **The wildcard's orders begin at least fifteen minutes apart,** whatever
+  `borte-proxy` asks, and across a restart of `borte-certd`. One that comes
+  sooner is told how long to wait. That is 96 orders a day at most, each
+  changing the record twice. On 20 December 2026 deSEC took 300 changes a
+  day for one domain, and Let's Encrypt 300 new orders every three hours for
+  one account. What is left is the pages'.
+- **Let's Encrypt counts the two apart where it matters.** It takes five
+  certificates a week for one set of names, and the two are different sets;
+  its limit of five failed checks an hour is for one name. How it counts a
+  wildcard there its page does not say, so `borted` gives both certificates
+  the waits of the next section.
+- **One `CAA` record covers both.** An `issue` record holds for a wildcard
+  too when the name has no `issuewild` record. The `issuewild ";"` that
+  [INSTALL.md](../INSTALL.md) advises today refuses every wildcard, so it
+  leaves that page when the first gate orders one, and the gate's page then
+  says to remove it where it is the reason an order failed.
 
 ### Renewal and failure
 
@@ -215,8 +267,8 @@ HTTPS and DNS on the internet and nothing inside:
   from the other. Each alone keeps `borte-certd` from the gateway and from
   every network inside; systemd's also keeps it from the ceiling's
   networks, which `borte-netd`'s chain does not know.
-- **`borte-certd` runs only when asked.** Only its socket is enabled, and
-  it starts only once `borte-netd` is ready, so the output chain is in
+- **`borte-certd` runs only when asked.** Only its two sockets are enabled,
+  and it starts only once `borte-netd` is ready, so the output chain is in
   place first. `borted`'s unit never pulls it in, so whether it runs stays
   root's choice.
 
@@ -251,15 +303,15 @@ them.
      `borte-certd` has moved to another CA since root read the agreement,
      `borted` keeps nothing and orders nothing.
 - **Until root's order goes to `borted`, nothing stays changed.** The
-  command points `borte-certd` at the CA root chose and turns its socket
+  command points `borte-certd` at the CA root chose and turns its sockets
   on, so root can read that CA's agreement. Typing anything but yes,
-  Ctrl+C, an agreement that cannot be read, or a step that fails puts both
+  Ctrl+C, an agreement that cannot be read, or a step that fails puts all
   back as they were: the drop-in with its text as it was, or gone, and the
-  socket off again when a certificate of root's own had turned it off. A
+  sockets off again when a certificate of root's own had turned them off. A
   drop-in root wrote without its last line's end gets one, which systemd
   reads the same.
 - **Root's requests go through `borted`'s root socket,** as `borte admin`
-  does. `borte-certd` still admits only `borted`'s user. Reading the
+  does. `borte-certd` never admits root. Reading the
   agreement and ordering run beside root's other requests, one at a time.
 - **Ctrl+C stops the order,** and `borte-certd` removes the challenge
   record it wrote. Root's yes stays, so Borte tries again on its own; the
@@ -342,6 +394,7 @@ with its own key ([ADR 0006](0006-web-places.md)).
   and its DNS test server, at pinned versions that the freshness check
   follows, with a fake deSEC writing into that DNS server. The orders cover:
   - success;
+  - the web places' wildcard, through the pages' record;
   - a record that never appears;
   - the CA refusing;
   - a crash between writing and deleting the record.

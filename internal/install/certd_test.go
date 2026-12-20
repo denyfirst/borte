@@ -16,7 +16,7 @@ import (
 // every network inside, the tunnel's block and the ceiling's networks,
 // each IPv4 one in its NAT64 form too, and allows the host's resolvers
 // alone among them. It has no user namespace of its own, so the UID it
-// reads from borted's connection is borted's real one. Its command line is
+// reads from a connection is its peer's real one. Its command line is
 // fixed at install, and its DNS token is found by name, so a gate with
 // none yet starts it all the same.
 func TestBorteCertdRunsWithNoCapabilityAndReachesNothingInside(t *testing.T) {
@@ -31,7 +31,7 @@ func TestBorteCertdRunsWithNoCapabilityAndReachesNothingInside(t *testing.T) {
 	for _, line := range []string{
 		"Type=notify", "NotifyAccess=main", "User=borte-certd", "Group=borte-certd",
 		"Environment=BORTE_CERTD_DIRECTORY=https://acme-v02.api.letsencrypt.org/directory",
-		"ExecStart=/usr/local/bin/borte-certd -borted-uid 981 -name borte.example.org -directory ${BORTE_CERTD_DIRECTORY}" +
+		"ExecStart=/usr/local/bin/borte-certd -borted-uid 981 -proxy-uid 982 -name borte.example.org -directory ${BORTE_CERTD_DIRECTORY}" +
 			" -resolver 127.0.0.53:53 -resolver [2001:db8::53]:53 -resolver 127.0.0.53:5353 -state-dir /var/lib/borte-certd",
 		"LoadCredentialEncrypted=borte-certd.desec-token",
 		"CapabilityBoundingSet=", "AmbientCapabilities=", "NoNewPrivileges=yes",
@@ -44,7 +44,8 @@ func TestBorteCertdRunsWithNoCapabilityAndReachesNothingInside(t *testing.T) {
 		"RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6", "IPAddressAllow=127.0.0.53 2001:db8::53",
 		"SystemCallArchitectures=native", "SystemCallFilter=@system-service", "SystemCallFilter=~@privileged @resources",
 		// borte-netd's output chain holds its UID, so borte-netd is ready first.
-		"Requires=borte-certd.socket borte-netd.service", "After=borte-certd.socket borte-netd.service network-online.target",
+		"Requires=borte-certd.socket borte-certd-places.socket borte-netd.service",
+		"After=borte-certd.socket borte-certd-places.socket borte-netd.service network-online.target",
 	} {
 		if !strings.Contains(u, "\n"+line+"\n") {
 			t.Errorf("borte-certd's unit lacks %q:\n%s", line, u)
@@ -93,28 +94,34 @@ func TestBorteCertdRunsWithNoCapabilityAndReachesNothingInside(t *testing.T) {
 	}
 }
 
-// TestBorteCertdsSocketIsBortedsAlone: systemd makes borte-certd's socket
-// as root's, open to borted's group alone. Only the socket is enabled:
-// borte-certd runs when borted or root first asks.
-func TestBorteCertdsSocketIsBortedsAlone(t *testing.T) {
+// TestEachOfBorteCertdsSocketsIsOneUsersAlone: systemd makes borte-certd's
+// two sockets as root's, one open to borted's group alone and one to
+// borte-proxy's. Only the sockets are enabled: borte-certd runs when borted
+// or root first asks.
+func TestEachOfBorteCertdsSocketsIsOneUsersAlone(t *testing.T) {
 	files, err := Plan(answers())
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := file(t, files, UnitDir+"/"+CertdSocketUnit).Content
-	for _, line := range []string{
-		"ListenSequentialPacket=/run/borte-certd/certd.sock", "FileDescriptorName=certd",
-		"SocketUser=root", "SocketGroup=borted", "SocketMode=0660", "DirectoryMode=0755", "RemoveOnStop=yes",
-		"Service=borte-certd.service", "WantedBy=sockets.target",
+	for unit, own := range map[string][]string{
+		"borte-certd.socket":        {"ListenSequentialPacket=/run/borte-certd/certd.sock", "FileDescriptorName=certd", "SocketGroup=borted"},
+		"borte-certd-places.socket": {"ListenSequentialPacket=/run/borte-certd/places.sock", "FileDescriptorName=places", "SocketGroup=borte-proxy"},
 	} {
-		if !strings.Contains(s, "\n"+line+"\n") {
-			t.Errorf("borte-certd's socket lacks %q:\n%s", line, s)
+		s := file(t, files, UnitDir+"/"+unit).Content
+		for _, line := range append(own, "SocketUser=root", "SocketMode=0660", "DirectoryMode=0755", "RemoveOnStop=yes",
+			"Service=borte-certd.service", "WantedBy=sockets.target") {
+			if !strings.Contains(s, "\n"+line+"\n") {
+				t.Errorf("%s lacks %q:\n%s", unit, line, s)
+			}
+		}
+		if strings.Count(s, "Listen") != 1 || strings.Count(s, "SocketGroup=") != 1 {
+			t.Errorf("%s listens on more than its path, or for more than one group:\n%s", unit, s)
+		}
+		if n := slices.Index(Units, unit); !slices.Contains(CertdSockets, unit) || n < 0 || n > slices.Index(Units, BortedUnit) {
+			t.Errorf("%s is not enabled before borted: %v", unit, Units)
 		}
 	}
-	if strings.Count(s, "Listen") != 1 {
-		t.Errorf("borte-certd's socket listens on more than its path:\n%s", s)
-	}
-	if slices.Contains(Units, CertdUnit) || slices.Index(Units, CertdSocketUnit) > slices.Index(Units, BortedUnit) {
+	if slices.Contains(Units, CertdUnit) || len(CertdSockets) != 2 {
 		t.Fatalf("units enabled: %v", Units)
 	}
 	if !slices.Contains(Users, "borte-certd") ||

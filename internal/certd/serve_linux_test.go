@@ -29,15 +29,21 @@ func me(t *testing.T) uint32 {
 	return uint32(uid) // #nosec G115 -- a Linux UID fits in uint32.
 }
 
-// listen serves on a seqpacket socket for a peer of bortedUID and returns
-// the socket's path.
-func listen(t *testing.T, bortedUID uint32, o *fakeOrders) string {
+// listen serves on two seqpacket sockets, one for a peer of bortedUID and
+// one for a peer of proxyUID, and returns the sockets' paths.
+func listen(t *testing.T, bortedUID, proxyUID uint32, o *fakeOrders) (borted, proxy string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "certd.sock")
-	ln, err := net.ListenUnix("unixpacket", &net.UnixAddr{Name: path, Net: "unixpacket"})
-	if err != nil {
-		t.Fatal(err)
+	at := t.TempDir()
+	open := func(name string) (*net.UnixListener, string) {
+		path := filepath.Join(at, name)
+		ln, err := net.ListenUnix("unixpacket", &net.UnixAddr{Name: path, Net: "unixpacket"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ln, path
 	}
+	lnBorted, borted := open("certd.sock")
+	lnProxy, proxy := open("places.sock")
 	book, err := OpenBook(newFiles())
 	if err != nil {
 		t.Fatal(err)
@@ -45,12 +51,13 @@ func listen(t *testing.T, bortedUID uint32, o *fakeOrders) string {
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		if err := Serve(ctx, Config{BortedUID: bortedUID, Name: gate, Directory: dir, Orders: o, Book: book}, ln); err != nil {
+		cfg := Config{BortedUID: bortedUID, ProxyUID: proxyUID, Name: gate, Directory: dir, Orders: o, Book: book}
+		if err := Serve(ctx, cfg, lnBorted, lnProxy); err != nil {
 			t.Errorf("Serve: %v", err)
 		}
 	})
 	t.Cleanup(func() { cancel(); wg.Wait() })
-	return path
+	return borted, proxy
 }
 
 func dial(t *testing.T, path string) *net.UnixConn {
@@ -89,27 +96,51 @@ func exchange(t *testing.T, c *net.UnixConn, r certwire.Request) ([]certwire.Rep
 	}
 }
 
-func TestServeAnswersBortedAndNoOneElse(t *testing.T) {
+// TestServeAnswersEachUserOnItsOwnSocketAlone: borted orders the pages'
+// certificate on its socket and borte-proxy the web places' on its own;
+// either on the other's, or anyone else on either, is not answered.
+func TestServeAnswersEachUserOnItsOwnSocketAlone(t *testing.T) {
 	uid := me(t)
-	o := &fakeOrders{stages: []issuer.Stage{issuer.StageRequest, issuer.StageFinish}, chain: [][]byte{{0x30, 1}}}
-	got, err := exchange(t, dial(t, listen(t, uid, o)), certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes})
-	if err != nil || len(got) != 3 || got[2].Kind != certwire.KindChain {
-		t.Fatalf("borted's order: %+v, %v", got, err)
-	}
-	other := &fakeOrders{}
-	got, err = exchange(t, dial(t, listen(t, uid+1, other)), certwire.Request{Verb: certwire.State})
-	if len(got) != 0 || err == nil {
-		t.Errorf("another user was answered: %+v", got)
-	}
-	if len(other.orders)+len(other.held) != 0 {
-		t.Error("another user's request reached the issuer")
+	order := certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes}
+	state := certwire.Request{Verb: certwire.State, Which: issuer.Pages}
+	for what, c := range map[string]struct {
+		borted, proxy uint32
+		which         issuer.Which // the certificate this test's user may order
+	}{
+		"borted":      {uid, uid + 1, issuer.Pages},
+		"borte-proxy": {uid + 1, uid, issuer.Places},
+		"anyone else": {uid + 1, uid + 2, 0},
+	} {
+		o := &fakeOrders{stages: []issuer.Stage{issuer.StageRequest, issuer.StageFinish}, chain: [][]byte{{0x30, 1}}}
+		borted, proxy := listen(t, c.borted, c.proxy, o)
+		for which, path := range map[issuer.Which]string{issuer.Pages: borted, issuer.Places: proxy} {
+			got, err := exchange(t, dial(t, path), order)
+			if c.which != which {
+				if len(got) != 0 || err == nil {
+					t.Errorf("%s was answered on the socket for %v: %+v", what, which, got)
+				}
+				if got, err := exchange(t, dial(t, path), state); len(got) != 0 || err == nil {
+					t.Errorf("%s was told the state on the socket for %v: %+v", what, which, got)
+				}
+				continue
+			}
+			if err != nil || len(got) != 3 || got[2].Kind != certwire.KindChain {
+				t.Errorf("%s's order: %+v, %v", what, got, err)
+			}
+		}
+		o.mu.Lock()
+		if c.which == 0 && len(o.orders) != 0 || c.which != 0 && (len(o.orders) != 1 || o.orders[0].Which != c.which) {
+			t.Errorf("%s: the issuer was asked %+v", what, o.orders)
+		}
+		o.mu.Unlock()
 	}
 }
 
 func TestServeEndsAConnectionThatPassesADescriptor(t *testing.T) {
 	uid := me(t)
-	c := dial(t, listen(t, uid, &fakeOrders{}))
-	b, _ := certwire.Encode(certwire.Request{Verb: certwire.State})
+	path, _ := listen(t, uid, uid+1, &fakeOrders{})
+	c := dial(t, path)
+	b, _ := certwire.Encode(certwire.Request{Verb: certwire.State, Which: issuer.Pages})
 	if _, _, err := c.WriteMsgUnix(b, unix.UnixRights(int(os.Stdin.Fd())), nil); err != nil { // #nosec G115 -- a descriptor fits in int.
 		t.Fatal(err)
 	}
@@ -121,7 +152,7 @@ func TestServeEndsAConnectionThatPassesADescriptor(t *testing.T) {
 func TestServeHoldsOnlyAFewConnections(t *testing.T) {
 	uid := me(t)
 	o := &fakeOrders{wait: true, stages: []issuer.Stage{issuer.StageRequest}}
-	path := listen(t, uid, o)
+	path, _ := listen(t, uid, uid+1, o)
 	// One order waits; the others hold their slots with nothing sent.
 	first := dial(t, path)
 	b, _ := certwire.Encode(certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes})
@@ -135,8 +166,55 @@ func TestServeHoldsOnlyAFewConnections(t *testing.T) {
 		dial(t, path)
 	}
 	time.Sleep(200 * time.Millisecond)
-	if _, err := exchange(t, dial(t, path), certwire.Request{Verb: certwire.State}); err == nil {
+	if _, err := exchange(t, dial(t, path), certwire.Request{Verb: certwire.State, Which: issuer.Pages}); err == nil {
 		t.Error("a connection over the limit was answered")
+	}
+}
+
+// TestServeHoldsFewerConnectionsOfBorteProxys: borte-proxy's connections
+// take none of borted's, and it may hold only two.
+func TestServeHoldsFewerConnectionsOfBorteProxys(t *testing.T) {
+	uid := me(t)
+	_, path := listen(t, uid+1, uid, &fakeOrders{})
+	for range maxProxyConns {
+		dial(t, path) // nothing sent
+	}
+	time.Sleep(200 * time.Millisecond)
+	if got, err := exchange(t, dial(t, path), certwire.Request{Verb: certwire.Issue, CSR: csr, Yes: yes}); err == nil || len(got) != 0 {
+		t.Errorf("a connection over the limit was answered: %+v", got)
+	}
+}
+
+// TestServeEndsWhenEitherSocketFails: borte-certd never runs on with one
+// socket closed under it; it ends, and systemd starts it again.
+func TestServeEndsWhenEitherSocketFails(t *testing.T) {
+	uid := me(t)
+	for n := range 2 {
+		var lns [2]*net.UnixListener
+		for i := range lns {
+			var err error
+			if lns[i], err = net.ListenUnix("unixpacket", &net.UnixAddr{Name: filepath.Join(t.TempDir(), "s.sock"), Net: "unixpacket"}); err != nil {
+				t.Fatal(err)
+			}
+			defer lns[i].Close()
+		}
+		book, err := OpenBook(newFiles())
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			done <- Serve(context.Background(), Config{BortedUID: uid, ProxyUID: uid + 1, Name: gate, Directory: dir, Orders: &fakeOrders{}, Book: book}, lns[0], lns[1])
+		}()
+		_ = lns[n].Close()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Errorf("socket %d failed: Serve ended with no error", n)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("socket %d failed: Serve runs on", n)
+		}
 	}
 }
 
