@@ -83,6 +83,14 @@ pull request or more:
      dialog then offers "Open it again". `pages.StopPlace` keeps a stop;
      step 6 has `borted` call it for `borte-proxy`'s report. The store is
      still version 6, which no gate runs yet.
+   - *4d done 20 December 2026.* The group dialog offers web places by
+     their name in the browser, always behind a code: "Always open" lists
+     only places devices connect to themselves. `borted` now sends
+     `borte-netd` which device may open which web place, and tells it of an
+     app only while some device may; the store, still version 6, keeps each
+     app `borte-netd` may hold, so none is left there by a lost answer.
+     `borte-netd` also refuses a change that would make its saved state
+     larger than it reads back.
 5. **The wildcard certificate:** `borte-certd` obtains it beside the pages'
    from `borte-proxy`'s request, and the gate's page shows it.
 6. **`borte-proxy`:** the process and its sockets, the question per request,

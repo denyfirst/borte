@@ -90,7 +90,7 @@ func TestAdoptKeepsWhatBorteNetdHoldsAndDropsWhatItDoesNot(t *testing.T) {
 	if _, err := assign(s, kept[0].ID, p.ID, "Laptop"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Update(func(tx *bolt.Tx) error { return SetSent(tx, kept[0].ID, []Grant{}) }); err != nil {
+	if err := s.Update(func(tx *bolt.Tx) error { return SetSent(tx, kept[0].ID, Holding{}) }); err != nil {
 		t.Fatal(err)
 	}
 	other := seen(3)

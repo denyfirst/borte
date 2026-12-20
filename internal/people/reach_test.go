@@ -16,19 +16,34 @@ import (
 	"github.com/denyfirst/borte/internal/store"
 )
 
-func reach(t *testing.T, s *store.Store, c string, at time.Time) (map[string][]Grant, error) {
+// holdings is what Reach says under the ceiling c.
+func holdings(t *testing.T, s *store.Store, c string, at time.Time) (map[string]Holding, error) {
 	t.Helper()
 	ceil, err := ceiling.Parse([]byte(c))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out map[string][]Grant
+	var out map[string]Holding
 	err = s.View(func(tx *bolt.Tx) error {
 		var err error
 		out, err = Reach(tx, ceil, at)
 		return err
 	})
 	return out, err
+}
+
+// reach is the grants among holdings: what devices connect to themselves.
+func reach(t *testing.T, s *store.Store, c string, at time.Time) (map[string][]Grant, error) {
+	t.Helper()
+	all, err := holdings(t, s, c, at)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]Grant, len(all))
+	for id, h := range all {
+		out[id] = h.Grants
+	}
+	return out, nil
 }
 
 // said writes grants as borte-netd would hold them, one per line, each
@@ -126,7 +141,7 @@ func TestReachJoinsAPersonsPlacesByNetwork(t *testing.T) {
 		t.Fatalf("the phone reaches %q", said(got[l.phone.ID]))
 	}
 	// Every device is there, the one no one holds with nothing.
-	if g, ok := got[l.unknown.ID]; !ok || g == nil || len(g) != 0 || len(got) != 3 {
+	if g, ok := got[l.unknown.ID]; !ok || len(g) != 0 || len(got) != 3 {
 		t.Fatalf("%d devices, the unknown one %v %v", len(got), g, ok)
 	}
 }
@@ -332,6 +347,9 @@ func TestScopesCountEveryPlaceAndWidenedSaysWhoGains(t *testing.T) {
 	}
 }
 
+// Two web places' IDs, in order.
+const placeA, placeB = "0a000000000000000000000000000001", "0b000000000000000000000000000002"
+
 func TestSentKeepsWhatBorteNetdTook(t *testing.T) {
 	l := newReachLab(t)
 	web := grant(t, "10.20.1.0/24:22,80,443", 9)
@@ -340,30 +358,37 @@ func TestSentKeepsWhatBorteNetdTook(t *testing.T) {
 	admin := grant(t, "10.20.1.0/24:8443", 9)
 	admin.NeedsUnlock = true
 	if err := l.s.Update(func(tx *bolt.Tx) error {
-		if err := SetSent(tx, l.laptop.ID, []Grant{dns, admin, files, web}); err != nil {
+		if err := SetSent(tx, l.laptop.ID, Holding{Grants: []Grant{dns, admin, files, web}, Web: []WebGrant{{placeB, 9}, {placeA, 0}}}); err != nil {
 			return err
 		}
-		return SetSent(tx, l.phone.ID, []Grant{})
+		return SetSent(tx, l.phone.ID, Holding{})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var sent map[string][]Grant
+	var sent map[string]Holding
 	_ = l.s.View(func(tx *bolt.Tx) error { var err error; sent, err = Sent(tx); return err })
-	if said(sent[l.laptop.ID]) != said([]Grant{web, admin, files, dns}) || sent[l.phone.ID] == nil || len(sent[l.phone.ID]) != 0 || len(sent) != 2 {
+	if said(sent[l.laptop.ID].Grants) != said([]Grant{web, admin, files, dns}) || !slices.Equal(sent[l.laptop.ID].Web, []WebGrant{{placeA, 0}, {placeB, 9}}) {
+		t.Fatalf("%v", sent)
+	}
+	if phone, ok := sent[l.phone.ID]; !ok || !phone.Empty() || len(sent) != 2 {
 		t.Fatalf("%v", sent)
 	}
 	// What borte-netd cannot hold is never written.
-	for name, gs := range map[string][]Grant{
-		"one network twice": {web, grant(t, "10.20.1.0/24:22", 0)},
-		"one locked twice":  {admin, admin},
-		"a negative end":    {grant(t, "10.20.2.5:445", -1)},
+	for name, h := range map[string]Holding{
+		"one network twice":      {Grants: []Grant{web, grant(t, "10.20.1.0/24:22", 0)}},
+		"one locked twice":       {Grants: []Grant{admin, admin}},
+		"a negative end":         {Grants: []Grant{grant(t, "10.20.2.5:445", -1)}},
+		"one web place twice":    {Web: []WebGrant{{placeA, 0}, {placeB, 0}, {placeA, 9}}},
+		"a web place's past end": {Web: []WebGrant{{placeA, -1}}},
+		"a web place with no ID": {Web: []WebGrant{{"wiki", 0}}},
+		"a web place numbered 0": {Web: []WebGrant{{strings.Repeat("0", 32), 0}}},
 	} {
-		if err := l.s.Update(func(tx *bolt.Tx) error { return SetSent(tx, l.unknown.ID, gs) }); !errors.Is(err, ErrInput) {
+		if err := l.s.Update(func(tx *bolt.Tx) error { return SetSent(tx, l.unknown.ID, h) }); !errors.Is(err, ErrInput) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
 	// A device Borte no longer keeps is left alone.
-	if err := l.s.Update(func(tx *bolt.Tx) error { return SetSent(tx, strings.Repeat("c", 32), []Grant{web}) }); err != nil {
+	if err := l.s.Update(func(tx *bolt.Tx) error { return SetSent(tx, strings.Repeat("c", 32), Holding{Grants: []Grant{web}}) }); err != nil {
 		t.Fatal(err)
 	}
 	_ = l.s.View(func(tx *bolt.Tx) error {
@@ -375,8 +400,21 @@ func TestSentKeepsWhatBorteNetdTook(t *testing.T) {
 }
 
 func TestADamagedSentRecordFailsSent(t *testing.T) {
-	good := `{"grants":[{"where":"10.20.1.0/24:22,443","until":9},{"where":"10.20.2.5:445","until":0},{"where":"10.20.0.53:53/udp","until":9}]}`
+	good := `{"grants":[{"where":"10.20.1.0/24:22,443","until":9},{"where":"10.20.2.5:445","until":0},{"where":"10.20.0.53:53/udp","until":9}],` +
+		`"web":[{"place":"` + placeA + `","until":0},{"place":"` + placeB + `","until":9}]}`
 	for _, bad := range []string{
+		// Web places: each once, by ID, in order, with an end; none at all is
+		// left out.
+		`{"grants":[],"web":[]}`,
+		`{"grants":[],"web":null}`,
+		`{"web":[{"place":"` + placeA + `","until":0}]}`,
+		strings.Replace(good, placeB, placeA, 1),
+		strings.Replace(strings.Replace(good, placeA, "x", 1), placeB, placeA, 1),
+		strings.Replace(good, placeA, "0c"+placeA[2:], 1),
+		strings.Replace(good, placeA, strings.Repeat("0", 32), 1),
+		strings.Replace(good, placeA+`","until":0`, placeA+`","until":-1`, 1),
+		strings.Replace(good, placeA+`","until":0`, placeA+`"`, 1),
+		strings.Replace(good, placeA+`",`, placeA+`","app":"10.20.1.81:80",`, 1),
 		`{}`,
 		`{"grants":null}`,
 		`not JSON`,
@@ -454,9 +492,24 @@ func TestDiffTakesBackFirstAndSendsWhatChanged(t *testing.T) {
 		{"always open now", []Grant{webLocked}, []Grant{web}, []Grant{webLocked}, []Grant{web}},
 		{"both kinds", []Grant{web}, []Grant{web, webLocked}, nil, []Grant{webLocked}},
 	} {
-		revoke, grant := Diff(c.sent, c.want)
-		if said(revoke) != said(c.revoke) || said(grant) != said(c.grant) {
-			t.Fatalf("%s: revoke %q, grant %q", c.name, said(revoke), said(grant))
+		revoke, grant := Diff(Holding{Grants: c.sent}, Holding{Grants: c.want})
+		if said(revoke.Grants) != said(c.revoke) || said(grant.Grants) != said(c.grant) || len(revoke.Web)+len(grant.Web) != 0 {
+			t.Fatalf("%s: revoke %q, grant %q", c.name, said(revoke.Grants), said(grant.Grants))
+		}
+	}
+	// A web place is one by its ID: another end is sent over the old one.
+	a, b, later := WebGrant{placeA, 0}, WebGrant{placeB, 0}, WebGrant{placeA, 9}
+	for _, c := range []struct{ sent, want, revoke, grant []WebGrant }{
+		{nil, nil, nil, nil},
+		{[]WebGrant{a, b}, []WebGrant{a, b}, nil, nil},
+		{nil, []WebGrant{a}, nil, []WebGrant{a}},
+		{[]WebGrant{a, b}, []WebGrant{b}, []WebGrant{a}, nil},
+		{[]WebGrant{a}, []WebGrant{later}, nil, []WebGrant{later}},
+		{[]WebGrant{a}, []WebGrant{b}, []WebGrant{a}, []WebGrant{b}},
+	} {
+		revoke, grant := Diff(Holding{Web: c.sent}, Holding{Web: c.want})
+		if !slices.Equal(revoke.Web, c.revoke) || !slices.Equal(grant.Web, c.grant) || revoke.Empty() != (len(c.revoke) == 0) || grant.Empty() != (len(c.grant) == 0) {
+			t.Fatalf("%v to %v: revoke %v, grant %v", c.sent, c.want, revoke, grant)
 		}
 	}
 }
@@ -574,79 +627,147 @@ func TestReachLocksWhatNoGroupKeepsOpen(t *testing.T) {
 	}
 }
 
-// No grant reaches a web place's app, whatever the store holds: a group
-// that names one, kept open or not, gives neither an IPv4 nor an IPv6
-// device an address, and the pages say neither reaches it. Scopes still
-// counts it, so a change that opens one will ask for a fresh code. A group
-// is not given one through AddGroup or ChangeGroup yet.
-func TestNoGrantReachesAWebPlacesApp(t *testing.T) {
-	l := newReachLab(t)
+// webPlace keeps a web place on the reach lab's store.
+func (l reachLab) webPlace(t *testing.T, label, at string) string {
+	t.Helper()
 	c, err := ceiling.Parse([]byte(wide))
 	if err != nil {
 		t.Fatal(err)
 	}
+	app, err := places.ParseApp(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := l.s.Update(func(tx *bolt.Tx) error {
+		p, err := places.AddWeb(tx, c, "The "+label, places.Web{Label: label, App: app}, "i-globe", now)
+		id = p.ID
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// A group opens a web place to its people's devices by the place's ID
+// alone, until their access ends: no grant gives a device its app's
+// address, of either family. It needs a code whatever else is open, so an
+// unlock has a window for it, and a change that opens it widens.
+func TestNoGrantReachesAWebPlacesApp(t *testing.T) {
+	l := newReachLab(t)
 	before, err := reach(t, l.s, wide, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var web []string
-	for label, at := range map[string]string{"erp": "http://10.20.9.9:8069", "erp6": "http://[fd00:20::9]:443"} {
-		app, err := places.ParseApp(at)
-		if err != nil {
+	scopes := func(f func(*bolt.Tx) (map[string]Scope, error)) map[string]Scope {
+		t.Helper()
+		var out map[string]Scope
+		if err := l.s.View(func(tx *bolt.Tx) error { var err error; out, err = f(tx); return err }); err != nil {
 			t.Fatal(err)
 		}
-		if err := l.s.Update(func(tx *bolt.Tx) error {
-			p, err := places.AddWeb(tx, c, "The "+label, places.Web{Label: label, App: app}, "i-globe", now)
-			web = append(web, p.ID)
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		return out
 	}
+	all := func(tx *bolt.Tx) (map[string]Scope, error) { return Scopes(tx, now) }
+	narrow := scopes(all)
+	// erp's app is one of IPv4, erp6's of IPv6; each device reaches both.
+	web := []string{l.webPlace(t, "erp", "http://10.20.9.9:8069"), l.webPlace(t, "erp6", "http://[fd00:20::9]:443")}
 	slices.Sort(web)
-	for _, o := range []Opening{{Name: "ERP", Window: DefaultWindow, Places: web, AlwaysOpen: []string{}}, {Name: "ERP", Window: DefaultWindow, Places: web, AlwaysOpen: web}} {
-		if _, err := addGroup(l.s, o); !errors.Is(err, ErrInput) {
-			t.Fatalf("a group took a web place: %v", err)
+	if _, err := addGroup(l.s, Opening{Name: "ERP", Window: 4 * time.Hour, Places: web, People: []string{l.rauf.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	held, err := holdings(t, l.s, wide, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := now.Unix() + 3600
+	for _, d := range []Device{l.laptop, l.phone} {
+		if said(held[d.ID].Grants) != said(before[d.ID]) {
+			t.Errorf("%s was granted %s", d.Name, said(held[d.ID].Grants))
 		}
-		if err := l.s.Update(func(tx *bolt.Tx) error { _, _, _, err := ChangeGroup(tx, l.finance.ID, o); return err }); !errors.Is(err, ErrInput) {
-			t.Fatalf("a group was given a web place: %v", err)
+		if !slices.Equal(held[d.ID].Web, []WebGrant{{web[0], end}, {web[1], end}}) {
+			t.Errorf("borte-proxy may open %v for %s", held[d.ID].Web, d.Name)
 		}
 	}
-	for _, open := range []string{"[]", `["` + strings.Join(web, `","`) + `"]`} {
-		if err := l.s.Update(func(tx *bolt.Tx) error {
-			return tx.Bucket(store.Groups).Put([]byte(l.everyone.ID), []byte(`{"name":"Everyone","places":["`+strings.Join(web, `","`)+`"],"always_open":`+open+`,"window_hours":10,"added":1800000000}`))
-		}); err != nil {
-			t.Fatal(err)
-		}
-		got, err := reach(t, l.s, wide, now)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for id, gs := range got {
-			for _, g := range gs {
-				if !slices.ContainsFunc(before[id], func(b Grant) bool { return b.Where.Network == g.Where.Network }) {
-					t.Errorf("always open %s: a device was granted %s", open, g.Where)
-				}
-			}
-		}
-		var reached, scopes map[string]Scope
-		if err := l.s.View(func(tx *bolt.Tx) error {
-			var e1, e2 error
-			reached, e1 = Reached(tx, c, now)
-			scopes, e2 = Scopes(tx, now)
-			return errors.Join(e1, e2)
-		}); err != nil {
-			t.Fatal(err)
-		}
+	if h, ok := held[l.unknown.ID]; !ok || !h.Empty() {
+		t.Errorf("a device no one holds reaches %v", h)
+	}
+	after := scopes(all)
+	c, err := ceiling.Parse([]byte(wide))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []map[string]Scope{after, scopes(func(tx *bolt.Tx) (map[string]Scope, error) { return Reached(tx, c, now) })} {
 		for _, d := range []Device{l.laptop, l.phone} {
 			for _, id := range web {
-				if slices.Contains(reached[d.ID].Places, id) {
-					t.Errorf("%s is said to reach a web place", d.Name)
-				}
-				if !slices.Contains(scopes[d.ID].Places, id) {
-					t.Errorf("Scopes misses a web place for %s", d.Name)
+				if !slices.Contains(s[d.ID].Places, id) || slices.Contains(s[d.ID].Open, id) {
+					t.Errorf("%s is not said to reach a web place with a code: %+v", d.Name, s[d.ID])
 				}
 			}
+			if s[d.ID].Window != 4*time.Hour {
+				t.Errorf("%s's unlock lasts %v", d.Name, s[d.ID].Window)
+			}
 		}
+	}
+	if w := Widened(narrow, after); len(w) != 2 {
+		t.Errorf("opening a web place widened %v", w)
+	}
+	// Once Rauf's access ends, so does it.
+	if held, err = holdings(t, l.s, wide, now.Add(time.Hour)); err != nil || !held[l.laptop.ID].Empty() || !held[l.phone.ID].Empty() {
+		t.Errorf("after the end: %v, %v", held, err)
+	}
+	// A ceiling that no longer covers an app takes its place from everyone.
+	narrower := strings.Replace(wide, "allow fd00:20::/48 tcp 22,443\n", "", 1)
+	if held, err = holdings(t, l.s, narrower, now); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range held[l.laptop.ID].Web {
+		if g.Place == l.placeNamed(t, "The erp6") {
+			t.Error("a web place outside the ceiling is still opened")
+		}
+	}
+	if len(held[l.laptop.ID].Web) != 1 || len(held[l.phone.ID].Web) != 1 {
+		t.Errorf("under a narrower ceiling: %v", held)
+	}
+}
+
+func (l reachLab) placeNamed(t *testing.T, name string) string {
+	t.Helper()
+	var id string
+	if err := l.s.View(func(tx *bolt.Tx) error {
+		all, err := places.List(tx)
+		for _, p := range all {
+			if p.Name == name {
+				id = p.ID
+			}
+		}
+		return err
+	}); err != nil || id == "" {
+		t.Fatalf("no place is named %s: %v", name, err)
+	}
+	return id
+}
+
+// borte-netd opens a web place only inside an unlock window, so no group
+// may keep one always open, and a store that says one does is damaged.
+func TestNoGroupKeepsAWebPlaceOpen(t *testing.T) {
+	l := newReachLab(t)
+	web := l.webPlace(t, "erp", "http://10.20.9.9:8069")
+	places := []string{l.places["Git"], web}
+	for _, open := range [][]string{{web}, places} {
+		o := Opening{Name: "ERP", Window: DefaultWindow, Places: places, AlwaysOpen: open}
+		if _, err := addGroup(l.s, o); !errors.Is(err, ErrAlwaysOpen) {
+			t.Fatalf("a group keeps a web place open: %v", err)
+		}
+		if err := l.s.Update(func(tx *bolt.Tx) error { _, _, _, err := ChangeGroup(tx, l.finance.ID, o); return err }); !errors.Is(err, ErrAlwaysOpen) {
+			t.Fatalf("a group was made to keep a web place open: %v", err)
+		}
+	}
+	if err := l.s.Update(func(tx *bolt.Tx) error {
+		return tx.Bucket(store.Groups).Put([]byte(l.everyone.ID), []byte(`{"name":"Everyone","places":["`+web+`"],"always_open":["`+web+`"],"window_hours":10,"added":1800000000}`))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holdings(t, l.s, wide, now); !errors.Is(err, ErrRecord) {
+		t.Fatalf("a damaged group was read: %v", err)
 	}
 }

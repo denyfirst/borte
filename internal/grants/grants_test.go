@@ -75,6 +75,14 @@ func (n *netd) took() string {
 			out = append(out, fmt.Sprintf("grant %s %s until %d", r.Addr, w.Typed(), r.Until)+locked(r))
 		case netwire.RevokeGrant:
 			out = append(out, fmt.Sprintf("revoke %s %s", r.Addr, strings.TrimSuffix(w.Typed(), ":"))+locked(r))
+		case netwire.AddWebPlace:
+			out = append(out, fmt.Sprintf("web place %08x at %s", r.Place, r.Backend))
+		case netwire.RemoveWebPlace:
+			out = append(out, fmt.Sprintf("no web place %08x", r.Place))
+		case netwire.GrantWebPlace:
+			out = append(out, fmt.Sprintf("open %08x to %s until %d", r.Place, r.Addr, r.Until))
+		case netwire.RevokeWebPlace:
+			out = append(out, fmt.Sprintf("close %08x to %s", r.Place, r.Addr))
 		default:
 			out = append(out, fmt.Sprintf("verb %d", r.Verb))
 		}
@@ -326,9 +334,9 @@ func TestSyncSendsEachDeviceItsGrantsAndTakesBackTheRest(t *testing.T) {
 	if got := l.netd.took(); got != "revoke 10.77.0.1 10.20.1.0/24\nrevoke 10.77.0.1 10.20.1.0/24 needing a code" {
 		t.Fatal(got)
 	}
-	var sent map[string][]people.Grant
+	var sent map[string]people.Holding
 	_ = l.s.View(func(tx *bolt.Tx) error { var err error; sent, err = people.Sent(tx); return err })
-	if g, ok := sent[d.ID]; !ok || len(g) != 0 {
+	if h, ok := sent[d.ID]; !ok || !h.Empty() {
 		t.Fatalf("%v", sent)
 	}
 }

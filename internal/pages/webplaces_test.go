@@ -118,15 +118,7 @@ func TestAnAdminAddsAWebPlace(t *testing.T) {
 		`<p class="how-where">10.20.1.20 · TCP 445</p>`,
 		`data-remove="`+wiki.ID+`" data-name="Wiki"`)
 	holds(t, l.page(token, "/"), `<span class="place-name">Wiki</span><span class="place-where">wiki.`+name+`</span>`)
-	// No group is offered it, and none takes it.
-	if page := l.page(token, "/people"); strings.Contains(page, wiki.ID) || !strings.Contains(page, all[0].ID) {
-		t.Fatal("the group dialog offers a web place")
-	}
-	records := len(l.audit())
-	w := l.change(token, csrf, "/api/groups", `{"window":"10","name":"Ops","places":`+strs(wiki.ID)+`,"people":[]}`)
-	if w.Code != http.StatusBadRequest || len(l.audit()) != records {
-		t.Fatalf("%d %s", w.Code, w.Body)
-	}
+	holds(t, l.page(token, "/people"), `name="places" value="`+wiki.ID+`"`, `name="places" value="`+all[0].ID+`"`)
 	l.keeps(token, csrf, "/api/places/remove", `{"id":"`+wiki.ID+`"}`)
 	if rec := lastAudit(t, l); rec.Action != "place-remove" || rec.Say != "Leyla Aliyeva removed the web place Wiki, named wiki in the browser, from http://10.20.1.81." {
 		t.Fatalf("%+v", rec)

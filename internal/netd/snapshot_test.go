@@ -2,6 +2,7 @@ package netd
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"net/netip"
 	"reflect"
@@ -173,6 +174,40 @@ func TestRestoreTakesTodaysCeilingAndClock(t *testing.T) {
 	e4, _ := NewEngine(narrow, moved, serverKey, &fakeApplier{}, clk.now, nil)
 	if err := e4.Restore(snap); err != nil || len(e4.s.peers) != 0 {
 		t.Fatalf("a device outside today's tunnel was restored: %d, %v", len(e4.s.peers), err)
+	}
+}
+
+// A state the next start could not read back is never saved: the change that
+// would make it is refused, and the state kept is still whole. The largest
+// one saved reads back.
+func TestAStateTooLargeToReadBackIsNotSaved(t *testing.T) {
+	s := newState().snapshot()
+	size := func(n int) int {
+		s.Quarantine = make([]SnapshotUntil, n)
+		for i := range s.Quarantine {
+			s.Quarantine[i] = SnapshotUntil{netip.MustParseAddr("10.77.0.2"), 1_800_000_000}
+		}
+		b, err := json.MarshalIndent(s, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(b) + 1 // the newline
+	}
+	one := size(2) - size(1)
+	most := (MaxSnapshot-size(1))/one + 1
+	if n := size(most); n > MaxSnapshot || n+one <= MaxSnapshot {
+		t.Fatalf("%d bytes are not the most", n)
+	}
+	b, err := EncodeSnapshot(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeSnapshot(b); err != nil {
+		t.Fatalf("a saved state does not read back: %v", err)
+	}
+	size(most + 1)
+	if _, err := EncodeSnapshot(s); !errors.Is(err, ErrSnapshot) {
+		t.Fatalf("a state too large was written: %v", err)
 	}
 }
 

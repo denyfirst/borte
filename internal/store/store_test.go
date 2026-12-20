@@ -68,17 +68,24 @@ func TestOpenRefusesAFileOfAnotherShape(t *testing.T) {
 		"no passkey handles bucket": func(tx *bolt.Tx) error {
 			return tx.DeleteBucket(PasskeyHandles)
 		},
+		"no backends bucket": func(tx *bolt.Tx) error { return tx.DeleteBucket(Backends) },
+		"a backends bucket in a version 5 file": func(tx *bolt.Tx) error {
+			return tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, 5))
+		},
 		"a codes bucket in a version 2 file": func(tx *bolt.Tx) error {
-			if err := errors.Join(tx.DeleteBucket(Passkeys), tx.DeleteBucket(PasskeyHandles)); err != nil {
+			if err := errors.Join(tx.DeleteBucket(Passkeys), tx.DeleteBucket(PasskeyHandles), tx.DeleteBucket(Backends)); err != nil {
 				return err
 			}
 			return tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, 2))
 		},
 		"passkey buckets in a version 3 file": func(tx *bolt.Tx) error {
+			if err := tx.DeleteBucket(Backends); err != nil {
+				return err
+			}
 			return tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, 3))
 		},
 		"a passkeys bucket alone in a version 3 file": func(tx *bolt.Tx) error {
-			if err := tx.DeleteBucket(PasskeyHandles); err != nil {
+			if err := errors.Join(tx.DeleteBucket(PasskeyHandles), tx.DeleteBucket(Backends)); err != nil {
 				return err
 			}
 			return tx.Bucket(Meta).Put(keySchema, binary.BigEndian.AppendUint32(nil, 3))

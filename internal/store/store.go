@@ -43,7 +43,8 @@ const SchemaVersion = 6
 // Places the places, People the people, Groups the groups, Devices the
 // devices borte-netd holds, Grants what borte-netd last took for each,
 // Codes each person's code, Passkeys every passkey's public key under its
-// owner, and PasskeyHandles each owner's handle.
+// owner, PasskeyHandles each owner's handle, and Backends the web places'
+// apps borte-netd may let borte-proxy reach, each under its place.
 var (
 	Meta           = []byte("meta")
 	Audit          = []byte("audit")
@@ -56,14 +57,15 @@ var (
 	Codes          = []byte("codes")
 	Passkeys       = []byte("passkeys")
 	PasskeyHandles = []byte("passkey_handles")
+	Backends       = []byte("backends")
 )
 
-var known = [][]byte{Meta, Audit, Admins, Places, People, Groups, Devices, Grants, Codes, Passkeys, PasskeyHandles}
+var known = [][]byte{Meta, Audit, Admins, Places, People, Groups, Devices, Grants, Codes, Passkeys, PasskeyHandles, Backends}
 
 // added names the buckets a later version brought, and that version: a
 // file of an earlier version has none of them, and its conversion makes
 // them.
-var added = map[string]uint32{"codes": 3, "passkeys": 4, "passkey_handles": 4}
+var added = map[string]uint32{"codes": 3, "passkeys": 4, "passkey_handles": 4, "backends": 6}
 
 // since is the version that brought bucket b.
 func since(b []byte) uint32 {

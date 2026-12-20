@@ -423,8 +423,9 @@ func TestAPlaceVersion4DidNotWriteLeavesTheFileAsItWas(t *testing.T) {
 }
 
 // A version 5 file keeps every record byte for byte: each place in it is one
-// devices connect to, and stays so. Only the version changes, so a Borte
-// that knows no web place refuses the file rather than fail on one.
+// devices connect to, and stays so. It gains an empty bucket for web
+// places' apps, and a Borte that knows no web place refuses the file rather
+// than fail on one.
 func TestOpenConvertsAVersion5FileWhole(t *testing.T) {
 	place := `{"name":"Intranet","icon":"i-globe","proto":6,"network":"10.20.1.80/32","ports":[[443,443]],"added":1800000000}`
 	dir := version4(t, map[string]string{placeC: place})
@@ -450,6 +451,10 @@ func TestOpenConvertsAVersion5FileWhole(t *testing.T) {
 	schema, after := read(t, dir)
 	delete(before["meta"], string(keySchema))
 	delete(after["meta"], string(keySchema))
+	if got, ok := after["backends"]; !ok || len(got) != 0 {
+		t.Errorf("the backends bucket: %v, %v", got, ok)
+	}
+	delete(after, "backends")
 	if schema != SchemaVersion || !reflect.DeepEqual(before, after) || after["places"][placeC] != place {
 		t.Fatalf("schema %d, %v", schema, after)
 	}

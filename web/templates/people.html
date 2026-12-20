@@ -135,7 +135,7 @@
         <fieldset>
           <legend>Opens</legend>
 {{- if .Places}}
-          <div class="picks three">{{range .Places}}<label class="pick"><input type="checkbox" name="places" value="{{.ID}}" data-name="{{.Name}}"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span><span class="pick-text"><span class="pick-name">{{.Name}}</span><span class="pick-sub">{{.Host}} · <span class="service">{{.Service}}</span></span></span><span class="box"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg></span></label>{{end}}</div>
+          <div class="picks three">{{range .Places}}<label class="pick"><input type="checkbox" name="places" value="{{.ID}}" data-name="{{.Name}}"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span><span class="pick-text"><span class="pick-name">{{.Name}}</span><span class="pick-sub">{{if .Web}}{{range $i, $l := labels .Web}}{{if $i}}.<wbr>{{end}}{{$l}}{{end}}{{else}}{{.Host}} · <span class="service">{{.Service}}</span>{{end}}</span></span><span class="box"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg></span></label>{{end}}</div>
 {{- else}}
           <p class="hint">No places yet. Add them on the <a href="/places">Places</a> page first.</p>
 {{- end}}
@@ -148,8 +148,8 @@
 {{- if .Places}}
         <fieldset data-open-set hidden>
           <legend>Always open, no code</legend>
-          <div class="tags">{{range .Places}}<label class="tag" hidden><input type="checkbox" name="open" value="{{.ID}}" data-name="{{.Name}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>{{.Name}}</label>{{end}}</div>
-          <p class="hint when-hint">Tick only what is safe to reach without a code. A new place needs one.</p>
+          <div class="tags">{{range .Places}}{{if not .Web}}<label class="tag" hidden><input type="checkbox" name="open" value="{{.ID}}" data-name="{{.Name}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>{{.Name}}</label>{{end}}{{end}}</div>
+          <p class="hint when-hint">Tick only what is safe to reach without a code. A new place needs one{{if .WebPlaces}}, and a place Borte opens always does{{end}}.</p>
         </fieldset>
 {{- end}}
         <fieldset>

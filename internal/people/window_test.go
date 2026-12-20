@@ -151,8 +151,8 @@ func TestConvertingVersion1KeepsEveryPlaceAlwaysOpen(t *testing.T) {
 				return err
 			}
 		}
-		// Version 1 had no bucket for codes or passkeys.
-		for _, b := range [][]byte{store.Codes, store.Passkeys, store.PasskeyHandles} {
+		// Version 1 had no bucket for codes, passkeys or web places' apps.
+		for _, b := range [][]byte{store.Codes, store.Passkeys, store.PasskeyHandles, store.Backends} {
 			if err := tx.DeleteBucket(b); err != nil {
 				return err
 			}

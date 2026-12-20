@@ -1894,16 +1894,19 @@
     let opener = null;
     const hoursChosen = () => f.querySelector('input[name="window"]:checked')?.value || windowPick.dataset.default;
     // Only a place the group opens can stay open without a code; a place
-    // unticked in Opens is unticked here too.
+    // unticked in Opens is unticked here too. A web place is not among them:
+    // it always needs a code.
     const showOpen = () => {
       if (!openSet) return;
       const picked = new Set(ticked(f, "places").map((p) => p.value));
+      let some = false;
       for (const o of openSet.querySelectorAll('input[name="open"]')) {
         const on = picked.has(o.value);
         o.closest("label").hidden = !on;
         if (!on) o.checked = false;
+        some ||= on;
       }
-      openSet.hidden = !picked.size;
+      openSet.hidden = !some;
     };
     // Whose reach this group widens: each person in it after the change,
     // with what it opens then, against what they reached before.

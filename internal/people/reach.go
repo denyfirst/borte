@@ -17,7 +17,8 @@ import (
 )
 
 // maxSent bounds one device's record of what borte-netd took: a grant for
-// each of 256 places, each with 64 port ranges, is under 220 KiB.
+// each of 256 places, each with 64 port ranges, is under 220 KiB, and a web
+// place takes far less.
 const maxSent = 256 << 10
 
 // ErrPorts is a change after which one device would reach more port ranges
@@ -43,6 +44,27 @@ func (g Grant) Same(o Grant) bool {
 	return g.Where.Same(o.Where) && g.Until == o.Until && g.NeedsUnlock == o.NeedsUnlock
 }
 
+// WebGrant is one web place borte-proxy may open for a device, while the
+// device is unlocked, and when that ends. The device never reaches the
+// place's app itself.
+type WebGrant struct {
+	Place string // its ID
+	Until int64  // Unix seconds; 0 for no end
+}
+
+// Holding is what borte-netd holds, or should hold, for one device: what it
+// may reach itself, and the web places borte-proxy may open for it, by ID.
+type Holding struct {
+	Grants []Grant
+	Web    []WebGrant
+}
+
+// Empty reports whether h holds nothing.
+func (h Holding) Empty() bool { return len(h.Grants)+len(h.Web) == 0 }
+
+// compareWeb orders a device's web places by their IDs.
+func compareWeb(a, b WebGrant) int { return cmp.Compare(a.Place, b.Place) }
+
 // compareGrants orders a device's grants as borte-netd keys them: by
 // protocol, then network, the open one before the one that needs a code.
 func compareGrants(a, b Grant) int {
@@ -63,7 +85,7 @@ type everything struct {
 	devices []Device
 	people  map[string]Person
 	groups  map[string]Group
-	places  map[string]places.Where // where devices connect; no web place is here
+	places  map[string]places.Place
 }
 
 func read(tx *bolt.Tx) (everything, error) {
@@ -84,19 +106,20 @@ func read(tx *bolt.Tx) (everything, error) {
 	if err != nil {
 		return e, err
 	}
-	e.people, e.groups, e.places = make(map[string]Person, len(all)), make(map[string]Group, len(gs)), make(map[string]places.Where, len(ps))
+	e.people, e.groups, e.places = make(map[string]Person, len(all)), make(map[string]Group, len(gs)), make(map[string]places.Place, len(ps))
 	for _, p := range all {
 		e.people[p.ID] = p
 	}
-	for _, g := range gs {
-		e.groups[g.ID] = g
-	}
 	for _, p := range ps {
-		// A device never reaches a web place's app itself: no grant may name
-		// one (ADR 0006).
-		if p.Web == nil {
-			e.places[p.ID] = p.Where
+		e.places[p.ID] = p
+	}
+	for _, g := range gs {
+		// borte-netd opens a web place only inside an unlock window, so a
+		// group that keeps one always open is none this package writes.
+		if slices.ContainsFunc(g.AlwaysOpen, func(id string) bool { return e.places[id].Web != nil }) {
+			return e, ErrRecord
 		}
+		e.groups[g.ID] = g
 	}
 	return e, nil
 }
@@ -160,28 +183,30 @@ func contains(sorted []string, id string) bool {
 }
 
 // Reach returns what each device may reach, by device ID, with every
-// device present: the places its person's groups open, joined by protocol,
-// network and whether they need a code into one whole port list each, until
-// the person's access or the device's own end, whichever comes first. A
-// place some group of the person keeps always open is open; the rest need a
-// code. A port both open and behind a code stays in both grants, and the
-// kernel lets it through as open. A place outside the ceiling, or of the
-// other address family, is left out, as borte-netd would refuse it, and so
-// is a web place, whose app no device reaches itself. A device not yet
-// assigned, or past either end, reaches nothing. It returns ErrPorts rather
-// than a grant borte-netd cannot take.
-func Reach(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string][]Grant, error) {
+// device present: the places its person's groups open, until the person's
+// access or the device's own end, whichever comes first. The places the
+// device connects to itself are joined by protocol, network and whether
+// they need a code into one whole port list each. A place some group of the
+// person keeps always open is open; the rest need a code. A port both open
+// and behind a code stays in both grants, and the kernel lets it through as
+// open. A web place is named by its ID alone: no grant gives a device its
+// app's address. A place outside the ceiling is left out, as borte-netd
+// would refuse it, and so is one devices connect to of the other address
+// family. A device not yet assigned, or past either end, reaches nothing.
+// It returns ErrPorts rather than a grant borte-netd cannot take.
+func Reach(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string]Holding, error) {
 	e, err := read(tx)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string][]Grant, len(e.devices))
+	out := make(map[string]Holding, len(e.devices))
 	for _, d := range e.devices {
-		out[d.ID] = []Grant{}
+		out[d.ID] = Holding{}
 		p, until, ok := e.holder(d, now)
 		if !ok {
 			continue
 		}
+		var h Holding
 		type on struct {
 			proto       ceiling.Proto
 			network     netip.Prefix
@@ -190,28 +215,38 @@ func Reach(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string][]Grant, 
 		joined := make(map[on][]ceiling.PortRange)
 		in, open := e.opened(p)
 		for _, id := range in {
-			w, ok := e.places[id]
-			if !ok || !takes(c, d, w) {
+			pl, ok := e.places[id]
+			if !ok || !takes(c, d, pl) {
 				continue
 			}
-			k := on{w.Proto, w.Network, !contains(open, id)}
-			joined[k] = append(joined[k], w.Ports...)
+			if pl.Web != nil {
+				h.Web = append(h.Web, WebGrant{Place: id, Until: until})
+				continue
+			}
+			k := on{pl.Where.Proto, pl.Where.Network, !contains(open, id)}
+			joined[k] = append(joined[k], pl.Where.Ports...)
 		}
 		for k, ports := range joined {
 			ports = ceiling.MergePorts(ports)
 			if len(ports) > places.MaxPorts {
 				return nil, ErrPorts
 			}
-			out[d.ID] = append(out[d.ID], Grant{Where: places.Where{Proto: k.proto, Network: k.network, Ports: ports}, Until: until, NeedsUnlock: k.needsUnlock})
+			h.Grants = append(h.Grants, Grant{Where: places.Where{Proto: k.proto, Network: k.network, Ports: ports}, Until: until, NeedsUnlock: k.needsUnlock})
 		}
-		slices.SortFunc(out[d.ID], compareGrants)
+		slices.SortFunc(h.Grants, compareGrants)
+		out[d.ID] = h
 	}
 	return out, nil
 }
 
-// takes reports whether borte-netd takes a grant to w for device d: the
-// ceiling covers it, and it is of the device's address family.
-func takes(c *ceiling.Ceiling, d Device, w places.Where) bool {
+// takes reports whether borte-netd lets device d have p: the ceiling covers
+// it and, where the device connects itself, it is of the device's address
+// family. borte-proxy connects to a web place's app, whatever the device's.
+func takes(c *ceiling.Ceiling, d Device, p places.Place) bool {
+	if p.Web != nil {
+		return c.Allows(ceiling.TCP, p.Web.App.At)
+	}
+	w := p.Where
 	return w.Network.Addr().Is4() == d.Addr.Is4() && c.Covers(w.Proto, w.Network, w.Ports)
 }
 
@@ -235,8 +270,8 @@ func (e everything) scope(p Person, in []string, until int64) Scope {
 }
 
 // Reached returns each device's scope as borte-netd lets it through, by
-// device ID: only the places Reach grants, those the ceiling covers and of
-// the device's address family. A device that reaches nothing has none. It
+// device ID: only the places Reach names, those borte-netd takes for the
+// device. A device that reaches nothing has none. It
 // is what the pages say a device reaches, and what an unlock opens; Scopes,
 // which counts every place, decides which changes need a fresh code.
 func Reached(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string]Scope, error) {
@@ -253,7 +288,7 @@ func Reached(tx *bolt.Tx, c *ceiling.Ceiling, now time.Time) (map[string]Scope, 
 		var in []string
 		all, _ := e.opened(p)
 		for _, id := range all {
-			if w, ok := e.places[id]; ok && takes(c, d, w) {
+			if pl, ok := e.places[id]; ok && takes(c, d, pl) {
 				in = append(in, id)
 			}
 		}
@@ -320,6 +355,12 @@ func Widened(before, after map[string]Scope) []string {
 
 type sentRecord struct {
 	Grants []sentGrant `json:"grants"`
+	Web    []sentWeb   `json:"web,omitempty"` // written only when there is one
+}
+
+type sentWeb struct {
+	Place string `json:"place"`
+	Until int64  `json:"until"`
 }
 
 type sentGrant struct {
@@ -328,41 +369,48 @@ type sentGrant struct {
 	NeedsUnlock bool   `json:"needs_unlock,omitempty"` // only while unlocked; written only when true
 }
 
-// Sent returns the grants borte-netd last took for each device, by device
-// ID. A device with no record has none.
-func Sent(tx *bolt.Tx) (map[string][]Grant, error) {
-	out := make(map[string][]Grant)
+// Sent returns what borte-netd last took for each device, by device ID. A
+// device with no record has none.
+func Sent(tx *bolt.Tx) (map[string]Holding, error) {
+	out := make(map[string]Holding)
 	err := tx.Bucket(store.Grants).ForEach(func(k, v []byte) error {
-		gs, err := decodeSent(k, v)
+		h, err := decodeSent(k, v)
 		if err != nil {
 			return err
 		}
 		if tx.Bucket(store.Devices).Get(k) == nil {
 			return ErrSentRecord
 		}
-		out[string(k)] = gs
+		out[string(k)] = h
 		return nil
 	})
 	return out, err
 }
 
-// SetSent records the grants borte-netd now holds for a device. A device
-// Borte no longer keeps is left alone: borte-netd dropped its grants with
-// it.
-func SetSent(tx *bolt.Tx, device string, grants []Grant) error {
+// SetSent records what borte-netd now holds for a device. A device Borte no
+// longer keeps is left alone: borte-netd dropped all it held with it.
+func SetSent(tx *bolt.Tx, device string, h Holding) error {
 	if _, err := DeviceByID(tx, device); errors.Is(err, ErrNoDevice) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	r := sentRecord{Grants: make([]sentGrant, 0, len(grants))}
-	sorted := slices.Clone(grants)
+	r := sentRecord{Grants: make([]sentGrant, 0, len(h.Grants))}
+	sorted := slices.Clone(h.Grants)
 	slices.SortFunc(sorted, compareGrants)
 	for i, g := range sorted {
 		if i > 0 && compareGrants(sorted[i-1], g) == 0 || g.Until < 0 {
 			return ErrInput
 		}
 		r.Grants = append(r.Grants, sentGrant{Where: g.Where.Typed(), Until: g.Until, NeedsUnlock: g.NeedsUnlock})
+	}
+	web := slices.Clone(h.Web)
+	slices.SortFunc(web, compareWeb)
+	for i, g := range web {
+		if i > 0 && web[i-1].Place == g.Place || g.Until < 0 || places.Number(g.Place) == 0 {
+			return ErrInput
+		}
+		r.Web = append(r.Web, sentWeb(g))
 	}
 	v, err := json.Marshal(r)
 	if err != nil {
@@ -373,48 +421,70 @@ func SetSent(tx *bolt.Tx, device string, grants []Grant) error {
 
 // decodeSent takes a record only as SetSent wrote it: each grant where a
 // place could be, in its one typed form, once per protocol, network and
-// kind, in order. Its bytes are those SetSent writes, so a field
-// twice, a null or a false kind is damage too.
-func decodeSent(id, v []byte) ([]Grant, error) {
+// kind, in order, and each web place once, by ID, in order. Its bytes are
+// those SetSent writes, so a field twice, a null, a false kind or an empty
+// list of web places is damage too.
+func decodeSent(id, v []byte) (Holding, error) {
 	var r sentRecord
 	if err := strict(id, v, maxSent, &r); err != nil || r.Grants == nil {
-		return nil, ErrSentRecord
+		return Holding{}, ErrSentRecord
 	}
 	if again, err := json.Marshal(r); err != nil || !bytes.Equal(again, v) {
-		return nil, ErrSentRecord
+		return Holding{}, ErrSentRecord
 	}
-	out := make([]Grant, 0, len(r.Grants))
+	var h Holding
 	for i, s := range r.Grants {
 		w, err := places.ParseWhere(s.Where)
 		if err != nil || w.Typed() != s.Where || s.Until < 0 {
-			return nil, ErrSentRecord
+			return Holding{}, ErrSentRecord
 		}
 		g := Grant{Where: w, Until: s.Until, NeedsUnlock: s.NeedsUnlock}
-		if i > 0 && compareGrants(out[i-1], g) >= 0 {
-			return nil, ErrSentRecord
+		if i > 0 && compareGrants(h.Grants[i-1], g) >= 0 {
+			return Holding{}, ErrSentRecord
 		}
-		out = append(out, g)
+		h.Grants = append(h.Grants, g)
 	}
-	return out, nil
+	for i, s := range r.Web {
+		if places.Number(s.Place) == 0 || s.Until < 0 || i > 0 && r.Web[i-1].Place >= s.Place {
+			return Holding{}, ErrSentRecord
+		}
+		h.Web = append(h.Web, WebGrant(s))
+	}
+	return h, nil
 }
 
 // Shares reports whether two grants are held under one protocol, network
 // and kind, where borte-netd keeps one grant for a device.
 func (g Grant) Shares(o Grant) bool { return compareGrants(g, o) == 0 }
 
+// Shares reports whether two web grants are for one place, for which
+// borte-netd keeps one end for a device.
+func (g WebGrant) Shares(o WebGrant) bool { return g.Place == o.Place }
+
 // Diff says what borte-netd must do so that a device holding sent holds
-// want: the grants to take back, whose protocol, network and kind want no
-// longer names, and the grants to send, new or changed. A grant sent
-// replaces the one it shares a protocol, network and kind with, whole.
-func Diff(sent, want []Grant) (revoke, grant []Grant) {
-	for _, s := range sent {
-		if !slices.ContainsFunc(want, s.Shares) {
-			revoke = append(revoke, s)
+// want: what to take back, the grants whose protocol, network and kind want
+// no longer names and the web places it no longer names, and what to send,
+// new or changed. A grant sent replaces the one it shares a protocol,
+// network and kind with, whole, and a web place's end the one before.
+func Diff(sent, want Holding) (revoke, grant Holding) {
+	for _, s := range sent.Grants {
+		if !slices.ContainsFunc(want.Grants, s.Shares) {
+			revoke.Grants = append(revoke.Grants, s)
 		}
 	}
-	for _, w := range want {
-		if !slices.ContainsFunc(sent, w.Same) {
-			grant = append(grant, w)
+	for _, w := range want.Grants {
+		if !slices.ContainsFunc(sent.Grants, w.Same) {
+			grant.Grants = append(grant.Grants, w)
+		}
+	}
+	for _, s := range sent.Web {
+		if !slices.ContainsFunc(want.Web, s.Shares) {
+			revoke.Web = append(revoke.Web, s)
+		}
+	}
+	for _, w := range want.Web {
+		if !slices.Contains(sent.Web, w) {
+			grant.Web = append(grant.Web, w)
 		}
 	}
 	return revoke, grant
