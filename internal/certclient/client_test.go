@@ -115,10 +115,10 @@ func TestEachVerbSendsItsOneFormAndTakesItsAnswer(t *testing.T) {
 
 	st := certwire.Status{Directory: dir, Running: issuer.StageVisible, Last: certwire.Outcome{At: t0}}
 	c = newConn(reply(t, certwire.State, certwire.Reply{Kind: certwire.KindStatus, Status: st}))
-	if got, err := client(c).State(ctx); err != nil || got != st {
+	if got, err := client(c).State(ctx, issuer.Pages); err != nil || got != st {
 		t.Fatalf("State: %+v, %v", got, err)
 	}
-	if !bytes.Equal(c.written[0], request(t, certwire.Request{Verb: certwire.State})) {
+	if !bytes.Equal(c.written[0], request(t, certwire.Request{Verb: certwire.State, Which: issuer.Pages})) {
 		t.Errorf("State wrote %x", c.written)
 	}
 
@@ -193,7 +193,7 @@ func TestAnAnswerOfAnotherVerbOrFormEndsTheRequest(t *testing.T) {
 	for what, ask := range map[string]func(*Client) error{
 		"When answered with terms": func(c *Client) error { _, err := c.When(ctx, held); return err },
 		"State answered with when": func(c *Client) error {
-			_, err := c.State(ctx)
+			_, err := c.State(ctx, issuer.Pages)
 			return err
 		},
 		"Issue answered with terms": func(c *Client) error { _, err := c.Issue(ctx, []byte{0x30}, yes, nil); return err },
@@ -249,7 +249,7 @@ func TestAConnectionThatFailsSaysSo(t *testing.T) {
 	ctx := context.Background()
 	refused := errors.New("connection refused")
 	cl := &Client{dial: func(context.Context, time.Time) (conn, error) { return nil, refused }}
-	if _, err := cl.State(ctx); !errors.Is(err, refused) {
+	if _, err := cl.State(ctx, issuer.Pages); !errors.Is(err, refused) {
 		t.Errorf("dial: %v", err)
 	}
 	c := newConn()

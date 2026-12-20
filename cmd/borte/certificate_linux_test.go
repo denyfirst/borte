@@ -186,7 +186,7 @@ func TestFingerprintIsWrittenAsBrowsersShowIt(t *testing.T) {
 // A step that fails stops every step after it.
 func TestRootsOwnCertificateWaitsUntilNoOrderCanReplaceIt(t *testing.T) {
 	steps := []string{
-		"systemctl disable --now borte-certd.socket",
+		"systemctl disable --now borte-certd.socket borte-certd-places.socket",
 		"systemctl stop borte-certd.service",
 		"borted certificate-forget",
 		"give",

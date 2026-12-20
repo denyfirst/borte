@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,13 +54,38 @@ type Renewal struct {
 	FromCA bool
 }
 
-// ariState is the last window read and the time chosen in it, so one
-// window keeps one time.
+// ariState is the CA's renewalInfo address, once read, and the last window
+// read for each certificate with the time chosen in it, so one window keeps
+// one time.
 type ariState struct {
+	info   string
+	chosen []chosen // the last asked about first, at most maxChosen
+}
+
+// chosen is the time chosen in one certificate's window.
+type chosen struct {
 	id     string
 	window Window
 	at     time.Time
-	info   string // the CA's renewalInfo address, once read
+}
+
+// maxChosen bounds the windows kept: the gate's two certificates and the
+// two they replaced.
+const maxChosen = 4
+
+// find returns the place of id's window in s.chosen, or -1.
+func (s *ariState) find(id string) int {
+	return slices.IndexFunc(s.chosen, func(c chosen) bool { return c.id == id })
+}
+
+// keep puts c first, in place of the window kept for its certificate, and
+// drops what is past maxChosen.
+func (s *ariState) keep(c chosen) {
+	if n := s.find(c.id); n >= 0 {
+		s.chosen = slices.Delete(s.chosen, n, n+1)
+	}
+	s.chosen = slices.Insert(s.chosen, 0, c)
+	s.chosen = s.chosen[:min(len(s.chosen), maxChosen)]
 }
 
 // CertID is a certificate's identifier at the CA (RFC 9773, section 4.1):
@@ -229,12 +255,14 @@ func (i *Issuer) renewal(ctx context.Context, h Held) Renewal {
 func (i *Issuer) choose(id string, w Window) time.Time {
 	i.ariMu.Lock()
 	defer i.ariMu.Unlock()
-	if i.ari.id == id && i.ari.window == w {
-		return i.ari.at
+	c := chosen{id: id, window: w}
+	if n := i.ari.find(id); n >= 0 && i.ari.chosen[n].window == w {
+		c = i.ari.chosen[n]
+	} else {
+		c.at = w.Start.Add(time.Duration(i.uniform(int64(w.End.Sub(w.Start)))))
 	}
-	at := w.Start.Add(time.Duration(i.uniform(int64(w.End.Sub(w.Start)))))
-	i.ari.id, i.ari.window, i.ari.at = id, w, at
-	return at
+	i.ari.keep(c)
+	return c.at
 }
 
 // lastOr is the time chosen in the last window read for the certificate,
@@ -242,8 +270,8 @@ func (i *Issuer) choose(id string, w Window) time.Time {
 func (i *Issuer) lastOr(id string, fallback Renewal) Renewal {
 	i.ariMu.Lock()
 	defer i.ariMu.Unlock()
-	if i.ari.id == id {
-		return Renewal{At: i.ari.at, Ask: fallback.Ask, FromCA: true}
+	if n := i.ari.find(id); n >= 0 {
+		return Renewal{At: i.ari.chosen[n].at, Ask: fallback.Ask, FromCA: true}
 	}
 	return fallback
 }

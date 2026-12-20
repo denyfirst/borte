@@ -82,7 +82,7 @@ func (l *Later) Error() string {
 type Certd interface {
 	When(ctx context.Context, h issuer.Held) (issuer.Renewal, error)
 	Issue(ctx context.Context, csr []byte, yes issuer.Yes, stage func(issuer.Stage)) ([][]byte, error)
-	State(ctx context.Context) (certwire.Status, error)
+	State(ctx context.Context, which issuer.Which) (certwire.Status, error)
 }
 
 // Renewer keeps the pages' certificate from Let's Encrypt.
@@ -201,7 +201,7 @@ func (r *Renewer) Run(ctx context.Context) {
 // one. After a certificate it does not wait: if borted stopped before
 // keeping it, the pages may have none.
 func (r *Renewer) resume(ctx context.Context) {
-	st, err := r.Certd.State(ctx)
+	st, err := r.Certd.State(ctx, issuer.Pages)
 	if err != nil {
 		r.log().Warn("borte-certd did not say how its last order ended", "error", err.Error())
 		return
@@ -452,7 +452,7 @@ func (r *Renewer) ended(ctx context.Context, err error) {
 	if stopped {
 		return
 	}
-	if st, err := r.Certd.State(ctx); err == nil {
+	if st, err := r.Certd.State(ctx, issuer.Pages); err == nil {
 		r.saw(st)
 	}
 }
@@ -615,7 +615,7 @@ func refused(name, ca string, err error, wait string) []string {
 
 // ca names the CA borte-certd orders from, for the audit log.
 func (r *Renewer) ca(ctx context.Context) string {
-	st, err := r.Certd.State(ctx)
+	st, err := r.Certd.State(ctx, issuer.Pages)
 	if err != nil {
 		return "the CA"
 	}

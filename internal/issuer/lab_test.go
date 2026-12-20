@@ -474,7 +474,7 @@ func TestLabIssuesThroughAZoneAtDeSEC(t *testing.T) {
 		key := newKey(t)
 		var stages []Stage
 		at := map[Stage]time.Time{}
-		chain, err := i.Issue(ctx, Order{Name: gate, Request: request(t, key, nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, func(s Stage) { stages = append(stages, s); at[s] = time.Now() })
+		chain, err := i.Issue(ctx, Order{Which: Pages, Name: gate, Request: request(t, key, nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, func(s Stage) { stages = append(stages, s); at[s] = time.Now() })
 		if err != nil {
 			t.Fatalf("order %d: %v (%v)", n+1, err, errors.Unwrap(err))
 		}
@@ -560,7 +560,7 @@ func TestLabCollectsAnOrderTheCAHasAuthorizedAlready(t *testing.T) {
 	for n, want := range [][]Stage{wholeOrder, authorizedOrder} {
 		key := newKey(t)
 		var stages []Stage
-		chain, err := i.Issue(ctx, Order{Name: gate, Request: request(t, key, nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, func(s Stage) { stages = append(stages, s) })
+		chain, err := i.Issue(ctx, Order{Which: Pages, Name: gate, Request: request(t, key, nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, func(s Stage) { stages = append(stages, s) })
 		if err != nil {
 			t.Fatalf("order %d: %v (%v)", n+1, err, errors.Unwrap(err))
 		}
@@ -587,6 +587,93 @@ func TestLabCollectsAnOrderTheCAHasAuthorizedAlready(t *testing.T) {
 	}
 }
 
+// TestLabIssuesTheWebPlacesCertificateThroughTheSameRecord: the wildcard
+// under the pages' name is proved by the record the pages' name is, with the
+// same narrow token, and holds the wildcard alone. Its order makes no
+// account: before the pages' order has made one it stops, having asked the
+// CA for none and written nothing, whatever it says of root's yes.
+func TestLabIssuesTheWebPlacesCertificateThroughTheSameRecord(t *testing.T) {
+	ctx := context.Background()
+	l := newLab(t, "borte.test")
+	j := &memJournal{}
+	i := l.issuer(j)
+	yes := Yes{Directory: l.directory, Terms: pebbleTerms}
+	wild := "*." + gate
+	key := newKey(t)
+	csr := requestFor(t, key, wild)
+
+	_, err := i.Issue(ctx, Order{Which: Places, Name: gate, Request: csr, Yes: yes}, nil)
+	asFailure(t, err, StageAccount, ReasonNoAccount)
+	dir, err := i.CA.Discover(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range postsTo(t, i, dir.RegURL) {
+		if p["onlyReturnExisting"] != true {
+			t.Errorf("the web places' order asked for an account: %v", p)
+		}
+	}
+	if c := l.desec.Changes(); len(c) != 0 || i.Account() != "" || len(postsTo(t, i, dir.OrderURL)) != 0 {
+		t.Fatalf("with no account, deSEC took %+v and the CA an order or an account %q", c, i.Account())
+	}
+
+	if _, err := i.Issue(ctx, Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: yes}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Either certificate's request is refused in the other's order, before
+	// the CA hears of it.
+	for what, o := range map[string]Order{
+		"the wildcard's request in the pages' order": {Which: Pages, Name: gate, Request: csr, Yes: yes},
+		"the pages' request in the web places'":      {Which: Places, Name: gate, Request: request(t, newKey(t), nil), Yes: yes},
+	} {
+		if _, err := i.Issue(ctx, o, nil); err == nil {
+			t.Errorf("%s: gave a certificate", what)
+		} else {
+			asFailure(t, err, StageRequest, ReasonRequest)
+		}
+	}
+	if n := len(postsTo(t, i, dir.OrderURL)); n != 1 {
+		t.Fatalf("%d orders posted", n)
+	}
+
+	var stages []Stage
+	chain, err := i.Issue(ctx, Order{Which: Places, Name: gate, Request: csr, Yes: yes}, func(s Stage) { stages = append(stages, s) })
+	if err != nil {
+		t.Fatalf("the web places': %v (%v)", err, errors.Unwrap(err))
+	}
+	if !slices.Equal(stages, wholeOrder) {
+		t.Errorf("stages %v", stages)
+	}
+	leaf, err := x509.ParseCertificate(chain[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(leaf.DNSNames, []string{wild}) || !key.PublicKey.Equal(leaf.PublicKey) ||
+		leaf.VerifyHostname(gate) == nil || leaf.VerifyHostname("wiki."+gate) != nil {
+		t.Errorf("the leaf names %v, or holds another key", leaf.DNSNames)
+	}
+	orders := postsTo(t, i, dir.OrderURL)
+	if ids, _ := json.Marshal(orders[len(orders)-1]["identifiers"]); string(ids) != `[{"type":"dns","value":"`+wild+`"}]` ||
+		orders[len(orders)-1]["profile"] != string(Profile) {
+		t.Errorf("the order asked for %s with the profile %v", ids, orders[len(orders)-1]["profile"])
+	}
+	changes := l.desec.Changes()
+	if len(changes) != 4 {
+		t.Fatalf("deSEC took %+v", changes)
+	}
+	for n, c := range changes {
+		if want := 1 - n%2; c.Zone != "borte.test" || c.Sub != "_acme-challenge.gate" || len(c.Records) != want {
+			t.Errorf("change %d: %+v", n, c)
+		}
+	}
+	if v := l.txtAt("_acme-challenge." + gate); len(v) != 0 {
+		t.Errorf("the record stayed: %q", v)
+	}
+	if recs, _ := j.Load(); len(recs) != 0 {
+		t.Errorf("notes stayed: %v", recs)
+	}
+}
+
 func TestLabIssuesThroughACNAMEIntoAZoneOfItsOwn(t *testing.T) {
 	ctx := context.Background()
 	// The token's only zone is a small one; the organisation's own zone
@@ -596,7 +683,7 @@ func TestLabIssuesThroughACNAMEIntoAZoneOfItsOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	const name = "gate.company.test"
-	chain, err := l.issuer(&memJournal{}).Issue(ctx, Order{Name: name, Request: requestFor(t, newKey(t), name), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
+	chain, err := l.issuer(&memJournal{}).Issue(ctx, Order{Which: Pages, Name: name, Request: requestFor(t, newKey(t), name), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -618,7 +705,7 @@ func TestLabStopsWhenTheRecordNeverAppears(t *testing.T) {
 	l.setMute(true)
 	i := l.issuer(&memJournal{})
 	i.Patience = 2 * time.Second
-	_, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
+	_, err := i.Issue(context.Background(), Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
 	asFailure(t, err, StageVisible, ReasonNotVisible)
 	if r := l.desec.Records("borte.test", "_acme-challenge.gate"); r != nil {
 		t.Errorf("the record stayed at deSEC: %q", r)
@@ -627,7 +714,7 @@ func TestLabStopsWhenTheRecordNeverAppears(t *testing.T) {
 
 func TestLabStopsWhenTheCARefusesTheName(t *testing.T) {
 	l := newLab(t, "borte.test")
-	_, err := l.issuer(&memJournal{}).Issue(context.Background(), Order{Name: refusedName, Request: requestFor(t, newKey(t), refusedName), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
+	_, err := l.issuer(&memJournal{}).Issue(context.Background(), Order{Which: Pages, Name: refusedName, Request: requestFor(t, newKey(t), refusedName), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
 	asFailure(t, err, StageOrder, ReasonCAName)
 	if c := l.desec.Changes(); len(c) != 0 {
 		t.Errorf("deSEC took %+v", c)
@@ -637,7 +724,7 @@ func TestLabStopsWhenTheCARefusesTheName(t *testing.T) {
 func TestLabRefusesATokenThatCanManageTokens(t *testing.T) {
 	l := newLab(t, "borte.test")
 	l.desec.Power = true
-	_, err := l.issuer(&memJournal{}).Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
+	_, err := l.issuer(&memJournal{}).Issue(context.Background(), Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
 	asFailure(t, err, StageToken, ReasonTokenPower)
 	if c := l.desec.Changes(); len(c) != 0 {
 		t.Errorf("deSEC took %+v", c)
@@ -652,7 +739,7 @@ func TestLabRefusesATokenThatMayWriteMoreThanTheRecord(t *testing.T) {
 	ctx := context.Background()
 	order := func(l *lab) (*memJournal, error) {
 		j := &memJournal{}
-		_, err := l.issuer(j).Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
+		_, err := l.issuer(j).Issue(ctx, Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
 		return j, err
 	}
 	l := newLab(t, "borte.test")
@@ -679,7 +766,7 @@ func TestLabMakesAnAccountOnlyUnderTheTermsRootAgreedTo(t *testing.T) {
 	l := newLab(t, "borte.test")
 	i := l.issuer(&memJournal{})
 	for _, terms := range []string{"https://letsencrypt.test/an-older-agreement.pdf", ""} {
-		_, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: terms}}, nil)
+		_, err := i.Issue(ctx, Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: terms}}, nil)
 		asFailure(t, err, StageAccount, ReasonCATerms)
 	}
 	if i.Account() != "" {
@@ -699,7 +786,7 @@ func TestLabMakesAnAccountOnlyUnderTheTermsRootAgreedTo(t *testing.T) {
 			t.Errorf("an account was asked for under other terms: %v", p)
 		}
 	}
-	if _, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil); err != nil {
+	if _, err := i.Issue(ctx, Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil); err != nil {
 		t.Errorf("with the CA's terms: %v", err)
 	}
 	if !ValidAddress(i.Account()) {
@@ -709,7 +796,7 @@ func TestLabMakesAnAccountOnlyUnderTheTermsRootAgreedTo(t *testing.T) {
 
 func TestLabWritesNoRecordWithoutItsNote(t *testing.T) {
 	l := newLab(t, "borte.test")
-	_, err := l.issuer(&memJournal{saveErr: errors.New("disk full")}).Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
+	_, err := l.issuer(&memJournal{saveErr: errors.New("disk full")}).Issue(context.Background(), Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
 	asFailure(t, err, StageWrite, ReasonJournal)
 	if c := l.desec.Changes(); len(c) != 0 {
 		t.Errorf("deSEC took %+v", c)
@@ -720,7 +807,7 @@ func TestLabRenewalFollowsTheCAsWindow(t *testing.T) {
 	ctx := context.Background()
 	l := newLab(t, "borte.test")
 	i := l.issuer(&memJournal{})
-	chain, err := i.Issue(ctx, Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
+	chain, err := i.Issue(ctx, Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: l.directory, Terms: pebbleTerms}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -924,7 +1011,7 @@ func labChild(config string) int {
 	if err != nil {
 		return 2
 	}
-	_, err = i.Issue(context.Background(), Order{Name: gate, Request: csr, Yes: Yes{Directory: cfg.Directory, Terms: pebbleTerms}}, nil)
+	_, err = i.Issue(context.Background(), Order{Which: Pages, Name: gate, Request: csr, Yes: Yes{Directory: cfg.Directory, Terms: pebbleTerms}}, nil)
 	fmt.Fprintln(os.Stderr, "the child's order ended:", err)
 	return 1
 }

@@ -60,12 +60,12 @@ func runCertificate(c command, stdout io.Writer) error {
 }
 
 // placeOwn puts root's own certificate where no order can replace it.
-// borte-certd's socket goes off, so no new connection reaches it, and
+// borte-certd's sockets go off, so no new connection reaches it, and
 // borte-certd stops, so an order running ends with it. Then borted forgets
 // root's yes, so no order starts again. Only then is the certificate given
 // and borted asked to read it. No step runs after one that fails.
 func placeOwn(systemctl func(args ...string) error, ask func(rootwire.Request) (rootwire.Reply, error), give func() error) error {
-	if err := systemctl("disable", "--now", install.CertdSocketUnit); err != nil {
+	if err := systemctl(append([]string{"disable", "--now"}, install.CertdSockets...)...); err != nil {
 		return fmt.Errorf("borte-certd was not turned off, so nothing was changed: %w", err)
 	}
 	if err := systemctl("stop", install.CertdUnit); err != nil {

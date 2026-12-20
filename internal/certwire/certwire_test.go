@@ -35,8 +35,9 @@ func requests() map[string]Request {
 		"issue":       {Verb: Issue, CSR: csr, Yes: yes},
 		"issue, longest": {Verb: Issue, CSR: bytes.Repeat([]byte{0x30}, issuer.MaxRequest), Yes: issuer.Yes{
 			Directory: "https://x.test/" + strings.Repeat("a", issuer.MaxAddress-15), Terms: "https://x.test/" + strings.Repeat("a", issuer.MaxTerms-15)}},
-		"state": {Verb: State},
-		"terms": {Verb: Terms},
+		"state":         {Verb: State, Which: issuer.Pages},
+		"state, places": {Verb: State, Which: issuer.Places},
+		"terms":         {Verb: Terms},
 	}
 }
 
@@ -58,6 +59,7 @@ func replies() map[string]struct {
 		"failed":             {Issue, Reply{Kind: KindFailed, Stage: issuer.StageCheck, Reason: issuer.ReasonCAChallenge}},
 		"failed, wait":       {Issue, Reply{Kind: KindFailed, Stage: issuer.StageOrder, Reason: issuer.ReasonCALimit, Wait: MaxWait}},
 		"failed, another CA": {Issue, Reply{Kind: KindFailed, Stage: issuer.StageRequest, Reason: issuer.ReasonCAOther}},
+		"failed, too soon":   {Issue, Reply{Kind: KindFailed, Stage: issuer.StageRequest, Reason: issuer.ReasonTooSoon, Wait: 15 * time.Minute}},
 		"terms failed":       {Terms, Reply{Kind: KindFailed, Stage: issuer.StageAccount, Reason: issuer.ReasonCAUnreachable}},
 		"terms":              {Terms, Reply{Kind: KindTerms, Terms: terms}},
 		"status, new":        {State, Reply{Kind: KindStatus, Status: Status{Directory: dir}}},
@@ -100,11 +102,12 @@ func TestTheFormsKeepTheirBytes(t *testing.T) {
 		r    Request
 		want string
 	}{
-		{Request{Verb: When, Held: held}, "0201" + "000000006b167590" + "000000006b51c910" + "23" + hex.EncodeToString([]byte(held.ID))},
+		{Request{Verb: When, Held: held}, "0301" + "000000006b167590" + "000000006b51c910" + "23" + hex.EncodeToString([]byte(held.ID))},
 		{Request{Verb: Issue, CSR: csr, Yes: issuer.Yes{Directory: "https://d", Terms: "https://t"}},
-			"0202" + "0006" + "30819a010203" + "0009" + hex.EncodeToString([]byte("https://d")) + "0009" + hex.EncodeToString([]byte("https://t"))},
-		{Request{Verb: State}, "0203"},
-		{Request{Verb: Terms}, "0204"},
+			"0302" + "0006" + "30819a010203" + "0009" + hex.EncodeToString([]byte("https://d")) + "0009" + hex.EncodeToString([]byte("https://t"))},
+		{Request{Verb: State, Which: issuer.Pages}, "030301"},
+		{Request{Verb: State, Which: issuer.Places}, "030302"},
+		{Request{Verb: Terms}, "0304"},
 	} {
 		b, err := Encode(c.r)
 		if err != nil || hex.EncodeToString(b) != c.want {
@@ -116,13 +119,13 @@ func TestTheFormsKeepTheirBytes(t *testing.T) {
 		r    Reply
 		want string
 	}{
-		{When, Reply{Kind: KindRenew, Renewal: issuer.Renewal{At: t0, Ask: t0.Add(time.Hour), FromCA: true}}, "0201" + "000000006b167590" + "000000006b1683a0" + "01"},
-		{Issue, Reply{Kind: KindStage, Stage: issuer.StageFinish}, "0202" + "0a"},
-		{Issue, Reply{Kind: KindChain, Chain: [][]byte{{0x30}, {0x31, 0x32}}}, "0203" + "02" + "000130" + "00023132"},
-		{Issue, Reply{Kind: KindFailed, Stage: issuer.StageCheck, Reason: issuer.ReasonCALimit, Wait: 90 * time.Second}, "0204" + "08" + "0c" + "0000005a"},
+		{When, Reply{Kind: KindRenew, Renewal: issuer.Renewal{At: t0, Ask: t0.Add(time.Hour), FromCA: true}}, "0301" + "000000006b167590" + "000000006b1683a0" + "01"},
+		{Issue, Reply{Kind: KindStage, Stage: issuer.StageFinish}, "0302" + "0a"},
+		{Issue, Reply{Kind: KindChain, Chain: [][]byte{{0x30}, {0x31, 0x32}}}, "0303" + "02" + "000130" + "00023132"},
+		{Issue, Reply{Kind: KindFailed, Stage: issuer.StageCheck, Reason: issuer.ReasonCALimit, Wait: 90 * time.Second}, "0304" + "08" + "0c" + "0000005a"},
 		{State, Reply{Kind: KindStatus, Status: Status{Directory: "https://d", Running: issuer.StageToken, Last: Outcome{At: t0, Stage: issuer.StageToken, Reason: issuer.ReasonToken}}},
-			"0205" + "0009" + hex.EncodeToString([]byte("https://d")) + "0000" + "02" + "000000006b167590" + "02" + "03"},
-		{Terms, Reply{Kind: KindTerms, Terms: "data:x"}, "0206" + "0006" + hex.EncodeToString([]byte("data:x"))},
+			"0305" + "0009" + hex.EncodeToString([]byte("https://d")) + "0000" + "02" + "000000006b167590" + "02" + "03"},
+		{Terms, Reply{Kind: KindTerms, Terms: "data:x"}, "0306" + "0006" + hex.EncodeToString([]byte("data:x"))},
 	} {
 		b, err := EncodeReply(c.verb, c.r)
 		if err != nil || hex.EncodeToString(b) != c.want {
@@ -161,10 +164,15 @@ func TestEncodeRefusesWhatItCannotWriteBack(t *testing.T) {
 		"issue, the CA with escape":   {Verb: Issue, CSR: csr, Yes: issuer.Yes{Directory: "https://ca.test/\x1b[2J", Terms: terms}},
 		"issue, the CA too long":      {Verb: Issue, CSR: csr, Yes: issuer.Yes{Directory: "https://x.test/" + strings.Repeat("a", issuer.MaxAddress), Terms: terms}},
 		"issue with a certificate":    {Verb: Issue, CSR: csr, Held: held},
-		"state with a request":        {Verb: State, CSR: csr},
+		"when of a certificate":       {Verb: When, Held: held, Which: issuer.Pages},
+		"issue of a certificate":      {Verb: Issue, CSR: csr, Yes: yes, Which: issuer.Places},
+		"state of none":               {Verb: State},
+		"state of a third":            {Verb: State, Which: 3},
+		"terms of a certificate":      {Verb: Terms, Which: issuer.Pages},
+		"state with a request":        {Verb: State, Which: issuer.Pages, CSR: csr},
 		"terms with a yes":            {Verb: Terms, Yes: yes},
-		"state with a yes":            {Verb: State, Yes: yes},
-		"state with a certificate":    {Verb: State, Held: held},
+		"state with a yes":            {Verb: State, Which: issuer.Pages, Yes: yes},
+		"state with a certificate":    {Verb: State, Which: issuer.Pages, Held: held},
 	} {
 		if b, err := Encode(r); !errors.Is(err, ErrMalformed) {
 			t.Errorf("%s: wrote %x", what, b)
@@ -197,7 +205,7 @@ func TestEncodeRefusesWhatItCannotWriteBack(t *testing.T) {
 		"a chain with a status":        {Issue, Reply{Kind: KindChain, Chain: [][]byte{{1}}, Status: Status{Directory: dir}}},
 		"a failure, no stage":          {Issue, Reply{Kind: KindFailed, Reason: 1}},
 		"a failure, no reason":         {Issue, Reply{Kind: KindFailed, Stage: 1}},
-		"a failure, an unknown reason": {Issue, Reply{Kind: KindFailed, Stage: 1, Reason: issuer.ReasonTokenUnreadable + 1}},
+		"a failure, an unknown reason": {Issue, Reply{Kind: KindFailed, Stage: 1, Reason: issuer.ReasonTooSoon + 1}},
 		"a failure, a wait too long":   {Issue, Reply{Kind: KindFailed, Stage: 1, Reason: 1, Wait: MaxWait + time.Second}},
 		"a failure, a part second":     {Issue, Reply{Kind: KindFailed, Stage: 1, Reason: 1, Wait: 1500 * time.Millisecond}},
 		"a failure, a wait below 0":    {Issue, Reply{Kind: KindFailed, Stage: 1, Reason: 1, Wait: -time.Second}},
@@ -244,23 +252,29 @@ func TestDecodeTakesOnlyWhatEncodeWrites(t *testing.T) {
 	}
 	for what, m := range map[string]string{
 		"empty":                       "",
-		"a version alone":             "02",
+		"a version alone":             "03",
 		"version 1":                   "0103",
-		"verb 0":                      "0200",
-		"verb 5":                      "0205",
-		"when, ID longer than said":   "0201" + "000000006b167590" + "000000006b51c910" + "05" + "612e4151",
-		"when, ID not base64url":      "0201" + "000000006b167590" + "000000006b51c910" + "04" + "612e412b",
-		"when, not before at 0":       "0201" + "0000000000000000" + "000000006b51c910" + "00",
-		"when, past 2100":             "0201" + "000000006b167590" + "00000000f4865701" + "00",
-		"when, a time past int64":     "0201" + "000000006b167590" + "ffffffffffffffff" + "00",
-		"when, ends before it begins": "0201" + "000000006b51c910" + "000000006b167590" + "00",
-		"issue, empty request":        "0202" + "0000" + "0009" + hex.EncodeToString([]byte("https://d")) + "0009" + hex.EncodeToString([]byte("https://t")),
-		"issue, terms not a URL":      "0202" + "000130" + "0009" + hex.EncodeToString([]byte("https://d")) + "0001" + "61",
-		"issue, request longer":       "0202" + "0005" + "30",
-		"issue, no yes":               "0202" + "000130",
-		"issue, no CA":                "0202" + "000130" + "0000" + "0009" + hex.EncodeToString([]byte("https://t")),
-		"issue, the CA by plain HTTP": "0202" + "000130" + "0008" + hex.EncodeToString([]byte("http://d")) + "0009" + hex.EncodeToString([]byte("https://t")),
-		"issue, version 1's form":     "0202" + "000130" + "0009" + hex.EncodeToString([]byte("https://t")),
+		"version 2's state":           "0203",
+		"version 2's terms":           "0204",
+		"state of no certificate":     "0303",
+		"state of certificate 0":      "030300",
+		"state of certificate 3":      "030303",
+		"terms of a certificate":      "030401",
+		"verb 0":                      "0300",
+		"verb 5":                      "0305",
+		"when, ID longer than said":   "0301" + "000000006b167590" + "000000006b51c910" + "05" + "612e4151",
+		"when, ID not base64url":      "0301" + "000000006b167590" + "000000006b51c910" + "04" + "612e412b",
+		"when, not before at 0":       "0301" + "0000000000000000" + "000000006b51c910" + "00",
+		"when, past 2100":             "0301" + "000000006b167590" + "00000000f4865701" + "00",
+		"when, a time past int64":     "0301" + "000000006b167590" + "ffffffffffffffff" + "00",
+		"when, ends before it begins": "0301" + "000000006b51c910" + "000000006b167590" + "00",
+		"issue, empty request":        "0302" + "0000" + "0009" + hex.EncodeToString([]byte("https://d")) + "0009" + hex.EncodeToString([]byte("https://t")),
+		"issue, terms not a URL":      "0302" + "000130" + "0009" + hex.EncodeToString([]byte("https://d")) + "0001" + "61",
+		"issue, request longer":       "0302" + "0005" + "30",
+		"issue, no yes":               "0302" + "000130",
+		"issue, no CA":                "0302" + "000130" + "0000" + "0009" + hex.EncodeToString([]byte("https://t")),
+		"issue, the CA by plain HTTP": "0302" + "000130" + "0008" + hex.EncodeToString([]byte("http://d")) + "0009" + hex.EncodeToString([]byte("https://t")),
+		"issue, version 1's form":     "0302" + "000130" + "0009" + hex.EncodeToString([]byte("https://t")),
 	} {
 		b, _ := hex.DecodeString(m)
 		if _, err := Decode(b); !errors.Is(err, ErrMalformed) {
@@ -268,22 +282,22 @@ func TestDecodeTakesOnlyWhatEncodeWrites(t *testing.T) {
 		}
 	}
 	for what, m := range map[string]string{
-		"kind 0":                 "0200",
-		"kind 7":                 "0207",
-		"a stage of 0":           "0202" + "00",
-		"a chain of 0":           "0203" + "00",
-		"a chain of 7":           "0203" + "07" + strings.Repeat("000130", 7),
-		"an empty certificate":   "0203" + "01" + "0000",
-		"a renewal, a flag of 2": "0201" + "000000006b167590" + "000000006b1683a0" + "02",
-		"a wait past a week":     "0204" + "08" + "0c" + "00093a81",
-		"terms with a space":     "0206" + "0003" + hex.EncodeToString([]byte("a b")),
-		"terms with an escape":   "0206" + "0009" + hex.EncodeToString([]byte("data:\x1b[2J")),
-		"no terms":               "0206" + "0000",
-		"a status, no directory": "0205" + "0000" + "0000" + "00" + "0000000000000000" + "00" + "00",
-		"a status past 2100":     "0205" + "0009" + hex.EncodeToString([]byte("https://d")) + "0000" + "00" + "00000000f4865701" + "00" + "00",
+		"kind 0":                 "0300",
+		"kind 7":                 "0307",
+		"a stage of 0":           "0302" + "00",
+		"a chain of 0":           "0303" + "00",
+		"a chain of 7":           "0303" + "07" + strings.Repeat("000130", 7),
+		"an empty certificate":   "0303" + "01" + "0000",
+		"a renewal, a flag of 2": "0301" + "000000006b167590" + "000000006b1683a0" + "02",
+		"a wait past a week":     "0304" + "08" + "0c" + "00093a81",
+		"terms with a space":     "0306" + "0003" + hex.EncodeToString([]byte("a b")),
+		"terms with an escape":   "0306" + "0009" + hex.EncodeToString([]byte("data:\x1b[2J")),
+		"no terms":               "0306" + "0000",
+		"a status, no directory": "0305" + "0000" + "0000" + "00" + "0000000000000000" + "00" + "00",
+		"a status past 2100":     "0305" + "0009" + hex.EncodeToString([]byte("https://d")) + "0000" + "00" + "00000000f4865701" + "00" + "00",
 	} {
 		b, _ := hex.DecodeString(m)
-		verb := map[string]Verb{"0201": When, "0205": State, "0206": Terms}[m[:4]]
+		verb := map[string]Verb{"0301": When, "0305": State, "0206": Terms}[m[:4]]
 		if verb == 0 {
 			verb = Issue
 		}

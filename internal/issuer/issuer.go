@@ -1,23 +1,25 @@
-// Package issuer gets the pages' certificate from Let's Encrypt by DNS-01
-// ([ADR 0009]). It is `borte-certd`'s core, without its socket or files.
+// Package issuer gets the gate's two certificates from Let's Encrypt by
+// DNS-01 ([ADR 0009]): the pages', for their name alone, and the web
+// places', for the wildcard under it alone. It is `borte-certd`'s core,
+// without its socket or files.
 //
-// One order runs at a time, step by step:
+// One order runs at a time, for one certificate, step by step:
 //
 //  1. the provider's token is checked: one that can manage tokens is
 //     refused;
 //  2. the ACME account is found, or made when the CA's terms are the ones
-//     root said yes to;
+//     root said yes to; only the pages' order makes one;
 //  3. the order is placed, with the tlsserver profile when the CA offers it;
-//  4. _acme-challenge.<name> is followed through at most eight CNAMEs, and
-//     the provider says which of the token's zones holds where it leads;
-//     a token whose policies let it write more than that record is
-//     refused there;
+//  4. _acme-challenge.<name>, the same record for both certificates, is
+//     followed through at most eight CNAMEs, and the provider says which of
+//     the token's zones holds where it leads; a token whose policies let it
+//     write more than that record is refused there;
 //  5. the value is noted, then written there;
 //  6. every name server of that zone is asked until each answers with it,
 //     for at most ten minutes, and then the copies of them this host cannot
 //     see are given five minutes more;
 //  7. the CA is told to check, and the order is finalised with the request
-//     borted made;
+//     the key's holder made;
 //  8. the value is removed, also after a failure; one a crash left behind
 //     is removed before the next order, since it was noted first.
 //
@@ -142,11 +144,13 @@ const (
 	ReasonTokenWide
 	ReasonTokenID
 	ReasonTokenUnreadable
+	ReasonNoAccount
+	ReasonTooSoon
 )
 
 var reasonWords = [...]string{
 	ReasonBusy:            "another order is running",
-	ReasonRequest:         "the certificate request is not one for the pages' name",
+	ReasonRequest:         "the certificate request is not one for this gate's name",
 	ReasonToken:           "deSEC refused the token: it may be wrong or expired, not allowed from this address, or not allowed to write this record",
 	ReasonTokenPower:      "the token can manage deSEC tokens, so it could give itself any power; make one that can only write the challenge record",
 	ReasonNoZone:          "none of the token's zones at deSEC holds the challenge record",
@@ -171,10 +175,12 @@ var reasonWords = [...]string{
 	ReasonTokenWide:       "the token's policies let it write more than the challenge record; make one that may write only that record, as Borte's install guide shows",
 	ReasonTokenID:         "the token's ID is not this token's: give the ID deSEC answered when it made the token",
 	ReasonTokenUnreadable: "the token kept cannot be read, so it is not used; give it again with sudo borte certificate --lets-encrypt",
+	ReasonNoAccount:       "there is no account at Let's Encrypt yet; it comes with the pages' certificate",
+	ReasonTooSoon:         "the last order for the web places' certificate began less than fifteen minutes ago",
 }
 
 // Valid reports whether r is one of the reasons.
-func (r Reason) Valid() bool { return r >= ReasonBusy && r <= ReasonTokenUnreadable }
+func (r Reason) Valid() bool { return r >= ReasonBusy && r <= ReasonTooSoon }
 
 func (r Reason) String() string {
 	if !r.Valid() {
@@ -324,14 +330,15 @@ type Issuer struct {
 
 // Order is what one order asks for.
 type Order struct {
-	// Name is the pages' name, and Request the certificate request borted
-	// made for it, in DER.
+	// Which is the certificate ordered, Name the pages' name, and Request
+	// the certificate request, in DER, that the key's holder made.
+	Which   Which
 	Name    string
 	Request []byte
 	// Yes is what root said yes to. The order runs only when its
 	// directory is the one this issuer orders from. An account is made
-	// only when the CA's terms are exactly its terms; an account that
-	// exists needs none.
+	// only by the pages' order, and only when the CA's terms are exactly
+	// its terms; an account that exists needs none.
 	Yes Yes
 }
 
@@ -388,9 +395,8 @@ func (i *Issuer) Issue(ctx context.Context, o Order, stage func(Stage)) ([][]byt
 }
 
 func (i *Issuer) issue(ctx context.Context, o Order, stage func(Stage)) ([][]byte, error) {
-	name, csr := o.Name, o.Request
 	stage(StageRequest)
-	req, err := CheckRequest(csr, name)
+	req, err := CheckRequest(o.Request, o.Which, o.Name)
 	if err != nil {
 		return nil, fail(StageRequest, ReasonRequest, err)
 	}
@@ -410,7 +416,7 @@ func (i *Issuer) issue(ctx context.Context, o Order, stage func(Stage)) ([][]byt
 	if err != nil {
 		return nil, caFailure(StageAccount, err)
 	}
-	if err := i.account(ctx, dir, o.Yes.Terms); err != nil {
+	if err := i.account(ctx, dir, o); err != nil {
 		return nil, err
 	}
 
@@ -419,14 +425,14 @@ func (i *Issuer) issue(ctx context.Context, o Order, stage func(Stage)) ([][]byt
 	if _, ok := dir.Profiles[Profile]; ok {
 		opts = append(opts, acme.WithOrderIssuanceProfile(Profile))
 	}
-	order, err := i.CA.AuthorizeOrder(ctx, acme.DomainIDs(name), opts...)
+	order, err := i.CA.AuthorizeOrder(ctx, acme.DomainIDs(o.Which.Holds(o.Name)), opts...)
 	if err != nil {
 		return nil, caFailure(StageOrder, err)
 	}
 	if len(order.AuthzURLs) != 1 {
 		return nil, fail(StageOrder, ReasonCA, nil)
 	}
-	if err := i.authorize(ctx, name, order.AuthzURLs[0], stage); err != nil {
+	if err := i.authorize(ctx, o, order.AuthzURLs[0], stage); err != nil {
 		return nil, err
 	}
 
@@ -434,19 +440,21 @@ func (i *Issuer) issue(ctx context.Context, o Order, stage func(Stage)) ([][]byt
 	if order, err = i.CA.WaitOrder(ctx, order.URI); err != nil {
 		return nil, caFailure(StageFinish, err)
 	}
-	chain, _, err := i.CA.CreateCertFromOrder(ctx, order, csr, true)
+	chain, _, err := i.CA.CreateCertFromOrder(ctx, order, o.Request, true)
 	if err != nil {
 		return nil, caFailure(StageFinish, err)
 	}
-	if err := checkChain(chain, name, req, i.clock()); err != nil {
+	if err := checkChain(chain, o.Which.Holds(o.Name), req, i.clock()); err != nil {
 		return nil, fail(StageFinish, ReasonCertificate, err)
 	}
 	return chain, nil
 }
 
 // account finds the account of the CA client's key, or makes one when the
-// CA's terms are terms, the ones root said yes to.
-func (i *Issuer) account(ctx context.Context, dir acme.Directory, terms string) error {
+// CA's terms are the ones root said yes to. Only the pages' order makes
+// one: the yes comes with it from borted, which keeps it, and never from
+// borte-proxy, which orders the web places' certificate.
+func (i *Issuer) account(ctx context.Context, dir acme.Directory, o Order) error {
 	a, err := i.CA.GetReg(ctx, "")
 	if err == nil {
 		i.known(a.URI)
@@ -455,6 +463,10 @@ func (i *Issuer) account(ctx context.Context, dir acme.Directory, terms string) 
 	if !errors.Is(err, acme.ErrNoAccount) {
 		return caFailure(StageAccount, err)
 	}
+	if o.Which != Pages {
+		return fail(StageAccount, ReasonNoAccount, nil)
+	}
+	terms := o.Yes.Terms
 	if terms == "" || dir.Terms != terms {
 		return fail(StageAccount, ReasonCATerms, nil)
 	}
@@ -502,8 +514,10 @@ func (i *Issuer) Terms(ctx context.Context) (string, error) {
 	return dir.Terms, nil
 }
 
-// authorize proves control of name for one authorization, by DNS-01.
-func (i *Issuer) authorize(ctx context.Context, name, url string, stage func(Stage)) error {
+// authorize proves control of o's name for one authorization, by DNS-01. A
+// wildcard's authorization names what it is under, and says it is for the
+// wildcard, so both certificates are proved by the same record.
+func (i *Issuer) authorize(ctx context.Context, o Order, url string, stage func(Stage)) error {
 	authz, err := i.CA.GetAuthorization(ctx, url)
 	if err != nil {
 		return caFailure(StageOrder, err)
@@ -511,7 +525,8 @@ func (i *Issuer) authorize(ctx context.Context, name, url string, stage func(Sta
 	if authz.Status == acme.StatusValid {
 		return nil
 	}
-	if authz.Status != acme.StatusPending || authz.Identifier.Type != "dns" || authz.Identifier.Value != name || authz.Wildcard {
+	if authz.Status != acme.StatusPending || authz.Identifier.Type != "dns" || authz.Identifier.Value != o.Name ||
+		authz.Wildcard != (o.Which == Places) {
 		return fail(StageOrder, ReasonCA, nil)
 	}
 	at := slices.IndexFunc(authz.Challenges, func(c *acme.Challenge) bool { return c != nil && c.Type == "dns-01" })
@@ -525,7 +540,7 @@ func (i *Issuer) authorize(ctx context.Context, name, url string, stage func(Sta
 	}
 
 	stage(StageFind)
-	record, err := follow(ctx, i.DNS, "_acme-challenge."+name)
+	record, err := follow(ctx, i.DNS, "_acme-challenge."+o.Name)
 	if err != nil {
 		return err
 	}

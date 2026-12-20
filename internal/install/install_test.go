@@ -75,6 +75,7 @@ func TestPlanWritesExactlyTheseFiles(t *testing.T) {
 		UnitDir + "/borte-lookup.socket":        {"root", "root", 0o644},
 		UnitDir + "/borte-lookup.service":       {"root", "root", 0o644},
 		UnitDir + "/borte-certd.socket":         {"root", "root", 0o644},
+		UnitDir + "/borte-certd-places.socket":  {"root", "root", 0o644},
 		UnitDir + "/borte-certd.service":        {"root", "root", 0o644},
 		UnitDir + "/borted.service":             {"root", "root", 0o644},
 	}
@@ -109,7 +110,8 @@ func TestPlanWritesExactlyTheseFiles(t *testing.T) {
 
 	// Each socket belongs to one group.
 	for path, group := range map[string]string{UnitDir + "/borte-netd-main.socket": "borted", UnitDir + "/borte-netd-question.socket": "borte-proxy",
-		UnitDir + "/borte-lookup.socket": "borted", UnitDir + "/borte-certd.socket": "borted"} {
+		UnitDir + "/borte-lookup.socket": "borted", UnitDir + "/borte-certd.socket": "borted",
+		UnitDir + "/borte-certd-places.socket": "borte-proxy"} {
 		u := file(t, files, path).Content
 		if !strings.Contains(u, "SocketGroup="+group+"\n") || !strings.Contains(u, "SocketMode=0660\n") || !strings.Contains(u, "SocketUser=root\n") {
 			t.Errorf("%s:\n%s", path, u)

@@ -73,18 +73,28 @@ func (f *files) Write(name string, data []byte) error {
 	return nil
 }
 
-// serve runs borte-certd's socket for this test's user and returns its
-// path.
-func serve(t *testing.T, o *orders) string {
+// serve runs borte-certd's sockets with this test's user as which's, and
+// returns the path of that one's socket.
+func serve(t *testing.T, o *orders, which issuer.Which) string {
 	t.Helper()
 	uid := os.Getuid()
 	if uid == 0 {
 		t.Skip("borte-certd never admits root, so this runs as another user")
 	}
-	path := filepath.Join(t.TempDir(), "certd.sock")
-	ln, err := net.ListenUnix("unixpacket", &net.UnixAddr{Name: path, Net: "unixpacket"})
-	if err != nil {
-		t.Fatal(err)
+	at := t.TempDir()
+	paths := map[issuer.Which]string{issuer.Pages: filepath.Join(at, "certd.sock"), issuer.Places: filepath.Join(at, "places.sock")}
+	lns := map[issuer.Which]*net.UnixListener{}
+	for w, path := range paths {
+		ln, err := net.ListenUnix("unixpacket", &net.UnixAddr{Name: path, Net: "unixpacket"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lns[w] = ln
+	}
+	me := uint32(uid) // #nosec G115 -- a Linux UID fits in uint32.
+	borted, proxy := me, me+1
+	if which == issuer.Places {
+		borted, proxy = me+1, me
 	}
 	book, err := certd.OpenBook(&files{m: map[string][]byte{}})
 	if err != nil {
@@ -93,18 +103,18 @@ func serve(t *testing.T, o *orders) string {
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		cfg := certd.Config{BortedUID: uint32(uid), Name: gate, Directory: dir, Orders: o, Book: book} // #nosec G115 -- a Linux UID fits in uint32.
-		if err := certd.Serve(ctx, cfg, ln); err != nil {
+		cfg := certd.Config{BortedUID: borted, ProxyUID: proxy, Name: gate, Directory: dir, Orders: o, Book: book}
+		if err := certd.Serve(ctx, cfg, lns[issuer.Pages], lns[issuer.Places]); err != nil {
 			t.Errorf("Serve: %v", err)
 		}
 	})
 	t.Cleanup(func() { cancel(); wg.Wait() })
-	return path
+	return paths[which]
 }
 
 func TestTheClientTalksToBorteCertd(t *testing.T) {
 	o := &orders{}
-	path := serve(t, o)
+	path := serve(t, o, issuer.Pages)
 	c := New(path, uint32(os.Getuid())) // #nosec G115 -- a Linux UID fits in uint32.
 	ctx := context.Background()
 	if ren, err := c.When(ctx, held); err != nil || ren.At != t0.Add(30*24*time.Hour) {
@@ -118,22 +128,56 @@ func TestTheClientTalksToBorteCertd(t *testing.T) {
 	if err != nil || len(chain) != 2 || !slices.Equal(stages, []issuer.Stage{issuer.StageRequest, issuer.StageFinish}) {
 		t.Fatalf("Issue: %x, %v, heard %v", chain, err, stages)
 	}
-	if asked := o.taken(); len(asked) != 1 || asked[0].Name != gate || !bytes.Equal(asked[0].Request, []byte{0x30, 9}) || asked[0].Yes != yes {
+	if asked := o.taken(); len(asked) != 1 || asked[0].Which != issuer.Pages || asked[0].Name != gate || !bytes.Equal(asked[0].Request, []byte{0x30, 9}) || asked[0].Yes != yes {
 		t.Errorf("borte-certd was asked %+v", asked)
 	}
-	st, err := c.State(ctx)
+	st, err := c.State(ctx, issuer.Pages)
 	if err != nil || st.Directory != dir || !st.Last.Issued() {
 		t.Fatalf("State: %+v, %v", st, err)
 	}
 }
 
+// TestBorteProxysClientOrdersTheWebPlacesCertificateAlone: the same client
+// on borte-proxy's socket orders the web places' certificate, and every
+// other question of its is left unanswered.
+func TestBorteProxysClientOrdersTheWebPlacesCertificateAlone(t *testing.T) {
+	o := &orders{}
+	c := New(serve(t, o, issuer.Places), uint32(os.Getuid())) // #nosec G115 -- a Linux UID fits in uint32.
+	ctx := context.Background()
+	chain, err := c.Issue(ctx, []byte{0x30, 9}, yes, nil)
+	if err != nil || len(chain) != 2 {
+		t.Fatalf("Issue: %x, %v", chain, err)
+	}
+	if asked := o.taken(); len(asked) != 1 || asked[0].Which != issuer.Places || asked[0].Name != gate {
+		t.Errorf("borte-certd was asked %+v", asked)
+	}
+	if _, err := c.When(ctx, held); err == nil {
+		t.Error("When was answered")
+	}
+	if _, err := c.Terms(ctx); err == nil {
+		t.Error("Terms was answered")
+	}
+	for _, which := range []issuer.Which{issuer.Pages, issuer.Places} {
+		if _, err := c.State(ctx, which); err == nil {
+			t.Errorf("State was answered about %v", which)
+		}
+	}
+	// A second order soon after the first is refused, with how long to
+	// wait, and reaches no one.
+	var f *issuer.Failure
+	if _, err := c.Issue(ctx, []byte{0x30, 9}, yes, nil); !errors.As(err, &f) || f.Reason != issuer.ReasonTooSoon ||
+		f.Wait <= 0 || f.Wait > certd.PlacesSpacing || len(o.taken()) != 1 {
+		t.Errorf("a second order at once: %v", err)
+	}
+}
+
 func TestTheClientTalksOnlyToASocketSystemdMade(t *testing.T) {
-	path := serve(t, &orders{})
+	path := serve(t, &orders{}, issuer.Pages)
 	other := uint32(os.Getuid()) + 1 // #nosec G115 -- a Linux UID fits in uint32.
-	if _, err := New(path, other).State(context.Background()); !errors.Is(err, ErrServer) {
+	if _, err := New(path, other).State(context.Background(), issuer.Pages); !errors.Is(err, ErrServer) {
 		t.Errorf("a socket of another user: %v", err)
 	}
-	if _, err := New(filepath.Join(t.TempDir(), "none.sock"), 0).State(context.Background()); err == nil {
+	if _, err := New(filepath.Join(t.TempDir(), "none.sock"), 0).State(context.Background(), issuer.Pages); err == nil {
 		t.Error("no socket: answered")
 	}
 }

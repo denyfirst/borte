@@ -105,11 +105,14 @@ const (
 	LookupSocket   = "/run/borte-lookup/lookup.sock"
 )
 
-// borte-certd's one listener: systemd makes it at CertdSocket and passes
-// it by this name.
+// borte-certd's two listeners: systemd makes each at its path and passes
+// it by its name. borted orders the pages' certificate on the first,
+// borte-proxy the web places' on the second.
 const (
-	CertdListener = "certd"
-	CertdSocket   = "/run/borte-certd/certd.sock"
+	CertdListener       = "certd"
+	CertdSocket         = "/run/borte-certd/certd.sock"
+	CertdPlacesListener = "places"
+	CertdPlacesSocket   = "/run/borte-certd/places.sock"
 )
 
 // TokenCredential is the name under which systemd hands borte-certd the
@@ -121,12 +124,17 @@ const (
 	TokenPath       = "/etc/credstore.encrypted/" + TokenCredential
 )
 
-// borte-certd's units. Only its socket is enabled: borte-certd runs when
-// borted or root first asks, and contacts nothing until then.
+// borte-certd's units. Only its two sockets are enabled: borte-certd runs
+// when borted or root first asks, and contacts nothing until then.
 const (
-	CertdSocketUnit = "borte-certd.socket"
-	CertdUnit       = "borte-certd.service"
+	CertdSocketUnit       = "borte-certd.socket"
+	CertdPlacesSocketUnit = "borte-certd-places.socket"
+	CertdUnit             = "borte-certd.service"
 )
+
+// CertdSockets are borte-certd's socket units. Root's commands turn both on
+// and off together: borte-certd takes no start with one of them missing.
+var CertdSockets = []string{CertdSocketUnit, CertdPlacesSocketUnit}
 
 // LetsEncrypt is Let's Encrypt's ACME directory, the CA every installation
 // orders from. LetsEncryptStaging is its staging service, whose
@@ -164,7 +172,7 @@ const SettingsCredential = "settings"
 // Units are the unit names, in the order systemctl enables them.
 var Units = []string{"borte-netd-main.socket", "borte-netd-question.socket", "borte-netd.service", "borte-forwarding.service",
 	"borted-admin.socket", "borted-pages.socket", "borted-dns-udp.socket", "borted-dns-tcp.socket",
-	"borted-root.socket", "borte-lookup.socket", LookupUnit, CertdSocketUnit, BortedUnit}
+	"borted-root.socket", "borte-lookup.socket", LookupUnit, CertdSocketUnit, CertdPlacesSocketUnit, BortedUnit}
 
 // LookupUnit is borte-lookup's service.
 const LookupUnit = "borte-lookup.service"
@@ -292,9 +300,10 @@ func Plan(a Answers) ([]File, error) {
 		{UnitDir + "/" + Units[8], "root", "root", 0o644, rootSocketUnit()},
 		{UnitDir + "/" + Units[9], "root", "root", 0o644, lookupSocketUnit()},
 		{UnitDir + "/" + Units[10], "root", "root", 0o644, lookupUnit(a)},
-		{UnitDir + "/" + Units[11], "root", "root", 0o644, certdSocketUnit()},
+		{UnitDir + "/" + Units[11], "root", "root", 0o644, certdSocketUnit("borted's socket", CertdSocket, CertdListener, "borted")},
+		{UnitDir + "/" + Units[12], "root", "root", 0o644, certdSocketUnit("borte-proxy's socket", CertdPlacesSocket, CertdPlacesListener, "borte-proxy")},
 		{UnitDir + "/" + CertdUnit, "root", "root", 0o644, certdUnit(a)},
-		{UnitDir + "/" + Units[12], "root", "root", 0o644, bortedUnit(a, pagesAddr, admin, places)},
+		{UnitDir + "/" + Units[13], "root", "root", 0o644, bortedUnit(a, pagesAddr, admin, places)},
 		// Last: the settings file marks a finished installation.
 		{SettingsPath, "root", "root", 0o644, string(settings) + "\n"},
 	}, nil
@@ -619,17 +628,17 @@ func validUpstreams(ups []netip.AddrPort, block netip.Prefix) bool {
 	return true
 }
 
-// certdSocketUnit makes borte-certd's socket: root's, and only borted's
-// group may connect to it. borte-certd admits borted's UID alone.
-func certdSocketUnit() string {
+// certdSocketUnit makes one of borte-certd's two sockets: root's, and only
+// group may connect to it. borte-certd admits that user's UID alone on it.
+func certdSocketUnit(what, path, name, group string) string {
 	return `[Unit]
-Description=Borte certificates: borted's socket
+Description=Borte certificates: ` + what + `
 
 [Socket]
-ListenSequentialPacket=` + CertdSocket + `
-FileDescriptorName=` + CertdListener + `
+ListenSequentialPacket=` + path + `
+FileDescriptorName=` + name + `
 SocketUser=root
-SocketGroup=borted
+SocketGroup=` + group + `
 SocketMode=0660
 DirectoryMode=0755
 RemoveOnStop=yes
@@ -644,15 +653,16 @@ WantedBy=sockets.target
 // starts when borted or root first asks, and only once borte-netd is ready,
 // so the output chain that holds its UID is in the kernel first. It has no
 // user namespace of its own, so the UID it reads from a connection is
-// borted's real one. It is the one Borte process that reaches the
-// internet, and systemd fences it apart from borte-netd: it may reach no
-// network inside, no address of the tunnel and none of the ceiling's, but
-// the host's resolvers. The DNS token is loaded by name, so a gate with
-// none yet starts it all the same. The CA's directory is a variable of the
-// unit, so the staging drop-in can set it again.
+// borted's or borte-proxy's real one. It is the one Borte process that
+// reaches the internet, and systemd fences it apart from borte-netd: it may
+// reach no network inside, no address of the tunnel and none of the
+// ceiling's, but the host's resolvers. The DNS token is loaded by name, so
+// a gate with none yet starts it all the same. The CA's directory is a
+// variable of the unit, so the staging drop-in can set it again.
 func certdUnit(a Answers) string {
 	args := []string{a.Certd,
 		"-borted-uid", strconv.FormatUint(uint64(a.BortedUID), 10),
+		"-proxy-uid", strconv.FormatUint(uint64(a.ProxyUID), 10),
 		"-name", a.Name,
 		"-directory", "${" + DirectoryVariable + "}",
 	}
@@ -665,9 +675,9 @@ func certdUnit(a Answers) string {
 	}
 	args = append(args, "-state-dir", CertdDir)
 	return `[Unit]
-Description=Borte certificates: orders the pages' certificate from the CA
-Requires=` + CertdSocketUnit + ` borte-netd.service
-After=` + CertdSocketUnit + ` borte-netd.service network-online.target
+Description=Borte certificates: orders the gate's certificates from the CA
+Requires=` + strings.Join(CertdSockets, " ") + ` borte-netd.service
+After=` + strings.Join(CertdSockets, " ") + ` borte-netd.service network-online.target
 Wants=network-online.target
 
 [Service]

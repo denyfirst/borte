@@ -23,7 +23,7 @@ func TestCheckRequestTakesOnlyARequestForThePagesName(t *testing.T) {
 		"no subject":         nil,
 		"the name as its CN": func(r *x509.CertificateRequest) { r.Subject = pkix.Name{CommonName: gate} },
 	} {
-		if _, err := CheckRequest(request(t, key, edit), gate); err != nil {
+		if _, err := CheckRequest(request(t, key, edit), Pages, gate); err != nil {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
@@ -59,13 +59,56 @@ func TestCheckRequestTakesOnlyARequestForThePagesName(t *testing.T) {
 	forged[len(forged)-5] ^= 1 // inside the signature
 	refused["a broken signature"] = forged
 	for what, csr := range refused {
-		if _, err := CheckRequest(csr, gate); !errors.Is(err, ErrRequest) {
+		if _, err := CheckRequest(csr, Pages, gate); !errors.Is(err, ErrRequest) {
 			t.Errorf("%s: taken", what)
 		}
 	}
 	for _, name := range []string{"GATE.borte.test", "gate.borte.test.", "*.borte.test", "10.77.0.2", "gate", ""} {
-		if _, err := CheckRequest(good, name); !errors.Is(err, ErrRequest) {
+		if _, err := CheckRequest(good, Pages, name); !errors.Is(err, ErrRequest) {
 			t.Errorf("a request taken for %q", name)
+		}
+	}
+}
+
+// TestEachCertificatesRequestIsRefusedForTheOther: a request for the web
+// places' certificate asks for the wildcard alone. With the pages' name
+// beside it, or for a place's own name, it is refused; and so is each
+// certificate's request where the other's is ordered.
+func TestEachCertificatesRequestIsRefusedForTheOther(t *testing.T) {
+	key := newKey(t)
+	names := func(cn string, names ...string) []byte {
+		return request(t, key, func(r *x509.CertificateRequest) { r.DNSNames, r.Subject.CommonName = names, cn })
+	}
+	const wild = "*." + gate
+	for what, c := range map[string]struct {
+		csr           []byte
+		pages, places bool
+	}{
+		"the pages' name":                {names("", gate), true, false},
+		"the pages' name, as its CN too": {names(gate, gate), true, false},
+		"the wildcard":                   {names("", wild), false, true},
+		"the wildcard, as its CN too":    {names(wild, wild), false, true},
+		"both":                           {names("", gate, wild), false, false},
+		"both, the wildcard first":       {names("", wild, gate), false, false},
+		"the wildcard, the name its CN":  {names(gate, wild), false, false},
+		"the name, the wildcard its CN":  {names(wild, gate), false, false},
+		"the wildcard twice":             {names("", wild, wild), false, false},
+		"one place's name":               {names("", "wiki."+gate), false, false},
+		"a wildcard below":               {names("", "*.wiki."+gate), false, false},
+		"a wildcard above":               {names("", "*.borte.test"), false, false},
+		"two wildcards":                  {names("", "*.*."+gate), false, false},
+		"an empty name":                  {names("", ""), false, false},
+	} {
+		for which, want := range map[Which]bool{Pages: c.pages, Places: c.places, 0: false, 3: false} {
+			if _, err := CheckRequest(c.csr, which, gate); (err == nil) != want || err != nil && !errors.Is(err, ErrRequest) {
+				t.Errorf("%s, for %v: %v", what, which, err)
+			}
+		}
+	}
+	// The wildcard is under the pages' name, and that is one name.
+	for _, name := range []string{wild, "GATE.borte.test", "gate.borte.test.", "gate", ""} {
+		if _, err := CheckRequest(names("", wild), Places, name); !errors.Is(err, ErrRequest) {
+			t.Errorf("a request taken for the pages at %q", name)
 		}
 	}
 }
@@ -94,27 +137,36 @@ func mustEd25519(t testing.TB) ed25519.PrivateKey {
 	return k
 }
 
-// FuzzCheckRequest holds, for any bytes: CheckRequest never panics, and
-// what it takes asks for the pages' name alone with a P-256 key.
+// FuzzCheckRequest holds, for any bytes: CheckRequest never panics, what it
+// takes asks for the one name of the certificate it is for, with a P-256
+// key, and no request is taken for both certificates.
 func FuzzCheckRequest(f *testing.F) {
 	f.Add(request(f, newKey(f), nil))
 	f.Add(request(f, newKey(f), func(r *x509.CertificateRequest) { r.Subject.CommonName = gate }))
 	f.Add(request(f, newKey(f), func(r *x509.CertificateRequest) { r.DNSNames = append(r.DNSNames, "x.borte.test") }))
+	f.Add(request(f, newKey(f), func(r *x509.CertificateRequest) { r.DNSNames = []string{"*." + gate} }))
 	f.Fuzz(func(t *testing.T, csr []byte) {
-		req, err := CheckRequest(csr, gate)
-		if err != nil {
-			return
+		taken := 0
+		for which, holds := range map[Which]string{Pages: gate, Places: "*." + gate} {
+			req, err := CheckRequest(csr, which, gate)
+			if err != nil {
+				continue
+			}
+			taken++
+			k, ok := req.PublicKey.(*ecdsa.PublicKey)
+			if !ok || k.Curve != elliptic.P256() || !slices.Equal(req.DNSNames, []string{holds}) || len(req.IPAddresses) != 0 {
+				t.Fatalf("took %+v for %v", req, which)
+			}
 		}
-		k, ok := req.PublicKey.(*ecdsa.PublicKey)
-		if !ok || k.Curve != elliptic.P256() || !slices.Equal(req.DNSNames, []string{gate}) || len(req.IPAddresses) != 0 {
-			t.Fatalf("took %+v", req)
+		if taken > 1 {
+			t.Fatal("one request was taken for both certificates")
 		}
 	})
 }
 
 func TestTheChainMustFitTheRequest(t *testing.T) {
 	key := newKey(t)
-	req, err := CheckRequest(request(t, key, nil), gate)
+	req, err := CheckRequest(request(t, key, nil), Pages, gate)
 	if err != nil {
 		t.Fatal(err)
 	}

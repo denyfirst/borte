@@ -1,6 +1,7 @@
-// Package certclient is borted's side of borte-certd's socket. Each request
-// goes over a connection of its own, and each answer is read in its one
-// form, held to its request's verb.
+// Package certclient asks borte-certd: for borted on borted's socket, and
+// for borte-proxy on its own, which takes orders alone. Each request goes
+// over a connection of its own, and each answer is read in its one form,
+// held to its request's verb.
 package certclient
 
 import (
@@ -49,11 +50,11 @@ func (c *Client) When(ctx context.Context, h issuer.Held) (issuer.Renewal, error
 	return out, err
 }
 
-// State asks for borte-certd's state: the CA, the account, the order
-// running and how the last one ended.
-func (c *Client) State(ctx context.Context) (certwire.Status, error) {
+// State asks for borte-certd's state about which: the CA, the account, the
+// certificate's order running and how its last one ended.
+func (c *Client) State(ctx context.Context, which issuer.Which) (certwire.Status, error) {
 	var out certwire.Status
-	err := c.ask(ctx, certwire.Request{Verb: certwire.State}, askTimeout, func(r certwire.Reply) (bool, error) {
+	err := c.ask(ctx, certwire.Request{Verb: certwire.State, Which: which}, askTimeout, func(r certwire.Reply) (bool, error) {
 		out = r.Status
 		return true, nil
 	})
@@ -75,10 +76,11 @@ func (c *Client) Terms(ctx context.Context) (string, error) {
 }
 
 // Issue runs an order for csr, a certificate request in DER, under yes,
-// what root said yes to: the CA and its agreement. stage, when not nil, hears
-// each stage as it begins, in order. It returns the certificates, leaf
-// first, or the order's failure as an *issuer.Failure. Leaving ctx stops
-// the order: borte-certd stops one when borted leaves.
+// what root said yes to: the CA and its agreement. The order is for the
+// certificate the client's socket is for. stage, when not nil, hears each
+// stage as it begins, in order. It returns the certificates, leaf first, or
+// the order's failure as an *issuer.Failure. Leaving ctx stops the order:
+// borte-certd stops one when its asker leaves.
 func (c *Client) Issue(ctx context.Context, csr []byte, yes issuer.Yes, stage func(issuer.Stage)) ([][]byte, error) {
 	var chain [][]byte
 	var last issuer.Stage

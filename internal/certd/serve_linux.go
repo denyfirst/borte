@@ -5,37 +5,45 @@ package certd
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net"
 	"sync"
 	"time"
 
+	"github.com/denyfirst/borte/internal/issuer"
 	"github.com/denyfirst/borte/internal/privfile"
 	"github.com/denyfirst/borte/internal/seqpacket"
 )
 
-func (c Config) logger() *slog.Logger {
-	if c.Log == nil {
-		return slog.New(slog.DiscardHandler)
-	}
-	return c.Log
-}
-
-// Serve answers borted on the seqpacket listener systemd handed over until
-// ctx ends or the listener fails.
-func Serve(ctx context.Context, cfg Config, ln *net.UnixListener) error {
+// Serve answers borted and borte-proxy, each on its own seqpacket listener
+// systemd handed over, until ctx ends or one of them fails: then both end.
+func Serve(ctx context.Context, cfg Config, borted, proxy *net.UnixListener) error {
 	if err := cfg.check(); err != nil {
 		return err
 	}
-	if ln == nil || ln.Addr().Network() != "unixpacket" {
-		return ErrConfig
+	for _, ln := range []*net.UnixListener{borted, proxy} {
+		if ln == nil || ln.Addr().Network() != "unixpacket" {
+			return ErrConfig
+		}
 	}
-	s := &server{cfg: cfg, log: cfg.logger()}
+	s := newServer(cfg, time.Now)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	failed := make(chan error, 2)
+	go func() { failed <- s.accept(ctx, issuer.Pages, borted, cfg.BortedUID, maxConns) }()
+	go func() { failed <- s.accept(ctx, issuer.Places, proxy, cfg.ProxyUID, maxProxyConns) }()
+	err := <-failed
+	cancel()
+	return errors.Join(err, <-failed)
+}
+
+// accept answers user alone on ln, the socket for which's orders, over at
+// most that many connections at once, until ctx ends or ln fails.
+func (s *server) accept(ctx context.Context, which issuer.Which, ln *net.UnixListener, user uint32, most int) error {
 	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
 	defer stop()
 	var conns sync.WaitGroup
 	defer conns.Wait()
-	slots := make(chan struct{}, maxConns)
+	slots := make(chan struct{}, most)
 	for {
 		c, err := ln.AcceptUnix()
 		if err != nil {
@@ -45,8 +53,8 @@ func Serve(ctx context.Context, cfg Config, ln *net.UnixListener) error {
 			return err
 		}
 		uid, ok := seqpacket.PeerUID(c)
-		if !ok || uid != cfg.BortedUID {
-			s.log.Warn("certd: refused a peer", "uid", int64(uid), "credentials_read", ok)
+		if !ok || uid != user {
+			s.log.Warn("certd: refused a peer", "uid", int64(uid), "credentials_read", ok, "on_the_socket_for", which.String())
 			_ = c.Close()
 			continue
 		}
@@ -54,7 +62,7 @@ func Serve(ctx context.Context, cfg Config, ln *net.UnixListener) error {
 		case slots <- struct{}{}:
 			conns.Go(func() {
 				defer func() { <-slots }()
-				s.serveConn(ctx, &unixPacketConn{c: c})
+				s.serveConn(ctx, which, &unixPacketConn{c: c})
 			})
 		default:
 			s.log.Warn("certd: refused a connection over the limit")

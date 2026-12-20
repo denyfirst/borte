@@ -32,7 +32,7 @@ const untold = "borte-certd does not say when it is due; see: journalctl -u bort
 // certAsker is what root's side asks borte-certd. *certclient.Client is it.
 type certAsker interface {
 	Terms(ctx context.Context) (string, error)
-	State(ctx context.Context) (certwire.Status, error)
+	State(ctx context.Context, which issuer.Which) (certwire.Status, error)
 }
 
 // certdSilent says borte-certd did not answer, or failed, in plain words.
@@ -56,7 +56,7 @@ func (r *root) terms(ctx context.Context) rootwire.Reply {
 	if err != nil {
 		return refuse(certdSilent(err))
 	}
-	st, err := r.certd.State(ctx)
+	st, err := r.certd.State(ctx, issuer.Pages)
 	if err != nil {
 		return refuse(certdSilent(err))
 	}
@@ -74,7 +74,7 @@ func (r *root) order(ctx context.Context, req rootwire.Request, tell func(issuer
 	}
 	ctx, cancel := context.WithTimeout(ctx, orderWait)
 	defer cancel()
-	st, err := r.certd.State(ctx)
+	st, err := r.certd.State(ctx, issuer.Pages)
 	if err != nil {
 		return refuse(certdSilent(err))
 	}

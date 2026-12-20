@@ -1,8 +1,8 @@
-// Package certwire is the protocol between borted and `borte-certd`
-// ([ADR 0009]).
+// Package certwire is the protocol `borte-certd` answers ([ADR 0009]):
+// borted's on one socket, borte-proxy's on another.
 //
-// borted connects to `borte-certd`'s socket and sends one request; the
-// connection carries that request and its answer, then ends. Each message is
+// The asker connects to its socket and sends one request; the connection
+// carries that request and its answer, then ends. Each message is
 // one Unix seqpacket message with a fixed shape for its kind: a version
 // byte, the kind, then exactly the fields that kind takes, each in one
 // binary form. Anything else is refused: a short or long message, a byte
@@ -14,9 +14,12 @@
 //   - When gets one Renew.
 //   - Issue carries root's yes, the CA's directory and its agreement. It
 //     gets a Stage as each stage of the order begins, in order, and then
-//     either the Chain or Failed.
-//   - State gets one Status.
+//     either the Chain or Failed. It does not say which certificate it is
+//     for: the socket it comes on does.
+//   - State names one of the two certificates and gets one Status.
 //   - Terms gets the CA's Terms, or Failed.
+//
+// borted may ask all four; borte-proxy only Issue.
 //
 // Nothing the CA, deSEC or DNS said travels here but the chain, the
 // subscriber agreement's address and the account's, each checked first: a
@@ -34,7 +37,7 @@ import (
 )
 
 // Version is the protocol version every message starts with.
-const Version = 2
+const Version = 3
 
 // Bounds.
 const (
@@ -51,13 +54,13 @@ const (
 // ErrMalformed is any message this protocol refuses.
 var ErrMalformed = errors.New("certwire: malformed message")
 
-// Verb names what borted asks.
+// Verb names what is asked.
 type Verb uint8
 
 const (
 	When  Verb = 1 // when to renew the certificate in use
 	Issue Verb = 2 // run an order for this request
-	State Verb = 3 // the CA, the account, the order running, the last one
+	State Verb = 3 // the CA, the account, one certificate's order running and its last one
 	Terms Verb = 4 // the subscriber agreement the CA names now
 )
 
@@ -66,10 +69,13 @@ type Request struct {
 	Verb Verb
 	// Held is the certificate in use (When).
 	Held issuer.Held
-	// CSR is borted's certificate request in DER, and Yes what root said
-	// yes to: the CA, by its directory, and its agreement (Issue).
+	// CSR is the key holder's certificate request in DER, and Yes what
+	// root said yes to: the CA, by its directory, and its agreement
+	// (Issue).
 	CSR []byte
 	Yes issuer.Yes
+	// Which is the certificate asked about (State).
+	Which issuer.Which
 }
 
 // Kind names an answer.
@@ -121,15 +127,16 @@ type Reply struct {
 	Terms string
 }
 
-// Status is `borte-certd`'s state.
+// Status is `borte-certd`'s state, as far as it is about one certificate.
 type Status struct {
 	// Directory is the CA's directory it orders from.
 	Directory string
 	// Account is the account's address at the CA, or "" while unknown.
 	Account string
-	// Running is the stage of the order running, or 0 when none runs.
+	// Running is the stage of the certificate's order running, or 0 when
+	// none runs for it.
 	Running issuer.Stage
-	// Last is how the last order ended.
+	// Last is how the certificate's last order ended.
 	Last Outcome
 }
 
@@ -154,14 +161,17 @@ func Encode(r Request) ([]byte, error) {
 	switch r.Verb {
 	case When:
 		b, ok = putHeld(b, r.Held)
-		ok = ok && r.CSR == nil && r.Yes == (issuer.Yes{})
+		ok = ok && r.CSR == nil && r.Yes == (issuer.Yes{}) && r.Which == 0
 	case Issue:
-		ok = len(r.CSR) > 0 && len(r.CSR) <= issuer.MaxRequest && r.Yes.Valid() && r.Held == (issuer.Held{})
+		ok = len(r.CSR) > 0 && len(r.CSR) <= issuer.MaxRequest && r.Yes.Valid() && r.Held == (issuer.Held{}) && r.Which == 0
 		b = putBytes(b, r.CSR)
 		b = putBytes(b, []byte(r.Yes.Directory))
 		b = putBytes(b, []byte(r.Yes.Terms))
-	case State, Terms:
-		ok = r.Held == (issuer.Held{}) && r.CSR == nil && r.Yes == (issuer.Yes{})
+	case State:
+		b = append(b, byte(r.Which))
+		ok = r.Which.Valid() && r.Held == (issuer.Held{}) && r.CSR == nil && r.Yes == (issuer.Yes{})
+	case Terms:
+		ok = r.Held == (issuer.Held{}) && r.CSR == nil && r.Yes == (issuer.Yes{}) && r.Which == 0
 	}
 	if !ok || len(b) > MaxMessage {
 		return nil, ErrMalformed
@@ -186,7 +196,10 @@ func Decode(data []byte) (Request, error) {
 		if len(r.CSR) == 0 || len(r.CSR) > issuer.MaxRequest || !r.Yes.Valid() {
 			in.bad = true
 		}
-	case State, Terms:
+	case State:
+		r.Which = issuer.Which(in.u8())
+		in.check(r.Which.Valid())
+	case Terms:
 	default:
 		return Request{}, ErrMalformed
 	}

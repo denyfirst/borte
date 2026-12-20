@@ -166,7 +166,7 @@ func TestAnOrderWithoutATokenStopsAtTheToken(t *testing.T) {
 	j := &memJournal{}
 	i := &Issuer{CA: testClient(), Journal: j, Provider: NoToken{}, DNS: d}
 	var stages []Stage
-	_, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, func(s Stage) { stages = append(stages, s) })
+	_, err := i.Issue(context.Background(), Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, func(s Stage) { stages = append(stages, s) })
 	if !isFailure(err, StageToken, ReasonNoToken) || !slices.Equal(stages, []Stage{StageRequest, StageToken}) || d.asked != 0 {
 		t.Errorf("%v after %v, DNS asked %d times", err, stages, d.asked)
 	}
@@ -185,7 +185,7 @@ func TestAnOrderWithATokenThatCannotBeReadStopsAtTheToken(t *testing.T) {
 	j := &memJournal{}
 	i := &Issuer{CA: testClient(), Journal: j, Provider: Unreadable{}, DNS: d}
 	var stages []Stage
-	_, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, func(s Stage) { stages = append(stages, s) })
+	_, err := i.Issue(context.Background(), Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: onTestCA}, func(s Stage) { stages = append(stages, s) })
 	if !isFailure(err, StageToken, ReasonTokenUnreadable) || !slices.Equal(stages, []Stage{StageRequest, StageToken}) || d.asked != 0 {
 		t.Errorf("%v after %v, DNS asked %d times", err, stages, d.asked)
 	}
@@ -241,7 +241,7 @@ func TestNoAccountIsMadeWhenTheCANamesNoTerms(t *testing.T) {
 	defer srv.Close()
 	i := &Issuer{CA: &acme.Client{Key: newKey(t), DirectoryURL: srv.URL + "/dir", HTTPClient: srv.Client()},
 		Provider: &fakeProvider{}, DNS: &fakeDNS{}, Journal: &memJournal{}}
-	_, err := i.Issue(context.Background(), Order{Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: srv.URL + "/dir"}}, nil)
+	_, err := i.Issue(context.Background(), Order{Which: Pages, Name: gate, Request: request(t, newKey(t), nil), Yes: Yes{Directory: srv.URL + "/dir"}}, nil)
 	if !isFailure(err, StageAccount, ReasonCATerms) {
 		t.Errorf("ended %v", err)
 	}
@@ -253,6 +253,56 @@ func TestNoAccountIsMadeWhenTheCANamesNoTerms(t *testing.T) {
 	for _, p := range asked {
 		if p["onlyReturnExisting"] != true {
 			t.Errorf("an account was asked for: %v", p)
+		}
+	}
+}
+
+// TestAnAuthorizationForAnotherNameIsNotProved: the CA's authorization must
+// be for the one name ordered: the pages', or the wildcard under it, which
+// the CA marks so. For any other, nothing is looked up in DNS, written or
+// noted.
+func TestAnAuthorizationForAnotherNameIsNotProved(t *testing.T) {
+	var srv *httptest.Server
+	var answer string
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Replay-Nonce", "bm9uY2U")
+		switch r.URL.Path {
+		case "/dir":
+			_ = json.NewEncoder(w).Encode(map[string]string{"newNonce": srv.URL + "/nonce", "newAccount": srv.URL + "/acct", "newOrder": srv.URL + "/order"})
+		case "/authz":
+			_, _ = w.Write([]byte(answer))
+		}
+	}))
+	defer srv.Close()
+	body := func(kind, name string, wildcard bool) string {
+		b, _ := json.Marshal(map[string]any{"status": "pending", "identifier": map[string]string{"type": kind, "value": name}, "wildcard": wildcard,
+			"challenges": []map[string]string{{"type": "dns-01", "url": srv.URL + "/chal", "token": "dG9rZW4", "status": "pending"}}})
+		return string(b)
+	}
+	for what, c := range map[string]struct {
+		answer        string
+		pages, places bool // whether each certificate's order goes on to DNS
+	}{
+		"the pages' name":          {body("dns", gate, false), true, false},
+		"the wildcard under it":    {body("dns", gate, true), false, true},
+		"another name":             {body("dns", "other.borte.test", false), false, false},
+		"a wildcard under another": {body("dns", "other.borte.test", true), false, false},
+		"the wildcard spelled out": {body("dns", "*."+gate, true), false, false},
+		"an address":               {body("ip", gate, false), false, false},
+	} {
+		answer = c.answer
+		for which, want := range map[Which]bool{Pages: c.pages, Places: c.places} {
+			p, j := &fakeProvider{}, &memJournal{}
+			i := &Issuer{CA: &acme.Client{Key: newKey(t), KID: "https://acme.test/acct/1", DirectoryURL: srv.URL + "/dir", HTTPClient: srv.Client()},
+				Provider: p, DNS: &fakeDNS{cnameErr: errors.New("no DNS here")}, Journal: j}
+			var stages []Stage
+			err := i.authorize(context.Background(), Order{Which: which, Name: gate}, srv.URL+"/authz", func(s Stage) { stages = append(stages, s) })
+			if !want && (!isFailure(err, StageOrder, ReasonCA) || len(stages) != 0) || want && !slices.Equal(stages, []Stage{StageFind}) {
+				t.Errorf("%s, for %v: ended %v after %v", what, which, err, stages)
+			}
+			if len(j.recs) != 0 {
+				t.Errorf("%s, for %v: noted %v", what, which, j.recs)
+			}
 		}
 	}
 }
