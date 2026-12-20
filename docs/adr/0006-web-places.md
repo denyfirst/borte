@@ -173,6 +173,11 @@ Phase 4's design needed these before any page was drawn:
   person may open. The locked page links only to the unlock page, and no
   address comes back through a parameter, so neither page can be made to
   send a browser elsewhere.
+  - Until the code opens the device, its page names a web place and not its
+    name in the browser; the link comes with the window and goes with it.
+  - A link only leads there: what `borte-netd` answers for the request still
+    decides. A stopped place is linked too, so its own page says why it
+    does not open.
 - **The wildcard** is obtained beside the pages' certificate, from a request
   `borte-proxy` makes, and the gate's page shows both. Root may put a
   wildcard of its own in place, as for the pages.

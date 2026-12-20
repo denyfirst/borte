@@ -76,10 +76,12 @@ type devicesView struct {
 }
 
 // placeChip is a place as a chip shows it: its icon and its name, and an
-// open lock when a group keeps it always open.
+// open lock when a group keeps it always open. Go is a web place's name in
+// the browser, where the chip leads to it: on an unlocked device alone.
 type placeChip struct {
 	Name, Icon string
 	Open       bool
+	Go         string
 }
 
 // chipsShown is how many places a row shows as chips before "+N".

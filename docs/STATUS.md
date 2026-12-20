@@ -91,6 +91,11 @@ pull request or more:
      app `borte-netd` may hold, so none is left there by a lost answer.
      `borte-netd` also refuses a change that would make its saved state
      larger than it reads back.
+   - *4e done 20 December 2026,* and step 4 with it. Once a code opens a
+     device, its page links each web place its person may open, by its name
+     in the browser. A locked device's page names the places and says no
+     address, and no address comes back through a parameter. A place's long
+     name now takes a second line on a phone; it pushed the page sideways.
 5. **The wildcard certificate:** `borte-certd` obtains it beside the pages'
    from `borte-proxy`'s request, and the gate's page shows it.
 6. **`borte-proxy`:** the process and its sockets, the question per request,
