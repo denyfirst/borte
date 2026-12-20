@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/denyfirst/borte/internal/hostname"
+	"github.com/denyfirst/borte/internal/keypair"
 )
 
 // ValidName reports whether name can be the pages' name: a DNS name of at
@@ -33,12 +34,12 @@ func ValidName(name string) bool { return hostname.Valid(name) }
 // TLSConfig is the pages' TLS: 1.3 only, hybrid post-quantum first.
 // crypto/tls picks the key exchange by its own preference among these,
 // which puts X25519MLKEM768 first; TLS 1.3's ciphers are all AEADs.
-func TLSConfig(certs *Certificates) *tls.Config {
+func TLSConfig(certs *keypair.Certificates) *tls.Config {
 	return &tls.Config{
 		MinVersion:       tls.VersionTLS13,
 		MaxVersion:       tls.VersionTLS13,
 		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519},
-		GetCertificate:   certs.get,
+		GetCertificate:   certs.Get,
 		NextProtos:       []string{"h2", "http/1.1"},
 	}
 }
@@ -51,7 +52,7 @@ const (
 
 // NewServer returns the HTTPS server for one of borted's listeners. Its
 // errors, such as a refused handshake, go to log.
-func NewServer(h http.Handler, certs *Certificates, log *slog.Logger) *http.Server {
+func NewServer(h http.Handler, certs *keypair.Certificates, log *slog.Logger) *http.Server {
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
 	protocols.SetHTTP2(true)

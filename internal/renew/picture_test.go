@@ -170,7 +170,7 @@ func TestKeptNotesOnlyACertificateInPlace(t *testing.T) {
 	world := func() *world {
 		w := newWorld(t)
 		noted, noteErr = nil, nil
-		w.r.Kept = func(leaf *x509.Certificate) error { noted = append(noted, leaf); return noteErr }
+		w.r.Kept = func(leaf *x509.Certificate, _ string) error { noted = append(noted, leaf); return noteErr }
 		return w
 	}
 
@@ -213,14 +213,14 @@ func TestOursIsTheLastCertificateBorteGot(t *testing.T) {
 	first, _ := x509.ParseCertificate(ca.leaf(t, newKey(t).Public(), nil))
 	second, _ := x509.ParseCertificate(ca.leaf(t, newKey(t).Public(), nil))
 	ours := func(leaf *x509.Certificate) (yes bool) {
-		_ = db.View(func(tx *bolt.Tx) error { yes = Ours(tx, leaf); return nil })
+		_ = db.View(func(tx *bolt.Tx) error { yes = Ours(tx, issuer.Pages, leaf); return nil })
 		return yes
 	}
 	if ours(first) || ours(nil) {
 		t.Error("with nothing marked, a certificate is Borte's")
 	}
 	for _, leaf := range []*x509.Certificate{first, second} {
-		if err := db.Update(func(tx *bolt.Tx) error { return Mark(tx, leaf) }); err != nil {
+		if err := db.Update(func(tx *bolt.Tx) error { return Mark(tx, issuer.Pages, leaf, dir) }); err != nil {
 			t.Fatal(err)
 		}
 	}

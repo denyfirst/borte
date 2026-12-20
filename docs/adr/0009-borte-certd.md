@@ -183,7 +183,22 @@ the same record and the same narrow token prove both.
   wildcard is, it has `borte-proxy` order it under root's yes. `borte-proxy`
   makes the key and the request, checks what comes back as `borted` checks
   its own, and keeps both files. `borted` hears the stages and then the
-  certificate, never the key.
+  certificate, never the key. The two holders share one small package,
+  `internal/keypair`, for the key, the request, the checks and the files,
+  so `borte-proxy` links none of the pages or the store. Each certificate
+  has a renewer of its own in `borted`, with nothing shared between them
+  but `borte-certd`'s turns: the pages' renewer never waits for the web
+  places'.
+- **The wildcard's order gives way without a failure.** When `borte-certd`
+  begins none, since another order waits or runs or the last began too
+  soon, `borted` records nothing and asks again when `borte-certd` would
+  take it: a minute later, or after the wait `borte-certd` names, at least
+  a minute and at most fifteen. An order that began and was stopped, by
+  the pages' or anything else, is a failure like any other: no order that
+  began is left out of the audit log, and the waits after a failure hold.
+- **An account first.** Until the pages' order has made the ACME account,
+  the wildcard's order fails and waits as after any failure. When the
+  pages' order gets a certificate, `borted` ends that wait at once.
 - **The wildcard's order makes no ACME account.** An account is made only by
   the pages' order, with the yes `borted` sends itself. Before there is one,
   the wildcard's order stops and says that the account comes with the
@@ -221,7 +236,15 @@ the same record and the same narrow token prove both.
 - **Without ARI,** renewal starts at two thirds of the certificate's life.
 - **After a failure, Borte waits before trying again:** one hour, doubling
   to a day. That stays well inside Let's Encrypt's limit of five failed
-  checks an hour.
+  checks an hour. When the wait ends, it tries again whether or not the
+  certificate in use is due, so the gate's page is right when it says
+  when.
+- **A certificate from another CA than root's yes names is due at once.**
+  The store notes, with each certificate Borte got, the CA it came from.
+  When root moves from Let's Encrypt's staging service, whose certificates
+  no browser trusts, each certificate is ordered again from the new CA
+  without waiting for its time. A note from before the web places names no
+  CA, and then the time `borte-certd` gives holds.
 - **"Renew now" on the gate's page has limits.** Any signed-in admin may
   press it, and the audit log says who did, before the order starts. It
   starts one only while root's yes is kept and no order runs, at least
@@ -355,8 +378,9 @@ with its own key ([ADR 0006](0006-web-places.md)).
 - **It says where the certificate came from.** It names the CA by the
   issuer's organisation, else its common name, and only when that is short
   plain text. A certificate is Borte's own only when it is the last one
-  `borted` got from `borte-certd` and put in place: the store keeps that
-  one's SHA-256 alone. Any other is "put in place by root".
+  Borte got from `borte-certd` for it and put in place: the store keeps that
+  one's SHA-256 and the CA it came from, for each certificate apart. Any
+  other is "put in place by root".
 - **It says what comes next.** Borte renews when the CA suggests, and the
   card gives the day of the next try; an order running, with its step; the
   last try's failure in plain words, with when Borte tries again; or that
@@ -388,8 +412,11 @@ with its own key ([ADR 0006](0006-web-places.md)).
   - the `CNAME` walk;
   - the deSEC client against a fake deSEC, with its error answers;
   - reading ARI, as a fuzz target;
-  - the timing of tries after failures;
-  - the wire forms, fuzzed.
+  - the timing of tries after failures, and when the web places' order
+    gives way;
+  - the wire forms, fuzzed;
+  - both certificates through `borte-certd`'s two real sockets on Linux,
+    each holder with its own files.
 - **A lab in CI runs whole orders.** It uses Pebble, Let's Encrypt's test CA,
   and its DNS test server, at pinned versions that the freshness check
   follows, with a fake deSEC writing into that DNS server. The orders cover:

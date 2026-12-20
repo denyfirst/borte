@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"time"
 
@@ -27,10 +28,18 @@ type renewAsker interface {
 // gotOf is when the certificate in use began, when it is the one Borte
 // got last, and zero otherwise.
 func gotOf(tx *bolt.Tx, current func() *tls.Certificate) time.Time {
-	if cur := current(); cur != nil && cur.Leaf != nil && renew.Ours(tx, cur.Leaf) {
-		return cur.Leaf.NotBefore
+	if leaf := leafOf(current()); leaf != nil && renew.Ours(tx, issuer.Pages, leaf) {
+		return leaf.NotBefore
 	}
 	return time.Time{}
+}
+
+// leafOf is cert's leaf, or nil when there is no certificate.
+func leafOf(cert *tls.Certificate) *x509.Certificate {
+	if cert == nil {
+		return nil
+	}
+	return cert.Leaf
 }
 
 // renewNow is an admin's Renew now: an order on ctx, borted's own, so it
@@ -63,7 +72,7 @@ func certCard(tx *bolt.Tx, current func() *tls.Certificate, renewer pictured) pa
 	if cur := current(); cur != nil {
 		c.Leaf = cur.Leaf
 	}
-	c.Ours = renew.Ours(tx, c.Leaf)
+	c.Ours = renew.Ours(tx, issuer.Pages, c.Leaf)
 	yes, err := renew.Agreed(tx)
 	if err != nil || yes == (issuer.Yes{}) {
 		return c
@@ -79,7 +88,7 @@ func certCard(tx *bolt.Tx, current func() *tls.Certificate, renewer pictured) pa
 		c.Running = p.Running.String()
 	}
 	if err := p.Last.Err; err != nil {
-		c.Failed, c.FailedAt = renew.Said(err), p.Last.At
+		c.Failed, c.FailedAt = renew.Said(issuer.Pages, err), p.Last.At
 		var f *issuer.Failure
 		c.CAARefused = errors.As(err, &f) && f.Reason == issuer.ReasonCAA
 	}

@@ -1,21 +1,18 @@
-// Package renew is borted's side of the pages' certificate from Let's
-// Encrypt. borted decides when to renew. Each time, it makes a new key,
-// sends borte-certd only a certificate request for the pages' name, and
-// keeps what comes back only after the checks an uploaded certificate
-// passes, with a chain whose every certificate the next one signed. Each
-// new certificate, failure and refusal is written to the audit log.
+// Package renew is borted's side of the gate's two certificates from
+// Let's Encrypt: the pages' and the web places'. borted decides when to
+// renew each. The holder of the certificate's key orders it: borted itself
+// for the pages, borte-proxy for the web places. Each time, the holder
+// makes a new key, sends borte-certd only a certificate request for the
+// one name the certificate holds, and keeps what comes back only after the
+// checks an uploaded certificate passes (package keypair). Each new
+// certificate, failure and refusal is written to the audit log.
 package renew
 
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha256"
-	"crypto/tls"
 	"crypto/x509"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -30,8 +27,8 @@ import (
 	"github.com/denyfirst/borte/internal/certwire"
 	"github.com/denyfirst/borte/internal/hostname"
 	"github.com/denyfirst/borte/internal/issuer"
+	"github.com/denyfirst/borte/internal/keypair"
 	"github.com/denyfirst/borte/internal/logsafe"
-	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/store"
 )
 
@@ -48,17 +45,16 @@ const (
 	GotSpacing = 7 * 24 * time.Hour
 )
 
+// BusyWait is how long the web places' order waits when borte-certd runs
+// another order: the pages' goes first.
+const BusyWait = time.Minute
+
 var (
 	// ErrBusy is an order asked for while another runs.
 	ErrBusy = errors.New("renew: an order is running")
 	// ErrTerms is a yes root could not have given: no CA, or no
 	// agreement that can be shown.
 	ErrTerms = errors.New("renew: not a yes root could have given")
-	// ErrKey is a key for the pages that could not be made.
-	ErrKey = errors.New("renew: no key could be made for the pages")
-	// ErrKeep is a new certificate that passed every check but could not
-	// be written; the one in use stays.
-	ErrKeep = errors.New("renew: the new certificate could not be written")
 	// ErrNoYes is a renewal asked for while root has said yes to no CA's
 	// agreement, or one that cannot be read.
 	ErrNoYes = errors.New("renew: root has said yes to no CA's agreement")
@@ -78,30 +74,45 @@ func (l *Later) Error() string {
 	return "renew: too soon, until " + l.At.UTC().Format(time.RFC3339)
 }
 
-// Certd is what borted asks borte-certd. *certclient.Client is it.
+// Certd is what borted asks borte-certd on its own socket.
+// *certclient.Client is it.
 type Certd interface {
 	When(ctx context.Context, h issuer.Held) (issuer.Renewal, error)
-	Issue(ctx context.Context, csr []byte, yes issuer.Yes, stage func(issuer.Stage)) ([][]byte, error)
 	State(ctx context.Context, which issuer.Which) (certwire.Status, error)
 }
 
-// Renewer keeps the pages' certificate from Let's Encrypt.
+// Renewer keeps one of the gate's certificates from Let's Encrypt.
 type Renewer struct {
-	// Name is the pages' name, from root's unit.
+	// Which is the certificate: the pages' or the web places'.
+	Which issuer.Which
+	// Name is the one name it holds: the pages' name from root's unit, or
+	// the wildcard under it.
 	Name  string
 	Certd Certd
 	// Agreed returns what root said yes to: a CA and its subscriber
 	// agreement, or the zero Yes while root has said yes to none.
 	Agreed func() (issuer.Yes, error)
-	// Current returns the certificate the pages serve now, or nil.
-	Current func() *tls.Certificate
-	// Keep writes the new certificate and its key in borted's directory and
-	// serves it. Until it returns nil, the certificate in use stays.
-	Keep func(chainPEM, keyPEM []byte, cert *tls.Certificate) error
-	// Kept, when not nil, notes a new certificate Keep put in place as the
-	// one Borte got; if it fails, the certificate still serves, and the
-	// gate's page only says less of it.
-	Kept func(leaf *x509.Certificate) error
+	// Current returns the certificate in use now, or nil when there is
+	// none. An error says its holder did not say, and then nothing is
+	// ordered.
+	Current func(ctx context.Context) (*x509.Certificate, error)
+	// Get has the holder of the key make a new one, order a certificate
+	// for it under yes and put it in use, telling stage each stage as it
+	// begins: keypair.Getter.Get in borted for the pages, borte-proxy for
+	// the web places. It returns the new certificate or why there is none,
+	// as keypair.Getter.Get does. Until it returns one, the certificate in
+	// use stays.
+	Get func(ctx context.Context, yes issuer.Yes, stage func(issuer.Stage)) (*x509.Certificate, error)
+	// Kept, when not nil, notes a new certificate Get put in place as the
+	// one Borte got, from the CA whose directory is given; if it fails,
+	// the certificate still serves, and the gate's page only says less of
+	// it.
+	Kept func(leaf *x509.Certificate, directory string) error
+	// From, when not nil, returns the directory of the CA Borte got leaf
+	// from, or "" when Borte did not get it or does not know. A
+	// certificate from another CA than the one root says yes to now is due
+	// at once: root has moved from Let's Encrypt's staging service, say.
+	From func(leaf *x509.Certificate) string
 	// Record writes a record to the audit log.
 	Record func(audit.Record) error
 	Now    func() time.Time // time.Now when nil
@@ -110,12 +121,14 @@ type Renewer struct {
 	busy      sync.Mutex     // held while an order runs
 	asked     sync.WaitGroup // admins' orders, which Run waits for
 	mu        sync.Mutex
-	failures  int       // failed orders in a row
-	notBefore time.Time // the loop starts no order before this
-	idle      bool      // the loop has said it waits for root's yes
-	stopped   bool      // Run has ended, so no admin's order may start
-	got       time.Time // when borte-certd last gave a certificate, as far as borted knows
-	pic       Picture   // what the gate's page shows
+	failures  int           // failed orders in a row
+	notBefore time.Time     // the loop starts no order before this
+	owed      bool          // the last order failed or gave way, so the loop orders at notBefore, due or not
+	idle      bool          // the loop has said it waits for root's yes
+	stopped   bool          // Run has ended, so no admin's order may start
+	got       time.Time     // when borte-certd last gave a certificate, as far as borted knows
+	pic       Picture       // what the gate's page shows
+	woken     chan struct{} // Wake's, made on first use
 }
 
 // Picture is what borted knows of its orders now, for the gate's page.
@@ -131,9 +144,12 @@ type Picture struct {
 	// zero while the loop has not asked, or orders nothing.
 	Next time.Time
 	// Untold is when the loop last asked borte-certd when to renew the
-	// certificate in use and heard no answer; zero once it hears one.
-	// Until then the loop orders nothing, so the gate's page says so.
-	Untold time.Time
+	// certificate in use, or its holder which one it is, and heard no
+	// answer; zero once it hears one. Until then the loop orders nothing,
+	// so the gate's page says so. UntoldBy names the one that did not say:
+	// borte-certd, or borte-proxy.
+	Untold   time.Time
+	UntoldBy string
 	// Directory is the CA borte-certd orders from, and Account its account
 	// there, as borte-certd last said; Account is "" while it has none.
 	Directory, Account string
@@ -174,7 +190,7 @@ func (r *Renewer) log() *slog.Logger {
 }
 
 // Run renews until ctx ends. It asks when to renew at once, then when that
-// is due, and at least every hour.
+// is due, at least every hour, and when woken.
 func (r *Renewer) Run(ctx context.Context) {
 	// An admin's order runs on ctx too, so it ends with it. Once the loop
 	// ends, none starts.
@@ -185,6 +201,7 @@ func (r *Renewer) Run(ctx context.Context) {
 		r.asked.Wait()
 	}()
 	r.resume(ctx)
+	woken := r.wakes()
 	for {
 		t := time.NewTimer(min(max(r.Step(ctx), time.Second), Every))
 		select {
@@ -192,16 +209,45 @@ func (r *Renewer) Run(ctx context.Context) {
 			t.Stop()
 			return
 		case <-t.C:
+		case <-woken:
+			t.Stop()
 		}
+	}
+}
+
+// wakes is the channel Wake signals.
+func (r *Renewer) wakes() chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.woken == nil {
+		r.woken = make(chan struct{}, 1)
+	}
+	return r.woken
+}
+
+// Wake has the loop look again at once. borted wakes the web places' loop
+// when the pages' order has got a certificate: an account comes with the
+// first, and the web places' order waits for none other. A wait after an
+// order that found no account ends then too.
+func (r *Renewer) Wake() {
+	r.mu.Lock()
+	var f *issuer.Failure
+	if errors.As(r.pic.Last.Err, &f) && f.Reason == issuer.ReasonNoAccount {
+		r.failures, r.notBefore = 0, time.Time{}
+	}
+	r.mu.Unlock()
+	select {
+	case r.wakes() <- struct{}{}:
+	default:
 	}
 }
 
 // resume carries over a failure from before borted started: the next
 // order waits as after one failure, so restarting borted never hurries
-// one. After a certificate it does not wait: if borted stopped before
-// keeping it, the pages may have none.
+// one, and it is owed. After a certificate it does not wait: if borted
+// stopped before keeping it, there may be none.
 func (r *Renewer) resume(ctx context.Context) {
-	st, err := r.Certd.State(ctx, issuer.Pages)
+	st, err := r.Certd.State(ctx, r.Which)
 	if err != nil {
 		r.log().Warn("borte-certd did not say how its last order ended", "error", err.Error())
 		return
@@ -213,21 +259,57 @@ func (r *Renewer) resume(ctx context.Context) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.pic.Last = Try{At: last.At}
 	if last.Issued() {
+		r.pic.Last = Try{At: last.At}
 		r.got = last.At
-	} else {
-		r.failures = 1
-		r.notBefore = last.At.Add(issuer.Backoff(1))
-		r.pic.Last.Err = &issuer.Failure{Stage: last.Stage, Reason: last.Reason}
-		r.pic.Next = r.notBefore
+		return
 	}
+	r.pic.Last = Try{At: last.At, Err: &issuer.Failure{Stage: last.Stage, Reason: last.Reason}}
+	r.owed = true
+	r.failures = 1
+	r.notBefore = last.At.Add(issuer.Backoff(1))
+	r.pic.Next = r.notBefore
+}
+
+// gaveWay is how long the web places' order waits when borte-certd began
+// none: BusyWait while another order waits or runs, and the wait
+// borte-certd names, at least a minute, when the last began too soon. Such
+// an order asked nothing of the CA or of deSEC, so it is no failure:
+// nothing is recorded, and the next waits only as long as borte-certd
+// would. It is 0 for any other end, and for the pages' order, which never
+// gives way. An order the pages' one stopped once it began is a failure
+// like any other, so that no order that began is ever left unsaid.
+func (r *Renewer) gaveWay(err error) time.Duration {
+	var f *issuer.Failure
+	if r.Which != issuer.Places || !errors.As(err, &f) {
+		return 0
+	}
+	switch f.Reason {
+	case issuer.ReasonBusy:
+		return BusyWait
+	case issuer.ReasonTooSoon:
+		return min(max(f.Wait, time.Minute), TrySpacing)
+	}
+	return 0
+}
+
+// words names the certificate and the holder of its key, for sentences.
+func (r *Renewer) words() (whose, holder string) {
+	return wordsFor(r.Which)
+}
+
+func wordsFor(which issuer.Which) (whose, holder string) {
+	if which == issuer.Places {
+		return "the web places", "borte-proxy"
+	}
+	return "the pages", "borted"
 }
 
 // Step orders a certificate when one is due, and returns how long until
-// the next step. One is due when the pages have none, or when borte-certd
-// says the one in use should be renewed now: at a time inside the window
-// the CA suggests, or two thirds into its life.
+// the next step. One is due when there is none, when the last order failed
+// or gave way, when the one in use came from another CA than the one root
+// says yes to, or when borte-certd says it should be renewed now: at a
+// time inside the window the CA suggests, or two thirds into its life.
 func (r *Renewer) Step(ctx context.Context) time.Duration {
 	now := r.now()
 	if wait := r.wait(now); wait > 0 {
@@ -243,29 +325,60 @@ func (r *Renewer) Step(ctx context.Context) time.Duration {
 			r.idle = true
 			r.log().Warn("no certificate is ordered until root says yes to Let's Encrypt's subscriber agreement: sudo borte certificate --lets-encrypt")
 		}
+		r.mu.Lock()
+		r.owed = false
+		r.mu.Unlock()
 		r.next(time.Time{})
-		r.untold(time.Time{})
+		r.untold(time.Time{}, "")
 		return Every
 	}
 	r.idle = false
-	if cur := r.Current(); cur != nil && cur.Leaf != nil {
-		ren, err := r.Certd.When(ctx, issuer.HeldOf(cur.Leaf))
-		if err != nil {
-			r.log().Warn("borte-certd did not say when to renew", "error", err.Error())
-			r.untold(now)
-			return Every
-		}
-		r.untold(time.Time{})
-		if now.Before(ren.At) {
-			r.next(ren.At)
-			return ren.At.Sub(now)
-		}
+	if ren, due := r.due(ctx, yes, now); !due {
+		return ren
 	}
 	if _, err := r.Order(ctx, yes, nil); errors.Is(err, ErrBusy) {
 		// Root's order runs; the loop looks again when it may have ended.
 		return time.Minute
 	}
 	return r.wait(r.now())
+}
+
+// due reports whether an order is due now, and when it is not, how long
+// until the next step.
+func (r *Renewer) due(ctx context.Context, yes issuer.Yes, now time.Time) (time.Duration, bool) {
+	r.mu.Lock()
+	owed := r.owed
+	r.mu.Unlock()
+	if owed {
+		return 0, true
+	}
+	_, holder := r.words()
+	cur, err := r.Current(ctx)
+	if err != nil {
+		r.log().Warn(holder+" did not say which certificate it holds", "error", err.Error())
+		r.untold(now, holder)
+		return Every, false
+	}
+	if cur == nil {
+		return 0, true
+	}
+	if r.From != nil {
+		if from := r.From(cur); from != "" && from != yes.Directory {
+			return 0, true
+		}
+	}
+	ren, err := r.Certd.When(ctx, issuer.HeldOf(cur))
+	if err != nil {
+		r.log().Warn("borte-certd did not say when to renew", "error", err.Error())
+		r.untold(now, "borte-certd")
+		return Every, false
+	}
+	r.untold(time.Time{}, "")
+	if now.Before(ren.At) {
+		r.next(ren.At)
+		return ren.At.Sub(now), false
+	}
+	return 0, true
 }
 
 // Idle waits until no order runs, then runs f while none can start. It
@@ -291,13 +404,13 @@ func (r *Renewer) next(t time.Time) {
 	r.pic.Next = t
 }
 
-// untold notes that borte-certd did not say, asked at at, when to renew the
-// certificate in use, so the loop asks again in an hour; the zero time
-// notes that it said.
-func (r *Renewer) untold(at time.Time) {
+// untold notes that by did not say, asked at at, when to renew the
+// certificate in use or which it is, so the loop asks again in an hour;
+// the zero time notes that it said.
+func (r *Renewer) untold(at time.Time, by string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.pic.Untold = at
+	r.pic.Untold, r.pic.UntoldBy = at, by
 	if !at.IsZero() {
 		r.pic.Next = at.Add(Every)
 	}
@@ -306,23 +419,28 @@ func (r *Renewer) untold(at time.Time) {
 // Why says in plain words, for root's terminal, why an order ended without
 // a certificate, and when the loop tries again.
 func (r *Renewer) Why(err error) string {
-	return Said(err) + ". Borte tries again on its own in " + inWords(max(r.wait(r.now()), 0)) + "."
+	return Said(r.Which, err) + ". Borte tries again on its own in " + inWords(max(r.wait(r.now()), 0)) + "."
 }
 
-// Said says in plain words why an order ended without a certificate.
-func Said(err error) string {
+// Said says in plain words why an order for which ended without a
+// certificate.
+func Said(which issuer.Which, err error) string {
+	whose, holder := wordsFor(which)
 	why := "borte-certd did not answer; see: journalctl -u borte-certd"
+	if which == issuer.Places {
+		why = "borte-proxy did not answer, or borte-certd did not answer it; see: journalctl -u borte-proxy"
+	}
 	var f *issuer.Failure
 	switch {
 	case errors.As(err, &f):
 		why = fmt.Sprintf("at the step \"%s\": %s", f.Stage, f.Reason)
 	case errors.Is(err, certwire.ErrMalformed):
 		why = "borte-certd answered in a form Borte does not take"
-	case errors.Is(err, ErrKey):
-		why = "borted could not make a key for the pages"
-	case errors.Is(err, ErrKeep):
-		why = "the certificate came, but borted could not write it, so the one in use stays"
-	case errors.Is(err, pages.ErrCertificate):
+	case errors.Is(err, keypair.ErrKey):
+		why = holder + " could not make a key for " + whose
+	case errors.Is(err, keypair.ErrKeep):
+		why = "the certificate came, but " + holder + " could not write it, so the one in use stays"
+	case errors.Is(err, keypair.ErrCertificate):
 		why = "Borte refused the certificate the CA sent: " + refusedWhy(err)
 	}
 	return why
@@ -337,8 +455,9 @@ func (r *Renewer) wait(now time.Time) time.Duration {
 
 // Order runs one order under yes, what root said yes to, and keeps its
 // certificate; borte-certd runs it only when it orders from yes's CA.
-// stage, when not nil, hears each stage as it begins. The certificate in use stays unless the new one passes every
-// check and is written. An order stopped by ctx counts as nothing.
+// stage, when not nil, hears each stage as it begins. The certificate in
+// use stays unless the new one passes every check and is written. An
+// order stopped by ctx counts as nothing.
 func (r *Renewer) Order(ctx context.Context, yes issuer.Yes, stage func(issuer.Stage)) (*x509.Certificate, error) {
 	if !r.busy.TryLock() {
 		return nil, ErrBusy
@@ -361,16 +480,21 @@ func (r *Renewer) run(ctx context.Context, yes issuer.Yes, stage func(issuer.Sta
 }
 
 // AskFrom is when an admin's Renew now may start: TrySpacing after the
-// last try, and GotSpacing after the last certificate Borte got. got is
-// when the certificate in use began, when it is Borte's own, and zero
-// otherwise; borted also counts one that came but was never put in place.
-// The wait ends on a whole minute, the time the gate's page names.
+// last try, GotSpacing after the last certificate Borte got, and for the
+// web places when borte-certd takes their next order. got is when the
+// certificate in use began, when it is Borte's own, and zero otherwise;
+// borted also counts one that came but was never put in place. The wait
+// ends on a whole minute, the time the gate's page names.
 func (r *Renewer) AskFrom(got time.Time) Later {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var l Later
 	if !r.pic.Last.At.IsZero() {
 		l.At = r.pic.Last.At.Add(TrySpacing)
+	}
+	if r.owed && r.failures == 0 && r.notBefore.After(l.At) {
+		// The last order gave way: the next waits as borte-certd would.
+		l.At = r.notBefore
 	}
 	if r.got.After(got) {
 		got = r.got
@@ -438,93 +562,118 @@ func (r *Renewer) running(s issuer.Stage) {
 	r.pic.Running = s
 }
 
-// ended keeps how an order ended, for the gate's page; one stopped by ctx
-// counts as nothing. It then asks borte-certd about its account again,
-// which the order may have made.
+// ended keeps how an order ended, for the gate's page; one stopped by ctx,
+// or a web places' order that gave way, counts as nothing. It then asks
+// borte-certd about its account again, which the order may have made.
 func (r *Renewer) ended(ctx context.Context, err error) {
 	r.mu.Lock()
 	r.pic.Running = 0
 	stopped := ctx.Err() != nil
-	if err == nil || !stopped {
+	if err == nil || !stopped && r.gaveWay(err) == 0 {
 		r.pic.Last = Try{At: r.now(), Err: err}
 	}
 	r.mu.Unlock()
 	if stopped {
 		return
 	}
-	if st, err := r.Certd.State(ctx, issuer.Pages); err == nil {
+	if st, err := r.Certd.State(ctx, r.Which); err == nil {
 		r.saw(st)
 	}
 }
 
+// errNone is a holder that said it got a certificate but gave none.
+var errNone = fmt.Errorf("%w: none came", keypair.ErrCertificate)
+
 // order is Order's work, while it holds the lock.
 func (r *Renewer) order(ctx context.Context, yes issuer.Yes, stage func(issuer.Stage)) (*x509.Certificate, error) {
 	ca := r.ca(ctx)
-	key, csr, err := Request(r.Name)
-	if err != nil {
-		r.record(audit.Failed, r.failed(0), func(wait string) []string {
-			return []string{fmt.Sprintf("Borte could not make a key for %s. It tries again in %s.", r.Name, wait)}
-		})
-		return nil, fmt.Errorf("%w: %w", ErrKey, err)
+	whose, _ := r.words()
+	leaf, err := r.Get(ctx, yes, stage)
+	if err == nil && leaf == nil {
+		err = errNone
 	}
-	chain, err := r.Certd.Issue(ctx, csr, yes, stage)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+	// A certificate the CA gave counts toward its weekly limit whether or
+	// not it was kept.
+	if err == nil || errors.Is(err, keypair.ErrCertificate) && err != errNone || errors.Is(err, keypair.ErrKeep) {
+		r.mu.Lock()
+		r.got = r.now()
+		r.mu.Unlock()
+	}
+	switch {
+	case err == nil:
+	case errors.Is(err, keypair.ErrKey):
+		r.record(audit.Failed, r.failed(0), func(wait string) []string {
+			return []string{
+				fmt.Sprintf("Borte could not make a key for %s. It tries again in %s.", r.Name, wait),
+				fmt.Sprintf("Borte could not make a key for %s. It tries again in %s.", whose, wait),
+			}
+		})
+		return nil, err
+	case errors.Is(err, keypair.ErrCertificate):
+		r.record(audit.Refused, r.failed(0), func(wait string) []string { return refused(r.Name, whose, ca, err, wait) })
+		return nil, err
+	case errors.Is(err, keypair.ErrKeep):
+		r.record(audit.Failed, r.failed(0), func(wait string) []string {
+			return []string{
+				fmt.Sprintf("Borte got a new certificate for %s from %s, but could not write it, so the one in use stays. It tries again in %s.", r.Name, ca, wait),
+				fmt.Sprintf("Borte got a new certificate for %s, but could not write it, so the one in use stays. It tries again in %s.", whose, wait),
+			}
+		})
+		return nil, err
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	default:
+		if wait := r.gaveWay(err); wait > 0 {
+			r.yield(wait)
+			r.log().Info("the web places' order gave way and waits", "why", Said(r.Which, err), "wait", wait.String())
+			return nil, err
 		}
 		var f *issuer.Failure
 		asked := time.Duration(0)
 		if errors.As(err, &f) {
 			asked = f.Wait
 		}
-		r.record(audit.Failed, r.failed(asked), func(wait string) []string { return couldNot(r.Name, ca, err, wait) })
+		r.record(audit.Failed, r.failed(asked), func(wait string) []string { return couldNot(r.Name, whose, r.Which, ca, err, wait) })
 		return nil, err
-	}
-	// The CA has given a certificate, so it counts toward its weekly limit
-	// whether or not borted keeps it.
-	r.mu.Lock()
-	r.got = r.now()
-	r.mu.Unlock()
-	chainPEM, keyPEM, cert, err := Accept(chain, key, r.Name, r.now())
-	if err != nil {
-		r.record(audit.Refused, r.failed(0), func(wait string) []string { return refused(r.Name, ca, err, wait) })
-		return nil, err
-	}
-	if err := r.Keep(chainPEM, keyPEM, cert); err != nil {
-		r.record(audit.Failed, r.failed(0), func(wait string) []string {
-			return []string{
-				fmt.Sprintf("Borte got a new certificate for %s from %s, but could not write it, so the one in use stays. It tries again in %s.", r.Name, ca, wait),
-				fmt.Sprintf("Borte got a new certificate for the pages, but could not write it, so the one in use stays. It tries again in %s.", wait),
-			}
-		})
-		return nil, fmt.Errorf("%w: %w", ErrKeep, err)
 	}
 	if r.Kept != nil {
-		if err := r.Kept(cert.Leaf); err != nil {
+		if err := r.Kept(leaf, yes.Directory); err != nil {
 			r.log().Error("the new certificate serves, but was not noted as the one Borte got", "error", err.Error())
 		}
 	}
-	r.issued(cert.Leaf)
-	until := cert.Leaf.NotAfter.UTC().Format("2 January 2006, 15:04 UTC")
+	r.issued(leaf)
+	until := leaf.NotAfter.UTC().Format("2 January 2006, 15:04 UTC")
 	r.record(audit.Done, 0, func(string) []string {
 		return []string{
 			fmt.Sprintf("Borte got a new certificate for %s from %s, valid until %s.", r.Name, ca, until),
-			fmt.Sprintf("Borte got a new certificate for the pages, valid until %s.", until),
+			fmt.Sprintf("Borte got a new certificate for %s, valid until %s.", whose, until),
 		}
 	})
-	return cert.Leaf, nil
+	return leaf, nil
 }
 
 // failed counts a failed order and returns the wait before the loop's
 // next: an hour, doubling to a day, or longer when the CA or deSEC asked.
+// The next order is owed: it runs then, due or not.
 func (r *Renewer) failed(asked time.Duration) time.Duration {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.failures++
+	r.owed = true
 	wait := max(issuer.Backoff(r.failures), asked)
 	r.notBefore = r.now().Add(wait)
 	r.pic.Next = r.notBefore
 	return wait
+}
+
+// yield notes a web places' order that gave way: the next waits wait, is
+// owed, and no failure is counted.
+func (r *Renewer) yield(wait time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.owed = true
+	r.notBefore = r.now().Add(wait)
+	r.pic.Next = r.notBefore
 }
 
 // issued ends a run of failures. The loop's next order waits an hour, so
@@ -532,7 +681,7 @@ func (r *Renewer) failed(asked time.Duration) time.Duration {
 func (r *Renewer) issued(leaf *x509.Certificate) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.failures = 0
+	r.failures, r.owed = 0, false
 	r.notBefore = r.now().Add(Every)
 	// Until the loop asks borte-certd when the new one is due, the gate's
 	// page says when it would be without the CA's word.
@@ -573,9 +722,12 @@ func shown(s string, max int) bool {
 	return s != "" && len(s) <= max && strings.IndexFunc(s, func(c rune) bool { return c < ' ' || c > '~' }) < 0
 }
 
-// couldNot says why an order failed.
-func couldNot(name, ca string, err error, wait string) []string {
+// couldNot says why an order for name, the certificate of whose, failed.
+func couldNot(name, whose string, which issuer.Which, ca string, err error, wait string) []string {
 	why := "borte-certd did not answer"
+	if which == issuer.Places {
+		why = "borte-proxy did not answer, or borte-certd did not answer it"
+	}
 	var f *issuer.Failure
 	switch {
 	case errors.As(err, &f):
@@ -590,32 +742,33 @@ func couldNot(name, ca string, err error, wait string) []string {
 	return []string{
 		fmt.Sprintf("Borte could not get a new certificate for %s from %s. %s. It tries again in %s.", name, ca, why, wait),
 		fmt.Sprintf("Borte could not get a new certificate for %s: %s. It tries again in %s.", name, short, wait),
-		fmt.Sprintf("Borte could not get a new certificate for the pages: %s. It tries again in %s.", short, wait),
+		fmt.Sprintf("Borte could not get a new certificate for %s: %s. It tries again in %s.", whose, short, wait),
 	}
 }
 
-// refusedWhy says why borted did not keep what borte-certd sent.
+// refusedWhy says why the holder did not keep what borte-certd sent.
 func refusedWhy(err error) string {
-	why := strings.TrimPrefix(err.Error(), pages.ErrCertificate.Error()+": ")
+	why := strings.TrimPrefix(err.Error(), keypair.ErrCertificate.Error()+": ")
 	if !shown(why, 200) {
 		why = "it is not one for this gate's name and key, or not valid now"
 	}
 	return why
 }
 
-// refused says why borted did not keep what borte-certd sent.
-func refused(name, ca string, err error, wait string) []string {
+// refused says why the holder did not keep what borte-certd sent for name,
+// the certificate of whose.
+func refused(name, whose, ca string, err error, wait string) []string {
 	why := refusedWhy(err)
 	return []string{
 		fmt.Sprintf("Borte refused the certificate %s sent for %s: %s. The one in use stays; Borte tries again in %s.", ca, name, why, wait),
-		fmt.Sprintf("Borte refused the new certificate for the pages: %s. The one in use stays; Borte tries again in %s.", why, wait),
-		fmt.Sprintf("Borte refused the new certificate for the pages. The one in use stays; Borte tries again in %s.", wait),
+		fmt.Sprintf("Borte refused the new certificate for %s: %s. The one in use stays; Borte tries again in %s.", whose, why, wait),
+		fmt.Sprintf("Borte refused the new certificate for %s. The one in use stays; Borte tries again in %s.", whose, wait),
 	}
 }
 
 // ca names the CA borte-certd orders from, for the audit log.
 func (r *Renewer) ca(ctx context.Context) string {
-	st, err := r.Certd.State(ctx, issuer.Pages)
+	st, err := r.Certd.State(ctx, r.Which)
 	if err != nil {
 		return "the CA"
 	}
@@ -662,52 +815,6 @@ func count(n int64, unit string) string {
 		return "1 " + unit
 	}
 	return fmt.Sprintf("%d %ss", n, unit)
-}
-
-// Request makes a new ECDSA P-256 key for the pages and a certificate
-// request for name alone, signed by it. Only the request leaves borted.
-func Request(name string) (*ecdsa.PrivateKey, []byte, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return nil, nil, err
-	}
-	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
-		DNSNames: []string{name}, SignatureAlgorithm: x509.ECDSAWithSHA256,
-	}, key)
-	if err != nil {
-		return nil, nil, err
-	}
-	return key, csr, nil
-}
-
-// Accept turns the chain borte-certd sent, leaf first, into the files
-// borted keeps, and takes it only as borted takes an uploaded certificate:
-// for name alone and key, and valid now. It also takes it only when each
-// certificate of the chain was signed by the one after it.
-func Accept(chain [][]byte, key *ecdsa.PrivateKey, name string, now time.Time) (chainPEM, keyPEM []byte, cert *tls.Certificate, err error) {
-	for _, der := range chain {
-		chainPEM = append(chainPEM, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
-	}
-	der, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
-	if cert, err = pages.ParseCertificate(chainPEM, keyPEM, name, now); err != nil {
-		return nil, nil, nil, err
-	}
-	certs := make([]*x509.Certificate, len(chain))
-	for n, der := range chain {
-		if certs[n], err = x509.ParseCertificate(der); err != nil {
-			return nil, nil, nil, err
-		}
-	}
-	for n := range len(certs) - 1 {
-		if certs[n].CheckSignatureFrom(certs[n+1]) != nil {
-			return nil, nil, nil, fmt.Errorf("%w: certificate %d of the chain did not sign the one before it", pages.ErrCertificate, n+2)
-		}
-	}
-	return chainPEM, keyPEM, cert, nil
 }
 
 // keyTerms and keyCA are where the store's Meta bucket keeps what root
@@ -761,9 +868,9 @@ func SayYes(tx *bolt.Tx, yes issuer.Yes, now time.Time) error {
 	}
 	ca, terms := CAName(yes.Directory), yes.Terms
 	_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: "certificate", Outcome: audit.Done, Say: fit([]string{
-		fmt.Sprintf("Root said yes to the subscriber agreement of %s, %s, so Borte gets the pages' certificate from it.", ca, terms),
-		fmt.Sprintf("Root said yes to the subscriber agreement of %s, so Borte gets the pages' certificate from it.", ca),
-		"Root said yes to the CA's subscriber agreement, so Borte gets the pages' certificate from it.",
+		fmt.Sprintf("Root said yes to the subscriber agreement of %s, %s, so Borte gets the gate's certificates from it.", ca, terms),
+		fmt.Sprintf("Root said yes to the subscriber agreement of %s, so Borte gets the gate's certificates from it.", ca),
+		"Root said yes to the CA's subscriber agreement, so Borte gets the gate's certificates from it.",
 	})})
 	return err
 }
@@ -784,24 +891,54 @@ func Withdraw(tx *bolt.Tx, now time.Time) (bool, error) {
 	return err == nil, err
 }
 
-// keyLeaf holds the SHA-256 of the last certificate Borte got for the
-// pages, whose key borted made.
-var keyLeaf = []byte("lets-encrypt-leaf")
-
-// Mark keeps leaf as the last certificate Borte got for the pages.
-func Mark(tx *bolt.Tx, leaf *x509.Certificate) error {
-	sum := sha256.Sum256(leaf.Raw)
-	return tx.Bucket(store.Meta).Put(keyLeaf, sum[:])
+// keyLeaf is where the store's Meta bucket keeps the last certificate
+// Borte got for which: its SHA-256, then the directory of the CA it came
+// from. A store from before the web places holds the pages' SHA-256 alone.
+func keyLeaf(which issuer.Which) []byte {
+	if which == issuer.Places {
+		return []byte("lets-encrypt-places-leaf")
+	}
+	return []byte("lets-encrypt-leaf")
 }
 
-// Ours reports whether leaf is the last certificate Borte got for the
-// pages: one whose key borted made and never sent anywhere.
-func Ours(tx *bolt.Tx, leaf *x509.Certificate) bool {
-	if leaf == nil {
-		return false
+// Mark keeps leaf as the last certificate Borte got for which, from the CA
+// whose directory is given.
+func Mark(tx *bolt.Tx, which issuer.Which, leaf *x509.Certificate, directory string) error {
+	if !which.Valid() || !issuer.ValidAddress(directory) {
+		return ErrTerms
 	}
 	sum := sha256.Sum256(leaf.Raw)
-	return bytes.Equal(tx.Bucket(store.Meta).Get(keyLeaf), sum[:])
+	return tx.Bucket(store.Meta).Put(keyLeaf(which), append(sum[:], directory...))
+}
+
+// Ours reports whether leaf is the last certificate Borte got for which:
+// one whose key its holder made and never sent anywhere.
+func Ours(tx *bolt.Tx, which issuer.Which, leaf *x509.Certificate) bool {
+	_, ours := marked(tx, which, leaf)
+	return ours
+}
+
+// From returns the directory of the CA Borte got leaf from, when leaf is
+// the last certificate Borte got for which; "" when it is not, or the
+// store does not say.
+func From(tx *bolt.Tx, which issuer.Which, leaf *x509.Certificate) string {
+	directory, _ := marked(tx, which, leaf)
+	return directory
+}
+
+func marked(tx *bolt.Tx, which issuer.Which, leaf *x509.Certificate) (directory string, ours bool) {
+	if leaf == nil || !which.Valid() {
+		return "", false
+	}
+	sum := sha256.Sum256(leaf.Raw)
+	v := tx.Bucket(store.Meta).Get(keyLeaf(which))
+	if len(v) < len(sum) || !bytes.Equal(v[:len(sum)], sum[:]) {
+		return "", false
+	}
+	if d := string(v[len(sum):]); issuer.ValidAddress(d) {
+		directory = d
+	}
+	return directory, true
 }
 
 // CAA is the value of the CAA record that lets only account, at the CA

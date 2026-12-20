@@ -81,12 +81,12 @@ func TestTheCardSaysWhatBortedKnows(t *testing.T) {
 	if c := card(inUse, failed); c.Ours || !c.Renew || !c.RenewFrom.IsZero() || c.RenewWeek {
 		t.Errorf("root's certificate under a yes: %+v", c)
 	}
-	keep(func(tx *bolt.Tx) error { return renew.Mark(tx, leaf) })
+	keep(func(tx *bolt.Tx) error { return renew.Mark(tx, issuer.Pages, leaf, leDir) })
 	c := card(inUse, failed)
 	if !c.Renew || !c.RenewFrom.Equal(leaf.NotBefore) || !c.RenewWeek {
 		t.Errorf("Renew now after the certificate Borte got: %+v", c)
 	}
-	if !c.Ours || c.Orders != "Let's Encrypt" || c.Failed != renew.Said(caa) || !c.FailedAt.Equal(at) || !c.CAARefused ||
+	if !c.Ours || c.Orders != "Let's Encrypt" || c.Failed != renew.Said(issuer.Pages, caa) || !c.FailedAt.Equal(at) || !c.CAARefused ||
 		c.Running != issuer.StageWrite.String() || !c.Next.Equal(next) || c.CAA != renew.CAA(leDir, acct) || c.CAA == "" {
 		t.Errorf("after a try the CAA record refused: %+v", c)
 	}
@@ -106,7 +106,7 @@ func TestTheCardSaysWhatBortedKnows(t *testing.T) {
 	}
 	stopped := done
 	stopped.Last.Err = errors.New("connection refused")
-	if c := card(inUse, stopped); c.Failed != renew.Said(stopped.Last.Err) {
+	if c := card(inUse, stopped); c.Failed != renew.Said(issuer.Pages, stopped.Last.Err) {
 		t.Errorf("borte-certd did not answer: %q", c.Failed)
 	}
 	// borte-certd not saying when to renew stops the loop, so the card says
@@ -200,7 +200,7 @@ func TestRenewNowReachesTheRenewer(t *testing.T) {
 	if err := renewNow(ctx, db.View, inUse, a, record); err != nil || !a.recorded || a.ctx != ctx || !a.got.IsZero() {
 		t.Errorf("root's certificate: %v, %+v", err, a)
 	}
-	if err := db.Update(func(tx *bolt.Tx) error { return renew.Mark(tx, leaf) }); err != nil {
+	if err := db.Update(func(tx *bolt.Tx) error { return renew.Mark(tx, issuer.Pages, leaf, leDir) }); err != nil {
 		t.Fatal(err)
 	}
 	a = &asking{}

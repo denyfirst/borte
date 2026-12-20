@@ -14,7 +14,7 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/certwire"
 	"github.com/denyfirst/borte/internal/issuer"
-	"github.com/denyfirst/borte/internal/pages"
+	"github.com/denyfirst/borte/internal/keypair"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/store/storetest"
 )
@@ -75,7 +75,7 @@ func TestRootsYesIsKeptWithItsRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	agreed, records := state(t, db)
-	want := "Root said yes to the subscriber agreement of Let's Encrypt, " + terms + ", so Borte gets the pages' certificate from it."
+	want := "Root said yes to the subscriber agreement of Let's Encrypt, " + terms + ", so Borte gets the gate's certificates from it."
 	if agreed != yes || len(records) != 1 || records[0].Say != want || records[0].Actor != "root" ||
 		records[0].Action != "certificate" || records[0].Outcome != audit.Done || records[0].Time != t0.Unix() {
 		t.Fatalf("kept %+v, recorded %+v", agreed, records)
@@ -85,7 +85,7 @@ func TestRootsYesIsKeptWithItsRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	agreed, records = state(t, db)
-	want = "Root said yes to the subscriber agreement of Let's Encrypt's staging service, so Borte gets the pages' certificate from it."
+	want = "Root said yes to the subscriber agreement of Let's Encrypt's staging service, so Borte gets the gate's certificates from it."
 	if agreed != staging || records[0].Say != want {
 		t.Fatalf("kept %+v, recorded %q", agreed, records[0].Say)
 	}
@@ -187,13 +187,13 @@ func TestIdleWaitsForTheOrderRunning(t *testing.T) {
 func TestWhyTellsRootInPlainWords(t *testing.T) {
 	w := newWorld(t)
 	for err, want := range map[error]string{
-		&issuer.Failure{Stage: issuer.StageToken, Reason: issuer.ReasonNoToken}: `at the step "Checking the DNS token": no deSEC token was given yet`,
-		fmt.Errorf("certclient: %w", certwire.ErrMalformed):                     "borte-certd answered in a form Borte does not take",
-		fmt.Errorf("%w: %w", ErrKey, errors.New("entropy")):                     "borted could not make a key for the pages",
-		fmt.Errorf("%w: %w", ErrKeep, errors.New("disk full")):                  "the certificate came, but borted could not write it, so the one in use stays",
-		fmt.Errorf("%w: it is not for gate.example.org", pages.ErrCertificate):  "Borte refused the certificate the CA sent: it is not for gate.example.org",
-		fmt.Errorf("%w: \x1b[2J", pages.ErrCertificate):                         "Borte refused the certificate the CA sent: it is not one for this gate's name and key, or not valid now",
-		errors.New("dial unixpacket: connection refused"):                       "borte-certd did not answer; see: journalctl -u borte-certd",
+		&issuer.Failure{Stage: issuer.StageToken, Reason: issuer.ReasonNoToken}:  `at the step "Checking the DNS token": no deSEC token was given yet`,
+		fmt.Errorf("certclient: %w", certwire.ErrMalformed):                      "borte-certd answered in a form Borte does not take",
+		fmt.Errorf("%w: %w", keypair.ErrKey, errors.New("entropy")):              "borted could not make a key for the pages",
+		fmt.Errorf("%w: %w", keypair.ErrKeep, errors.New("disk full")):           "the certificate came, but borted could not write it, so the one in use stays",
+		fmt.Errorf("%w: it is not for gate.example.org", keypair.ErrCertificate): "Borte refused the certificate the CA sent: it is not for gate.example.org",
+		fmt.Errorf("%w: \x1b[2J", keypair.ErrCertificate):                        "Borte refused the certificate the CA sent: it is not one for this gate's name and key, or not valid now",
+		errors.New("dial unixpacket: connection refused"):                        "borte-certd did not answer; see: journalctl -u borte-certd",
 	} {
 		if got := w.r.Why(err); got != want+". Borte tries again on its own in 1 minute." {
 			t.Errorf("%v: %q", err, got)

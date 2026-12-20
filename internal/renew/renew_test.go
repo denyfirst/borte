@@ -26,7 +26,7 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/certwire"
 	"github.com/denyfirst/borte/internal/issuer"
-	"github.com/denyfirst/borte/internal/pages"
+	"github.com/denyfirst/borte/internal/keypair"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/store/storetest"
 )
@@ -106,8 +106,9 @@ func (ca *testCA) leaf(t testing.TB, pub crypto.PublicKey, edit func(*x509.Certi
 // fakeCertd answers as borte-certd would, issuing from its CA for the key
 // of each request it takes.
 type fakeCertd struct {
-	t  testing.TB
-	ca *testCA
+	t     testing.TB
+	ca    *testCA
+	which issuer.Which // the socket's certificate: Pages when zero
 
 	mu       sync.Mutex
 	renewal  issuer.Renewal
@@ -150,9 +151,13 @@ func (f *fakeCertd) Issue(ctx context.Context, csr []byte, yes issuer.Yes, stage
 	f.yeses = append(f.yeses, yes)
 	issue, block, started, then, stopping := f.issue, f.block, f.started, f.then, f.stopping
 	f.mu.Unlock()
-	req, err := issuer.CheckRequest(csr, issuer.Pages, gate)
+	which := f.which
+	if which == 0 {
+		which = issuer.Pages
+	}
+	req, err := issuer.CheckRequest(csr, which, gate)
 	if err != nil {
-		f.t.Errorf("borted sent a request borte-certd refuses: %v", err)
+		f.t.Errorf("the holder sent a request borte-certd refuses: %v", err)
 		return nil, err
 	}
 	if stage != nil {
@@ -177,7 +182,7 @@ func (f *fakeCertd) Issue(ctx context.Context, csr []byte, yes issuer.Yes, stage
 	if issue != nil {
 		return issue(req.PublicKey)
 	}
-	return [][]byte{f.ca.leaf(f.t, req.PublicKey, nil), f.ca.inter.Raw}, nil
+	return [][]byte{f.ca.leaf(f.t, req.PublicKey, func(c *x509.Certificate) { c.DNSNames = []string{which.Holds(gate)} }), f.ca.inter.Raw}, nil
 }
 
 func (f *fakeCertd) orders() int {
@@ -201,21 +206,19 @@ type world struct {
 	records   []audit.Record
 }
 
-func newWorld(t testing.TB) *world {
+func newWorld(t testing.TB) *world { return newWorldOf(t, issuer.Pages) }
+
+// newWorldOf is a world whose renewer keeps which, with the holder of its
+// key getting it as keypair.Getter does.
+func newWorldOf(t testing.TB, which issuer.Which) *world {
 	w := &world{now: t0, agreed: yes}
-	w.certd = &fakeCertd{t: t, ca: newCA(t), status: certwire.Status{Directory: dir}}
-	w.r = &Renewer{
-		Name: gate, Certd: w.certd,
-		Agreed: func() (issuer.Yes, error) {
-			w.mu.Lock()
-			defer w.mu.Unlock()
-			return w.agreed, w.agreedErr
-		},
-		Current: func() *tls.Certificate {
-			w.mu.Lock()
-			defer w.mu.Unlock()
-			return w.current
-		},
+	w.certd = &fakeCertd{t: t, ca: newCA(t), which: which, status: certwire.Status{Directory: dir}}
+	now := func() time.Time {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.now
+	}
+	get := keypair.Getter{Name: which.Holds(gate), Certd: w.certd, Now: now,
 		Keep: func(chainPEM, keyPEM []byte, cert *tls.Certificate) error {
 			w.mu.Lock()
 			defer w.mu.Unlock()
@@ -225,6 +228,21 @@ func newWorld(t testing.TB) *world {
 			w.kept = append(w.kept, [2][]byte{chainPEM, keyPEM})
 			w.current = cert
 			return nil
+		}}
+	w.r = &Renewer{
+		Which: which, Name: which.Holds(gate), Certd: w.certd, Get: get.Get,
+		Agreed: func() (issuer.Yes, error) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			return w.agreed, w.agreedErr
+		},
+		Current: func(context.Context) (*x509.Certificate, error) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			if w.current == nil {
+				return nil, nil
+			}
+			return w.current.Leaf, nil
 		},
 		Record: func(r audit.Record) error {
 			w.mu.Lock()
@@ -232,11 +250,7 @@ func newWorld(t testing.TB) *world {
 			w.records = append(w.records, r)
 			return nil
 		},
-		Now: func() time.Time {
-			w.mu.Lock()
-			defer w.mu.Unlock()
-			return w.now
-		},
+		Now: now,
 	}
 	return w
 }
@@ -256,42 +270,6 @@ func (w *world) last() audit.Record {
 	return w.records[len(w.records)-1]
 }
 
-func TestTheRequestAsksForThePagesNameAloneWithANewKey(t *testing.T) {
-	k1, csr1, err := Request(gate)
-	if err != nil {
-		t.Fatal(err)
-	}
-	k2, csr2, err := Request(gate)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		key *ecdsa.PrivateKey
-		csr []byte
-	}{{k1, csr1}, {k2, csr2}} {
-		req, err := issuer.CheckRequest(c.csr, issuer.Pages, gate)
-		if err != nil {
-			t.Fatalf("borte-certd would refuse it: %v", err)
-		}
-		if !c.key.PublicKey.Equal(req.PublicKey) || c.key.Curve != elliptic.P256() {
-			t.Error("the request is not signed by its own new P-256 key")
-		}
-		raw, err := c.key.Bytes()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if bytes.Contains(c.csr, raw) {
-			t.Error("the request carries the private key")
-		}
-		if _, err := issuer.CheckRequest(c.csr, issuer.Pages, "other.example.org"); err == nil {
-			t.Error("the request would serve another name")
-		}
-	}
-	if k1.Equal(k2) {
-		t.Error("two orders share a key")
-	}
-}
-
 func TestAnOrderKeepsTheCertificateAndSaysSo(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
@@ -302,7 +280,7 @@ func TestAnOrderKeepsTheCertificateAndSaysSo(t *testing.T) {
 		t.Fatalf("kept %d, ordered %d under %+v", len(w.kept), w.certd.orders(), w.certd.yeses)
 	}
 	chainPEM, keyPEM := w.kept[0][0], w.kept[0][1]
-	cert, err := pages.ParseCertificate(chainPEM, keyPEM, gate, t0)
+	cert, err := keypair.ParseCertificate(chainPEM, keyPEM, gate, t0)
 	if err != nil {
 		t.Fatalf("borted would not read back what it kept: %v", err)
 	}
@@ -591,17 +569,17 @@ func TestEveryRecordFitsTheAuditLog(t *testing.T) {
 		for _, ca := range cas {
 			for r := issuer.ReasonBusy; r.Valid(); r++ {
 				for s := issuer.StageRequest; s.Valid(); s++ {
-					says = append(says, fit(couldNot(name, ca, &issuer.Failure{Stage: s, Reason: r}, "23 hours")))
+					says = append(says, fit(couldNot(name, "the pages", issuer.Pages, ca, &issuer.Failure{Stage: s, Reason: r}, "23 hours")))
 				}
 			}
-			says = append(says, fit(couldNot(name, ca, errors.New("reset"), "7 days")))
+			says = append(says, fit(couldNot(name, "the pages", issuer.Pages, ca, errors.New("reset"), "7 days")))
 			for _, why := range []string{
 				"it must name " + name + " and nothing else; it names " + strings.Repeat("y.example.org, ", 4) + "and 9 more",
 				"it names a\x1b[31mred name",
 				"it names a\x7fname",
 				strings.Repeat("z", 300),
 			} {
-				says = append(says, fit(refused(name, ca, errors.New(pages.ErrCertificate.Error()+": "+why), "1 hour")))
+				says = append(says, fit(refused(name, "the pages", ca, errors.New(keypair.ErrCertificate.Error()+": "+why), "1 hour")))
 			}
 		}
 	}
@@ -617,25 +595,25 @@ func TestEveryRecordFitsTheAuditLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A sentence with a name in it is kept when it fits.
-	if got := fit(couldNot(gate, "Let's Encrypt", &issuer.Failure{Stage: issuer.StageToken, Reason: issuer.ReasonNoToken}, "1 hour")); !strings.Contains(got, gate) {
+	if got := fit(couldNot(gate, "the pages", issuer.Pages, "Let's Encrypt", &issuer.Failure{Stage: issuer.StageToken, Reason: issuer.ReasonNoToken}, "1 hour")); !strings.Contains(got, gate) {
 		t.Errorf("for the pages' name: %q", got)
 	}
-	if got := fit(refused(gate, "Let's Encrypt", errors.New(pages.ErrCertificate.Error()+": it names a\x1b[31mred name"), "1 hour")); strings.Contains(got, "\x1b") {
+	if got := fit(refused(gate, "the pages", "Let's Encrypt", errors.New(keypair.ErrCertificate.Error()+": it names a\x1b[31mred name"), "1 hour")); strings.Contains(got, "\x1b") {
 		t.Errorf("a name from the certificate was shown as it is: %q", got)
 	}
 	// What cannot be shown gives way to plain words, and the sentence keeps
 	// the name and the CA.
-	if got, want := fit(refused(gate, "Let's Encrypt", errors.New(pages.ErrCertificate.Error()+": it names a\x1b[31mred name"), "1 hour")),
+	if got, want := fit(refused(gate, "the pages", "Let's Encrypt", errors.New(keypair.ErrCertificate.Error()+": it names a\x1b[31mred name"), "1 hour")),
 		"Borte refused the certificate Let's Encrypt sent for gate.example.org: it is not one for this gate's name and key, or not valid now. The one in use stays; Borte tries again in 1 hour."; got != want {
 		t.Errorf("for a certificate with a control character: %q", got)
 	}
 	// The longest name keeps the reason, without the step.
 	noToken := &issuer.Failure{Stage: issuer.StageToken, Reason: issuer.ReasonNoToken}
-	if got, want := fit(couldNot(long, "Let's Encrypt", noToken, "1 hour")), "Borte could not get a new certificate for "+long+": no deSEC token was given yet. It tries again in 1 hour."; got != want {
+	if got, want := fit(couldNot(long, "the pages", issuer.Pages, "Let's Encrypt", noToken, "1 hour")), "Borte could not get a new certificate for "+long+": no deSEC token was given yet. It tries again in 1 hour."; got != want {
 		t.Errorf("for the longest name: %q", got)
 	}
 	// A name that looks like a key is left out.
-	if got := fit(couldNot(hexName, "Let's Encrypt", noToken, "1 hour")); strings.Contains(got, "deadbeef") ||
+	if got := fit(couldNot(hexName, "the pages", issuer.Pages, "Let's Encrypt", noToken, "1 hour")); strings.Contains(got, "deadbeef") ||
 		got != "Borte could not get a new certificate for the pages: no deSEC token was given yet. It tries again in 1 hour." {
 		t.Errorf("for a name like a key: %q", got)
 	}

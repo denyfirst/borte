@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/denyfirst/borte/internal/pages"
+	"github.com/denyfirst/borte/internal/keypair"
 	"github.com/denyfirst/borte/internal/pages/pagestest"
 	"github.com/denyfirst/borte/internal/rootwire"
 )
@@ -51,14 +51,14 @@ func TestCertificateIsPlacedOnlyIfBortedWouldServeIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cert, err := pages.ReadCertificate(dir, uid, name, time.Now())
+	cert, err := keypair.Read(dir, uid, keypair.PagesFiles, name, time.Now())
 	if err != nil {
 		t.Fatalf("borted would not take what was placed: %v", err)
 	}
 	if !bytes.Equal(cert.Leaf.Raw, leaf.Raw) {
 		t.Fatal("borted reads another certificate than the one placed")
 	}
-	for _, f := range []string{pages.CertFile, pages.KeyFile} {
+	for _, f := range []string{keypair.PagesFiles.Cert, keypair.PagesFiles.Key} {
 		info, err := os.Lstat(filepath.Join(dir, f))
 		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
 			t.Fatalf("%s: %v, %v", f, info, err)
@@ -82,7 +82,7 @@ func TestCertificateIsPlacedOnlyIfBortedWouldServeIt(t *testing.T) {
 		if err == nil || !strings.HasPrefix(err.Error(), "nothing was changed: ") {
 			t.Errorf("%s: %v", why, err)
 		}
-		if got, err := os.ReadFile(filepath.Join(dir, pages.KeyFile)); err != nil || !bytes.Equal(got, key) {
+		if got, err := os.ReadFile(filepath.Join(dir, keypair.PagesFiles.Key)); err != nil || !bytes.Equal(got, key) {
 			t.Fatalf("%s: the key in place changed", why)
 		}
 	}
@@ -104,7 +104,7 @@ func TestCertificateFilesMustBeSmallRegularFiles(t *testing.T) {
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	huge := given(t, "huge.pem", append(bytes.Repeat([]byte("#"), pages.MaxCertFile), chain...))
+	huge := given(t, "huge.pem", append(bytes.Repeat([]byte("#"), keypair.MaxFile), chain...))
 	for why, c := range map[string]struct{ chain, flag string }{
 		"a pipe":           {fifo, "--chain"},
 		"a directory":      {t.TempDir(), "--chain"},
@@ -142,7 +142,7 @@ func TestCertificateIsNeverWrittenThroughALink(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("root's own file\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, link := range []string{pages.KeyFile, pages.KeyFile + ".new", pages.CertFile, pages.CertFile + ".new"} {
+	for _, link := range []string{keypair.PagesFiles.Key, keypair.PagesFiles.Key + ".new", keypair.PagesFiles.Cert, keypair.PagesFiles.Cert + ".new"} {
 		if err := os.Symlink(outside, filepath.Join(dir, link)); err != nil {
 			t.Fatal(err)
 		}
@@ -153,7 +153,7 @@ func TestCertificateIsNeverWrittenThroughALink(t *testing.T) {
 	if got, err := os.ReadFile(outside); err != nil || string(got) != "root's own file\n" {
 		t.Fatalf("a file outside borted's directory was written through a link: %q, %v", got, err)
 	}
-	if _, err := pages.ReadCertificate(dir, uid, name, time.Now()); err != nil {
+	if _, err := keypair.Read(dir, uid, keypair.PagesFiles, name, time.Now()); err != nil {
 		t.Fatalf("the links were not replaced: %v", err)
 	}
 	// A directory that is not borted's alone is refused before anything

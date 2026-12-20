@@ -16,24 +16,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/denyfirst/borte/internal/keypair"
+	"github.com/denyfirst/borte/internal/pages/pagestest"
 	"github.com/denyfirst/borte/web"
 )
 
-// live is a certificate valid around the real clock, for real handshakes.
-func live(t *testing.T) *Certificates {
-	t.Helper()
-	chain, key := issue(t, spec{notBefore: time.Now().Add(-time.Hour), notAfter: time.Now().Add(time.Hour)})
-	cert, err := ParseCertificate(chain, key, name, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	certs := NewCertificates(name)
-	certs.Set(cert)
-	return certs
-}
-
 // start serves the pages on a loopback port and returns its address.
-func start(t *testing.T, certs *Certificates) string {
+func start(t *testing.T, certs *keypair.Certificates) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -46,7 +35,7 @@ func start(t *testing.T, certs *Certificates) string {
 }
 
 func clientTLS(edit func(*tls.Config)) *tls.Config {
-	c := &tls.Config{RootCAs: caPool(), ServerName: name, NextProtos: []string{"h2", "http/1.1"}}
+	c := &tls.Config{RootCAs: pagestest.Roots(), ServerName: name, NextProtos: []string{"h2", "http/1.1"}}
 	if edit != nil {
 		edit(c)
 	}
@@ -106,7 +95,7 @@ func TestPagesSpeakOnlyTLS13AndPreferTheHybridExchange(t *testing.T) {
 // Before borted has a certificate no handshake completes; once it has one,
 // the next handshake gets it.
 func TestPagesServeACertificateOnceTheyHaveOne(t *testing.T) {
-	certs := NewCertificates(name)
+	certs := keypair.NewCertificates(name)
 	addr := start(t, certs)
 	if _, err := handshake(addr, clientTLS(nil)); err == nil {
 		t.Fatal("a handshake completed without a certificate")
