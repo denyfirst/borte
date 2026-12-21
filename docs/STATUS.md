@@ -186,7 +186,18 @@ pull request or more:
      (`TestDecodeRefusesMalformedRequests`). The web places' table comes
      in the one set of parts `Split` cuts, and every web place Borte keeps
      is one the proxy takes (`TestATableIsCutIntoItsOneSetOfParts`,
-     `TestBorteProxyTakesEveryWebPlaceBorteKeeps`). Nothing speaks it yet.
+     `TestBorteProxyTakesEveryWebPlaceBorteKeeps`).
+   - *6c2 done 21 December 2026.* `internal/proxy` begins `borte-proxy`
+     with the socket `borted` asks on and the web places' table: it admits
+     `borted`'s UID alone (`TestBorteProxyAnswersBortedAlone`, Linux),
+     takes a table only whole and newer
+     (`TestATableIsTakenOnlyWholeNewerAndInOrder`), and keeps a stop until
+     `borted`'s next table (`TestAStopHoldsUntilBortedsNextTable`).
+     `internal/proxyclient` is `borted`'s side: it asks only over a socket
+     systemd made (`TestBortedAsksBorteProxyOnlyOverASocketSystemdMade`,
+     Linux) and takes only the wildcard's certificate
+     (`TestOnlyTheWebPlacesWildcardIsTaken`). Nothing runs either yet:
+     part (d) serves the web places, and part (f) wires both.
 7. **The exit suite:** requests that name every other place, a `Host` unlike
    the TLS name, absolute-form URIs and IP literals; a byte comparison of
    the answers for an unknown place and one not granted, in DNS and HTTP;
