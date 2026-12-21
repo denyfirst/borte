@@ -160,7 +160,12 @@ pull request or more:
 6. **`borte-proxy`:** the process and its sockets, the question per request,
    the `Host` and the TLS name, the headers Borte removes and sets, the
    limits, WebSocket, connections closed within one second when access ends,
-   and the pages it shows instead of a place.
+   and the pages it shows instead of a place. How it is built, and how it
+   and `borted` work together, is
+   [ADR 0012](adr/0012-borte-proxy.md). In seven parts, one pull request
+   each: (a) that decision; (b) `borte-netd`'s look; (c) the wire and the
+   proxy's control socket; (d) `borte-proxy` serving; (e) the way to the
+   app; (f) `borted` and install; (g) the VM, end to end.
 7. **The exit suite:** requests that name every other place, a `Host` unlike
    the TLS name, absolute-form URIs and IP literals; a byte comparison of
    the answers for an unknown place and one not granted, in DNS and HTTP;
