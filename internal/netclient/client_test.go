@@ -98,7 +98,7 @@ func onePeer() netwire.Reply {
 // question never leaves through it.
 func TestAskSendsOnlyTheMainSocketsVerbs(t *testing.T) {
 	h := newHarness(func() *fake { return &fake{} })
-	for _, v := range []netwire.Verb{netwire.May, 0, 16, 31, 33, 255} {
+	for _, v := range []netwire.Verb{netwire.May, 0, 17, 31, 33, 255} {
 		if _, err := h.c.Ask(context.Background(), netwire.Request{Verb: v}); !errors.Is(err, ErrVerb) {
 			t.Errorf("verb %d: %v", v, err)
 		}
@@ -110,6 +110,18 @@ func TestAskSendsOnlyTheMainSocketsVerbs(t *testing.T) {
 	// any connection.
 	if _, err := h.c.Ask(context.Background(), netwire.Request{Verb: netwire.Peers, Key: [32]byte{1}}); err == nil || len(h.conns) != 0 {
 		t.Fatalf("a malformed request: %v, %d connections", err, len(h.conns))
+	}
+}
+
+// A look at an app is borted's to ask, on the main socket, as written.
+func TestAskSendsALook(t *testing.T) {
+	look := netwire.Request{Verb: netwire.Look, Backend: netip.MustParseAddrPort("10.20.5.10:443")}
+	f := &fake{replies: [][]byte{okReply(t, look, netwire.Reply{Status: netwire.Refused})}}
+	h := newHarness(func() *fake { return f })
+	got, err := h.c.Ask(context.Background(), look)
+	want, _ := netwire.Encode(look)
+	if err != nil || got.Status != netwire.Refused || len(f.writes) != 1 || !bytes.Equal(f.writes[0], want) {
+		t.Fatalf("Look: %+v, %v, sent %x", got, err, f.writes)
 	}
 }
 

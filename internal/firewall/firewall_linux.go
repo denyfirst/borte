@@ -88,8 +88,10 @@ func (f *Firewall) install() error {
 		setAdmins:    {Name: setAdmins, KeyType: addr, HasTimeout: true},
 		setBackends4: {Name: setBackends4, KeyType: nftables.MustConcatSetType(nftables.TypeIPAddr, nftables.TypeInetService), Concatenation: true},
 		setBackends6: {Name: setBackends6, KeyType: nftables.MustConcatSetType(nftables.TypeIP6Addr, nftables.TypeInetService), Concatenation: true},
+		setLooks4:    {Name: setLooks4, KeyType: nftables.MustConcatSetType(nftables.TypeIPAddr, nftables.TypeInetService), Concatenation: true, HasTimeout: true},
+		setLooks6:    {Name: setLooks6, KeyType: nftables.MustConcatSetType(nftables.TypeIP6Addr, nftables.TypeInetService), Concatenation: true, HasTimeout: true},
 	}
-	for _, name := range []string{setGrants, setLocked, setUnlocked, setAdmins, setBackends4, setBackends6} {
+	for _, name := range []string{setGrants, setLocked, setUnlocked, setAdmins, setBackends4, setBackends6, setLooks4, setLooks6} {
 		s := f.sets[name]
 		s.Table = f.table
 		if err := f.conn.AddSet(s, nil); err != nil {
@@ -146,6 +148,8 @@ func (f *Firewall) install() error {
 	rule(out, skuid(f.cfg.ProxyUID), ctState(expr.CtStateBitESTABLISHED|expr.CtStateBitRELATED), v(accept))
 	rule(out, skuid(f.cfg.ProxyUID), nfproto(unix.NFPROTO_IPV4), l4(tcp), backendKey4(), f.lookup(setBackends4, reg32), v(accept))
 	rule(out, skuid(f.cfg.ProxyUID), nfproto(unix.NFPROTO_IPV6), l4(tcp), backendKey6(), f.lookup(setBackends6, reg32), v(accept))
+	rule(out, skuid(f.cfg.ProxyUID), nfproto(unix.NFPROTO_IPV4), l4(tcp), backendKey4(), f.lookup(setLooks4, reg32), v(accept))
+	rule(out, skuid(f.cfg.ProxyUID), nfproto(unix.NFPROTO_IPV6), l4(tcp), backendKey6(), f.lookup(setLooks6, reg32), v(accept))
 	rule(out, skuid(f.cfg.ProxyUID), v(drop))
 	// borte-certd reaches HTTPS and DNS on the internet, and nothing inside.
 	// Its resolvers come first: the host's own may live on the gateway
@@ -371,6 +375,16 @@ func (f *Firewall) applyOnce(changes []netd.Change) error {
 				set = setBackends6
 			}
 			batch = append(batch, element{set, nftables.SetElement{Key: backendKey(c.Backend)}, c.Op == netd.OpDisallowBackend})
+		case netd.OpAllowLook:
+			set := setLooks4
+			if c.Backend.Addr().Is6() {
+				set = setLooks6
+			}
+			// The kernel keeps an open element's timeout, so a look at an
+			// address still open replaces its element.
+			key := backendKey(c.Backend)
+			batch = append(batch, element{set, nftables.SetElement{Key: key}, true},
+				element{set, nftables.SetElement{Key: key, Timeout: f.timeout(c.Until)}, false})
 		case netd.OpAddPeer, netd.OpRemovePeer, netd.OpDropConnections:
 			// WireGuard and conntrack: not this layer.
 		default:

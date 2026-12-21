@@ -20,7 +20,8 @@
 //	             to devices in @admins, so leaving the set ends an open
 //	             connection both ways; anything else from it: drop
 //	             borte-proxy's UID: any address of the gateway itself: drop;
-//	             a backend in @backends4 or @backends6: accept; else: drop
+//	             a backend in @backends4 or @backends6: accept; an app
+//	             opened for a look in @looks4 or @looks6: accept; else: drop
 //	             borte-certd's UID: DNS to its resolvers: accept; any address
 //	             of the gateway itself, any network inside (package inside)
 //	             and the tunnel block (an IPv4 one in its NAT64 form too):
@@ -28,9 +29,9 @@
 //	             anything else: drop, with no rule for replies
 //	postrouting: from the tunnel to elsewhere: masquerade
 //
-// Set elements carry the end of their grant, their unlock window or their
-// admin device's enrolment as a kernel timeout, so access ends on time even
-// if borte-netd is not running. The kernel is programmed over netlink; no
+// Set elements carry the end of their grant, their unlock window, their
+// admin device's enrolment or their look as a kernel timeout, so access ends
+// on time even if borte-netd is not running. The kernel is programmed over netlink; no
 // nft command or file is written.
 package firewall
 
@@ -72,6 +73,8 @@ const (
 	setAdmins     = "admins"
 	setBackends4  = "backends4"
 	setBackends6  = "backends6"
+	setLooks4     = "looks4"
+	setLooks6     = "looks6"
 	maxIfnameSize = 16 // IFNAMSIZ, including the terminating NUL
 )
 

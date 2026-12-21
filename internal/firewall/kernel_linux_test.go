@@ -59,7 +59,7 @@ func TestKernelTakesTheTableAndItsChanges(t *testing.T) {
 	listing(t)
 
 	sets, err := f.conn.GetSets(f.table)
-	if err != nil || len(sets) != 6 {
+	if err != nil || len(sets) != 8 {
 		t.Fatalf("sets: %d, %v", len(sets), err)
 	}
 	chains, err := f.conn.ListChainsOfTableFamily(nftables.TableFamilyINet)
@@ -252,8 +252,11 @@ func TestKernelForwardsOnlyTunnelTrafficWhenAsked(t *testing.T) {
 // itself, a network inside or the tunnel's block, except its resolvers' DNS.
 // The block here is public, so its own rule is what drops it. Root's
 // sockets meet none of this, so the drops are borte-certd's alone.
-func TestKernelLetsBorteCertdReachOnlyHTTPSAndDNSOnTheInternet(t *testing.T) {
-	kernel(t)
+// internet gives the test's own namespace a link to nowhere with the
+// gateway's address 192.0.2.1 and default routes, so a connection to any
+// address sends its first packet through the output chain.
+func internet(t *testing.T) {
+	t.Helper()
 	ip, err := exec.LookPath("ip")
 	if err != nil {
 		t.Fatalf("the test makes its internet with ip: %v", err)
@@ -272,7 +275,92 @@ func TestKernelLetsBorteCertdReachOnlyHTTPSAndDNSOnTheInternet(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { _ = exec.Command(ip, "link", "del", "inet0").Run() }) // #nosec G204 -- fixed arguments.
+}
 
+// borte-proxy's UID reaches the apps of web places, and an app opened for a
+// look only until the look's kernel timeout ends. It never reaches the
+// gateway itself, whatever a set holds, nor anything over UDP. A second look
+// at an open address replaces its element, so the newer timeout holds.
+func TestKernelLetsBorteProxyReachItsAppsAndALookForAWhile(t *testing.T) {
+	kernel(t)
+	internet(t)
+	f, err := New(good, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	proxy, root := good.ProxyUID, uint32(0)
+	past := pastBortesChain(t, proxy, root)
+	ap := netip.MustParseAddrPort
+	look4, look6 := ap("203.0.113.20:443"), ap("[2001:db8:7::20]:8443")
+	soon := time.Now().Add(3 * time.Second).Unix()
+	if err := f.Apply([]netd.Change{
+		{Op: netd.OpAllowBackend, Backend: ap("10.20.5.10:8080")},
+		{Op: netd.OpAllowBackend, Backend: ap("[fd20:1::5]:443")},
+		{Op: netd.OpAllowLook, Backend: look4, Until: soon},
+		{Op: netd.OpAllowLook, Backend: look6, Until: soon},
+		{Op: netd.OpAllowLook, Backend: ap("192.0.2.1:443"), Until: soon}, // the gateway's own: borte-netd never asks this
+	}); err != nil {
+		t.Fatal(err)
+	}
+	listing(t)
+	reaches := func(to string, tcp bool) bool {
+		t.Helper()
+		before := past(root)
+		_ = send(t, int(root), to, tcp)
+		if past(root) == before {
+			t.Fatalf("root to %s (TCP %v) was held; only borte-proxy is", to, tcp)
+		}
+		before = past(proxy)
+		_ = send(t, int(proxy), to, tcp)
+		return past(proxy) > before
+	}
+	check := func(when string, pass ...string) {
+		t.Helper()
+		for _, c := range []struct {
+			to  string
+			tcp bool
+		}{
+			{"10.20.5.10:8080", true}, {"[fd20:1::5]:443", true}, {"203.0.113.20:443", true}, {"[2001:db8:7::20]:8443", true},
+			{"10.20.5.10:8081", true}, {"10.20.5.11:8080", true}, {"203.0.113.20:80", true}, {"203.0.113.21:443", true},
+			{"[2001:db8:7::20]:443", true}, {"[2001:db8:7::21]:8443", true},
+			{"203.0.113.20:443", false}, {"[2001:db8:7::20]:8443", false}, {"10.20.5.10:8080", false},
+			{"192.0.2.1:443", true}, {"127.0.0.1:443", true}, {"169.254.169.254:80", true}, {"10.77.0.3:443", true}, {"10.77.0.10:443", true}, {"[::1]:443", true},
+		} {
+			want := c.tcp && slices.Contains(pass, c.to)
+			if got := reaches(c.to, c.tcp); got != want {
+				t.Errorf("%s: borte-proxy to %s (TCP %v) left %v, want %v", when, c.to, c.tcp, got, want)
+			}
+		}
+	}
+	check("while the looks are open", "10.20.5.10:8080", "[fd20:1::5]:443", "203.0.113.20:443", "[2001:db8:7::20]:8443")
+
+	// A second look at 203.0.113.20:443 replaces its element.
+	if err := f.Apply([]netd.Change{{Op: netd.OpAllowLook, Backend: look4, Until: time.Now().Add(6 * time.Second).Unix()}}); err != nil {
+		t.Fatalf("a second look: %v", err)
+	}
+	els := elements(t, f, setLooks4)
+	if len(els) != 2 {
+		t.Fatalf("looks4 holds %d elements after a second look, want 2", len(els))
+	}
+	for _, e := range els {
+		if string(e.Key) == string(backendKey(look4)) && e.Expires <= 4*time.Second {
+			t.Fatalf("a second look kept the first one's timeout: %v left", e.Expires)
+		}
+	}
+
+	time.Sleep(4 * time.Second) // the first looks' kernel timeout, with nothing else running
+	check("once the first looks closed", "10.20.5.10:8080", "[fd20:1::5]:443", "203.0.113.20:443")
+	time.Sleep(3 * time.Second)
+	check("once every look closed", "10.20.5.10:8080", "[fd20:1::5]:443")
+	if n := len(elements(t, f, setLooks4)) + len(elements(t, f, setLooks6)); n != 0 {
+		t.Fatalf("%d looks outlived their timeout in the kernel", n)
+	}
+}
+
+func TestKernelLetsBorteCertdReachOnlyHTTPSAndDNSOnTheInternet(t *testing.T) {
+	kernel(t)
+	internet(t)
 	cfg := good
 	cfg.Block = netip.MustParsePrefix("198.51.100.0/24")
 	cfg.Pages, cfg.Admin, cfg.Places = netip.MustParseAddr("198.51.100.1"), netip.MustParseAddr("198.51.100.2"), netip.MustParseAddr("198.51.100.3")

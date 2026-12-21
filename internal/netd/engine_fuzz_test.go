@@ -38,7 +38,7 @@ var (
 	}
 	// Ops 0xe0 to 0xef, below the sweep's, ask these, so the saved seeds keep
 	// their meaning.
-	fuzzAdminVerbs = []netwire.Verb{netwire.AddAdmin, netwire.RemoveAdmin, netwire.Peers}
+	fuzzAdminVerbs = []netwire.Verb{netwire.AddAdmin, netwire.RemoveAdmin, netwire.Peers, netwire.Look}
 )
 
 func pick[T any](pool []T, b byte) T { return pool[int(b)%len(pool)] }
@@ -85,6 +85,8 @@ func fuzzRequest(op, x, y, z byte, now time.Time) netwire.Request {
 		if y%2 == 1 {
 			r.After = pick(fuzzAddrs, x)
 		}
+	case netwire.Look:
+		r.Backend = pick(fuzzBackends, z)
 	case netwire.RevokeWebPlace, netwire.May:
 		r.Addr, r.Place = pick(fuzzAddrs, z), uint32(x%3)+1
 	}
@@ -120,6 +122,9 @@ func FuzzEngineHoldsTheCeiling(f *testing.F) {
 				}
 				before := len(a.applied)
 				r := do(e, req)
+				if req.Verb == netwire.Look && len(e.looks) > MaxLooks {
+					t.Fatalf("%d looks open at once", len(e.looks))
+				}
 				if req.Verb == netwire.Peers {
 					if len(a.applied) != before {
 						t.Fatalf("Peers changed the kernel: %+v", req)
@@ -244,6 +249,13 @@ func checkChange(t *testing.T, e *Engine, c Change) {
 	case OpAllowBackend:
 		if !e.ceiling.Allows(ceiling.TCP, c.Backend) || e.tunnel.Block.Contains(c.Backend.Addr()) {
 			t.Fatalf("a backend outside the ceiling reached the kernel: %+v", c)
+		}
+	case OpAllowLook:
+		if !e.ceiling.Allows(ceiling.TCP, c.Backend) || e.tunnel.Block.Contains(c.Backend.Addr()) {
+			t.Fatalf("a look outside the ceiling reached the kernel: %+v", c)
+		}
+		if now := e.now().Unix(); c.Until <= now || c.Until > now+int64(LookFor/time.Second) {
+			t.Fatalf("a look open past LookFor, or not at all: %+v", c)
 		}
 	}
 	if c.HasPSK == (c.PSK == [32]byte{}) {

@@ -55,6 +55,7 @@ const (
 	AddAdmin        Verb = 13 // put an enrolled device in the admin-device set
 	RemoveAdmin     Verb = 14 // take it out
 	Peers           Verb = 15 // read the devices WireGuard holds, one page at a time
+	Look            Verb = 16 // let borte-proxy reach an app's address for one look at its certificate
 	May             Verb = 32 // the proxy's question: may this device reach this place now?
 )
 
@@ -71,7 +72,7 @@ func (v Verb) Socket() Socket {
 	switch {
 	case v == May:
 		return QuestionSocket
-	case v >= AddPeer && v <= Peers:
+	case v >= AddPeer && v <= Look:
 		return MainSocket
 	}
 	return 0
@@ -111,6 +112,7 @@ var schema = map[Verb][]field{
 	AddAdmin:        {fAddr},
 	RemoveAdmin:     {fAddr},
 	Peers:           {fAfter},
+	Look:            {fBackend},
 	May:             {fAddr, fPlace},
 }
 
@@ -126,7 +128,7 @@ type Request struct {
 	WithPSK     bool                // AddPeer: make a preshared key and return it once
 	NeedsUnlock bool                // Grant, RevokeGrant: reachable only while the device is unlocked, held apart from an open grant
 	Place       uint32              // a web place
-	Backend     netip.AddrPort      // AddWebPlace: where the proxy connects
+	Backend     netip.AddrPort      // AddWebPlace, Look: where the proxy connects
 	After       netip.Addr          // Peers: the page starts after this address; zero for the first page
 }
 

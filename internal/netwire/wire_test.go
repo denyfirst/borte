@@ -38,6 +38,8 @@ var samples = []struct {
 	{Request{Verb: RemoveAdmin, Addr: netip.MustParseAddr("fd77::5")}, 2 + 17},
 	{Request{Verb: Peers}, 2 + 1},
 	{Request{Verb: Peers, After: device}, 2 + 5},
+	{Request{Verb: Look, Backend: netip.MustParseAddrPort("10.20.5.10:443")}, 2 + 5 + 2},
+	{Request{Verb: Look, Backend: netip.MustParseAddrPort("[fd20:1::5]:8443")}, 2 + 17 + 2},
 	{Request{Verb: RevokeGrant, Addr: device, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.0.0/16"), NeedsUnlock: true}, 2 + 5 + 1 + 6 + 1},
 }
 
@@ -91,7 +93,7 @@ func TestDecodeRequestRefusesMalformedInput(t *testing.T) {
 	refuse("empty", nil)
 	refuse("oversized", append([]byte{Version, byte(RotateServerKey)}, make([]byte, MaxMessage)...))
 	refuse("wrong version", []byte{2, byte(RotateServerKey)})
-	for _, v := range []byte{0, 16, 31, 33, 255} {
+	for _, v := range []byte{0, 17, 31, 33, 255} {
 		refuse("unknown verb", []byte{Version, v})
 	}
 
@@ -153,6 +155,17 @@ func TestDecodeRequestRefusesMalformedInput(t *testing.T) {
 	webPlace[len(webPlace)-1], webPlace[len(webPlace)-2] = 0, 0
 	refuse("backend port 0", webPlace)
 
+	// Look carries one app address and its port, nothing else.
+	look := func(b ...byte) []byte { return append([]byte{Version, byte(Look)}, b...) }
+	refuse("Look with no address", look())
+	refuse("Look at port 0", look(4, 10, 20, 5, 10, 0, 0))
+	refuse("Look with no port", look(4, 10, 20, 5, 10))
+	refuse("Look at family 5", look(5, 10, 20, 5, 10, 1, 187))
+	refuse("Look at a mapped address", look(append(append([]byte{6}, netip.MustParseAddr("::ffff:10.20.5.10").AsSlice()...), 1, 187)...))
+	refuse("Look at a loopback address", look(4, 127, 0, 0, 1, 1, 187))
+	refuse("Look at a link address", look(append(append([]byte{6}, netip.MustParseAddr("fe80::1").AsSlice()...), 1, 187)...))
+	refuse("Look with a place before it", look(0, 0, 0, 7, 4, 10, 20, 5, 10, 1, 187))
+
 	// Peers starts after nothing (0) or after a device address.
 	peers := func(after ...byte) []byte { return append([]byte{Version, byte(Peers)}, after...) }
 	refuse("Peers with no start", peers())
@@ -194,6 +207,12 @@ func TestEncodeRequestRefusesFieldsTheVerbDoesNotTake(t *testing.T) {
 		"AddAdmin without an address":   {Verb: AddAdmin},
 		"RemoveAdmin with a key":        {Verb: RemoveAdmin, Addr: device, Key: key},
 		"Lock with a start":             {Verb: Lock, Addr: device, After: device},
+		"Look with a place":             {Verb: Look, Place: 7, Backend: netip.MustParseAddrPort("10.20.5.10:443")},
+		"Look for a device":             {Verb: Look, Addr: device, Backend: netip.MustParseAddrPort("10.20.5.10:443")},
+		"Look with an end time":         {Verb: Look, Backend: netip.MustParseAddrPort("10.20.5.10:443"), Until: 1893456000},
+		"Look at no address":            {Verb: Look},
+		"Look at port 0":                {Verb: Look, Backend: netip.MustParseAddrPort("10.20.5.10:0")},
+		"Look at a mapped address":      {Verb: Look, Backend: netip.MustParseAddrPort("[::ffff:10.20.5.10]:443")},
 	} {
 		if b, err := Encode(r); !errors.Is(err, ErrMalformed) || b != nil {
 			t.Errorf("%s: encoded %x, %v", name, b, err)
@@ -237,6 +256,10 @@ func TestReplyCarriesOnlyWhatItsVerbNeeds(t *testing.T) {
 		{may, Reply{Status: Locked}, 3},
 		{remove, Reply{Status: NotFound}, 3},
 		{remove, Reply{Status: OK}, 3},
+		{samples[18].r, Reply{Status: OK}, 3},
+		{samples[18].r, Reply{Status: Refused}, 3},
+		{samples[18].r, Reply{Status: Invalid}, 3},
+		{samples[18].r, Reply{Status: Failed}, 3},
 	}
 	for _, g := range good {
 		b, err := EncodeReply(g.req, g.r)
@@ -273,6 +296,9 @@ func TestReplyCarriesOnlyWhatItsVerbNeeds(t *testing.T) {
 		"Locked on RemovePeer":          {remove, Reply{Status: Locked}},
 		"Locked on AddPeer":             {addPSK, Reply{Status: Locked}},
 		"an end time on RemovePeer":     {remove, Reply{Status: OK, Until: 5}},
+		"an end time on a Look":         {samples[18].r, Reply{Status: OK, Until: 5}},
+		"a server key on a Look":        {samples[18].r, Reply{Status: OK, ServerKey: server}},
+		"Locked on a Look":              {samples[18].r, Reply{Status: Locked}},
 		"an unknown status":             {remove, Reply{Status: 6}},
 		"May telling an unknown status": {may, Reply{Status: 6}},
 		"an unknown verb":               {Request{Verb: 99}, Reply{Status: OK}},
