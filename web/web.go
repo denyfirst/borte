@@ -37,3 +37,16 @@ var Script []byte
 //
 //go:embed templates/*.html
 var Templates embed.FS
+
+// Place is the page borte-proxy shows in a web place's stead, in its four
+// states, drawn by html/template. It is one document that fetches nothing:
+// its style sheet, its font and its icons are inside it.
+//
+//go:embed place.html
+var Place string
+
+// PlaceStyle is Place's style sheet: the rules of Style that Place uses, and
+// no others. A test writes it and holds it to Style.
+//
+//go:embed place.css
+var PlaceStyle string

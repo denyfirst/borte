@@ -1,10 +1,11 @@
-// Package proxy is borte-proxy ([ADR 0012]), which serves web places.
+// Package proxy is borte-proxy ([ADR 0012]), which serves web places:
+// ServeWeb answers devices, and Serve answers borted. The way to the apps
+// is not built yet, so a place that opens says its app is not answering.
 //
-// So far it holds the socket borted asks on, and the table of web places
-// borted sends there. systemd makes the socket as root, of group borted;
-// each connection is checked with SO_PEERCRED and admitted only from
-// borted's UID. A connection carries one request, decoded by proxywire, and
-// its answer:
+// borted asks on a socket of its own, and sends the table of web places
+// there. systemd makes the socket as root, of group borted; each connection
+// is checked with SO_PEERCRED and admitted only from borted's UID. A
+// connection carries one request, decoded by proxywire, and its answer:
 //
 //   - Table takes one part of the web places' table, and answers the table
 //     served. Places says how a table is taken.

@@ -25,15 +25,15 @@ var (
 // wiki, git and plain are one place of each kind: held to its own
 // certificate, held to a public one's name, and a plain http:// app.
 func wiki() Place {
-	return Place{Number: 0x1a2b3c4d, Label: "wiki", Name: "Wiki", App: netip.MustParseAddrPort("10.20.5.10:443"), TLS: true, Cert: own}
+	return Place{Number: 0x1a2b3c4d, Label: "wiki", Name: "Wiki", Icon: "i-doc", App: netip.MustParseAddrPort("10.20.5.10:443"), TLS: true, Cert: own}
 }
 
 func git() Place {
-	return Place{Number: 0x2b3c4d5e, Label: "git", Name: "Git — the lab's", App: netip.MustParseAddrPort("[fd20:1::5]:8443"), TLS: true, Cert: public}
+	return Place{Number: 0x2b3c4d5e, Label: "git", Name: "Git — the lab's", Icon: "i-git", App: netip.MustParseAddrPort("[fd20:1::5]:8443"), TLS: true, Cert: public}
 }
 
 func plain() Place {
-	return Place{Number: 0x3c4d5e6f, Label: "grafana-2", Name: "Grafana", App: netip.MustParseAddrPort("10.20.5.11:3000")}
+	return Place{Number: 0x3c4d5e6f, Label: "grafana-2", Name: "Grafana", Icon: "i-places", App: netip.MustParseAddrPort("10.20.5.11:3000")}
 }
 
 // table makes n valid places, by number, each with its own label.
@@ -166,6 +166,18 @@ func TestDecodeRefusesMalformedRequests(t *testing.T) {
 	for _, n := range []string{"", " Wiki", "Wiki\n", "Wi\u202eki", strings.Repeat("a", 65), "\xff"} {
 		bad(fmt.Sprintf("name %q", n), func(p *Place) { p.Name = n })
 	}
+	for _, i := range []string{"", "i-lock", "i-doc ", "doc"} {
+		bad(fmt.Sprintf("icon %q", i), func(p *Place) { p.Icon = i })
+	}
+	// An icon is its place in Icons: one past the last is none.
+	icon := write(1, 0, 1, wiki())
+	at := bytes.Index(icon, []byte("Wiki\x02")) + len("Wiki")
+	icon[at] = byte(len(Icons))
+	if r, err := Decode(icon); err != nil || r.Places[0].Icon != Icons[len(Icons)-1] {
+		t.Errorf("the last icon: %+v, %v", r, err)
+	}
+	icon[at]++
+	refuse("an icon past the last", icon)
 	for _, a := range []string{"10.20.5.10:0", "127.0.0.1:443", "0.0.0.0:443", "[fe80::1]:443", "[::ffff:10.20.5.10]:443", "224.0.0.1:443"} {
 		bad("app "+a, func(p *Place) { p.App = netip.MustParseAddrPort(a) })
 	}

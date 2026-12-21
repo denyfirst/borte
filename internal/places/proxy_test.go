@@ -2,6 +2,7 @@ package places
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,12 +11,20 @@ import (
 )
 
 // borte-proxy takes every web place Borte keeps: as many as Borte keeps,
-// each name in the browser ParseLabel gives, and each app ParseApp gives,
+// each name in the browser ParseLabel gives, each icon, and each app ParseApp gives,
 // so no place an admin added is one the proxy's table refuses.
 func TestBorteProxyTakesEveryWebPlaceBorteKeeps(t *testing.T) {
 	if MaxLabel != proxywire.MaxLabel || MaxPlaces != proxywire.MaxPlaces {
 		t.Fatalf("Borte keeps %d places with names of %d; borte-proxy takes %d with %d",
 			MaxPlaces, MaxLabel, proxywire.MaxPlaces, proxywire.MaxLabel)
+	}
+	// It draws the icons Borte keeps, and no other.
+	var kept []string
+	for _, i := range Icons() {
+		kept = append(kept, i.ID)
+	}
+	if !slices.Equal(kept, proxywire.Icons[:]) {
+		t.Errorf("Borte keeps the icons %v; borte-proxy takes %v", kept, proxywire.Icons)
 	}
 	// Every string of up to five of these, typed, and some longer ones.
 	alphabet := []string{"a", "Z", "0", "-", ".", " ", "x", "n", "ш"}
@@ -55,7 +64,7 @@ func TestBorteProxyTakesEveryWebPlaceBorteKeeps(t *testing.T) {
 		if err != nil {
 			continue
 		}
-		p := proxywire.Place{Number: 1, Label: "wiki", Name: "Wiki", App: app.At, TLS: app.TLS}
+		p := proxywire.Place{Number: 1, Label: "wiki", Name: "Wiki", Icon: "i-doc", App: app.At, TLS: app.TLS}
 		if app.TLS {
 			p.Cert = appcert.Cert{Name: "wiki.example.org"}
 		}
@@ -76,7 +85,7 @@ func TestBorteProxyTakesEveryWebPlaceBorteKeeps(t *testing.T) {
 		if !w.held() {
 			t.Fatalf("%+v: not a state Borte keeps", w)
 		}
-		p := proxywire.Place{Number: 1, Label: w.Label, Name: "Wiki", App: w.App.At, TLS: w.App.TLS, Cert: w.Cert, Stopped: w.Stopped != 0}
+		p := proxywire.Place{Number: 1, Label: w.Label, Name: "Wiki", Icon: "i-doc", App: w.App.At, TLS: w.App.TLS, Cert: w.Cert, Stopped: w.Stopped != 0}
 		if !p.Valid() {
 			t.Errorf("%+v: borte-proxy refuses it", w)
 		}

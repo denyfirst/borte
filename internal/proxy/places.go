@@ -27,6 +27,7 @@ type Places struct {
 	served   uint64                     // the table served, 0 for none
 	byLabel  map[string]proxywire.Place // its places by their names in the browser
 	byNumber map[uint32]string          // and their names by number
+	none     uint32                     // a number no place served has
 	// The table coming in parts: its version, how many parts, and the
 	// places of the parts that came, in order.
 	next      uint64
@@ -46,17 +47,22 @@ func NewPlaces() *Places {
 	return &Places{
 		byLabel:  map[string]proxywire.Place{},
 		byNumber: map[uint32]string{},
+		none:     1,
 		unheard:  map[uint32]unheard{},
 		woken:    make(chan struct{}),
 	}
 }
 
-// Place returns the web place whose name in the browser is label.
+// Place returns the web place whose name in the browser is label. When
+// there is none, the place returned has only a number, one no place served
+// has: what is asked about it is asked as for any other.
 func (p *Places) Place(label string) (proxywire.Place, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	pl, ok := p.byLabel[label]
-	return pl, ok
+	if pl, ok := p.byLabel[label]; ok {
+		return pl, true
+	}
+	return proxywire.Place{Number: p.none}, false
 }
 
 // Served returns the version of the table served, 0 for none.
@@ -127,6 +133,10 @@ func (p *Places) serve(v uint64, table []proxywire.Place) {
 	}
 	maps.DeleteFunc(p.unheard, func(n uint32, _ unheard) bool { _, ok := byNumber[n]; return !ok })
 	p.served, p.byLabel, p.byNumber = v, byLabel, byNumber
+	p.none = 1
+	for byNumber[p.none] != "" {
+		p.none++
+	}
 	p.wake()
 }
 

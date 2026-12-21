@@ -37,6 +37,7 @@ import (
 	"errors"
 	"math"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/denyfirst/borte/internal/appcert"
@@ -90,8 +91,10 @@ type Place struct {
 	Number uint32
 	// Label is its name in the browser, one label under the pages' name.
 	Label string
-	// Name is what people call it, which its pages show.
+	// Name is what people call it, and Icon its icon, one of Icons: its
+	// pages show both.
 	Name string
+	Icon string
 	// App is where its app is, and TLS whether it speaks HTTPS.
 	App netip.AddrPort
 	TLS bool
@@ -101,6 +104,11 @@ type Place struct {
 	// HTTPS place stops.
 	Stopped bool
 }
+
+// Icons are the icons a place may have, by their IDs in web/icons.svg. A
+// message carries an icon as its place here, from 1.
+var Icons = [...]string{"i-globe", "i-doc", "i-git", "i-chart", "i-monitor",
+	"i-database", "i-folder", "i-terminal", "i-printer", "i-places"}
 
 // Request is one request. Only the fields its verb takes are set.
 type Request struct {
@@ -231,7 +239,7 @@ func validApp(a netip.AddrPort) bool {
 
 // Valid reports whether p is a web place borte-proxy can serve.
 func (p Place) Valid() bool {
-	return p.Number != 0 && ValidLabel(p.Label) && names.Valid(p.Name) && validApp(p.App) &&
+	return p.Number != 0 && ValidLabel(p.Label) && names.Valid(p.Name) && slices.Contains(Icons[:], p.Icon) && validApp(p.App) &&
 		(p.TLS && validCert(p.Cert) || !p.TLS && p.Cert == appcert.Cert{} && !p.Stopped)
 }
 
@@ -522,6 +530,7 @@ func putCert(b []byte, c appcert.Cert) []byte {
 func putPlace(b []byte, p Place) []byte {
 	b = binary.BigEndian.AppendUint32(b, p.Number)
 	b = putString(putString(b, p.Label), p.Name)
+	b = append(b, byte(slices.Index(Icons[:], p.Icon)+1)) // #nosec G115 -- 0 for an icon that is none, which Valid refuses, to 10.
 	b = putApp(b, p.App)
 	b = append(b, flag(p.TLS))
 	b = putCert(b, p.Cert)
@@ -644,7 +653,11 @@ func (in *reader) cert() appcert.Cert {
 }
 
 func (in *reader) place() Place {
-	p := Place{Number: in.u32(), Label: in.string(), Name: in.string(), App: in.app(), TLS: in.flag()}
+	p := Place{Number: in.u32(), Label: in.string(), Name: in.string()}
+	if i := int(in.u8()); i >= 1 && i <= len(Icons) {
+		p.Icon = Icons[i-1]
+	}
+	p.App, p.TLS = in.app(), in.flag()
 	p.Cert = in.cert()
 	p.Stopped = in.flag()
 	return p

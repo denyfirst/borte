@@ -150,7 +150,7 @@ func sent(t *testing.T, c *fakeConn) proxywire.Request {
 func places(n int) []proxywire.Place {
 	out := make([]proxywire.Place, n)
 	for i := range out {
-		out[i] = proxywire.Place{Number: uint32(i + 1), Label: fmt.Sprintf("place-%d", i), Name: fmt.Sprintf("Place %d", i), App: app, TLS: true, Cert: own}
+		out[i] = proxywire.Place{Number: uint32(i + 1), Label: fmt.Sprintf("place-%d", i), Name: fmt.Sprintf("Place %d", i), Icon: "i-globe", App: app, TLS: true, Cert: own}
 	}
 	return out
 }

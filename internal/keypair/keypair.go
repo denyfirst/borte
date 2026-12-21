@@ -205,6 +205,28 @@ func (c *Certificates) Get(hello *tls.ClientHelloInfo) (*tls.Certificate, error)
 	return cert, nil
 }
 
+// TLSConfig is the TLS the gate's HTTPS listeners speak, the pages' and the
+// web places': 1.3 only, hybrid post-quantum first. crypto/tls picks the
+// key exchange by its own preference among these, which puts
+// X25519MLKEM768 first; TLS 1.3's ciphers are all AEADs.
+func (c *Certificates) TLSConfig() *tls.Config {
+	return &tls.Config{
+		MinVersion:       tls.VersionTLS13,
+		MaxVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519},
+		GetCertificate:   c.Get,
+		// A handshake that resumes an earlier one picks no certificate, so
+		// its name is checked here, where every handshake passes.
+		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			if !Covers(c.name, hello.ServerName) {
+				return nil, errUnknownName
+			}
+			return nil, nil
+		},
+		NextProtos: []string{"h2", "http/1.1"},
+	}
+}
+
 // Covers reports whether a certificate for name serves asked: name itself,
 // or, when name is a wildcard, a name of one more label under it, as
 // browsers match it. Names are in small letters, as browsers send them.

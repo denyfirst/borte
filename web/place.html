@@ -1,0 +1,70 @@
+{{define "place"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · borte</title>
+  <link rel="icon" href="{{tab}}">
+  <style>{{style}}</style>
+</head>
+<body>
+  <main class="signin">
+    <div class="signin-box">
+      <div class="card signin-card">
+        <a class="wordmark" href="https://{{.Gate}}/">borte<span class="wordmark-stop">.</span></a>
+        <h1>{{.Title}}</h1>
+{{- with .Asked}}
+        <p class="asked">{{range $i, $l := .}}{{if $i}}.<wbr>{{end}}{{$l}}{{end}}</p>
+{{- end}}
+{{- if eq .State "locked"}}
+        <div class="tunnel passage locked">
+          {{template "place-device" .}}
+          <div class="tunnel-way" aria-hidden="true"><span class="tunnel-lock">{{icon "i-lock"}}</span></div>
+          <div class="tunnel-end">
+            <span class="kind places">{{icon "i-places"}}<span class="kind-mark">{{icon "i-lock"}}</span></span>
+            <span class="tunnel-name">Web places</span>
+            <span class="tunnel-addr">need your code</span>
+          </div>
+        </div>
+        <p class="signin-text">Unlock on Borte's page, then open this address again.</p>
+        <a class="btn wide signin-go" href="https://{{.Gate}}/">{{icon "i-unlock"}}Unlock</a>
+{{- else if eq .State "none"}}
+        <p class="signin-text">This device has no place at this name. Check the name, or see your places on Borte's page.</p>
+        {{template "place-yours" .}}
+{{- else}}
+        <div class="tunnel passage open">
+          {{template "place-device" .}}
+          <div class="tunnel-way" aria-hidden="true"><span class="tunnel-lock">{{icon "i-unlock"}}</span></div>
+          <div class="tunnel-end">
+{{- if eq .State "stopped"}}
+            <span class="kind places stopped">{{icon .Icon}}<span class="kind-mark">{{icon "i-ban"}}</span></span>
+            <span class="tunnel-name">{{.Name}}</span>
+            <span class="tunnel-addr">stopped</span>
+{{- else}}
+            <span class="kind places stalled">{{icon .Icon}}<span class="kind-mark">{{icon "i-alert"}}</span></span>
+            <span class="tunnel-name">{{.Name}}</span>
+            <span class="tunnel-addr">not answering</span>
+{{- end}}
+          </div>
+        </div>
+{{- if eq .State "stopped"}}
+        <p class="signin-text">The app's certificate changed, so Borte stopped opening it. It opens again once your admin has looked at the new one.</p>
+        {{template "place-yours" .}}
+{{- else}}
+        <p class="signin-text">It is open for you, but the app behind it did not answer. Try again in a minute. If it stays like this, tell your admin.</p>
+        <a class="btn wide signin-go" href="">Try again</a>
+{{- end}}
+{{- end}}
+      </div>
+      <p class="signin-note">{{icon "i-lock" "small"}}Only inside the tunnel. The internet sees one UDP port.</p>
+    </div>
+  </main>
+</body>
+</html>
+{{end}}
+{{define "place-device"}}<div class="tunnel-end">
+            <span class="kind on">{{icon "i-devices"}}<span class="kind-mark">{{icon "i-check"}}</span></span>
+            <span class="tunnel-name">This device</span>
+            <span class="tunnel-addr mono">{{.Device}}</span>
+          </div>{{end}}
+{{define "place-yours"}}<a class="btn secondary wide signin-go" href="https://{{.Gate}}/">{{icon "i-places"}}Your places</a>{{end}}
