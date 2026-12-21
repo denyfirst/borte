@@ -31,6 +31,10 @@ type Engine struct {
 	serverKey [32]byte
 	store     Store
 	s         state
+	// looks is when each app address opened for a look closes. It is not
+	// saved: the kernel closes each one by itself, and a restart makes a
+	// fresh table with none open.
+	looks map[netip.AddrPort]int64
 }
 
 // Store keeps the engine's state across restarts. Save is called with the
@@ -91,6 +95,7 @@ const (
 	OpDropConnections               // delete the device's conntrack entries
 	OpAdmit                         // add the device to the admin-device set, until its enrolment ends
 	OpUnadmit                       // remove it
+	OpAllowLook                     // let borte-proxy's UID connect to an app's address until Until, for one look
 )
 
 // Change is one kernel change. Only the fields its Op needs are set.
@@ -115,7 +120,14 @@ const (
 	QuarantineFor = 24 * time.Hour
 	// MaxUnlock bounds one unlock window, whatever borted asks.
 	MaxUnlock = 24 * time.Hour
+	// LookFor is how long an app's address stays open to borte-proxy for
+	// one look at its certificate. A look takes at most appcert.Wait.
+	LookFor = 10 * time.Second
 )
+
+// MaxLooks is the most app addresses open for a look at once. The admin
+// pages look one at a time, and again before an admin trusts what they saw.
+const MaxLooks = 4
 
 // ErrEngine is returned for a tunnel, ceiling or key NewEngine refuses.
 var ErrEngine = errors.New("invalid netd engine configuration")
@@ -191,7 +203,7 @@ func NewEngine(c *ceiling.Ceiling, t Tunnel, serverKey [32]byte, a Applier, now 
 		log = slog.New(slog.DiscardHandler)
 	}
 	t.Gateway = slices.Clone(t.Gateway)
-	return &Engine{ceiling: c, tunnel: t, apply: a, now: now, log: log, serverKey: serverKey, s: newState()}, nil
+	return &Engine{ceiling: c, tunnel: t, apply: a, now: now, log: log, serverKey: serverKey, s: newState(), looks: map[netip.AddrPort]int64{}}, nil
 }
 
 // privateBlock reports whether the whole block lies in one private or
@@ -246,6 +258,8 @@ func (e *Engine) Handle(_ context.Context, socket netwire.Socket, req netwire.Re
 		return e.rotate(now)
 	case netwire.Peers:
 		return e.peers(req, now)
+	case netwire.Look:
+		return e.look(req, now)
 	}
 	tx := e.s.clone()
 	reply, changes := e.decide(&tx, req, now)
@@ -558,6 +572,34 @@ func (e *Engine) peers(req netwire.Request, now int64) netwire.Reply {
 		page = append(page, info)
 	}
 	return netwire.Reply{Status: netwire.OK, Peers: page, More: more}
+}
+
+// look opens an app's address to borte-proxy for LookFor, so it can read the
+// app's certificate before any web place uses it (ADR 0012). The address must
+// be one a web place's app could have: outside the tunnel and inside the
+// ceiling, for TCP. The kernel closes it by itself; nothing is saved. A
+// second look at an open address opens it anew and takes no more room.
+func (e *Engine) look(req netwire.Request, now int64) netwire.Reply {
+	b := req.Backend
+	if e.tunnel.Block.Contains(b.Addr()) {
+		return netwire.Reply{Status: netwire.Invalid}
+	}
+	if !e.ceiling.Allows(ceiling.TCP, b) {
+		e.log.Warn("netd: refused a look outside the ceiling", "app", b.String())
+		return netwire.Reply{Status: netwire.Refused}
+	}
+	maps.DeleteFunc(e.looks, func(_ netip.AddrPort, until int64) bool { return until <= now })
+	if _, open := e.looks[b]; !open && len(e.looks) >= MaxLooks {
+		e.log.Warn("netd: refused a look while the most that may be open are", "app", b.String())
+		return netwire.Reply{Status: netwire.Refused}
+	}
+	until := now + int64(LookFor/time.Second)
+	if err := e.apply.Apply([]Change{{Op: OpAllowLook, Backend: b, Until: until}}); err != nil {
+		e.log.Error("netd: an app could not be opened for a look", "app", b.String())
+		return netwire.Reply{Status: netwire.Failed}
+	}
+	e.looks[b] = until
+	return netwire.Reply{Status: netwire.OK}
 }
 
 // rotate sends every device out and replaces the server's key.

@@ -166,6 +166,18 @@ pull request or more:
    each: (a) that decision; (b) `borte-netd`'s look; (c) the wire and the
    proxy's control socket; (d) `borte-proxy` serving; (e) the way to the
    app; (f) `borted` and install; (g) the VM, end to end.
+   - *6a done 21 December 2026.*
+   - *6b done 21 December 2026.* `borte-netd` takes one more verb from
+     `borted`, `Look`: it opens an app's address to `borte-proxy` for ten
+     seconds, by a kernel timeout in a set of its own, so the proxy can
+     read the app's certificate. Only TCP, inside the ceiling and outside
+     the tunnel, at most four at once, and nothing is saved
+     (`TestALookIsRefusedOutsideTheCeilingAndInsideTheTunnel`,
+     `TestNoMoreThanFourLooksAreOpenAtOnce`). The kernel holds the proxy's
+     UID to the apps of web places and the looks still open, and never to
+     the gateway itself
+     (`TestKernelLetsBorteProxyReachItsAppsAndALookForAWhile`). Nothing
+     asks for a look yet: `borted` does in part (f).
 7. **The exit suite:** requests that name every other place, a `Host` unlike
    the TLS name, absolute-form URIs and IP literals; a byte comparison of
    the answers for an unknown place and one not granted, in DNS and HTTP;

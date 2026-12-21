@@ -1,6 +1,7 @@
 # 0012 — `borte-proxy`: serving web places
 
-Date: 21 December 2026. Status: proposed for Phase 4, step 6.
+Date: 21 December 2026; amended the same day by part (b), the look's limits.
+Status: accepted for Phase 4, step 6.
 [ADR 0006](0006-web-places.md) decided what web places are and how they
 look; this record decides how the process that serves them is built, and
 how it and `borted` work together. The owner asked on 7 December 2026 for
@@ -108,6 +109,11 @@ What is missing is the process itself, and the link between it and `borted`:
 - **It puts the address in a set of its own,** with a kernel timeout of
   ten seconds, which the proxy's output rule also accepts. So the address
   is open for that look alone, and closes even if no one takes it back.
+  - At most four are open at once; a fifth waits until one closes. A
+    second look at an open address opens it anew for ten seconds: the
+    kernel keeps an element's first timeout, so the element is replaced.
+  - Nothing of a look is saved. A restart makes a fresh table with none
+    open.
 - **`borted` asks only once it has found the address inside the ceiling,**
   and only for an admin's look. Looks run one at a time, as the Places
   page already holds them.
