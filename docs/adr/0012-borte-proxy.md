@@ -1,0 +1,318 @@
+# 0012 — `borte-proxy`: serving web places
+
+Date: 21 December 2026. Status: proposed for Phase 4, step 6.
+[ADR 0006](0006-web-places.md) decided what web places are and how they
+look; this record decides how the process that serves them is built, and
+how it and `borted` work together. The owner asked on 7 December 2026 for
+the safest choice in each case. The choices below follow that rule.
+
+## Context
+
+Steps 1 to 5 of Phase 4 left `borte-proxy` everything but itself:
+
+- `borte-netd` answers its question, `May`, on a socket only its UID may
+  open, and holds its output rule: it may connect only to the apps of web
+  places someone may open.
+- The places address takes 443 and 80 from `wg0` alone.
+- `borte-certd` takes its order for the wildcard, on a socket of its own.
+- `internal/keypair` makes its key and request and keeps its files.
+- `appcert.Look` reads an app's certificate.
+- `borted` keeps the web places, the stops and the cards.
+
+What is missing is the process itself, and the link between it and `borted`:
+
+- who tells the proxy which web places exist;
+- who asks it to look at an app's certificate or to order the wildcard;
+- how `borted` hears which certificate it holds, and that an app showed
+  another one.
+
+`borted` runs with no network at all and connects only to Unix sockets.
+
+## Decision
+
+### The process
+
+- **One process, its own user, no capability.** `borte-proxy` is written
+  with Go's standard library: no nginx, no configuration file. Its unit
+  has the same sandbox as `borte-certd`'s, with network families for the
+  apps.
+- **It starts only once `borte-netd` is ready,** so the output rule that
+  holds it is in place before it can connect anywhere. Like
+  `borte-certd`, it requires `borte-netd` and stops with it.
+- **systemd binds its listeners:** the places address on 443 and on 80,
+  free-bound like the pages' listeners, and taking only the tunnel's block.
+- **Its directory is its own,** `/var/lib/borte-proxy`, kept by its unit,
+  for the wildcard and its key. It reads them at start and again when
+  systemd reloads it, as root's `borte certificate --places` asks.
+
+### `borted` asks, the proxy answers
+
+- **`borted` is the only one that asks.** The proxy serves one more socket,
+  made by systemd, `/run/borte-proxy/borted.sock`, root's and of group
+  `borted`. It admits `borted`'s UID alone, and `borted` admits only a
+  socket that root made.
+  - So no helper ever connects to `borted`. `borted` asks `borte-netd`,
+    `borte-certd`, `borte-lookup` and `borte-proxy`, as before. The proxy
+    asks only `borte-netd` and `borte-certd`.
+  - A compromised proxy can then only answer: its answers are checked like
+    any other input, and it cannot reach the store, the audit log or the
+    pages.
+- **One message, one answer,** in a protocol of its own,
+  `internal/proxywire`. Its shape is like `borte-netd`'s and
+  `borte-certd`'s:
+  - a version, the verb, and exactly the verb's fields, each in one
+    canonical form;
+  - anything else is refused before it is read;
+  - every message is bounded.
+- **The verbs:**
+  - **The web places.** `borted` sends the whole table: each web place's
+    number, its name in the browser, the name people see, its app's
+    address, how the app's certificate is held, and whether it is stopped.
+    - The table goes in parts, since 256 places do not fit one message.
+      The proxy takes a new table only once its last part has come, so
+      it never serves half of one.
+    - `borted` sends it at every change, and again whenever the proxy
+      says it has an older one, as after a restart.
+  - **Wait.** `borted` keeps one question open. The proxy answers it when
+    it has news, or after half a minute with none. The news is:
+    - an app that showed another certificate, with what it showed;
+    - that the proxy holds an older table than `borted` last sent.
+
+    `borted` keeps a stop with `pages.StopPlace`, as an admin's card then
+    shows it. The proxy has already stopped opening the place: it never
+    waits for `borted` to agree.
+  - **Look.** The proxy runs `appcert.Look` at the address and name
+    `borted` gives, and answers what the app showed. Before it asks,
+    `borted` has `borte-netd` let the proxy reach that one address for a
+    few seconds (below).
+  - **Holds.** The proxy answers the wildcard it serves, without its key.
+    `borted` takes it only if it is a certificate for `*.<name>`; anything
+    else is "borte-proxy does not say which certificate it holds", as the
+    card already says.
+  - **Order.** The proxy orders the wildcard from `borte-certd` under the
+    yes `borted` gives, with a new key, and passes each stage on as it
+    begins.
+    - It keeps the certificate only after `keypair`'s checks, and answers
+      it without the key.
+    - A failure comes back in the classes `borted`'s renewer already
+      tells apart: the CA's failure with its stage and reason, a malformed
+      answer, a key that could not be made, a certificate that could not
+      be kept, and a certificate refused.
+    - The proxy never orders on its own.
+
+### The look goes through `borte-netd`
+
+- **`borte-netd` gains one verb on `borted`'s socket: let the proxy reach
+  this address and port for a look.** It refuses an address outside the
+  ceiling or inside the tunnel's block, as for a web place's app.
+- **It puts the address in a set of its own,** with a kernel timeout of
+  ten seconds, which the proxy's output rule also accepts. So the address
+  is open for that look alone, and closes even if no one takes it back.
+- **`borted` asks only once it has found the address inside the ceiling,**
+  and only for an admin's look. Looks run one at a time, as the Places
+  page already holds them.
+
+### Each request
+
+- **The device is the connection's source address.** The places listener
+  takes packets only from `wg0`, and WireGuard takes a peer's packets only
+  from its own address.
+- **TLS 1.3 only,** with the same settings as the pages. The wildcard
+  answers only a name one label under the pages' name, so a connection
+  with no name, the pages' own name or any other is refused in the
+  handshake.
+- **The `Host` must be the connection's TLS name,** written the same way,
+  with no port but 443. Anything else, an IP address included, gets `421`.
+- **The proxy asks `borte-netd` for every request,** under the place's
+  number. For a name no web place has, it asks under a number none has.
+  So the answer and its time are the same for an unknown place and one
+  the device may not open.
+  - **Locked:** the Locked page, at every name.
+  - **No:** "No place here", at every name.
+  - **Yes:** the app, unless the place is stopped, which gets its page.
+  - **No answer from `borte-netd`:** refused, with the "No place here"
+    page. Nothing is opened without a yes.
+- **Port 80 only sends the browser to HTTPS,** at the same name, path and
+  query, and only for a name one label under the pages' name. Any other
+  `Host` gets `400`, so the redirect cannot send a browser elsewhere. It
+  asks `borte-netd` nothing, so it tells nothing.
+- **Headers.** The proxy removes `Forwarded`, `X-Forwarded-*` and
+  `X-Real-IP` as the request comes in. It then sets `X-Forwarded-For` to
+  the device's address, `X-Forwarded-Host` to the name, and
+  `X-Forwarded-Proto` to `https`. The app gets the name the browser asked
+  for as its `Host`, so one server can hold several places. No header
+  names the person.
+- **Limits:**
+  - 64 KiB of headers;
+  - a body of 1 GiB at most;
+  - ten seconds to send the headers;
+  - two minutes idle;
+  - 100 streams on one HTTP/2 connection;
+  - 64 connections from one device, and 2,048 in all.
+
+  Go's server already refuses ambiguous framing, and the request to the
+  app is written anew by the proxy, never passed on as bytes.
+- **WebSocket works,** through Go's reverse proxy.
+- **Access that ends closes its connections within one second.** Every
+  request still running, a WebSocket included, is asked about again each
+  second, once for each device and place among them. When the answer is
+  not yes, the proxy ends them at once. An idle connection carries no
+  request, and its next request is asked about anew.
+- **Every answer carries `Strict-Transport-Security`** for its own name,
+  for a year, unless the app set its own.
+
+### The app behind a place
+
+- **The proxy connects only to the place's app,** at the address `borted`
+  sent. `borte-netd`'s output rule holds it to the apps of places someone
+  may open.
+- **An `https://` app is checked on every connection.** The proxy sends
+  the same name the look sent.
+  - A certificate from a public authority must verify for the name the
+    admin took, against the system's roots.
+  - Any other certificate must be the very one the admin trusted, by
+    its SHA-256.
+
+  When the app shows another certificate, the proxy opens nothing on that
+  connection, stops opening the place, and tells `borted` with what it
+  showed. An app that does not answer stops nothing: the page says it is
+  not answering.
+- **Five seconds to connect,** ten for the app's TLS handshake, and two
+  minutes for its first answer. Past these, the app is not answering.
+
+### The pages it shows
+
+- **The four approved pages:** Locked, "No place here", not answering and
+  stopped, from `design/web-locked.html` and `design/web-pages.html`.
+- **Each page is one document and fetches nothing.** At every name, any
+  path of a place it does not open gets the same page, so a stylesheet or
+  font it asked for would be that page again. So:
+  - its styles and font are inside it, allowed by their hash in its
+    Content Security Policy;
+  - it has no script;
+  - it links only to the pages' own name, and no address in it comes from
+    a parameter.
+- **Status codes:**
+  - Locked: `403`;
+  - "No place here": `404`;
+  - not answering: `502`;
+  - stopped: `503`.
+
+  None of them is cached.
+
+### The wildcard
+
+- **The proxy serves the wildcard it holds,** read from its directory. It
+  orders a new one only when `borted` asks.
+- **`borted` runs the web places' renewer** with the proxy as its holder:
+  - Holds is the renewer's view of the current certificate;
+  - Order is its order;
+  - root's yes for it is `renew.AgreedFor`.
+- **Borte orders the wildcard only while a web place exists.** An owner who
+  adds none never has a wildcard in the public logs. Neither does one
+  whose `CAA` record allows no wildcard.
+  - The first web place wakes the renewer, and so does the pages' first
+    certificate, which brings the account the wildcard's order needs.
+  - The gate's page shows the web places' card from the first web place
+    on, or once root gives a wildcard of its own.
+- **`INSTALL.md`'s `issuewild ";"` record goes:** the `issue` record then
+  governs wildcards too, and the narrower one the gate's page offers names
+  Borte's own account for both.
+
+### Logs
+
+- **Per connection, in the proxy's journal:**
+  - the device's address;
+  - the place, when the name is a web place's;
+  - when it began and ended;
+  - the bytes each way.
+- **Never** a path, a query, a header, a body, or a name that is no web
+  place's, which would show what a person typed.
+- The audit log keeps only what `borted` decides: stops, trust and the
+  certificate's records.
+
+### Installing and turning it on
+
+- **Install writes the proxy's units:**
+  - the service;
+  - the two listeners, on 443 and 80;
+  - the socket `borted` asks on.
+
+  `borted`'s unit gains the socket's path. An install from before has no
+  proxy until it is installed again, as `INSTALL.md` will say.
+- **The Places page offers web places only while `borted` has the proxy,**
+  through `AdminConfig.Look`. Until step 6 ends, every place stays Direct.
+
+### Tests
+
+- **The wire:** each verb's one form, every malformed message refused,
+  fuzzed.
+- **The proxy, in Go:**
+  - the `Host` against the TLS name;
+  - the same answer for an unknown place and one not granted, in
+    status, body and the question asked;
+  - the Locked page at every name;
+  - the headers removed and set;
+  - each limit;
+  - WebSocket;
+  - a connection ended within one second of a lock;
+  - an app's certificate held on every connection, and a stop reported;
+  - a table taken only whole.
+- **`borte-netd`:** the look's address open for ten seconds and refused
+  outside the ceiling, in the kernel tests on the VM.
+- **`borted`:**
+  - the table sent at a change and after a restart;
+  - a stop kept;
+  - a look only inside the ceiling;
+  - the renewer through the proxy, with each failure class;
+  - a held certificate that is not the wildcard refused.
+- **Deliberate breaks in both directions** for each rule above.
+- **On the VM:** a real app behind a name, from a device in its own
+  network namespace, locked and unlocked; then step 7's exit suite.
+
+## Order of work
+
+Each part is one pull request, in this order:
+
+1. **This decision.**
+2. **`borte-netd`'s look:** the verb, the set with its timeout, and the
+   output rule.
+3. **The wire and the proxy's control socket:** `internal/proxywire`, the
+   proxy's side of the socket and `borted`'s client, not yet wired.
+4. **`borte-proxy` serving:** the listeners, TLS with the wildcard, the
+   table, the question per request, the four pages, `421`, the redirect
+   and the log.
+5. **The way to the app:** the headers, the limits, WebSocket, the app's
+   certificate on every connection and the stop, and closing within one
+   second.
+6. **`borted` and install:**
+   - the web places' renewer and card;
+   - the look through the proxy;
+   - stops kept;
+   - web places turned on;
+   - the proxy's units;
+   - `INSTALL.md`.
+7. **The VM:** a real app behind a name, end to end.
+
+## Consequences
+
+- **A fourth long-running process,** and the one most exposed: it parses
+  every request a device sends to a web place. It holds no privilege, no
+  store and no secret but the wildcard's key. Its only ways out are
+  `borte-netd`'s question, `borte-certd`'s order and the apps the output
+  rule allows.
+- **The proxy can serve without `borted`.** It keeps the last table it took,
+  and `borte-netd` still answers for access, so web places keep working
+  while `borted` restarts. A proxy that restarts while `borted` is down
+  holds no table, so it opens nothing until `borted` is back.
+- **A stop can be lost** if the proxy restarts before `borted` heard it.
+  The app will show the other certificate again on the next connection,
+  so the proxy finds it again.
+
+## Limits
+
+- **No identity headers to apps,** as ADR 0006 says. An app knows only the
+  device's tunnel address.
+- **No paths in the log** until an admin asks for them.
+- **1 GiB a request body.** Real apps, in step 8, may show the need for a
+  per-place option, which would come as its own decision.

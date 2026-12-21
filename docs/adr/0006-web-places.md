@@ -1,7 +1,8 @@
 # 0006 — Web places: a name and HTTPS inside the tunnel, never on the internet
 
 Date: 2026-11-30; amended 18 December 2026 (the details Phase 4's design
-needed). Status: accepted, the owner's decision of 30 November 2026.
+needed). Status: accepted, the owner's decision of 30 November 2026. How
+`borte-proxy` is built is [ADR 0012](0012-borte-proxy.md).
 
 ## Context
 
