@@ -1,7 +1,7 @@
 # 0012 — `borte-proxy`: serving web places
 
 Date: 21 December 2026; amended the same day by parts (b), the look's limits,
-and (c), the wire.
+and (c), the wire and how a stop is told.
 Status: accepted for Phase 4, step 6.
 [ADR 0006](0006-web-places.md) decided what web places are and how they
 look; this record decides how the process that serves them is built, and
@@ -76,6 +76,9 @@ What is missing is the process itself, and the link between it and `borted`:
       never serves half of one.
     - `borted` sends it at every change, and again whenever the proxy
       says it has an older one, as after a restart.
+    - Each table has a number, a newer one's larger. The proxy takes only
+      a newer one than it serves, and its answer says which one that is,
+      so after its own restart `borted` numbers its tables above it.
   - **Wait.** `borted` keeps one question open. The proxy answers it when
     it has news, or after half a minute with none. The news is:
     - an app that showed another certificate, with what it showed;
@@ -84,6 +87,14 @@ What is missing is the process itself, and the link between it and `borted`:
     `borted` keeps a stop with `pages.StopPlace`, as an admin's card then
     shows it. The proxy has already stopped opening the place: it never
     waits for `borted` to agree.
+    - A stop is told again until the telling has been sent, then no more.
+    - The place stays stopped until `borted`'s next table, which then
+      rules, since an admin may have trusted a certificate meanwhile. A
+      table that comes before `borted` was told keeps the place stopped
+      while it holds it to the certificate it was stopped under: `borted`
+      cannot know yet.
+    - So a table can at worst open a place too early, and its app's next
+      connection, checked like every other, stops it again.
   - **Look.** The proxy runs `appcert.Look` at the address `borted`
     gives, under the place's name in the browser below the pages' name,
     and answers what the app showed. `borted` sends the label alone, so
@@ -105,7 +116,8 @@ What is missing is the process itself, and the link between it and `borted`:
       be kept, a certificate refused, and `borte-certd` not answering.
       Only the class travels: why a certificate was refused stays in the
       proxy's journal, so no text of the proxy's reaches the audit log.
-    - The proxy never orders on its own.
+    - The proxy never orders on its own. It runs one order at a time, and
+      stops it when `borted` leaves or says anything more.
 
 ### The look goes through `borte-netd`
 
