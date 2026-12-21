@@ -277,3 +277,120 @@ func TestAskAfterCloseFails(t *testing.T) {
 		t.Fatalf("after Close: %v", err)
 	}
 }
+
+// borte-proxy's question goes out as written and is answered in one of
+// three ways; anything else is no answer.
+func TestTheQuestionIsAskedAndAnsweredWhole(t *testing.T) {
+	phone := netip.MustParseAddr("10.77.0.14")
+	req := netwire.Request{Verb: netwire.May, Addr: phone, Place: 5}
+	want, err := netwire.Encode(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []netwire.Reply{{Status: netwire.OK, Until: 1764700000}, {Status: netwire.Locked}, {Status: netwire.Refused}} {
+		f := &fake{replies: [][]byte{okReply(t, req, r)}}
+		q := newQuestions(1, func(time.Time) (conn, error) { return f, nil })
+		got, err := q.May(context.Background(), phone, 5)
+		if err != nil || got.Status != r.Status || got.Until != r.Until || len(f.writes) != 1 || !bytes.Equal(f.writes[0], want) {
+			t.Errorf("%+v: %+v, %v, sent %x", r, got, err, f.writes)
+		}
+	}
+	for name, reply := range map[string][]byte{
+		"garbage":             {0xff, 0, 0},
+		"nothing at all":      {},
+		"an answer to Peers":  okReply(t, peers, onePeer()),
+		"a status not May's":  {netwire.Version, byte(netwire.May), byte(netwire.Failed)},
+		"a yes with no until": {netwire.Version, byte(netwire.May), byte(netwire.OK)},
+	} {
+		f := &fake{replies: [][]byte{reply}}
+		q := newQuestions(1, func(time.Time) (conn, error) { return f, nil })
+		if got, err := q.May(context.Background(), phone, 5); err == nil || got.Status != netwire.OK || got.Until != 0 {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+		if !f.closed {
+			t.Errorf("%s: the connection stayed open", name)
+		}
+	}
+	// A place's number is never 0, and a device has an address: neither
+	// question leaves.
+	q := newQuestions(1, func(time.Time) (conn, error) { t.Error("a connection was made"); return nil, io.EOF })
+	for _, r := range []netwire.Request{{Addr: phone}, {Place: 5}} {
+		if _, err := q.May(context.Background(), r.Addr, r.Place); err == nil {
+			t.Errorf("%+v was asked", r)
+		}
+	}
+}
+
+// Questions go side by side, a connection each and no more than there are;
+// the rest wait, no longer than their callers do. After Close none is
+// asked.
+func TestQuestionsShareAFewConnections(t *testing.T) {
+	phone := netip.MustParseAddr("10.77.0.14")
+	req := netwire.Request{Verb: netwire.May, Addr: phone, Place: 5}
+	yes := okReply(t, req, netwire.Reply{Status: netwire.OK})
+	made := make(chan *held, 8)
+	q := newQuestions(2, func(time.Time) (conn, error) {
+		h := &held{reply: yes, reading: make(chan struct{}, 8), answer: make(chan struct{}, 8)}
+		made <- h
+		return h, nil
+	})
+	done := make(chan error, 3)
+	for range 3 {
+		go func() { _, err := q.May(context.Background(), phone, 5); done <- err }()
+	}
+	first, second := <-made, <-made
+	<-first.reading
+	<-second.reading
+	select {
+	case <-made:
+		t.Fatal("a third connection was made")
+	case <-first.reading:
+		t.Fatal("a second question went out on a connection in use")
+	case <-second.reading:
+		t.Fatal("a second question went out on a connection in use")
+	case <-time.After(50 * time.Millisecond):
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := q.May(ctx, phone, 5); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a question that waited too long: %v", err)
+	}
+	first.answer <- struct{}{} // frees the first for the third
+	<-first.reading
+	first.answer <- struct{}{}
+	second.answer <- struct{}{}
+	for range 3 {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a question was never answered")
+		}
+	}
+	q.Close()
+	if _, err := q.May(context.Background(), phone, 5); !errors.Is(err, ErrClosed) || !first.closed || !second.closed {
+		t.Fatalf("after Close: %v, closed %v and %v", err, first.closed, second.closed)
+	}
+}
+
+// held is a connection that answers when the test says so.
+type held struct {
+	reply           []byte
+	reading, answer chan struct{}
+	closed          bool
+}
+
+func (h *held) write([]byte, time.Time) error { return nil }
+func (h *held) read(time.Time) ([]byte, error) {
+	h.reading <- struct{}{}
+	select {
+	case <-h.answer:
+		return h.reply, nil
+	case <-time.After(5 * time.Second):
+		return nil, errors.New("never answered")
+	}
+}
+func (h *held) interrupt() {}
+func (h *held) close()     { h.closed = true }

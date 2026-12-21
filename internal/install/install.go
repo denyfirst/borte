@@ -180,6 +180,17 @@ const LookupUnit = "borte-lookup.service"
 // BortedUnit is borted's service, which root's commands reload.
 const BortedUnit = "borted.service"
 
+// borte-proxy's listeners: systemd binds the web places' address at
+// HTTPSPort and at HTTPPort, which only leads to HTTPS, and makes the
+// socket borted asks on at ProxySocket. It passes them by these names.
+const (
+	ProxyHTTPSListener  = "https"
+	ProxyHTTPListener   = "http"
+	ProxyBortedListener = "borted"
+	HTTPPort            = 80
+	ProxySocket         = "/run/borte-proxy/borted.sock"
+)
+
 // ProxyDir is borte-proxy's directory, which holds the web places' wildcard
 // and its key, and ProxyUnit its service, which root's commands reload.
 const (

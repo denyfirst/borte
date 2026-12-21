@@ -17,7 +17,6 @@
 package pages
 
 import (
-	"crypto/tls"
 	"log/slog"
 	"net/http"
 	"time"
@@ -30,19 +29,6 @@ import (
 // least two labels, in small letters, digits and hyphens, with no trailing
 // dot. Browsers send the name this way, so the pages compare it exactly.
 func ValidName(name string) bool { return hostname.Valid(name) }
-
-// TLSConfig is the pages' TLS: 1.3 only, hybrid post-quantum first.
-// crypto/tls picks the key exchange by its own preference among these,
-// which puts X25519MLKEM768 first; TLS 1.3's ciphers are all AEADs.
-func TLSConfig(certs *keypair.Certificates) *tls.Config {
-	return &tls.Config{
-		MinVersion:       tls.VersionTLS13,
-		MaxVersion:       tls.VersionTLS13,
-		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519},
-		GetCertificate:   certs.Get,
-		NextProtos:       []string{"h2", "http/1.1"},
-	}
-}
 
 // Limits on a request.
 const (
@@ -58,7 +44,7 @@ func NewServer(h http.Handler, certs *keypair.Certificates, log *slog.Logger) *h
 	protocols.SetHTTP2(true)
 	return &http.Server{
 		Handler:                      h,
-		TLSConfig:                    TLSConfig(certs),
+		TLSConfig:                    certs.TLSConfig(),
 		Protocols:                    &protocols,
 		HTTP2:                        &http.HTTP2Config{MaxConcurrentStreams: 64, MaxReadFrameSize: 1 << 14},
 		ReadHeaderTimeout:            5 * time.Second,

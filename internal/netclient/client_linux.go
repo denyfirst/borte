@@ -21,6 +21,12 @@ func New(path string, serverUID uint32) *Client {
 	}
 }
 
+// NewQuestions returns borte-proxy's Questions on the seqpacket socket at
+// path, which must have been made by serverUID, as for New.
+func NewQuestions(path string, serverUID uint32) *Questions {
+	return newQuestions(questionConns, func(deadline time.Time) (conn, error) { return dialUnix(path, serverUID, deadline) })
+}
+
 func dialUnix(path string, serverUID uint32, deadline time.Time) (conn, error) {
 	d := net.Dialer{Deadline: deadline}
 	nc, err := d.Dial("unixpacket", path)

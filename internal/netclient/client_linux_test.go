@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -104,5 +105,41 @@ func TestClientRefusesRepliesThatAreNotWhole(t *testing.T) {
 			t.Errorf("%s: taken", name)
 		}
 		c.Close()
+	}
+}
+
+// Over a real socket: the question is asked of borte-netd alone, and a
+// question borte-netd does not answer opens nothing.
+func TestQuestionsGoOnlyToTheSocketsMaker(t *testing.T) {
+	phone := netip.MustParseAddr("10.77.0.14")
+	path := serve(t, func(c *net.UnixConn, msg []byte) {
+		req, err := netwire.Decode(msg)
+		if err != nil || req.Verb != netwire.May || req.Addr != phone {
+			return
+		}
+		out, _ := netwire.EncodeReply(req, netwire.Reply{Status: netwire.OK, Until: int64(req.Place)})
+		_, _ = c.Write(out)
+	})
+	q := NewQuestions(path, me())
+	defer q.Close()
+	errs := make(chan error, 100)
+	for i := range cap(errs) {
+		go func() {
+			got, err := q.May(context.Background(), phone, uint32(i+1)) // #nosec G115 -- a small count.
+			if err == nil && got.Until != int64(i+1) {
+				err = errors.New("another question's answer")
+			}
+			errs <- err
+		}()
+	}
+	for range cap(errs) {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	other := NewQuestions(path, me()+1)
+	defer other.Close()
+	if _, err := other.May(context.Background(), phone, 5); !errors.Is(err, ErrServer) {
+		t.Fatalf("a socket made by someone else: %v", err)
 	}
 }

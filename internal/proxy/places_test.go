@@ -20,7 +20,7 @@ var (
 // place is a web place numbered n, under label, held to c; a zero c makes a
 // plain http:// one.
 func place(n uint32, label string, c appcert.Cert) proxywire.Place {
-	p := proxywire.Place{Number: n, Label: label, Name: "Place " + label, App: netip.MustParseAddrPort("10.20.5.10:443"), TLS: true, Cert: c}
+	p := proxywire.Place{Number: n, Label: label, Name: "Place " + label, Icon: "i-doc", App: netip.MustParseAddrPort("10.20.5.10:443"), TLS: true, Cert: c}
 	if c == (appcert.Cert{}) {
 		p.TLS, p.App = false, netip.MustParseAddrPort("10.20.5.11:3000")
 	}

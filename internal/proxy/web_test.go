@@ -1,0 +1,584 @@
+package proxy
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/denyfirst/borte/internal/appcert"
+	"github.com/denyfirst/borte/internal/keypair"
+	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/pages/pagestest"
+	"github.com/denyfirst/borte/internal/proxywire"
+)
+
+// question is one question the fake borte-netd heard.
+type question struct {
+	device netip.Addr
+	place  uint32
+}
+
+// fakeNetd answers May from a table: the status for each place, Refused
+// for the rest; or lockedAll, or fail, for every one.
+type fakeNetd struct {
+	mu        sync.Mutex
+	status    map[uint32]netwire.Status
+	lockedAll bool
+	fail      bool
+	asked     []question
+}
+
+func (f *fakeNetd) may(ctx context.Context, device netip.Addr, place uint32) (netwire.Reply, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, bounded := ctx.Deadline(); !bounded {
+		return netwire.Reply{}, errors.New("a question with no end")
+	}
+	f.asked = append(f.asked, question{device, place})
+	switch st, ok := f.status[place]; {
+	case f.fail:
+		return netwire.Reply{Status: netwire.OK}, errors.New("no answer")
+	case f.lockedAll:
+		return netwire.Reply{Status: netwire.Locked}, nil
+	case ok:
+		return netwire.Reply{Status: st}, nil
+	}
+	return netwire.Reply{Status: netwire.Refused}, nil
+}
+
+// set makes it answer anew: only what change says is not refused.
+func (f *fakeNetd) set(change func(*fakeNetd)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.status, f.lockedAll, f.fail, f.asked = map[uint32]netwire.Status{}, false, false, nil
+	change(f)
+}
+
+// questions returns what was asked since the last call.
+func (f *fakeNetd) questions() []question {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	q := f.asked
+	f.asked = nil
+	return q
+}
+
+// logged is a journal the tests read.
+type logged struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logged) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logged) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// wildcard is the web places' certificate, from the tests' CA.
+func wildcard(t *testing.T) *keypair.Certificates {
+	t.Helper()
+	chain, key, _ := pagestest.Issue(t, "*."+gate)
+	cert, err := keypair.ParseCertificate(chain, key, "*."+gate, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	certs := keypair.NewCertificates("*." + gate)
+	certs.Set(cert)
+	return certs
+}
+
+// running is ServeWeb on two loopback ports.
+type running struct {
+	https, plain string
+	netd         *fakeNetd
+	places       *Places
+	journal      *logged
+	stop         func() error // ends it and returns what ServeWeb did
+}
+
+func loopback(t *testing.T) net.Listener {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ln
+}
+
+// serveWeb serves wiki and git, held to one certificate each, and a plain
+// grafana.
+func serveWeb(t *testing.T) *running {
+	t.Helper()
+	r := &running{netd: &fakeNetd{status: map[uint32]netwire.Status{}}, places: NewPlaces(), journal: &logged{}}
+	send(r.places, 1, []proxywire.Place{place(5, "wiki", own), place(7, "git", public), place(9, "grafana", appcert.Cert{})})
+	https, plain := loopback(t), loopback(t)
+	r.https, r.plain = https.Addr().String(), plain.Addr().String()
+	cfg := Web{Name: gate, Places: r.places, Certs: wildcard(t), May: r.netd.may, Log: slog.New(slog.NewTextHandler(r.journal, nil))}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- ServeWeb(ctx, cfg, https, plain) }()
+	r.stop = sync.OnceValue(func() error {
+		cancel()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(10 * time.Second):
+			return errors.New("ServeWeb went on")
+		}
+	})
+	t.Cleanup(func() {
+		if err := r.stop(); err != nil {
+			t.Error(err)
+		}
+	})
+	return r
+}
+
+func clientTLS(name string) *tls.Config {
+	return &tls.Config{RootCAs: pagestest.Roots(), ServerName: name, NextProtos: []string{"h2", "http/1.1"}, MinVersion: tls.VersionTLS12}
+}
+
+// client is a browser that reaches every name at addr, over HTTP/2 or 1.1.
+func (r *running) client(t *testing.T, h2 bool) *http.Client {
+	t.Helper()
+	var p http.Protocols
+	p.SetHTTP2(h2)
+	p.SetHTTP1(!h2)
+	tr := &http.Transport{Protocols: &p, TLSClientConfig: &tls.Config{RootCAs: pagestest.Roots()},
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			to := r.https
+			if strings.HasSuffix(addr, ":80") {
+				to = r.plain
+			}
+			return (&net.Dialer{}).DialContext(ctx, "tcp", to)
+		}}
+	t.Cleanup(tr.CloseIdleConnections)
+	return &http.Client{Transport: tr, Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// fetch sends one request and returns its answer, with its body.
+func fetch(t *testing.T, c *http.Client, method, url string, edit func(*http.Request)) (*http.Response, string) {
+	t.Helper()
+	req, err := http.NewRequest(method, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edit != nil {
+		edit(req)
+	}
+	res, err := c.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, url, err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res, string(body)
+}
+
+var loop = netip.MustParseAddr("127.0.0.1")
+
+// Only borte-netd's yes, for a place there is, gets past "Locked" and "No
+// place here". It is asked at every request, for the device the connection
+// is from and the number of the place at the name.
+func TestNothingOpensWithoutBorteNetdsYes(t *testing.T) {
+	r := serveWeb(t)
+	for _, h2 := range []bool{true, false} {
+		c := r.client(t, h2)
+		get := func(label string) (int, string) {
+			t.Helper()
+			res, body := fetch(t, c, "GET", "https://"+label+"."+gate+"/some/page?q=1", nil)
+			return res.StatusCode, body
+		}
+		for _, x := range []struct {
+			what   string
+			netd   func(*fakeNetd)
+			label  string
+			number uint32
+			status int
+			says   string
+		}{
+			{"a place not granted", func(*fakeNetd) {}, "wiki", 5, 404, "No place here"},
+			{"a place granted", func(f *fakeNetd) { f.status[5] = netwire.OK }, "wiki", 5, 502, "Place wiki is not answering"},
+			{"another place", func(f *fakeNetd) { f.status[5] = netwire.OK }, "git", 7, 404, "No place here"},
+			{"no place, though its number were granted", func(f *fakeNetd) { f.status[1] = netwire.OK }, "wikki", 1, 404, "No place here"},
+			{"a locked device at a place", func(f *fakeNetd) { f.lockedAll = true }, "wiki", 5, 403, "Locked"},
+			{"a locked device at no place", func(f *fakeNetd) { f.lockedAll = true }, "wikki", 1, 403, "Locked"},
+			{"no answer from borte-netd", func(f *fakeNetd) { f.status[5], f.fail = netwire.OK, true }, "wiki", 5, 404, "No place here"},
+			{"an answer May never gives", func(f *fakeNetd) { f.status[5] = netwire.Failed }, "wiki", 5, 404, "No place here"},
+		} {
+			r.netd.set(x.netd)
+			for range 2 { // the second over the same connection
+				status, body := get(x.label)
+				if status != x.status || !strings.Contains(body, "<h1>"+x.says+"</h1>") {
+					t.Errorf("%s: %d, %.80q", x.what, status, body)
+				}
+				if q := r.netd.questions(); !slices.Equal(q, []question{{loop, x.number}}) {
+					t.Errorf("%s: asked %v", x.what, q)
+				}
+			}
+		}
+
+		// A place that stopped opens for no one, and says so only to a
+		// device that may open it.
+		r.netd.set(func(f *fakeNetd) { f.status[5] = netwire.OK })
+		stop := place(5, "wiki", own)
+		stop.Stopped = true
+		send(r.places, r.places.Served()+1, []proxywire.Place{stop, place(7, "git", public)})
+		if status, body := get("wiki"); status != 503 || !strings.Contains(body, "<h1>Place wiki is stopped</h1>") {
+			t.Errorf("a stopped place: %d, %.80q", status, body)
+		}
+		r.netd.set(func(*fakeNetd) {})
+		if status, body := get("wiki"); status != 404 || !strings.Contains(body, "<h1>No place here</h1>") || strings.Contains(body, "Place wiki") {
+			t.Errorf("a stopped place, not granted: %d, %.80q", status, body)
+		}
+		send(r.places, r.places.Served()+1, []proxywire.Place{place(5, "wiki", own), place(7, "git", public)})
+	}
+}
+
+// A device cannot tell a place it may not open from none at all: the
+// question asked, the status, the headers and the body are the same but for
+// the name it typed, at every path and for every kind of request. A locked
+// device cannot either.
+func TestAnUnknownPlaceAndOneNotGrantedAreAnsweredAlike(t *testing.T) {
+	r := serveWeb(t)
+	c := r.client(t, true)
+	for _, locked := range []bool{false, true} {
+		r.netd.set(func(f *fakeNetd) { f.lockedAll = locked })
+		for _, x := range []struct{ method, path, dest string }{
+			{"GET", "/", "document"}, {"GET", "/", ""}, {"HEAD", "/", ""}, {"POST", "/login", "document"}, {"GET", "/a/b?c=d", "image"},
+			{"DELETE", "/api/1", "empty"}, {"OPTIONS", "/api", "empty"}, {"GET", "/.well-known/x", ""}, {"PROPFIND", "/dav", ""},
+		} {
+			seen := map[string][]string{}
+			for _, label := range []string{"wiki", "none"} { // names of one length, so the lengths are the same too
+				res, body := fetch(t, c, x.method, "https://"+label+"."+gate+x.path, func(q *http.Request) {
+					if x.dest != "" {
+						q.Header.Set("Sec-Fetch-Dest", x.dest)
+					}
+				})
+				res.Header.Del("Date")
+				seen[label] = []string{res.Status, fmt.Sprint(res.Header), strings.ReplaceAll(body, label+".", "it."), fmt.Sprint(res.ContentLength)}
+				if q := r.netd.questions(); len(q) != 1 || q[0].device != loop || q[0].place == 0 {
+					t.Errorf("%s %s at %s: asked %v", x.method, x.path, label, q)
+				}
+			}
+			if !slices.Equal(seen["wiki"], seen["none"]) {
+				t.Errorf("%s %s for %q, locked %v: a place not granted gets\n%.300q\nno place gets\n%.300q", x.method, x.path, x.dest, locked, seen["wiki"], seen["none"])
+			}
+		}
+	}
+	// Before borted sent a table, every name is one no place has.
+	r.places = NewPlaces()
+	if pl, ok := r.places.Place("wiki"); ok || pl.Number == 0 {
+		t.Errorf("an empty table: %+v, %v", pl, ok)
+	}
+}
+
+// A request for another name than its connection's is answered 421 and asks
+// nothing: a browser may share one HTTP/2 connection between names, and
+// borte-netd was asked about none of the others.
+func TestARequestIsOnlyForItsConnectionsName(t *testing.T) {
+	r := serveWeb(t)
+	r.netd.set(func(f *fakeNetd) { f.status = map[uint32]netwire.Status{5: netwire.OK, 7: netwire.OK} })
+	for _, h2 := range []bool{true, false} {
+		c := r.client(t, h2)
+		for host, want := range map[string]int{
+			"wiki." + gate: 502, "wiki." + gate + ":443": 502,
+			"git." + gate: 421, gate: 421, "wiki." + gate + ":80": 421, "wiki." + gate + ":8443": 421, "wiki." + gate + ".": 421,
+			"WIKI." + gate: 421, "10.77.0.3": 421, "[fd77::3]": 421, "wiki": 421, "wiki." + gate + ".evil.example": 421, "evil.example": 421,
+		} {
+			res, body := fetch(t, c, "GET", "https://wiki."+gate+"/", func(q *http.Request) { q.Host = host })
+			q := r.netd.questions()
+			if res.StatusCode != want || (len(q) != 0) != (want == 502) {
+				t.Errorf("Host %q, HTTP/2 %v: %d, asked %v", host, h2, res.StatusCode, q)
+			}
+			if want == 421 && (body != "This is not the address of this connection.\n" || res.Header.Get("Cache-Control") != "no-store") {
+				t.Errorf("Host %q: %q %v", host, body, res.Header)
+			}
+		}
+	}
+}
+
+// The handshake completes only for a name one label under the pages' name,
+// over TLS 1.3, with the pages' key exchanges.
+func TestTheWildcardAnswersOnlyNamesUnderThePagesName(t *testing.T) {
+	r := serveWeb(t)
+	shake := func(edit func(*tls.Config)) (tls.ConnectionState, error) {
+		c := clientTLS("wiki." + gate)
+		c.InsecureSkipVerify = true // the server must refuse, not this client
+		edit(c)
+		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", r.https, c)
+		if err != nil {
+			return tls.ConnectionState{}, err
+		}
+		defer conn.Close()
+		return conn.ConnectionState(), nil
+	}
+	for _, name := range []string{"wiki." + gate, "nothing-here." + gate} {
+		st, err := shake(func(c *tls.Config) { c.ServerName, c.InsecureSkipVerify = name, false })
+		if err != nil || st.Version != tls.VersionTLS13 || st.CurveID != tls.X25519MLKEM768 || st.NegotiatedProtocol != "h2" {
+			t.Errorf("%s: %+v, %v", name, st, err)
+		}
+	}
+	for what, edit := range map[string]func(*tls.Config){
+		"the pages' own name":  func(c *tls.Config) { c.ServerName = gate },
+		"two labels under it":  func(c *tls.Config) { c.ServerName = "a.wiki." + gate },
+		"another name":         func(c *tls.Config) { c.ServerName = "wiki.example.com" },
+		"the name with a tail": func(c *tls.Config) { c.ServerName = "wiki." + gate + ".evil.example" },
+		"no name":              func(c *tls.Config) { c.ServerName = "" },
+		"an address":           func(c *tls.Config) { c.ServerName = "127.0.0.1" },
+		"capitals":             func(c *tls.Config) { c.ServerName = "Wiki." + gate },
+		"TLS 1.2":              func(c *tls.Config) { c.MaxVersion = tls.VersionTLS12 },
+		"P-256 alone":          func(c *tls.Config) { c.CurvePreferences = []tls.CurveID{tls.CurveP256} },
+	} {
+		if _, err := shake(edit); err == nil {
+			t.Errorf("%s: a handshake completed", what)
+		}
+	}
+	if q := r.netd.questions(); len(q) != 0 {
+		t.Errorf("a handshake asked %v", q)
+	}
+}
+
+// raw sends lines as they are to port 80 and returns the answer.
+func raw(t *testing.T, addr, request string) *http.Response {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := io.WriteString(conn, request); err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("%q: %v", request, err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	res.Body = io.NopCloser(bytes.NewReader(body))
+	return res
+}
+
+// Port 80 leads a browser to the same address over HTTPS and nowhere else,
+// at every name one label under the pages' name alike, and asks nothing.
+func TestPort80OnlyLeadsToHTTPS(t *testing.T) {
+	r := serveWeb(t)
+	w := "wiki." + gate
+	for request, to := range map[string]string{
+		"GET / HTTP/1.1\r\nHost: " + w:                                        "https://" + w + "/",
+		"GET /a%20b/?q=1&r=%0d%0aSet-Cookie:x HTTP/1.1\r\nHost: " + w + ":80": "https://" + w + "/a%20b/?q=1&r=%0d%0aSet-Cookie:x",
+		"GET //evil.example/x HTTP/1.1\r\nHost: " + w:                         "https://" + w + "//evil.example/x",
+		"POST /login HTTP/1.1\r\nContent-Length: 0\r\nHost: " + w:             "https://" + w + "/login",
+		"GET / HTTP/1.1\r\nHost: nothing-here." + gate:                        "https://nothing-here." + gate + "/",
+		"GET http://" + w + "/x HTTP/1.1\r\nHost: evil.example":               "https://" + w + "/x",
+		"GET / HTTP/1.1\r\nHost: " + gate:                                     "",
+		"GET / HTTP/1.1\r\nHost: a." + w:                                      "",
+		"GET / HTTP/1.1\r\nHost: evil.example":                                "",
+		"GET / HTTP/1.1\r\nHost: " + w + ".evil.example":                      "",
+		"GET / HTTP/1.1\r\nHost: evil.example/." + gate:                       "",
+		"GET / HTTP/1.1\r\nHost: evil.example?." + gate:                       "",
+		"GET / HTTP/1.1\r\nHost: a@" + w:                                      "",
+		"GET / HTTP/1.1\r\nHost: " + w + ":8080":                              "",
+		"GET / HTTP/1.1\r\nHost: Wiki." + gate:                                "",
+		"GET / HTTP/1.1\r\nHost: 127.0.0.1":                                   "",
+		"GET / HTTP/1.1\r\nHost: ":                                            "",
+		"GET http://evil.example/ HTTP/1.1\r\nHost: " + w:                     "",
+		"GET http:.evil.example/ HTTP/1.1\r\nHost: " + w:                      "",
+		"OPTIONS * HTTP/1.1\r\nHost: " + w:                                    "",
+		"CONNECT " + w + " HTTP/1.1\r\nHost: " + w:                            "",
+		"CONNECT /x HTTP/1.1\r\nHost: " + w:                                   "",
+	} {
+		res := raw(t, r.plain, request+"\r\n\r\n")
+		body, _ := io.ReadAll(res.Body)
+		status := http.StatusPermanentRedirect
+		if to == "" {
+			status = http.StatusBadRequest
+		}
+		if res.StatusCode != status || res.Header.Get("Location") != to || strings.Contains(string(body), "<") || res.Header.Get("Set-Cookie") != "" || !res.Close {
+			t.Errorf("%q: %d to %q, %q, closed %v", request, res.StatusCode, res.Header.Get("Location"), body, res.Close)
+		}
+	}
+	if q := r.netd.questions(); len(q) != 0 {
+		t.Errorf("port 80 asked %v", q)
+	}
+}
+
+// A request's headers are bounded, over both protocols.
+func TestBorteProxyBoundsARequestsHeaders(t *testing.T) {
+	r := serveWeb(t)
+	r.netd.set(func(f *fakeNetd) { f.status[5] = netwire.OK })
+	c := r.client(t, false)
+	big := func(n int) func(*http.Request) {
+		return func(q *http.Request) { q.Header.Set("Cookie", strings.Repeat("a", n)) }
+	}
+	if res, _ := fetch(t, c, "GET", "https://wiki."+gate+"/", big(maxHeader-1024)); res.StatusCode != 502 {
+		t.Errorf("headers within the limit: %d", res.StatusCode)
+	}
+	if res, _ := fetch(t, c, "GET", "https://wiki."+gate+"/", big(maxHeader+8192)); res.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
+		t.Errorf("headers over the limit: %d", res.StatusCode)
+	}
+	r.netd.questions()
+	req, _ := http.NewRequest("GET", "https://wiki."+gate+"/", nil)
+	big(maxHeader + 8192)(req)
+	if res, err := r.client(t, true).Do(req); err == nil {
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
+			t.Errorf("over HTTP/2: %d", res.StatusCode)
+		}
+	}
+	if q := r.netd.questions(); len(q) != 0 {
+		t.Errorf("a request over the limit asked %v", q)
+	}
+	s := newSite(Web{Name: gate, Certs: wildcard(t)})
+	for _, srv := range []*http.Server{s.server(s, true), s.server(s, false)} {
+		if srv.ReadHeaderTimeout != 10*time.Second || srv.IdleTimeout != 2*time.Minute || srv.ReadTimeout <= 0 || srv.WriteTimeout <= 0 {
+			t.Errorf("a server without its times: %+v", srv)
+		}
+	}
+	if n := s.server(s, true).HTTP2.MaxConcurrentStreams; n != 100 {
+		t.Errorf("%d streams on one connection", n)
+	}
+}
+
+// The journal holds the device, the web place, the times and the bytes of
+// each connection, and nothing a person asked for: no path, no query, and
+// no name that is no web place's.
+func TestTheJournalHoldsNothingAPersonAskedFor(t *testing.T) {
+	r := serveWeb(t)
+	for _, h2 := range []bool{true, false} {
+		c := r.client(t, h2)
+		fetch(t, c, "POST", "https://wiki."+gate+"/secret-path?token=secret-query", func(q *http.Request) { q.Header.Set("Cookie", "secret-cookie") })
+		fetch(t, c, "GET", "https://secret-name."+gate+"/", nil)
+		fetch(t, c, "GET", "http://wiki."+gate+"/secret-path", nil)
+		fetch(t, c, "GET", "https://wiki."+gate+"/", func(q *http.Request) { q.Host = "secret-host.example" })
+		c.CloseIdleConnections()
+	}
+	bad := clientTLS("secret-name.example")
+	bad.InsecureSkipVerify = true
+	if conn, err := tls.Dial("tcp", r.https, bad); err == nil {
+		_ = conn.Close()
+	}
+	if err := r.stop(); err != nil {
+		t.Fatal(err)
+	}
+	journal := r.journal.String()
+	var wiki, other, plain int
+	for line := range strings.Lines(journal) {
+		if strings.Contains(line, "secret") {
+			t.Errorf("the journal holds %s", line)
+		}
+		if !strings.Contains(line, `msg="proxy: a connection ended"`) {
+			continue
+		}
+		if !strings.Contains(line, "device=127.0.0.1 began=20") || strings.Contains(line, "received=0 ") || strings.Contains(line, "sent=0") {
+			t.Errorf("a connection's line: %s", line)
+		}
+		switch {
+		case strings.Contains(line, "port=443") && strings.Contains(line, "place=wiki"):
+			wiki++
+		case strings.Contains(line, "port=443") && !strings.Contains(line, "place="):
+			other++
+		case strings.Contains(line, "port=80") && !strings.Contains(line, "place="):
+			plain++
+		default:
+			t.Errorf("a line of another kind: %s", line)
+		}
+	}
+	// Over each protocol one connection to wiki, one to a name no place
+	// has, and one to port 80; and the handshake refused.
+	if wiki != 2 || other != 3 || plain != 2 {
+		t.Errorf("%d lines for wiki, %d for no place, %d for port 80:\n%s", wiki, other, plain, journal)
+	}
+}
+
+// failing is a listener that takes nothing.
+type failing struct{ net.Listener }
+
+func (failing) Accept() (net.Conn, error) { return nil, errors.New("no more") }
+
+func TestServeWebNeedsAllItServesFrom(t *testing.T) {
+	good := Web{Name: gate, Places: NewPlaces(), Certs: wildcard(t), May: (&fakeNetd{}).may}
+	for what, edit := range map[string]func(*Web){
+		"no name":             func(c *Web) { c.Name = "" },
+		"a name of one label": func(c *Web) { c.Name = "gate" },
+		"no table":            func(c *Web) { c.Places = nil },
+		"no certificates":     func(c *Web) { c.Certs = nil },
+		"the pages' own":      func(c *Web) { c.Certs = keypair.NewCertificates(gate) },
+		"another wildcard":    func(c *Web) { c.Certs = keypair.NewCertificates("*.example.org") },
+		"no question":         func(c *Web) { c.May = nil },
+	} {
+		cfg := good
+		edit(&cfg)
+		if err := ServeWeb(context.Background(), cfg, loopback(t), loopback(t)); !errors.Is(err, ErrConfig) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if err := ServeWeb(context.Background(), good, nil, loopback(t)); !errors.Is(err, ErrConfig) {
+		t.Errorf("no listener: %v", err)
+	}
+	// One listener that fails ends both, and is said.
+	for i := range 2 {
+		lns := []net.Listener{loopback(t), loopback(t)}
+		up := lns[1-i].Addr().String()
+		lns[i] = failing{lns[i]}
+		if err := ServeWeb(context.Background(), good, lns[0], lns[1]); err == nil || !strings.Contains(err.Error(), "no more") {
+			t.Errorf("listener %d failed: %v", i, err)
+		}
+		if c, err := net.DialTimeout("tcp", up, time.Second); err == nil {
+			_ = c.Close()
+			t.Errorf("listener %d stayed open after the other failed", 1-i)
+		}
+	}
+}
+
+// A browser that leaves does not cut borte-netd's connection short: the
+// next device's question goes over it too. A question still ends, two
+// seconds on at most.
+func TestABrowserThatLeavesDoesNotEndTheQuestion(t *testing.T) {
+	asked, left, saw := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	s := newSite(Web{Name: gate, Places: NewPlaces(), Certs: wildcard(t), May: func(ctx context.Context, _ netip.Addr, _ uint32) (netwire.Reply, error) {
+		until, ok := ctx.Deadline()
+		close(asked)
+		<-left
+		if d := time.Until(until); !ok || d > 2*time.Second {
+			saw <- fmt.Errorf("the question ends in %v, %v", d, ok)
+		} else {
+			saw <- ctx.Err()
+		}
+		return netwire.Reply{Status: netwire.Refused}, nil
+	}})
+	ctx, leave := context.WithCancel(context.Background())
+	go s.decide(ctx, phone, proxywire.Place{Number: 1}, false)
+	<-asked
+	leave()
+	close(left)
+	if err := <-saw; err != nil {
+		t.Error(err)
+	}
+}

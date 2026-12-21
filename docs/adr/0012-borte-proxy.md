@@ -1,7 +1,8 @@
 # 0012 — `borte-proxy`: serving web places
 
 Date: 21 December 2026; amended the same day by parts (b), the look's limits,
-and (c), the wire and how a stop is told.
+(c), the wire and how a stop is told, and (d), what the pages carry, what
+gets no page, and the connection limits built with the listeners.
 Status: accepted for Phase 4, step 6.
 [ADR 0006](0006-web-places.md) decided what web places are and how they
 look; this record decides how the process that serves them is built, and
@@ -68,8 +69,9 @@ What is missing is the process itself, and the link between it and `borted`:
   - every message is bounded.
 - **The verbs:**
   - **The web places.** `borted` sends the whole table: each web place's
-    number, its name in the browser, the name people see, its app's
-    address, how the app's certificate is held, and whether it is stopped.
+    number, its name in the browser, the name people see, its icon, its
+    app's address, how the app's certificate is held, and whether it is
+    stopped.
     - The table goes in parts, since 256 places do not fit one message:
       32 places to a part, at most eight parts, cut one way only. The
       proxy takes a new table only once its last part has come, so it
@@ -144,7 +146,8 @@ What is missing is the process itself, and the link between it and `borted`:
 - **TLS 1.3 only,** with the same settings as the pages. The wildcard
   answers only a name one label under the pages' name, so a connection
   with no name, the pages' own name or any other is refused in the
-  handshake.
+  handshake. So is one that resumes an earlier connection under such a
+  name: Go picks no certificate then, so the name is checked apart.
 - **The `Host` must be the connection's TLS name,** written the same way,
   with no port but 443. Anything else, an IP address included, gets `421`.
 - **The proxy asks `borte-netd` for every request,** under the place's
@@ -156,8 +159,9 @@ What is missing is the process itself, and the link between it and `borted`:
   - **Yes:** the app, unless the place is stopped, which gets its page.
   - **No answer from `borte-netd`:** refused, with the "No place here"
     page. Nothing is opened without a yes.
-- **Port 80 only sends the browser to HTTPS,** at the same name, path and
-  query, and only for a name one label under the pages' name. Any other
+- **Port 80 only sends the browser to HTTPS,** with `308`, at the same
+  name, path and query, and only for a name one label under the pages'
+  name. Any other
   `Host` gets `400`, so the redirect cannot send a browser elsewhere. It
   asks `borte-netd` nothing, so it tells nothing.
 - **Headers.** The proxy removes `Forwarded`, `X-Forwarded-*` and
@@ -211,11 +215,20 @@ What is missing is the process itself, and the link between it and `borted`:
 - **Each page is one document and fetches nothing.** At every name, any
   path of a place it does not open gets the same page, so a stylesheet or
   font it asked for would be that page again. So:
-  - its styles and font are inside it, allowed by their hash in its
-    Content Security Policy;
+  - its style sheet is inside it, allowed by its hash in its Content
+    Security Policy. It holds only the pages' own rules the four pages
+    need, taken from `web/borte.css` by a test, so it cannot drift;
+  - its font and tab icon are `data:` addresses in it, and its icons are
+    drawn where they stand;
   - it has no script;
   - it links only to the pages' own name, and no address in it comes from
     a parameter.
+- **Only a browser that opens a page gets one.** A page is about 70 KB with
+  its font, and an app left open in a tab asks for its data again and
+  again. So a request whose `Sec-Fetch-Dest` says it is for anything but a
+  page gets the same status with one line of plain text. The header is the
+  browser's own, which a page cannot set, and it changes nothing but the
+  form: what is asked of `borte-netd`, and what is told, are the same.
 - **Status codes:**
   - Locked: `403`;
   - "No place here": `404`;
@@ -248,7 +261,7 @@ What is missing is the process itself, and the link between it and `borted`:
 - **Per connection, in the proxy's journal:**
   - the device's address;
   - the place, when the name is a web place's;
-  - when it began and ended;
+  - when it began, and by the line's own time when it ended;
   - the bytes each way.
 - **Never** a path, a query, a header, a body, or a name that is no web
   place's, which would show what a person typed.
@@ -304,11 +317,12 @@ Each part is one pull request, in this order:
 3. **The wire and the proxy's control socket:** `internal/proxywire`, the
    proxy's side of the socket and `borted`'s client, not yet wired.
 4. **`borte-proxy` serving:** the listeners, TLS with the wildcard, the
-   table, the question per request, the four pages, `421`, the redirect
-   and the log.
-5. **The way to the app:** the headers, the limits, WebSocket, the app's
-   certificate on every connection and the stop, and closing within one
-   second.
+   table, the question per request, the four pages, `421`, the redirect,
+   the log, and every limit but the body's. Until part 5, a place that
+   opens says its app is not answering.
+5. **The way to the app:** the headers, the body's limit, WebSocket, the
+   app's certificate on every connection and the stop, and closing within
+   one second.
 6. **`borted` and install:**
    - the web places' renewer and card;
    - the look through the proxy;

@@ -1,9 +1,10 @@
-// Package netclient is borted's side of borte-netd's main socket.
+// Package netclient asks borte-netd: Client is borted's side of its main
+// socket, and Questions borte-proxy's side of its other one.
 //
-// borted asks and borte-netd decides. A request goes out only for a verb of
-// the main socket, one message each, and a reply is taken only whole: one
-// the kernel truncated, one longer than the protocol allows, one that
-// carries control data such as a file descriptor, or one that does not
+// They ask and borte-netd decides. A request goes out only for a verb of
+// the socket it is asked on, one message each, and a reply is taken only
+// whole: one the kernel truncated, one longer than the protocol allows, one
+// that carries control data such as a file descriptor, or one that does not
 // answer the request ends the connection and is refused.
 //
 // The socket must have been made by the user named at New, root under
@@ -13,6 +14,7 @@ package netclient
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -29,6 +31,11 @@ const (
 	// request is never written to a connection borte-netd is closing.
 	idleClose = 30 * time.Second
 )
+
+// questionConns is how many of borte-proxy's questions are asked at once,
+// each on a connection of its own; more wait their turn. borte-netd admits
+// 64, so a proxy that starts anew finds room while the old one's end.
+const questionConns = 16
 
 var (
 	// ErrVerb is returned for a verb borted does not send.
@@ -69,6 +76,11 @@ func (c *Client) Ask(ctx context.Context, req netwire.Request) (netwire.Reply, e
 	if req.Verb.Socket() != netwire.MainSocket {
 		return netwire.Reply{}, ErrVerb
 	}
+	return c.ask(ctx, req)
+}
+
+// ask sends one request of either socket.
+func (c *Client) ask(ctx context.Context, req netwire.Request) (netwire.Reply, error) {
 	msg, err := netwire.Encode(req)
 	if err != nil {
 		return netwire.Reply{}, err
@@ -141,5 +153,47 @@ func (c *Client) drop() {
 	if c.conn != nil {
 		c.conn.close()
 		c.conn = nil
+	}
+}
+
+// Questions asks borte-netd borte-proxy's one read-only question, on the
+// socket that takes nothing else, over a few connections side by side. It
+// is safe for concurrent use.
+type Questions struct {
+	free chan *Client // the connections no question is on
+}
+
+// newQuestions returns Questions over n connections that dial makes.
+func newQuestions(n int, dial func(deadline time.Time) (conn, error)) *Questions {
+	q := &Questions{free: make(chan *Client, n)}
+	for range n {
+		q.free <- &Client{dial: dial, now: time.Now}
+	}
+	return q
+}
+
+// May asks whether the device at the tunnel address device may open the web
+// place numbered place now. The answer is OK until a time, Locked or
+// Refused; an error is no answer.
+func (q *Questions) May(ctx context.Context, device netip.Addr, place uint32) (netwire.Reply, error) {
+	select {
+	case c := <-q.free:
+		defer func() { q.free <- c }()
+		return c.ask(ctx, netwire.Request{Verb: netwire.May, Addr: device, Place: place})
+	case <-ctx.Done():
+		return netwire.Reply{}, ctx.Err()
+	}
+}
+
+// Close waits for the questions in hand and ends every connection; later
+// ones fail.
+func (q *Questions) Close() {
+	all := make([]*Client, cap(q.free))
+	for i := range all {
+		all[i] = <-q.free
+		all[i].Close()
+	}
+	for _, c := range all {
+		q.free <- c
 	}
 }

@@ -8,10 +8,12 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"io"
 	"math/big"
 	"net"
 	"strings"
@@ -244,4 +246,72 @@ func FuzzParseCertificate(f *testing.F) {
 			t.Fatalf("accepted %v, %v, CA %v, %v to %v", l.DNSNames, l.IPAddresses, l.IsCA, l.NotBefore, l.NotAfter)
 		}
 	})
+}
+
+// A handshake that resumes an earlier one picks no certificate, so its name
+// is checked apart: a session begun at one name does not open another the
+// certificate is not for.
+func TestAResumedHandshakeIsHeldToTheNameToo(t *testing.T) {
+	const wild = "*." + name
+	chain, key := issue(t, spec{names: []string{wild}})
+	cert, err := ParseCertificate(chain, key, wild, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certs := NewCertificates(wild)
+	certs.Set(cert)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	settings := certs.TLSConfig() // one for all, as a server has: it holds the sessions' keys
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				s := tls.Server(c, settings)
+				if s.Handshake() == nil {
+					_, _ = s.Write([]byte("hello"))
+				}
+			}()
+		}
+	}()
+	session := &oneSession{}
+	shake := func(asked string) (tls.ConnectionState, error) {
+		c, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", ln.Addr().String(),
+			&tls.Config{ServerName: asked, InsecureSkipVerify: true, ClientSessionCache: session})
+		if err != nil {
+			return tls.ConnectionState{}, err
+		}
+		defer c.Close()
+		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+		_, err = io.ReadFull(c, make([]byte, 5)) // the session comes before the first byte
+		return c.ConnectionState(), err
+	}
+	if st, err := shake("wiki." + name); err != nil || st.DidResume {
+		t.Fatalf("the first: resumed %v, %v", st.DidResume, err)
+	}
+	if st, err := shake("git." + name); err != nil || !st.DidResume {
+		t.Fatalf("another name under the wildcard: resumed %v, %v", st.DidResume, err)
+	}
+	for _, asked := range []string{name, "a.b." + name, "example.org", ""} {
+		if _, err := shake(asked); err == nil {
+			t.Errorf("a session was resumed for %q", asked)
+		}
+	}
+}
+
+// oneSession is a client's cache that offers one session to every name.
+type oneSession struct{ s *tls.ClientSessionState }
+
+func (o *oneSession) Get(string) (*tls.ClientSessionState, bool) { return o.s, o.s != nil }
+func (o *oneSession) Put(_ string, s *tls.ClientSessionState) {
+	if s != nil {
+		o.s = s
+	}
 }

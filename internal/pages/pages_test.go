@@ -21,7 +21,9 @@ import (
 	"github.com/denyfirst/borte/web"
 )
 
-// start serves the pages on a loopback port and returns its address.
+// start serves the pages on a loopback port and returns its address. The
+// test ends only once every connection has: one still closing reads the
+// global randomness, which another test of this package replaces.
 func start(t *testing.T, certs *keypair.Certificates) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -30,7 +32,13 @@ func start(t *testing.T, certs *keypair.Certificates) string {
 	}
 	srv := NewServer(Guard(name, newLab(t).devicePages()), certs, slog.New(slog.DiscardHandler))
 	go func() { _ = srv.ServeTLS(ln, "", "") }()
-	t.Cleanup(func() { _ = srv.Close() })
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			t.Errorf("a connection went on after its test: %v", err)
+		}
+	})
 	return ln.Addr().String()
 }
 
@@ -113,17 +121,18 @@ func TestPagesServeACertificateOnceTheyHaveOne(t *testing.T) {
 	}
 }
 
-func httpClient(addr string, protocols ...string) *http.Client {
-	return &http.Client{
-		Timeout: 5 * time.Second,
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
-			},
-			TLSClientConfig: clientTLS(func(c *tls.Config) { c.NextProtos = protocols }),
-			Protocols:       only(protocols),
+// httpClient is a browser at addr, whose connections end with the test.
+func httpClient(t *testing.T, addr string, protocols ...string) *http.Client {
+	t.Helper()
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		},
+		TLSClientConfig: clientTLS(func(c *tls.Config) { c.NextProtos = protocols }),
+		Protocols:       only(protocols),
 	}
+	t.Cleanup(tr.CloseIdleConnections)
+	return &http.Client{Timeout: 5 * time.Second, Transport: tr}
 }
 
 func only(alpn []string) *http.Protocols {
@@ -135,7 +144,9 @@ func only(alpn []string) *http.Protocols {
 	return &p
 }
 
-func get(t *testing.T, c *http.Client, host, path string) *http.Response {
+// get returns an answer and its whole body. Read to its end, the body
+// leaves the connection idle, for the test to close.
+func get(t *testing.T, c *http.Client, host, path string) (*http.Response, []byte) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, "https://"+name+path, nil)
 	if err != nil {
@@ -146,8 +157,12 @@ func get(t *testing.T, c *http.Client, host, path string) *http.Response {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = resp.Body.Close() })
-	return resp
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp, body
 }
 
 // wantHeaders are written out here, apart from the code's own list, so a
@@ -180,10 +195,10 @@ func checkHeaders(t *testing.T, label string, h http.Header) {
 func TestPagesAnswerOnlyTheirOwnName(t *testing.T) {
 	addr := start(t, live(t))
 	for _, proto := range []string{"h2", "http/1.1"} {
-		c := httpClient(addr, proto)
+		c := httpClient(t, addr, proto)
 		for _, host := range []string{"10.77.0.3", "10.77.0.3:443", "[fd77::3]", name + ":443", "GATE.example.org",
 			"other.example.org", "wiki." + name, name + "."} {
-			resp := get(t, c, host, "/assets/borte.css")
+			resp, _ := get(t, c, host, "/assets/borte.css")
 			if resp.StatusCode != http.StatusMisdirectedRequest {
 				t.Errorf("%s, Host %s: %d", proto, host, resp.StatusCode)
 			}
@@ -192,8 +207,7 @@ func TestPagesAnswerOnlyTheirOwnName(t *testing.T) {
 				t.Errorf("%s: a refusal may be stored", proto)
 			}
 		}
-		resp := get(t, c, name, "/assets/borte.css")
-		body, _ := io.ReadAll(resp.Body)
+		resp, body := get(t, c, name, "/assets/borte.css")
 		if resp.StatusCode != http.StatusOK || !bytes.Equal(body, assets[stylePath].body) {
 			t.Fatalf("%s, the pages' own name: %d", proto, resp.StatusCode)
 		}

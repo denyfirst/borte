@@ -198,6 +198,20 @@ pull request or more:
      Linux) and takes only the wildcard's certificate
      (`TestOnlyTheWebPlacesWildcardIsTaken`). Nothing runs either yet:
      part (d) serves the web places, and part (f) wires both.
+   - *6d done 21 December 2026.* `cmd/borte-proxy` is the program: it
+     takes its three sockets from systemd, serves the wildcard it holds,
+     and asks `borte-netd` about every request
+     (`TestNothingOpensWithoutBorteNetdsYes`). An unknown place and one
+     not granted get the same answer
+     (`TestAnUnknownPlaceAndOneNotGrantedAreAnsweredAlike`), and a request
+     for another name than its connection's gets `421`
+     (`TestARequestIsOnlyForItsConnectionsName`). The four approved pages
+     fetch nothing (`TestBorteProxysPageCarriesAllItNeeds`), and port 80
+     only leads to HTTPS (`TestPort80OnlyLeadsToHTTPS`). As a process
+     beside `borted` and root, it opens only what `borted` sent
+     (`TestKernelBorteProxyOpensWhatBortedSends`, CI). A place that opens
+     says its app is not answering until part (e) builds the way there, and
+     no install runs `borte-proxy` until part (f).
 7. **The exit suite:** requests that name every other place, a `Host` unlike
    the TLS name, absolute-form URIs and IP literals; a byte comparison of
    the answers for an unknown place and one not granted, in DNS and HTTP;

@@ -1028,7 +1028,7 @@ button.remove-instead:hover { text-decoration: underline; }
 .signin { display: grid; min-height: 100vh; place-items: center; padding: var(--s5) var(--s4); }
 .signin-box { width: min(440px, 100%); }
 .signin-card { padding: var(--s6); }
-.signin-card h1 { margin-top: var(--s5); font-size: 1.6rem; }
+.signin-card h1 { margin-top: var(--s5); font-size: 1.6rem; overflow-wrap: anywhere; }
 .signin-device { display: flex; align-items: center; gap: var(--s3); margin: var(--s4) 0 var(--s5); padding: var(--s3); background: var(--paper-sunk); border-radius: var(--radius); }
 .signin-device .kind { background: var(--card); color: var(--tool); }
 .signin-device .kind-mark { box-shadow: 0 0 0 2px var(--paper-sunk); }
