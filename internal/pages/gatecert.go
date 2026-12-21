@@ -18,12 +18,17 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 )
 
-// Cert is what borted says of the pages' certificate, for the gate's page
-// and the menu: the certificate in use, root's yes and borted's orders.
+// Cert is what borted says of one of the gate's certificates, the pages'
+// or the web places', for the gate's page and the menu: the certificate in
+// use, root's yes and borted's orders.
 type Cert struct {
-	// Leaf is the certificate the pages serve; nil before the first.
+	// Places is true for the web places' wildcard, whose key borte-proxy
+	// makes, and false for the pages' certificate.
+	Places bool
+	// Leaf is the certificate in use; nil before the first. The pages
+	// always have one; the web places' card says when there is none yet.
 	Leaf *x509.Certificate
-	// Ours is true when Borte got Leaf, with a key borted made.
+	// Ours is true when Borte got Leaf, with a key its holder made.
 	Ours bool
 	// Orders names the CA Borte orders from under root's yes; it is ""
 	// while root has said yes to none, so Borte orders nothing.
@@ -42,6 +47,10 @@ type Cert struct {
 	// CAARefused is true when the last order failed because the domain's
 	// CAA record does not allow Borte's account.
 	CAARefused bool
+	// WaitsForPages is true when the web places' last order found no ACME
+	// account: it comes with the pages' certificate, so the card says the
+	// web places' waits for that one, and offers no Renew now.
+	WaitsForPages bool
 	// Renew is true when an admin may ask Borte to renew now: root's yes
 	// is kept and borted runs with borte-certd. RenewFrom is when that may
 	// start, zero or past when it may now; RenewWeek says the wait is the
@@ -93,6 +102,11 @@ type certView struct {
 	Key    string
 	SHA256 string
 	Name   string // the pages' name
+	// None is a web places' card with no certificate yet: it says what
+	// Borte does to get the first.
+	None bool
+	// Eyebrow names the card above its title, when the page shows two.
+	Eyebrow bool
 	// RenewOpen shows Renew now; RenewLater shows it off until RenewFrom.
 	// Neither while an order runs.
 	RenewOpen, RenewLater bool
@@ -101,11 +115,25 @@ type certView struct {
 	Stuck bool
 }
 
-// certOf draws the card for c at now, for the pages named name; nil when
-// the pages have no certificate.
+// certOf draws the card for c at now, for the pages named name; nil for
+// the pages' when they have no certificate. A web places' order that waits
+// for the pages' certificate is no failure, and no Renew now could help it.
 func certOf(c Cert, name string, now time.Time) *certView {
+	if !c.Places {
+		c.WaitsForPages = false
+	}
+	if c.WaitsForPages {
+		c.Failed, c.FailedAt, c.CAARefused, c.Renew = "", time.Time{}, false, false
+	}
+	if c.Places {
+		// Its record is the pages' one; the card offers none of its own.
+		c.CAA = ""
+	}
 	if c.Leaf == nil {
-		return nil
+		if !c.Places {
+			return nil
+		}
+		return noneOf(c, name, now)
 	}
 	v := &certView{Cert: c, Tone: "ok", Until: c.Leaf.NotAfter, Name: name,
 		From: issuerOf(c.Leaf), Names: namesOf(c.Leaf), Key: keyOf(c.Leaf), SHA256: fingerprint(c.Leaf.Raw),
@@ -129,11 +157,29 @@ func certOf(c Cert, name string, now time.Time) *certView {
 	case own && left <= warnDays*24*time.Hour:
 		v.Tone, v.Near = "warn", true
 	}
-	if c.Renew && c.Running == "" {
-		v.RenewLater = now.Before(c.RenewFrom)
+	v.renew(now)
+	return v
+}
+
+// noneOf draws the web places' card while they have no certificate:
+// waiting, as for its first or for the pages' account, or failed, when
+// browsers refuse every web place until one comes.
+func noneOf(c Cert, name string, now time.Time) *certView {
+	v := &certView{Cert: c, Tone: "wait", Name: name, None: true, Names: "*." + name, Key: "ECDSA P-256",
+		Stuck: c.Failed != "" && c.FailedAt.IsZero()}
+	if c.Failed != "" {
+		v.Tone = "bad"
+	}
+	v.renew(now)
+	return v
+}
+
+// renew sets whether the card shows Renew now, and whether off until when.
+func (v *certView) renew(now time.Time) {
+	if v.Renew && v.Running == "" {
+		v.RenewLater = now.Before(v.RenewFrom)
 		v.RenewOpen = !v.RenewLater
 	}
-	return v
 }
 
 // The words Renew now's refusals say.
@@ -142,23 +188,32 @@ const (
 	sayRenewOff     = "Borte does not renew this certificate. Root turns renewals on with: sudo borte certificate --lets-encrypt"
 )
 
-// renewNow asks borted to renew the pages' certificate now. The audit log
-// says who asked before the order starts; it says how the order ended once
-// it has.
+// renewNow asks borted to renew the pages' certificate now, and
+// renewPlaces the web places'. The audit log says who asked before the
+// order starts; it says how the order ended once it has.
 func (a *adminPages) renewNow(w http.ResponseWriter, r *http.Request, in signedIn) {
+	a.renewOne(w, r, in, a.RenewNow, "the pages'")
+}
+
+func (a *adminPages) renewPlaces(w http.ResponseWriter, r *http.Request, in signedIn) {
+	a.renewOne(w, r, in, a.RenewPlaces, "the web places'")
+}
+
+// renewOne is Renew now for the certificate whose, which ask orders.
+func (a *adminPages) renewOne(w http.ResponseWriter, r *http.Request, in signedIn, ask func(record func() error) error, whose string) {
 	if _, ok := object(r); !ok {
 		answer(w, http.StatusBadRequest, reply{Say: sayRead})
 		return
 	}
-	if a.RenewNow == nil {
+	if ask == nil {
 		answer(w, http.StatusConflict, reply{Say: sayRenewOff})
 		return
 	}
 	now := a.Now()
-	err := a.RenewNow(func() error {
+	err := ask(func() error {
 		return a.Store.Update(func(tx *bolt.Tx) error {
 			_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: "certificate-renew",
-				Outcome: audit.Done, Say: in.admin.Name + " asked Borte to renew the pages' certificate now."})
+				Outcome: audit.Done, Say: in.admin.Name + " asked Borte to renew " + whose + " certificate now."})
 			return err
 		})
 	})

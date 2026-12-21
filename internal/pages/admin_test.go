@@ -95,6 +95,11 @@ type lab struct {
 	cert func(*bolt.Tx) Cert
 	// renew is borted's Renew now; nil offers none.
 	renew func(record func() error) error
+	// placesCert is what borted says of the web places' certificate; nil,
+	// or false, shows no card for it.
+	placesCert func(*bolt.Tx) (Cert, bool)
+	// renewPlaces is borted's Renew now for the web places; nil offers none.
+	renewPlaces func(record func() error) error
 	// look offers places Borte opens, and looks at their apps' certificates,
 	// which borted does not yet.
 	look func(ctx context.Context, at netip.AddrPort, name string) (appcert.Cert, error)
@@ -205,7 +210,7 @@ func (l *lab) adminPagesAt(host, origin string) http.Handler {
 			}
 		},
 		Ceiling: l.ceiling, Grants: l.syncer, Windows: l.windows, Peers: func() []netwire.PeerInfo { return l.peers },
-		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, Look: l.look, Now: now, Log: l.log, Passkeys: l.passkeys}))
+		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, PlacesCertificate: l.placesCert, RenewPlaces: l.renewPlaces, Look: l.look, Now: now, Log: l.log, Passkeys: l.passkeys}))
 }
 
 // devicePages builds the pages' listener, the unlock page, over the lab's

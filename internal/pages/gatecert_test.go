@@ -138,7 +138,7 @@ func TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext(t *testing.T) {
 			[]string{"a week after", "A week after"}},
 		"Borte's, the domain's CAA record refuses": {with(ours(60*day), func(c *Cert) {
 			c.Failed, c.FailedAt, c.CAA, c.CAARefused = "the domain's CAA record does not allow this Let's Encrypt account", l.now.Add(-time.Hour), caa, true
-		}), "warn", []string{"The CAA record below would allow Borte's account.</p>", `<code class="caa">`}, nil},
+		}), "warn", []string{"The CAA record below would allow Borte's account.</p>", `<code class="caa">`}, []string{"issuewild", "web places"}},
 		"Borte's, the CAA record refuses an account not yet known": {with(ours(60*day), func(c *Cert) {
 			c.Failed, c.FailedAt, c.CAARefused = "the domain's CAA record does not allow this Let's Encrypt account", l.now.Add(-time.Hour), true
 		}), "warn", nil, []string{"The CAA record below", "CAA record</dt>"}},

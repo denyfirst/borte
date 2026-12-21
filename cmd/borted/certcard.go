@@ -25,10 +25,10 @@ type renewAsker interface {
 	Ask(ctx context.Context, got time.Time, record func() error) (<-chan struct{}, error)
 }
 
-// gotOf is when the certificate in use began, when it is the one Borte
-// got last, and zero otherwise.
-func gotOf(tx *bolt.Tx, current func() *tls.Certificate) time.Time {
-	if leaf := leafOf(current()); leaf != nil && renew.Ours(tx, issuer.Pages, leaf) {
+// gotOf is when leaf, which's certificate in use, began, when it is the
+// one Borte got last, and zero otherwise.
+func gotOf(tx *bolt.Tx, which issuer.Which, leaf *x509.Certificate) time.Time {
+	if leaf != nil && renew.Ours(tx, which, leaf) {
 		return leaf.NotBefore
 	}
 	return time.Time{}
@@ -42,12 +42,13 @@ func leafOf(cert *tls.Certificate) *x509.Certificate {
 	return cert.Leaf
 }
 
-// renewNow is an admin's Renew now: an order on ctx, borted's own, so it
-// does not end with the request, once record has kept who asked. It says
-// why not in the pages' words.
-func renewNow(ctx context.Context, view func(func(*bolt.Tx) error) error, current func() *tls.Certificate, r renewAsker, record func() error) error {
+// renewNow is an admin's Renew now for which's certificate, whose one in
+// use current gives: an order on ctx, borted's own, so it does not end with
+// the request, once record has kept who asked. It says why not in the
+// pages' words.
+func renewNow(ctx context.Context, view func(func(*bolt.Tx) error) error, which issuer.Which, current func() *x509.Certificate, r renewAsker, record func() error) error {
 	var got time.Time
-	if err := view(func(tx *bolt.Tx) error { got = gotOf(tx, current); return nil }); err != nil {
+	if err := view(func(tx *bolt.Tx) error { got = gotOf(tx, which, current()); return nil }); err != nil {
 		return err
 	}
 	_, err := r.Ask(ctx, got, record)
@@ -63,16 +64,14 @@ func renewNow(ctx context.Context, view func(func(*bolt.Tx) error) error, curren
 	return err
 }
 
-// certCard is what the gate's page says of the pages' certificate: the one
-// in use, what root said yes to as kept in tx, and the renewer's orders,
-// nil when borted runs without borte-certd. With no yes kept, Borte orders
-// nothing, so nothing the renewer last did is said.
-func certCard(tx *bolt.Tx, current func() *tls.Certificate, renewer pictured) pages.Cert {
-	var c pages.Cert
-	if cur := current(); cur != nil {
-		c.Leaf = cur.Leaf
-	}
-	c.Ours = renew.Ours(tx, issuer.Pages, c.Leaf)
+// certCard is what the gate's page says of which's certificate: leaf, the
+// one in use, nil when there is none, what root said yes to as kept in tx,
+// and the renewer's orders, nil when borted runs without borte-certd. With
+// no yes kept, Borte orders nothing, so nothing the renewer last did is
+// said.
+func certCard(tx *bolt.Tx, which issuer.Which, leaf *x509.Certificate, renewer pictured) pages.Cert {
+	c := pages.Cert{Places: which == issuer.Places, Leaf: leaf}
+	c.Ours = renew.Ours(tx, which, c.Leaf)
 	yes, err := renew.Agreed(tx)
 	if err != nil || yes == (issuer.Yes{}) {
 		return c
@@ -88,14 +87,18 @@ func certCard(tx *bolt.Tx, current func() *tls.Certificate, renewer pictured) pa
 		c.Running = p.Running.String()
 	}
 	if err := p.Last.Err; err != nil {
-		c.Failed, c.FailedAt = renew.Said(issuer.Pages, err), p.Last.At
+		c.Failed, c.FailedAt = renew.Said(which, err), p.Last.At
 		var f *issuer.Failure
 		c.CAARefused = errors.As(err, &f) && f.Reason == issuer.ReasonCAA
+		// The web places' order waits for the account the pages' order
+		// makes: no failure of theirs, and the page says so.
+		c.WaitsForPages = which == issuer.Places && errors.As(err, &f) && f.Reason == issuer.ReasonNoAccount
 	}
 	if !p.Untold.IsZero() {
-		// Without borte-certd's word on when, the loop orders nothing:
-		// that is what stops it now, not an older failure.
-		c.Failed, c.FailedAt, c.CAARefused = untold, time.Time{}, false
+		// Without borte-certd's word on when, or the holder's on which
+		// certificate it holds, the loop orders nothing: that is what stops
+		// it now, not an older failure.
+		c.Failed, c.FailedAt, c.CAARefused, c.WaitsForPages = untoldBy(p.UntoldBy), time.Time{}, false, false
 	}
 	c.Next = p.Next
 	// The certificate this card shows, so both say the same.
@@ -105,6 +108,11 @@ func certCard(tx *bolt.Tx, current func() *tls.Certificate, renewer pictured) pa
 	}
 	l := renewer.AskFrom(got)
 	c.Renew, c.RenewFrom, c.RenewWeek = true, l.At, l.Week
+	// An order goes through the holder of the key, so a holder that does
+	// not answer would refuse it: the card offers none.
+	if !p.Untold.IsZero() && untoldBy(p.UntoldBy) != untold {
+		c.Renew, c.RenewFrom, c.RenewWeek = false, time.Time{}, false
+	}
 	// The record names the account borte-certd has at the CA root chose,
 	// and none while it orders from another.
 	if p.Directory == yes.Directory {

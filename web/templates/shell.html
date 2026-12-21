@@ -15,7 +15,7 @@
         <li><a href="/devices" data-tip="Devices"{{if eq .Page "devices"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg><span class="rail-label">Devices</span><span class="count">{{.Counts.Devices}}</span></a></li>
         <li><a href="/places" data-tip="Places"{{if eq .Page "places"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg><span class="rail-label">Places</span><span class="count">{{.Counts.Places}}</span></a></li>
         <li><a href="/audit" data-tip="Audit log"{{if eq .Page "audit"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-audit"/></svg><span class="rail-label">Audit log</span></a></li>
-        <li><a href="/gate" data-tip="The gate"{{if eq .Page "gate"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg><span class="rail-label">The gate</span>{{if .Gate}}<span class="nav-mark {{.Gate}}" title="The certificate needs a look"><span class="visually-hidden">: the certificate needs a look</span></span>{{end}}</a></li>
+        <li><a href="/gate" data-tip="The gate"{{if eq .Page "gate"}} aria-current="page"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg><span class="rail-label">The gate</span>{{if .Gate}}<span class="nav-mark {{.Gate}}" title="{{.GateSay}}"><span class="visually-hidden">: {{lower .GateSay}}</span></span>{{end}}</a></li>
       </ul>
       <div class="rail-foot">
         <div class="me" data-tip="{{.Me.Name}}">
