@@ -1,6 +1,7 @@
 # 0012 — `borte-proxy`: serving web places
 
-Date: 21 December 2026; amended the same day by part (b), the look's limits.
+Date: 21 December 2026; amended the same day by parts (b), the look's limits,
+and (c), the wire.
 Status: accepted for Phase 4, step 6.
 [ADR 0006](0006-web-places.md) decided what web places are and how they
 look; this record decides how the process that serves them is built, and
@@ -58,8 +59,8 @@ What is missing is the process itself, and the link between it and `borted`:
   - A compromised proxy can then only answer: its answers are checked like
     any other input, and it cannot reach the store, the audit log or the
     pages.
-- **One message, one answer,** in a protocol of its own,
-  `internal/proxywire`. Its shape is like `borte-netd`'s and
+- **One request to a connection,** with its answer, in a protocol of its
+  own, `internal/proxywire`. Its shape is like `borte-netd`'s and
   `borte-certd`'s:
   - a version, the verb, and exactly the verb's fields, each in one
     canonical form;
@@ -69,9 +70,10 @@ What is missing is the process itself, and the link between it and `borted`:
   - **The web places.** `borted` sends the whole table: each web place's
     number, its name in the browser, the name people see, its app's
     address, how the app's certificate is held, and whether it is stopped.
-    - The table goes in parts, since 256 places do not fit one message.
-      The proxy takes a new table only once its last part has come, so
-      it never serves half of one.
+    - The table goes in parts, since 256 places do not fit one message:
+      32 places to a part, at most eight parts, cut one way only. The
+      proxy takes a new table only once its last part has come, so it
+      never serves half of one.
     - `borted` sends it at every change, and again whenever the proxy
       says it has an older one, as after a restart.
   - **Wait.** `borted` keeps one question open. The proxy answers it when
@@ -82,8 +84,10 @@ What is missing is the process itself, and the link between it and `borted`:
     `borted` keeps a stop with `pages.StopPlace`, as an admin's card then
     shows it. The proxy has already stopped opening the place: it never
     waits for `borted` to agree.
-  - **Look.** The proxy runs `appcert.Look` at the address and name
-    `borted` gives, and answers what the app showed. Before it asks,
+  - **Look.** The proxy runs `appcert.Look` at the address `borted`
+    gives, under the place's name in the browser below the pages' name,
+    and answers what the app showed. `borted` sends the label alone, so
+    the proxy looks only under names of its own. Before it asks,
     `borted` has `borte-netd` let the proxy reach that one address for a
     few seconds (below).
   - **Holds.** The proxy answers the wildcard it serves, without its key.
@@ -98,7 +102,9 @@ What is missing is the process itself, and the link between it and `borted`:
     - A failure comes back in the classes `borted`'s renewer already
       tells apart: the CA's failure with its stage and reason, a malformed
       answer, a key that could not be made, a certificate that could not
-      be kept, and a certificate refused.
+      be kept, a certificate refused, and `borte-certd` not answering.
+      Only the class travels: why a certificate was refused stays in the
+      proxy's journal, so no text of the proxy's reaches the audit log.
     - The proxy never orders on its own.
 
 ### The look goes through `borte-netd`

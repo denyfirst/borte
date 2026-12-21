@@ -178,6 +178,15 @@ pull request or more:
      the gateway itself
      (`TestKernelLetsBorteProxyReachItsAppsAndALookForAWhile`). Nothing
      asks for a look yet: `borted` does in part (f).
+   - *Part (c) comes in two:* (c1) the protocol, `internal/proxywire`;
+     (c2) the proxy's side of the socket and `borted`'s client.
+   - *6c1 done 21 December 2026.* `internal/proxywire` is how `borted`
+     and `borte-proxy` speak: one request to a connection, in five verbs,
+     each field in one form
+     (`TestDecodeRefusesMalformedRequests`). The web places' table comes
+     in the one set of parts `Split` cuts, and every web place Borte keeps
+     is one the proxy takes (`TestATableIsCutIntoItsOneSetOfParts`,
+     `TestBorteProxyTakesEveryWebPlaceBorteKeeps`). Nothing speaks it yet.
 7. **The exit suite:** requests that name every other place, a `Host` unlike
    the TLS name, absolute-form URIs and IP literals; a byte comparison of
    the answers for an unknown place and one not granted, in DNS and HTTP;
