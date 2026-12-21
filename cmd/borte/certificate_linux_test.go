@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/keypair"
 	"github.com/denyfirst/borte/internal/pages/pagestest"
+	"github.com/denyfirst/borte/internal/privfile"
 	"github.com/denyfirst/borte/internal/rootwire"
 )
 
@@ -283,6 +285,15 @@ func TestBorteProxysDirectoryIsMadeItsAlone(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(target); len(entries) != 0 {
 		t.Fatalf("wrote through the link: %v", entries)
+	}
+	// An ID an int could not hold everywhere is refused before the
+	// directory is made.
+	past := filepath.Join(top, "past")
+	if err := proxyDir(past, math.MaxInt32+1, gid); !errors.Is(err, privfile.ErrID) {
+		t.Fatalf("a user past 2^31: %v", err)
+	}
+	if _, err := os.Lstat(past); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("a directory was made for a user past 2^31")
 	}
 	// A directory that cannot be made says so.
 	if err := proxyDir(filepath.Join(top, "none", "borte-proxy"), uid, gid); err == nil || !strings.Contains(err.Error(), "making borte-proxy's directory") {

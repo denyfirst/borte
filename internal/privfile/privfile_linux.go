@@ -57,9 +57,11 @@ func Write(dir, name string, owner uint32, data []byte) error {
 // for owner's own writes. Nothing in it is followed: a link owner left
 // under the temporary name is removed, not written through.
 func Give(dir, name string, owner, group uint32, data []byte) error {
-	return write(dir, name, owner, data, func(f *os.File) error {
-		return f.Chown(int(owner), int(group)) // #nosec G115 -- Linux IDs fit in int.
-	})
+	uid, gid, err := IDs(owner, group)
+	if err != nil {
+		return err
+	}
+	return write(dir, name, owner, data, func(f *os.File) error { return f.Chown(uid, gid) })
 }
 
 func write(dir, name string, owner uint32, data []byte, hand func(*os.File) error) error {

@@ -3,6 +3,7 @@ package privfile
 import (
 	"errors"
 	"io/fs"
+	"math"
 	"testing"
 )
 
@@ -55,6 +56,21 @@ func TestPrivateFileNamesAreOnePlainName(t *testing.T) {
 	for _, name := range []string{"", ".", "..", "a/b", "../server.key", "a\x00b", "state.json.new"} {
 		if err := checkPaths("/var/lib/borte-netd", name); !errors.Is(err, ErrName) {
 			t.Errorf("name %q: %v", name, err)
+		}
+	}
+}
+
+// TestIDsPastWhatAnIntHoldsEverywhereAreRefused: an owner or group ID that
+// a 32-bit int could not hold is refused, never wrapped around.
+func TestIDsPastWhatAnIntHoldsEverywhereAreRefused(t *testing.T) {
+	for _, ids := range [][2]uint32{{0, 0}, {65534, 65534}, {math.MaxInt32, math.MaxInt32}} {
+		if uid, gid, err := IDs(ids[0], ids[1]); err != nil || uint32(uid) != ids[0] || uint32(gid) != ids[1] { // #nosec G115 -- the values under test.
+			t.Errorf("%v: %d %d %v", ids, uid, gid, err)
+		}
+	}
+	for _, ids := range [][2]uint32{{math.MaxInt32 + 1, 0}, {0, math.MaxInt32 + 1}, {math.MaxUint32, math.MaxUint32}} {
+		if _, _, err := IDs(ids[0], ids[1]); !errors.Is(err, ErrID) {
+			t.Errorf("%v: %v", ids, err)
 		}
 	}
 }

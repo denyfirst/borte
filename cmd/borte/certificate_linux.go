@@ -170,15 +170,19 @@ func placeOwnWildcard(ask func(rootwire.Request) (rootwire.Reply, error), give, 
 // proxyDir makes borte-proxy's directory, its alone, when it is not there
 // yet, as before borte-proxy has first run; its unit keeps it from then on.
 // One that is there is held to privfile's rules when the files are given.
-func proxyDir(dir string, uid, gid uint32) error {
-	err := os.Mkdir(dir, 0o700)
+func proxyDir(dir string, owner, group uint32) error {
+	uid, gid, err := privfile.IDs(owner, group)
+	if err != nil {
+		return fmt.Errorf("handing borte-proxy its directory %s: %w", dir, err)
+	}
+	err = os.Mkdir(dir, 0o700)
 	if errors.Is(err, fs.ErrExist) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("making borte-proxy's directory %s: %w", dir, err)
 	}
-	if err := os.Lchown(dir, int(uid), int(gid)); err != nil { // #nosec G115 -- Linux IDs fit in int.
+	if err := os.Lchown(dir, uid, gid); err != nil {
 		_ = os.Remove(dir)
 		return fmt.Errorf("handing borte-proxy its directory %s: %w", dir, err)
 	}
