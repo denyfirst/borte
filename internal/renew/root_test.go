@@ -91,6 +91,76 @@ func TestRootsYesIsKeptWithItsRecord(t *testing.T) {
 	}
 }
 
+// TestRootsOwnWildcardStopsOnlyTheWebPlacesOrders: root's own wildcard is
+// noted with its record. A renewer that reads root's yes through AgreedFor
+// then orders nothing for the web places, while the pages' renews as
+// before. Forgetting the yes, for the pages' own, keeps the note; root's
+// next yes is for both again.
+func TestRootsOwnWildcardStopsOnlyTheWebPlacesOrders(t *testing.T) {
+	db := openStore(t)
+	update := func(f func(tx *bolt.Tx) error) {
+		t.Helper()
+		if err := db.Update(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	look := func(which issuer.Which) (y issuer.Yes, own bool) {
+		t.Helper()
+		if err := db.View(func(tx *bolt.Tx) error {
+			var err error
+			y, err = AgreedFor(tx, which)
+			own = PlacesOwn(tx)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return y, own
+	}
+	orders := func(which issuer.Which) int {
+		t.Helper()
+		w := newWorldOf(t, which)
+		w.r.Agreed = func() (y issuer.Yes, err error) {
+			err = db.View(func(tx *bolt.Tx) error { y, err = AgreedFor(tx, which); return err })
+			return y, err
+		}
+		w.r.Step(context.Background())
+		return w.certd.orders()
+	}
+
+	update(func(tx *bolt.Tx) error { return SayYes(tx, yes, t0) })
+	if y, own := look(issuer.Places); y != yes || own {
+		t.Fatalf("before root's own: %+v, %v", y, own)
+	}
+	update(func(tx *bolt.Tx) error { return KeepPlacesOwn(tx, t0) })
+	if y, own := look(issuer.Places); y != (issuer.Yes{}) || !own {
+		t.Fatalf("the web places under root's own: %+v, %v", y, own)
+	}
+	if y, _ := look(issuer.Pages); y != yes {
+		t.Fatalf("the pages under root's own wildcard: %+v", y)
+	}
+	if _, records := state(t, db); len(records) != 2 || records[0].Actor != "root" || records[0].Action != "certificate" || records[0].Outcome != audit.Done ||
+		records[0].Say != "Root is giving the web places a certificate of their own, so Borte orders none for them until root says yes to the CA's agreement again. The pages' certificate is renewed as before." {
+		t.Fatalf("recorded %+v", records)
+	}
+	if pages, places := orders(issuer.Pages), orders(issuer.Places); pages != 1 || places != 0 {
+		t.Fatalf("ordered for the pages %d, for the web places %d", pages, places)
+	}
+
+	// Root's own for the pages too: no yes, and the note stays.
+	update(func(tx *bolt.Tx) error { _, err := Withdraw(tx, t0); return err })
+	if y, own := look(issuer.Pages); y != (issuer.Yes{}) || !own {
+		t.Fatalf("with the yes forgotten: %+v, %v", y, own)
+	}
+	// Root's next yes is for both.
+	update(func(tx *bolt.Tx) error { return SayYes(tx, yes, t0) })
+	if y, own := look(issuer.Places); y != yes || own {
+		t.Fatalf("after root's next yes: %+v, %v", y, own)
+	}
+	if places := orders(issuer.Places); places != 1 {
+		t.Fatalf("after root's next yes, ordered for the web places %d", places)
+	}
+}
+
 // TestWithdrawForgetsAndSaysSoOnlyWhenHeld: root's own certificate forgets
 // the yes, with a record, so no order runs. With none kept, nothing is
 // written; one the store holds out of shape, or in half, is forgotten all

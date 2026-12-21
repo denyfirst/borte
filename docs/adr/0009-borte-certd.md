@@ -1,7 +1,8 @@
 # 0009 — `borte-certd`: the pages' certificate from Let's Encrypt
 
 Date: 6 December 2026; amended 20 December 2026 (the web places'
-wildcard). Status: proposed for Phase 2, step 8.
+wildcard) and 21 December 2026 (root's own wildcard). Status: proposed for
+Phase 2, step 8.
 
 ## Context
 
@@ -196,6 +197,9 @@ the same record and the same narrow token prove both.
   a minute and at most fifteen. An order that began and was stopped, by
   the pages' or anything else, is a failure like any other: no order that
   began is left out of the audit log, and the waits after a failure hold.
+- **Root may give the web places a wildcard of its own,** and Borte then
+  orders none for them while the pages' certificate is renewed as before.
+  Root's steps below say how.
 - **An account first.** Until the pages' order has made the ACME account,
   the wildcard's order fails and waits as after any failure. When the
   pages' order gets a certificate, `borted` ends that wait at once.
@@ -359,6 +363,31 @@ them.
   turns `borte-certd` on again. The gate's page then shows its end and
   warns at thirty days, urgently at fourteen. A note under the card shows
   both commands as root types them: the pages never take a private key.
+- **`sudo borte certificate --places --chain FILE --key FILE` gives the web
+  places a wildcard of root's own,** for `*.<name>`, and stops Borte
+  renewing only that one:
+  1. It checks the files as `borte-proxy` would, for `*.<name>`. A
+     certificate for the pages' name is refused, as is a wildcard given
+     for the pages.
+  2. `borted` notes that the web places have root's own, with its record
+     in the audit log. It does so only once no order for the web places
+     runs, and while none can start. One that does not end within twenty
+     seconds leaves nothing noted, and root reads why.
+     From then on Borte orders no wildcard, so none replaces root's.
+     `borte-certd` stays on, since the pages' certificate is still renewed
+     through it under the same yes.
+  3. The key, then the chain, go to `borte-proxy`'s directory. Before
+     `borte-proxy` has first run, the directory is made for it alone.
+     `borte-proxy` keeps its own copy of the key, so root's file can be
+     deleted.
+  4. A running `borte-proxy` is asked to read them. One that is not
+     running reads them when it starts, and the command says so.
+
+  No step runs after one that fails, and each failure says where things
+  stand. Root's next yes, from `sudo borte certificate --lets-encrypt`, is
+  for both certificates again and clears the note. Root's own certificate
+  for the pages, given with `--chain` alone, forgets the yes, so then
+  neither is renewed. The terminal shows what `web-gate-own.html` draws.
 - **CAA is offered, not required.** Once `borte-certd` has an account, the
   gate's page shows the `CAA` record that would let only this account issue
   for the pages' name, and only by DNS-01. Adding it is the owner's choice.
@@ -376,8 +405,9 @@ which has its own key ([ADR 0006](0006-web-places.md)). With both, the
 section is "Certificates", the pages' card comes first, and each is named
 above its title. `borted` gives the web places' card once it runs their
 renewer, which Phase 4's step 6 wires; until then the pages' card stands
-alone, unnamed. The cards follow their approved designs, `web-gate.html`
-and, for the web places' other states, `web-gate-states.html`.
+alone, unnamed. The cards follow their approved designs: `web-gate.html`;
+`web-gate-states.html` for the web places' other states; and
+`web-gate-own.html` for a wildcard of root's own.
 
 - **It says where the certificate came from.** It names the CA by the
   issuer's organisation, else its common name, and only when that is short
@@ -411,7 +441,10 @@ and, for the web places' other states, `web-gate-states.html`.
     that the `issue` record stays;
   - while `borte-proxy` does not say which certificate it holds, that it
     does not, and where its log is. The card then offers no Renew now: the
-    order would go through `borte-proxy`.
+    order would go through `borte-proxy`;
+  - for a wildcard of root's own, that root put it in place and Borte does
+    not renew it. Its note then shows how root has Borte get one again,
+    and how root gives a new one of its own.
 
   It offers no `CAA` record of its own: the pages' one names the account
   that orders both. Its key, for Borte's own, is made by `borte-proxy` and

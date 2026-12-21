@@ -838,6 +838,37 @@ func Agreed(tx *bolt.Tx) (issuer.Yes, error) {
 	return yes, nil
 }
 
+// keyPlacesOwn is where the store's Meta bucket notes that root gave the
+// web places a wildcard of its own. While it is there, Borte orders none
+// for them, whatever root said yes to.
+var keyPlacesOwn = []byte("places-own")
+
+// PlacesOwn reports whether root gave the web places a wildcard of its own.
+func PlacesOwn(tx *bolt.Tx) bool { return tx.Bucket(store.Meta).Get(keyPlacesOwn) != nil }
+
+// KeepPlacesOwn notes that root is giving the web places a wildcard of its
+// own, with its record in the audit log. Borte then orders none for them
+// until root says yes to the CA's agreement again; the pages' certificate
+// is renewed as before. Only root's steps call it.
+func KeepPlacesOwn(tx *bolt.Tx, now time.Time) error {
+	if err := tx.Bucket(store.Meta).Put(keyPlacesOwn, []byte{1}); err != nil {
+		return err
+	}
+	_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: "certificate", Outcome: audit.Done,
+		Say: "Root is giving the web places a certificate of their own, so Borte orders none for them until root says yes to the CA's agreement again. The pages' certificate is renewed as before."})
+	return err
+}
+
+// AgreedFor reads what root said yes to, as Agreed does, for which: for
+// the web places, the zero Yes while root's own wildcard is noted, so
+// their renewer orders nothing and the gate's page says Borte does not.
+func AgreedFor(tx *bolt.Tx, which issuer.Which) (issuer.Yes, error) {
+	if which == issuer.Places && PlacesOwn(tx) {
+		return issuer.Yes{}, nil
+	}
+	return Agreed(tx)
+}
+
 // Agree keeps yes as what root said yes to. The zero Yes forgets it, and
 // then no order runs. Only root's steps call it.
 func Agree(tx *bolt.Tx, yes issuer.Yes) error {
@@ -858,12 +889,18 @@ func Agree(tx *bolt.Tx, yes issuer.Yes) error {
 }
 
 // SayYes keeps yes as what root said yes to, and writes it in the audit
-// log, in one transaction.
+// log, in one transaction. The yes is for both certificates, so a note of
+// root's own wildcard for the web places goes with it.
 func SayYes(tx *bolt.Tx, yes issuer.Yes, now time.Time) error {
 	if !yes.Valid() {
 		return ErrTerms
 	}
 	if err := Agree(tx, yes); err != nil {
+		return err
+	}
+	// Root's yes is for both certificates: the web places' too, even when
+	// root had given them one of its own.
+	if err := tx.Bucket(store.Meta).Delete(keyPlacesOwn); err != nil {
 		return err
 	}
 	ca, terms := CAName(yes.Directory), yes.Terms

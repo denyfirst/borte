@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -150,6 +151,14 @@ func TestGiveWritesOnlyIntoTheOwnersDirectory(t *testing.T) {
 	}
 	if err := Give(d, "pages.key", me+1, group, []byte("x")); !errors.Is(err, ErrDir) {
 		t.Fatalf("someone else's directory: %v", err)
+	}
+	// An ID an int could not hold everywhere is refused before anything is
+	// written.
+	if err := Give(d, "pages.crt", me, math.MaxInt32+1, []byte("chain")); !errors.Is(err, ErrID) {
+		t.Fatalf("a group past 2^31: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(d, "pages.crt.new")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("a file was written for a group past 2^31")
 	}
 	for _, name := range []string{"../pages.key", "pages.key.new", "", "a/b"} {
 		if err := Give(d, name, me, group, []byte("x")); !errors.Is(err, ErrName) {

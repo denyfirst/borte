@@ -13,6 +13,7 @@ package privfile
 import (
 	"errors"
 	"io/fs"
+	"math"
 	"path"
 	"strings"
 )
@@ -26,7 +27,19 @@ var (
 	ErrName = errors.New("a private file name must be one plain name")
 	// ErrTooLarge is returned for a file larger than the reader allows.
 	ErrTooLarge = errors.New("a private file is larger than allowed")
+	// ErrID is returned for an owner or group ID that an int could not hold
+	// on every platform: it is refused, never wrapped around.
+	ErrID = errors.New("a private file's owner and group must have IDs below 2147483648")
 )
+
+// IDs gives owner and group as the ints chown takes, and refuses either
+// one that a 32-bit int could not hold.
+func IDs(owner, group uint32) (uid, gid int, err error) {
+	if owner > math.MaxInt32 || group > math.MaxInt32 {
+		return 0, 0, ErrID
+	}
+	return int(owner), int(group), nil
+}
 
 // checkDir holds the directory to its owner alone.
 func checkDir(mode fs.FileMode, uid, owner uint32) error {

@@ -435,6 +435,68 @@ func TestRootsOwnCertificateForgetsTheYes(t *testing.T) {
 	}
 }
 
+// TestRootsOwnWildcardWaitsUntilNoWebPlacesOrderRuns: root's own wildcard
+// is noted only once no order for the web places runs, and while none can
+// start; one that does not end in time leaves nothing noted and says why.
+// The note keeps root's yes, so the pages' certificate is renewed as
+// before, and comes with its record.
+func TestRootsOwnWildcardWaitsUntilNoWebPlacesOrderRuns(t *testing.T) {
+	c := newCertRoot(t)
+	var s stages
+	if got := c.order(context.Background(), orderReq, s.tell); !got.OK {
+		t.Fatal(got.Why)
+	}
+	own := func() (noted bool) {
+		t.Helper()
+		_ = c.db.View(func(tx *bolt.Tx) error { noted = renew.PlacesOwn(tx); return nil })
+		return noted
+	}
+	was := placesOwnWait
+	placesOwnWait = 150 * time.Millisecond
+	t.Cleanup(func() { placesOwnWait = was })
+
+	// An order for the web places runs.
+	c.placesRenewer = &renew.Renewer{}
+	running, end, ended := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		ended <- c.placesRenewer.Idle(context.Background(), func() error { close(running); <-end; return nil })
+	}()
+	<-running
+	n := len(c.audit(t))
+	if got := c.handle(context.Background(), rootwire.Request{Verb: rootwire.CertPlacesOwn}); got.OK ||
+		got.Why != "Borte is getting the web places' certificate now; try again once that ends, which the gate's page shows" {
+		t.Errorf("during an order: ok %v, %q", got.OK, got.Why)
+	}
+	if own() || len(c.audit(t)) != n {
+		t.Fatal("noted while an order for the web places ran")
+	}
+	noted := make(chan rootwire.Reply, 1)
+	placesOwnWait = 10 * time.Second
+	go func() { noted <- c.handle(context.Background(), rootwire.Request{Verb: rootwire.CertPlacesOwn}) }()
+	close(end)
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+	if got := <-noted; !got.OK {
+		t.Fatalf("after the order: %q", got.Why)
+	}
+	if !own() || c.agreed(t) != leYes {
+		t.Fatalf("noted %v, yes kept %+v", own(), c.agreed(t))
+	}
+	if r := c.audit(t)[0]; r.Actor != "root" || r.Action != "certificate" ||
+		!strings.Contains(r.Say, "giving the web places a certificate of their own") || !strings.Contains(r.Say, "The pages' certificate is renewed as before.") {
+		t.Errorf("recorded %+v", r)
+	}
+	// Before borted runs the web places' renewer, it is noted at once.
+	if err := c.db.Update(func(tx *bolt.Tx) error { return renew.SayYes(tx, leYes, time.Now()) }); err != nil || own() {
+		t.Fatalf("root's next yes kept the note: %v", err)
+	}
+	c.placesRenewer = nil
+	if got := c.handle(context.Background(), rootwire.Request{Verb: rootwire.CertPlacesOwn}); !got.OK || !own() {
+		t.Errorf("with no web places' renewer: %q", got.Why)
+	}
+}
+
 // TestRootsCertificateRequestsRunOneAtATime: root's agreement and order
 // run beside root's other requests, one at a time, and borted waits for
 // the one that runs before it stops.

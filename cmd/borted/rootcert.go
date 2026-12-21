@@ -143,3 +143,36 @@ func (r *root) forget(ctx context.Context) rootwire.Reply {
 	}
 	return rootwire.Reply{OK: true}
 }
+
+// placesOwnWait is how long root's own wildcard waits for an order for the
+// web places to end: less than root's terminal waits for borted's answer.
+var placesOwnWait = 20 * time.Second
+
+// placesOwn notes, with its record in the audit log, that root is giving
+// the web places a wildcard of its own, once no order for theirs runs and
+// while none can start: no order may then replace it. The pages'
+// certificate is renewed as before.
+func (r *root) placesOwn(ctx context.Context) rootwire.Reply {
+	// Within root's wait for an answer, so root hears why rather than
+	// nothing.
+	ctx, cancel := context.WithTimeout(ctx, placesOwnWait)
+	defer cancel()
+	now := r.now()
+	keep := func() error {
+		return r.db.Update(func(tx *bolt.Tx) error { return renew.KeepPlacesOwn(tx, now) })
+	}
+	var err error
+	if r.placesRenewer == nil {
+		err = keep()
+	} else {
+		err = r.placesRenewer.Idle(ctx, keep)
+	}
+	switch {
+	case errors.Is(err, renew.ErrBusy):
+		return refuse("Borte is getting the web places' certificate now; try again once that ends, which the gate's page shows")
+	case err != nil:
+		r.log.Error("root's own wildcard was not noted", "why", err.Error())
+		return refuse("borted could not keep the note. See: journalctl -u borted")
+	}
+	return rootwire.Reply{OK: true}
+}

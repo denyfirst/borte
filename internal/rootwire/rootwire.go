@@ -65,6 +65,10 @@ const (
 	// CertForget forgets the agreement root said yes to, once no order
 	// runs, so borted orders none until root says yes again.
 	CertForget Verb = "certificate-forget"
+	// CertPlacesOwn notes that root is giving the web places a wildcard of
+	// its own, once no order for theirs runs, so borted orders none for them
+	// until root says yes again; the pages' certificate is renewed as before.
+	CertPlacesOwn Verb = "certificate-places-own"
 )
 
 // ErrMessage is returned for a message that is not one this package writes.
@@ -229,7 +233,7 @@ func (r Request) valid() bool {
 	case AdminAdd:
 		return has&^fPSK == fName|fDevice|fKey|fSeed|fCode &&
 			line(r.Name, MaxName) && device(r.Device) && len(r.Key) == keySize && len(r.Seed) == seedText && len(r.Code) == codeSize
-	case AdminList, CertTerms, CertForget:
+	case AdminList, CertTerms, CertForget, CertPlacesOwn:
 		return has == 0
 	case AdminRemove:
 		return has&^fRevoke == fName && line(r.Name, MaxName)
@@ -283,7 +287,7 @@ func (r Reply) valid(req Request) bool {
 		return has == fReplyTerms|fDirectory && issuer.ValidTerms(r.Terms) && issuer.ValidAddress(r.Directory)
 	case CertOrder:
 		return has == fUntil|fSHA256 && r.Until > 0 && len(r.SHA256) == sha256.Size
-	case CertForget:
+	case CertForget, CertPlacesOwn:
 		return has == 0
 	}
 	return false

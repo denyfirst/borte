@@ -231,6 +231,25 @@ func TestTheWebPlacesCardSaysWhatItsRenewerKnows(t *testing.T) {
 	if c := card(issuer.Places, leaf, silent); c.Failed != untold || !c.Renew {
 		t.Errorf("borte-certd silent for the web places: %+v", c)
 	}
+
+	// Root's own wildcard: Borte gets none for the web places, so their
+	// card offers no order and says nothing of one; the pages' card is as
+	// it was. Root's next yes is for both again.
+	if err := db.Update(func(tx *bolt.Tx) error { return renew.KeepPlacesOwn(tx, at) }); err != nil {
+		t.Fatal(err)
+	}
+	if c := card(issuer.Places, leaf, running); c.Orders != "" || c.Renew || c.Running != "" || c.Failed != "" || c.Leaf != leaf {
+		t.Errorf("the web places under root's own: %+v", c)
+	}
+	if c := card(issuer.Pages, leaf, running); c.Orders != "Let's Encrypt" || !c.Renew || c.Running != issuer.StageVisible.String() {
+		t.Errorf("the pages under root's own wildcard: %+v", c)
+	}
+	if err := db.Update(func(tx *bolt.Tx) error { return renew.SayYes(tx, leYes, at) }); err != nil {
+		t.Fatal(err)
+	}
+	if c := card(issuer.Places, leaf, running); c.Orders != "Let's Encrypt" || !c.Renew {
+		t.Errorf("the web places after root's next yes: %+v", c)
+	}
 }
 
 // asking is the renewer as Renew now sees it.

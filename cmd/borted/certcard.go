@@ -72,7 +72,7 @@ func renewNow(ctx context.Context, view func(func(*bolt.Tx) error) error, which 
 func certCard(tx *bolt.Tx, which issuer.Which, leaf *x509.Certificate, renewer pictured) pages.Cert {
 	c := pages.Cert{Places: which == issuer.Places, Leaf: leaf}
 	c.Ours = renew.Ours(tx, which, c.Leaf)
-	yes, err := renew.Agreed(tx)
+	yes, err := renew.AgreedFor(tx, which)
 	if err != nil || yes == (issuer.Yes{}) {
 		return c
 	}

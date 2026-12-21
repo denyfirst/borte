@@ -31,6 +31,7 @@ func requests() map[string]Request {
 		"terms":      {Verb: CertTerms},
 		"order":      {Verb: CertOrder, Terms: terms, Directory: dir},
 		"forget":     {Verb: CertForget},
+		"places own": {Verb: CertPlacesOwn},
 	}
 }
 
@@ -88,6 +89,9 @@ func TestARequestOutOfShapeIsRefused(t *testing.T) {
 		"order, CA too long":     {Verb: CertOrder, Terms: terms, Directory: "https://x.test/" + strings.Repeat("a", 512)},
 		"terms with a CA":        {Verb: CertTerms, Directory: dir},
 		"forget with a CA":       {Verb: CertForget, Directory: dir},
+		"places own with a CA":   {Verb: CertPlacesOwn, Directory: dir},
+		"places own with terms":  {Verb: CertPlacesOwn, Terms: terms},
+		"places own with a name": {Verb: CertPlacesOwn, Name: "Leyla"},
 		"list with a CA":         {Verb: AdminList, Directory: dir},
 	}
 	for name, change := range map[string]func(*Request){
@@ -155,6 +159,7 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		"ordered":       {reqs["order"], Reply{OK: true, Until: 1_800_000_000, SHA256: sum}},
 		"not ordered":   {reqs["order"], Reply{Why: "at the step \"Checking the DNS token\": no deSEC token was given yet"}},
 		"forgotten":     {reqs["forget"], Reply{OK: true}},
+		"own noted":     {reqs["places own"], Reply{OK: true}},
 	}
 	for name, pair := range good {
 		req, r := pair[0].(Request), pair[1].(Reply)
@@ -215,6 +220,7 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		"an order refused with its end":  {reqs["order"], Reply{Why: "no", Until: 1_800_000_000}},
 		"forgotten with the terms":       {reqs["forget"], Reply{OK: true, Terms: terms}},
 		"forgotten with a fingerprint":   {reqs["forget"], Reply{OK: true, SHA256: sum}},
+		"own noted with the terms":       {reqs["places own"], Reply{OK: true, Terms: terms}},
 	}
 	for name, pair := range bad {
 		req, r := pair[0].(Request), pair[1].(Reply)

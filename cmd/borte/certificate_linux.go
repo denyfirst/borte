@@ -28,6 +28,9 @@ func runCertificate(c command, stdout io.Writer) error {
 	if c.letsEncrypt {
 		return runLetsEncrypt(c, stdout)
 	}
+	if c.places {
+		return runPlacesOwn(c, stdout)
+	}
 	s, err := loadSettings()
 	if err != nil {
 		return err
@@ -45,7 +48,7 @@ func runCertificate(c command, stdout io.Writer) error {
 		return err
 	}
 	if err := placeOwn(func(args ...string) error { return run(systemctl, args...) }, askRoot, func() error {
-		return giveCertificate(install.BortedDir, uid, gid, chain, key)
+		return giveCertificate(install.BortedDir, uid, gid, keypair.PagesFiles, "borted", chain, key)
 	}); err != nil {
 		return err
 	}
@@ -83,6 +86,109 @@ func placeOwn(systemctl func(args ...string) error, ask func(rootwire.Request) (
 	return nil
 }
 
+// runPlacesOwn gives the web places a wildcard of root's own. borted first
+// notes it, once no order for theirs runs, so none replaces it; the pages'
+// certificate is renewed as before. Then borte-proxy gets the files, and
+// reads them now if it runs, or when it starts.
+func runPlacesOwn(c command, stdout io.Writer) error {
+	s, err := loadSettings()
+	if err != nil {
+		return err
+	}
+	uid, gid, err := lookupUser("borte-proxy")
+	if err != nil {
+		return err
+	}
+	systemctl, err := program("systemctl")
+	if err != nil {
+		return err
+	}
+	return placesOwn(s.Name, c.chain, c.key, install.ProxyDir, uid, gid, askRoot,
+		func(args ...string) error { return run(systemctl, args...) }, time.Now(), stdout)
+}
+
+// placesOwn is runPlacesOwn past what it looks up: the wildcard for
+// *.name, from the two files root named, goes to borte-proxy's user in dir
+// once borted has noted it, and root reads where things stand.
+func placesOwn(name, chainPath, keyPath, dir string, uid, gid uint32, ask func(rootwire.Request) (rootwire.Reply, error),
+	systemctl func(args ...string) error, now time.Time, stdout io.Writer) error {
+	wildcard := "*." + name
+	chain, key, leaf, err := readCertificate(wildcard, chainPath, keyPath, now)
+	if err != nil {
+		return err
+	}
+	serving := false
+	if err := placeOwnWildcard(ask, func() error {
+		if err := proxyDir(dir, uid, gid); err != nil {
+			return err
+		}
+		return giveCertificate(dir, uid, gid, keypair.PlacesFiles, "borte-proxy", chain, key)
+	}, func() error {
+		// borte-proxy reads its files when it starts; only a running one
+		// is asked to read them again.
+		if systemctl("is-active", "--quiet", install.ProxyUnit) != nil {
+			return nil
+		}
+		serving = true
+		return systemctl("try-reload-or-restart", install.ProxyUnit)
+	}); err != nil {
+		return err
+	}
+	sum := sha256.Sum256(leaf.Raw)
+	fmt.Fprintf(stdout, "The web places' certificate for %s is in place.\n\n", wildcard)
+	fmt.Fprintf(stdout, "  Valid until   %s\n", leaf.NotAfter.UTC().Format("2 January 2006, 15:04 UTC"))
+	fmt.Fprintf(stdout, "  SHA-256       %s\n\n", fingerprint(sum[:]))
+	if serving {
+		fmt.Fprintln(stdout, "borte-proxy serves it from now on. It keeps its own copy of the key, so the file you gave can be deleted.")
+	} else {
+		fmt.Fprintln(stdout, "borte-proxy serves it once it runs. It keeps its own copy of the key, so the file you gave can be deleted.")
+	}
+	fmt.Fprintln(stdout, "Borte gets no certificate for the web places from Let's Encrypt now, so none replaces yours: give a new one before this one ends.")
+	fmt.Fprintln(stdout, "These pages' certificate stays as it is.")
+	fmt.Fprintln(stdout, "To have Let's Encrypt's again: borte certificate --lets-encrypt")
+	return nil
+}
+
+// placeOwnWildcard puts root's own wildcard where no order can replace it.
+// borted first notes it, once no order for the web places runs and while
+// none can start, and then orders none for them. Only then is the wildcard
+// given and borte-proxy asked to read it. No step runs after one that
+// fails.
+func placeOwnWildcard(ask func(rootwire.Request) (rootwire.Reply, error), give, reload func() error) error {
+	if _, err := ask(rootwire.Request{Verb: rootwire.CertPlacesOwn}); err != nil {
+		return fmt.Errorf("borted did not note that the web places get a certificate of yours, so nothing was changed: %w", err)
+	}
+	if err := give(); err != nil {
+		return fmt.Errorf("no certificate for the web places comes from Let's Encrypt now, but yours was not put in place: %w\nGive it again, or have Let's Encrypt's again: borte certificate --lets-encrypt", err)
+	}
+	if err := reload(); err != nil {
+		return fmt.Errorf("the certificate is in place, but borte-proxy was not asked to read it: %w\nborte-proxy reads it when it starts: systemctl restart borte-proxy", err)
+	}
+	return nil
+}
+
+// proxyDir makes borte-proxy's directory, its alone, when it is not there
+// yet, as before borte-proxy has first run; its unit keeps it from then on.
+// One that is there is held to privfile's rules when the files are given.
+func proxyDir(dir string, owner, group uint32) error {
+	uid, gid, err := privfile.IDs(owner, group)
+	if err != nil {
+		return fmt.Errorf("handing borte-proxy its directory %s: %w", dir, err)
+	}
+	err = os.Mkdir(dir, 0o700)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("making borte-proxy's directory %s: %w", dir, err)
+	}
+	if err := os.Lchown(dir, uid, gid); err != nil {
+		_ = os.Remove(dir)
+		return fmt.Errorf("handing borte-proxy its directory %s: %w", dir, err)
+	}
+	return nil
+}
+
 // placeCertificate reads the two files root named and checks them as
 // borted would, then hands them to borted's user in dir.
 func placeCertificate(dir string, uid, gid uint32, name, chainPath, keyPath string, now time.Time) (*x509.Certificate, error) {
@@ -90,7 +196,7 @@ func placeCertificate(dir string, uid, gid uint32, name, chainPath, keyPath stri
 	if err != nil {
 		return nil, err
 	}
-	if err := giveCertificate(dir, uid, gid, chain, key); err != nil {
+	if err := giveCertificate(dir, uid, gid, keypair.PagesFiles, "borted", chain, key); err != nil {
 		return nil, err
 	}
 	return leaf, nil
@@ -113,19 +219,19 @@ func readCertificate(name, chainPath, keyPath string, now time.Time) (chain, key
 	return chain, key, cert.Leaf, nil
 }
 
-// giveCertificate hands the chain and key to borted's user in borted's own
-// directory: the key first, then the chain. borted reads them only when
-// asked, once both are there.
-func giveCertificate(dir string, uid, gid uint32, chain, key []byte) error {
+// giveCertificate hands the chain and key to holder's user in holder's own
+// directory, as files names them: the key first, then the chain. The
+// holder reads them only when asked, once both are there.
+func giveCertificate(dir string, uid, gid uint32, files keypair.Files, holder string, chain, key []byte) error {
 	for _, f := range []struct {
 		name string
 		data []byte
-	}{{keypair.PagesFiles.Key, key}, {keypair.PagesFiles.Cert, chain}} {
+	}{{files.Key, key}, {files.Cert, chain}} {
 		if err := privfile.Give(dir, f.name, uid, gid, f.data); err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("borted's directory %s is missing: has borted started? See: systemctl status borted", dir)
+				return fmt.Errorf("%s's directory %s is missing: has %s started? See: systemctl status %s", holder, dir, holder, holder)
 			}
-			return fmt.Errorf("writing %s for borted: %w", f.name, err)
+			return fmt.Errorf("writing %s for %s: %w", f.name, holder, err)
 		}
 	}
 	return nil

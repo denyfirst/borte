@@ -37,6 +37,10 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
       for the pages' name followed by the ones that vouch for it, in PEM;
       --key is its private key, in PEM. Borte then gets none from Let's
       Encrypt, so it never replaces yours.
+  borte certificate --places --chain FILE --key FILE
+      Gives the web places a wildcard of your own, for *.NAME. Borte then
+      gets none for them from Let's Encrypt; the pages' certificate is
+      renewed as before. --lets-encrypt has Borte get both again.
 
   borte device add
       Enrols a device in front of you: its QR code is shown once, here.
@@ -93,6 +97,7 @@ type command struct {
 	chain, key  string
 	letsEncrypt bool
 	staging     bool
+	places      bool
 
 	// device add --public-key
 	publicKey [32]byte
@@ -247,6 +252,7 @@ func parseCertificate(args []string) (command, error) {
 	fs.StringVar(&c.key, "key", "", "the certificate's private key, in PEM")
 	fs.BoolVar(&c.letsEncrypt, "lets-encrypt", false, "get the certificate from Let's Encrypt, and keep it renewed")
 	fs.BoolVar(&c.staging, "staging", false, "from Let's Encrypt's staging service, whose certificates browsers do not trust")
+	fs.BoolVar(&c.places, "places", false, "for the web places' wildcard, not the pages")
 	if err := fs.Parse(args); err != nil {
 		return command{}, flagError(err)
 	}
@@ -258,8 +264,12 @@ func parseCertificate(args []string) (command, error) {
 		return command{}, fmt.Errorf("%w: --lets-encrypt gets a certificate from Let's Encrypt, and --chain with --key gives one of your own: choose one", errUsage)
 	case c.staging && !c.letsEncrypt:
 		return command{}, fmt.Errorf("%w: --staging goes with --lets-encrypt", errUsage)
+	case c.places && c.letsEncrypt:
+		return command{}, fmt.Errorf("%w: --places goes with --chain and --key; --lets-encrypt alone has Borte get both certificates", errUsage)
 	case c.letsEncrypt:
 		return c, nil
+	case c.places && c.chain == "" && c.key == "":
+		return command{}, fmt.Errorf("%w: --places gives the web places a wildcard of your own: give --chain and --key", errUsage)
 	case c.chain == "" && c.key == "":
 		return command{}, fmt.Errorf("%w: give --lets-encrypt, or --chain and --key for a certificate of your own", errUsage)
 	case c.chain == "" || c.key == "":
