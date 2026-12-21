@@ -180,6 +180,13 @@ const LookupUnit = "borte-lookup.service"
 // BortedUnit is borted's service, which root's commands reload.
 const BortedUnit = "borted.service"
 
+// ProxyDir is borte-proxy's directory, which holds the web places' wildcard
+// and its key, and ProxyUnit its service, which root's commands reload.
+const (
+	ProxyDir  = "/var/lib/borte-proxy"
+	ProxyUnit = "borte-proxy.service"
+)
+
 // ErrAnswers is returned for answers Plan refuses.
 var ErrAnswers = errors.New("install: an answer cannot be used")
 

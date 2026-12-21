@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Root's own wildcard for the web places · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <link rel="stylesheet" href="states.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="states cards">
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Root put its own in place</figcaption>
+      <div class="card cert" data-tone="ok">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span>
+        <div class="cert-body">
+          <p class="eyebrow">Web places</p>
+          <h3>Valid until <time datetime="2027-12-06T00:00:00Z" data-local="date">6 December 2027</time><span class="cert-left" data-ticks>328 days left</span></h3>
+          <svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="898" height="6" data-ticks/></svg>
+          <p class="chips cert-chips">
+            <span class="chip">From Sectigo Limited</span>
+            <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Put in place by root</span>
+            <span class="chip none">Borte does not renew it</span>
+          </p>
+          <dl class="cert-facts">
+            <dt>Names</dt><dd class="mono">*.gate.example.org</dd>
+            <dt>Key</dt><dd>ECDSA P-256</dd>
+            <dt>SHA-256</dt><dd class="mono fingerprint">5E:<wbr>0B:<wbr>A3:<wbr>71:<wbr>C8:<wbr>2D:<wbr>94:<wbr>F6:<wbr>18:<wbr>E2:<wbr>4C:<wbr>B9:<wbr>07:<wbr>6A:<wbr>D3:<wbr>85:<wbr>2F:<wbr>C1:<wbr>58:<wbr>9E:<wbr>36:<wbr>A4:<wbr>7B:<wbr>10:<wbr>E9:<wbr>62:<wbr>DD:<wbr>04:<wbr>8F:<wbr>B7:<wbr>43:<wbr>1A</dd>
+          </dl>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>To let Borte get one from Let's Encrypt and renew it, root runs <code>sudo borte certificate --lets-encrypt</code> on the server. A new one of root's own goes in with <code>sudo borte certificate --places --chain FILE --key FILE</code>. The names under it stay out of public logs either way.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Root's own, twenty days before its end</figcaption>
+      <div class="card cert" data-tone="warn">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
+        <div class="cert-body">
+          <p class="eyebrow">Web places</p>
+          <h3>Valid until <time datetime="2027-02-01T00:00:00Z" data-local="date">1 February 2027</time><span class="cert-left" data-ticks>20 days left</span></h3>
+          <svg class="life" viewBox="0 0 1000 6" preserveAspectRatio="none" aria-hidden="true"><rect class="life-left" width="55" height="6" data-ticks/></svg>
+          <p class="chips cert-chips">
+            <span class="chip">From Sectigo Limited</span>
+            <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg>Put in place by root</span>
+            <span class="chip none">Borte does not renew it</span>
+          </p>
+          <div class="banner warn" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>It ends <span data-ticks>in 20 days</span>, and Borte does not renew a certificate root put in place.</p></div>
+          <dl class="cert-facts">
+            <dt>Names</dt><dd class="mono">*.gate.example.org</dd>
+            <dt>Key</dt><dd>ECDSA P-256</dd>
+            <dt>SHA-256</dt><dd class="mono fingerprint">C4:<wbr>19:<wbr>7E:<wbr>A0:<wbr>5B:<wbr>E3:<wbr>28:<wbr>D6:<wbr>91:<wbr>0F:<wbr>B4:<wbr>6C:<wbr>F2:<wbr>3A:<wbr>87:<wbr>E1:<wbr>4D:<wbr>09:<wbr>C7:<wbr>52:<wbr>BE:<wbr>13:<wbr>A9:<wbr>66:<wbr>F0:<wbr>2E:<wbr>85:<wbr>DB:<wbr>37:<wbr>40:<wbr>9C:<wbr>E8</dd>
+          </dl>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>To let Borte get one from Let's Encrypt and renew it, root runs <code>sudo borte certificate --lets-encrypt</code> on the server. A new one of root's own goes in with <code>sudo borte certificate --places --chain FILE --key FILE</code>. The names under it stay out of public logs either way.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">Root's terminal</figcaption>
+      <pre class="term"><span class="term-prompt">$ sudo borte certificate --places --chain wildcard.crt --key wildcard.key</span>
+The web places' certificate for *.gate.example.org is in place.
+
+  Valid until   6 December 2027, 00:00 UTC
+  SHA-256       5E:0B:A3:71:C8:2D:94:F6:18:E2:4C:B9:07:6A:D3:85:2F:C1:58:9E:36:A4:7B:10:E9:62:DD:04:8F:B7:43:1A
+
+borte-proxy serves it from now on. It keeps its own copy of the key, so the file you gave can be deleted.
+Borte gets no certificate for the web places from Let's Encrypt now, so none replaces yours: give a new one before this one ends.
+These pages' certificate stays as it is.
+To have Let's Encrypt's again: borte certificate --lets-encrypt</pre>
+    </figure>
+  </main>
+</body>
+</html>

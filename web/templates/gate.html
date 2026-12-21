@@ -131,7 +131,7 @@
             </div>
 {{- end}}
             <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span>
-{{- if .Places}}Root can put one of its own in place here too, with <code>sudo borte certificate --places --chain FILE --key FILE</code>. The names under it stay out of public logs either way.
+{{- if .Places}}{{if .Orders}}Root can put one of its own in place here too, with <code>sudo borte certificate --places --chain FILE --key FILE</code>.{{else}}To let Borte get one from Let's Encrypt and renew it, root runs <code>sudo borte certificate --lets-encrypt</code> on the server. A new one of root's own goes in with <code>sudo borte certificate --places --chain FILE --key FILE</code>.{{end}} The names under it stay out of public logs either way.
 {{- else}}
 {{- if .Orders}}To use a certificate of your own instead, root runs <code>sudo borte certificate --chain FILE --key FILE</code> on the server, and Borte stops renewing.
 {{- else}}To let Borte get one from Let's Encrypt and renew it, root runs <code>sudo borte certificate --lets-encrypt</code> on the server. A new one of root's own goes in with <code>sudo borte certificate --chain FILE --key FILE</code>.{{end}} These pages never take a private key.{{end}}</span></p>

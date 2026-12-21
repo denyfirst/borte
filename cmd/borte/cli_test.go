@@ -150,8 +150,11 @@ func TestCertificateTakesTwoFiles(t *testing.T) {
 	if err != nil || c.name != cmdCertificate || c.chain != "/root/gate.pem" || c.key != "/root/gate.key" {
 		t.Fatalf("parsed %+v, %v", c, err)
 	}
-	if c, err := parse([]string{"certificate", "--key", "gate.key", "--chain", "gate.pem"}); err != nil || c.chain != "gate.pem" {
+	if c, err := parse([]string{"certificate", "--key", "gate.key", "--chain", "gate.pem"}); err != nil || c.chain != "gate.pem" || c.places {
 		t.Fatalf("relative paths in another order: %+v, %v", c, err)
+	}
+	if c, err := parse([]string{"certificate", "--places", "--chain", "wild.pem", "--key", "wild.key"}); err != nil || !c.places || c.chain != "wild.pem" || c.key != "wild.key" {
+		t.Fatalf("the web places' own: %+v, %v", c, err)
 	}
 	for name, args := range map[string][]string{
 		"nothing":          {"certificate"},
@@ -161,6 +164,9 @@ func TestCertificateTakesTwoFiles(t *testing.T) {
 		"one file for two": {"certificate", "--chain", "gate.pem", "--key", "gate.pem"},
 		"a stray argument": {"certificate", "--chain", "gate.pem", "--key", "gate.key", "now"},
 		"an unknown flag":  {"certificate", "--chain", "gate.pem", "--key", "gate.key", "--name", "other.example.org"},
+		"places, no key":   {"certificate", "--places", "--chain", "wild.pem"},
+		"places, no chain": {"certificate", "--places", "--key", "wild.key"},
+		"places, one file": {"certificate", "--places", "--chain", "wild.pem", "--key", "wild.pem"},
 	} {
 		if _, err := parse(args); !errors.Is(err, errUsage) {
 			t.Errorf("%s: %v", name, err)
@@ -197,6 +203,9 @@ func TestLetsEncryptTakesNoTokenOnTheCommandLine(t *testing.T) {
 		"staging with files":    {[]string{"certificate", "--staging", "--chain", "gate.pem", "--key", "gate.key"}, "--staging goes with --lets-encrypt"},
 		"lets-encrypt as false": {[]string{"certificate", "--lets-encrypt=false", "--staging"}, "--staging goes with --lets-encrypt"},
 		"nothing":               {[]string{"certificate"}, "give --lets-encrypt, or --chain and --key"},
+		"places alone":          {[]string{"certificate", "--places"}, "--places gives the web places a wildcard of your own: give --chain and --key"},
+		"places, lets-encrypt":  {[]string{"certificate", "--places", "--lets-encrypt"}, "--lets-encrypt alone has Borte get both"},
+		"places, staging":       {[]string{"certificate", "--places", "--staging", "--chain", "w.pem", "--key", "w.key"}, "--staging goes with --lets-encrypt"},
 	} {
 		if _, err := parse(want.args); !errors.Is(err, errUsage) || !strings.Contains(err.Error(), want.says) {
 			t.Errorf("%s: %v", name, err)

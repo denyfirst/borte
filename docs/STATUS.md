@@ -140,6 +140,23 @@ pull request or more:
      `TestBrowserEachCertificatesRenewNowAsksForItsOwn`). `borted` gives
      the second card once step 6 gives it the web places' renewer; until
      then the pages' card stands alone, as before.
+   - *5d done 21 December 2026; step 5 done.*
+     `sudo borte certificate --places --chain FILE --key FILE` gives the
+     web places a wildcard of root's own
+     ([ADR 0009](adr/0009-borte-certd.md#roots-steps)). `borted` first
+     notes it, with its record, once no order for the web places runs.
+     From then on Borte orders no wildcard, so none replaces root's, while
+     the pages' certificate is renewed as before
+     (`TestRootsOwnWildcardStopsOnlyTheWebPlacesOrders`,
+     `TestRootsOwnWildcardWaitsUntilNoWebPlacesOrderRuns`). The files go to
+     `borte-proxy`'s directory, which is made for it alone when it is not
+     there yet, and a running `borte-proxy` is asked to read them. The
+     terminal says what was approved in `design/web-gate-own.html`
+     (`TestRootsOwnWildcardSaysWhereThingsStand`). Root's next
+     `--lets-encrypt` has Borte get both again, and the card's note says
+     so. `INSTALL.md` gains the command with the web places in step 6,
+     when its `issuewild ";"` record goes too: that record also keeps
+     root's own CA from issuing a wildcard.
 6. **`borte-proxy`:** the process and its sockets, the question per request,
    the `Host` and the TLS name, the headers Borte removes and sets, the
    limits, WebSocket, connections closed within one second when access ends,

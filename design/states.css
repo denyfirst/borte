@@ -7,3 +7,7 @@
 .state-chips { margin-top: var(--s3); margin-bottom: 0; }
 /* web-gate-states.html: whole certificate cards, at the width the gate's page gives one. */
 .states.cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 620px), 1fr)); max-width: 1320px; }
+/* web-gate-own.html: root's terminal, as the command prints. */
+.term { margin: 0; padding: var(--s4); overflow-x: auto; white-space: pre; font: 13px/1.55 var(--mono); color: var(--ink-soft); background: var(--paper-sunk); border-radius: var(--radius-lg); }
+.term-prompt { color: var(--ink); }
+.state-shot.wide { grid-column: 1 / -1; }

@@ -40,6 +40,7 @@ func TestTheWebPlacesCardFollowsThePagesCard(t *testing.T) {
 		madeBy      = `<dt>Key</dt><dd>ECDSA P-256, made by <span class="mono">borte-proxy</span> and never sent anywhere, not even to Borte's other parts</dd>`
 		provedBy    = `<dt>Proved by</dt><dd>The same DNS record as these pages' certificate, so install asked for nothing more</dd>`
 		placesNote  = `Root can put one of its own in place here too, with <code>sudo borte certificate --places --chain FILE --key FILE</code>. The names under it stay out of public logs either way.`
+		backNote    = `To let Borte get one from Let's Encrypt and renew it, root runs <code>sudo borte certificate --lets-encrypt</code> on the server. A new one of root's own goes in with <code>sudo borte certificate --places --chain FILE --key FILE</code>. The names under it stay out of public logs either way.`
 		refuse      = "Until then, browsers refuse the web places.</p>"
 	)
 	for what, c := range map[string]struct {
@@ -84,13 +85,16 @@ func TestTheWebPlacesCardFollowsThePagesCard(t *testing.T) {
 		"ended after a failure": {with(ours(-day), func(c *Cert) { c.Failed, c.FailedAt = "borte-certd did not answer", l.now.Add(-time.Hour) }), "bad",
 			[]string{"The certificate has ended, so browsers refuse the web places.</p>"}, []string{"browsers refuse these pages"}},
 		"root's own": {Cert{Leaf: leafFrom(t, pkix.Name{Organization: []string{"Sectigo Limited"}}, wild, l.now.Add(200*day), nil)}, "ok",
-			[]string{"Put in place by root</span>", `<span class="chip none">Borte does not renew it</span>`, "<dt>Key</dt><dd>ECDSA P-256</dd>", placesNote},
-			[]string{"Proved by", "borte-proxy", "banner"}},
+			[]string{"Put in place by root</span>", `<span class="chip none">Borte does not renew it</span>`, "<dt>Key</dt><dd>ECDSA P-256</dd>", backNote},
+			[]string{"Proved by", "borte-proxy", "banner", "here too"}},
+		"root's own, twenty days before the end": {Cert{Leaf: leafFrom(t, pkix.Name{Organization: []string{"Sectigo Limited"}}, wild, l.now.Add(20*day), nil)}, "warn",
+			[]string{`<div class="banner warn" role="status">`, "It ends <span data-ticks>in 20 days</span>, and Borte does not renew a certificate root put in place.", backNote},
+			[]string{"Renew now", "here too"}},
 		"root's own, ended": {Cert{Leaf: leafFrom(t, pkix.Name{Organization: []string{"Sectigo Limited"}}, wild, l.now.Add(-time.Second), nil)}, "bad",
 			[]string{"It has ended, so browsers refuse the web places until a new one is in place."}, []string{"these pages until"}},
 		"none, with renewals off": {Cert{}, "wait",
 			[]string{"<h3>No certificate yet</h3>", `<span class="chip none">Renewals off</span>`,
-				"Borte gets none while renewals are off. Until root puts one in place, browsers refuse the web places.</p>", placesNote},
+				"Borte gets none while renewals are off. Until root puts one in place, browsers refuse the web places.</p>", backNote},
 			[]string{"Proved by", "<dt>Key</dt>", "Renew now", "Getting one", "Borte does not renew it"}},
 	} {
 		l.cert = func(*bolt.Tx) Cert { return pagesOK }

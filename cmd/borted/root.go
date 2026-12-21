@@ -54,8 +54,11 @@ type root struct {
 	// borted runs without borte-certd.
 	certd   certAsker
 	renewer *renew.Renewer
-	log     *slog.Logger
-	now     func() time.Time
+	// placesRenewer gets the web places' wildcard through borte-proxy; nil
+	// until borted runs it (ADR 0009), and without borte-certd.
+	placesRenewer *renew.Renewer
+	log           *slog.Logger
+	now           func() time.Time
 
 	// certBusy is held while root's terms or order runs beside root's
 	// other requests; long holds those requests, so serve ends after them.
@@ -92,6 +95,8 @@ func (r *root) handle(ctx context.Context, req rootwire.Request) rootwire.Reply 
 		return r.remove(ctx, req)
 	case rootwire.CertForget:
 		return r.forget(ctx)
+	case rootwire.CertPlacesOwn:
+		return r.placesOwn(ctx)
 	}
 	return refuse("borted does not know that request")
 }
