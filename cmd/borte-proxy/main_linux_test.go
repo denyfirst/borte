@@ -6,12 +6,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
+	stdlog "log"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -20,10 +23,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/denyfirst/borte/internal/appcert"
 	"github.com/denyfirst/borte/internal/keypair"
 	"github.com/denyfirst/borte/internal/logsafe"
 	"github.com/denyfirst/borte/internal/netwire"
@@ -259,7 +264,7 @@ func (p place) start(t *testing.T, names string) *proxied {
 		childArgs+"=-name "+gate+" -places "+p.addr.String()+" -borted-uid "+strconv.Itoa(bortedUID)+" -borted "+p.borted()+" -netd "+p.netd()+
 			" -certd "+filepath.Join(p.dir, "certd.sock")+" -state-dir "+p.state(),
 		fmt.Sprintf("%s=%d %d", childPorts, p.https, p.plain), fmt.Sprintf("%s=%d", childMaker, os.Geteuid()),
-		"LISTEN_FDS=3", "LISTEN_FDNAMES="+names, "NOTIFY_SOCKET="+notifyPath)
+		"LISTEN_FDS=3", "LISTEN_FDNAMES="+names, "NOTIFY_SOCKET="+notifyPath, "SSL_CERT_FILE="+p.authorities(t), "SSL_CERT_DIR="+p.state())
 	r.cmd.Stdout, r.cmd.Stderr = r.log, r.log
 	if p.uid != os.Geteuid() {
 		id := uint32(p.uid) // #nosec G115 -- a small constant.
@@ -284,6 +289,19 @@ func (p place) start(t *testing.T, names string) *proxied {
 		t.Fatalf("not ready:\n%s", r.log)
 	}
 	return r
+}
+
+// authorities is a file with the one public authority borte-proxy knows
+// here: the tests' own.
+func (p place) authorities(t *testing.T) string {
+	t.Helper()
+	chain, _, _ := pagestest.Issue(t, "any.lab")
+	_, ca := pem.Decode(chain)
+	path := filepath.Join(p.dir, "authorities.pem")
+	if err := os.WriteFile(path, ca, 0o644); err != nil { // #nosec G306 -- another user must read it.
+		t.Fatal(err)
+	}
+	return path
 }
 
 // program is a copy of the test binary that another user may run.
@@ -316,14 +334,20 @@ func (p *proxied) stop(t *testing.T) {
 	}
 }
 
+// browser is one on device, which finds every name at borte-proxy.
+func (p *proxied) browser(device netip.Addr) *http.Client {
+	return &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pagestest.Roots()},
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{LocalAddr: net.TCPAddrFromAddrPort(netip.AddrPortFrom(device, 0))}).DialContext(ctx, "tcp", p.https.String())
+		}}}
+}
+
 // get opens a web place's name as a browser on device does, on a new
 // connection, and returns the status, the page and the leaf's serial number.
 func (p *proxied) get(t *testing.T, device netip.Addr, label string) (int, string, string) {
 	t.Helper()
-	c := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: pagestest.Roots()},
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{LocalAddr: net.TCPAddrFromAddrPort(netip.AddrPortFrom(device, 0))}).DialContext(ctx, "tcp", p.https.String())
-		}}}
+	c := p.browser(device)
+	defer c.CloseIdleConnections()
 	res, err := c.Get("https://" + label + "." + gate + "/")
 	if err != nil {
 		return 0, err.Error(), ""
@@ -448,39 +472,11 @@ func TestKernelBorteProxyRefusesRoot(t *testing.T) {
 // place of the last at once, borte-netd's answer decides each request, and
 // no other process of borte-proxy's user can read its memory.
 func TestKernelBorteProxyOpensWhatBortedSends(t *testing.T) {
-	rootOnly(t)
-	for _, args := range []string{"link set lo up", "address add 10.77.0.3/32 dev lo", "address add 10.77.0.14/32 dev lo", "address add 10.77.0.15/32 dev lo"} {
-		if out, err := exec.Command("ip", strings.Fields(args)...).CombinedOutput(); err != nil { // #nosec G204 -- fixed arguments, in the test's own namespace.
-			t.Fatalf("ip %s: %v: %s", args, err, out)
-		}
-	}
-	at := newPlace(t)
-	at.wildcard(t)
-	lock := make(chan struct{})
-	questionSocket(t, at.netd(), lock)
-	p := at.start(t, socketNames)
-	if !p.ready {
-		t.Fatalf("it did not start:\n%s", p.log)
-	}
+	at, p, lock := threeUsers(t)
 	if st, err := os.Stat(fmt.Sprintf("/proc/%d/environ", p.cmd.Process.Pid)); err != nil || st.Sys().(*syscall.Stat_t).Uid != 0 {
 		t.Errorf("borte-proxy's memory is its user's to read: %+v, %v", st, err)
 	}
-	send := func(v uint64, table []proxywire.Place) {
-		t.Helper()
-		// A socket's peer is the user that connected.
-		if err := syscall.Setresuid(-1, bortedUID, -1); err != nil {
-			t.Fatal(err)
-		}
-		defer func() {
-			if err := syscall.Setresuid(-1, 0, -1); err != nil {
-				t.Fatal(err)
-			}
-		}()
-		served, err := proxyclient.New(at.borted(), 0, gate).Table(context.Background(), v, table)
-		if err != nil || served != v {
-			t.Fatalf("table %d: %d served, %v\n%s", v, served, err, p.log)
-		}
-	}
+	send := func(v uint64, table []proxywire.Place) { at.send(t, p, v, table) }
 	want := func(when string, device netip.Addr, label string, status int, says string) {
 		t.Helper()
 		if got, body, _ := p.get(t, device, label); got != status || !strings.Contains(body, "<h1>"+says+"</h1>") {
@@ -502,5 +498,195 @@ func TestKernelBorteProxyOpensWhatBortedSends(t *testing.T) {
 	p.stop(t)
 	if log := p.log.String(); !strings.Contains(log, "port=443 device=10.77.0.14 ") || !strings.Contains(log, " place=wiki") {
 		t.Errorf("the journal says nothing of the phone at wiki:\n%s", log)
+	}
+}
+
+// threeUsers is borte-proxy running as its own user with a wildcard, in a
+// network with two devices and an app's address, beside a borte-netd that
+// answers as questionSocket says.
+func threeUsers(t *testing.T) (at place, p *proxied, lock chan struct{}) {
+	t.Helper()
+	rootOnly(t)
+	if out, err := exec.Command("ip", "link", "set", "lo", "up").CombinedOutput(); err != nil {
+		t.Fatalf("ip: %v: %s", err, out)
+	}
+	for _, a := range []netip.Addr{webPlaces, phone, laptop, wiki[0].App.Addr()} {
+		if out, err := exec.Command("ip", "address", "replace", a.String()+"/32", "dev", "lo").CombinedOutput(); err != nil { // #nosec G204 -- fixed addresses, in the test's own namespace.
+			t.Fatalf("ip %s: %v: %s", a, err, out)
+		}
+	}
+	at = newPlace(t)
+	at.wildcard(t)
+	lock = make(chan struct{})
+	questionSocket(t, at.netd(), lock)
+	p = at.start(t, socketNames)
+	if !p.ready {
+		t.Fatalf("it did not start:\n%s", p.log)
+	}
+	return at, p, lock
+}
+
+// asBorted runs f with borted's user: a socket's peer is the user that
+// connected.
+func (p place) asBorted(t *testing.T, f func(*proxyclient.Client) error) error {
+	t.Helper()
+	if err := syscall.Setresuid(-1, bortedUID, -1); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := syscall.Setresuid(-1, 0, -1); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	return f(proxyclient.New(p.borted(), 0, gate))
+}
+
+// send sends version v of the table as borted does.
+func (p place) send(t *testing.T, to *proxied, v uint64, table []proxywire.Place) {
+	t.Helper()
+	if err := p.asBorted(t, func(c *proxyclient.Client) error {
+		served, err := c.Table(context.Background(), v, table)
+		if err == nil && served != v {
+			err = fmt.Errorf("%d served", served)
+		}
+		return err
+	}); err != nil {
+		t.Fatalf("table %d: %v\n%s", v, err, to.log)
+	}
+}
+
+// The app itself opens, held to the public certificate borted's look saw,
+// and to its renewal; another certificate stops the place and borted hears
+// of it; and a lock ends what runs. What an app says out of turn is in no
+// journal.
+func TestKernelBorteProxyOpensTheAppItself(t *testing.T) {
+	at, p, lock := threeUsers(t)
+	app := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		switch q.URL.Path {
+		case "/stream":
+			for q.Context().Err() == nil {
+				_, _ = io.WriteString(w, "data\n")
+				_ = http.NewResponseController(w).Flush()
+				time.Sleep(20 * time.Millisecond)
+			}
+		case "/out-of-turn":
+			c, rw, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+			_, _ = rw.WriteString("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+			_ = rw.Flush()
+			time.Sleep(100 * time.Millisecond)
+			_, _ = rw.WriteString("secret-out-of-turn")
+			_ = rw.Flush()
+			time.Sleep(100 * time.Millisecond)
+		default:
+			_, _ = fmt.Fprintf(w, "the app itself, for %s at %s", q.Header.Get("X-Forwarded-For"), q.Host)
+		}
+	}))
+	ln, err := net.Listen("tcp", wiki[0].App.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = app.Listener.Close()
+	app.Listener = ln
+	var shown atomic.Pointer[tls.Certificate]
+	issue := func(name string) {
+		chain, key, _ := pagestest.Issue(t, name)
+		c, err := tls.X509KeyPair(chain, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown.Store(&c)
+	}
+	issue("appliance.lab")
+	app.TLS = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return shown.Load(), nil }}
+	app.Config.ErrorLog = stdlog.New(io.Discard, "", 0)
+	app.StartTLS()
+	t.Cleanup(func() { app.CloseClientConnections(); app.Close() })
+
+	table := slices.Clone(wiki)
+	table[0].TLS = true
+	if err := at.asBorted(t, func(c *proxyclient.Client) error {
+		table[0].Cert, err = c.Look(context.Background(), table[0].App, "wiki")
+		return err
+	}); err != nil || table[0].Cert != (appcert.Cert{Name: "appliance.lab"}) {
+		t.Fatalf("the look: %+v, %v\n%s", table[0].Cert, err, p.log)
+	}
+	at.send(t, p, 1, table)
+	if status, body, _ := p.get(t, phone, "wiki"); status != 200 || body != "the app itself, for 10.77.0.14 at wiki."+gate {
+		t.Fatalf("%d, %.200q\n%s", status, body, p.log)
+	}
+	if status, body, _ := p.get(t, laptop, "wiki"); status != 404 || !strings.Contains(body, "<h1>No place here</h1>") {
+		t.Errorf("a device with no access: %d, %.200q", status, body)
+	}
+	issue("appliance.lab")
+	if status, body, _ := p.get(t, phone, "wiki"); status != 200 {
+		t.Errorf("a renewed certificate: %d, %.200q\n%s", status, body, p.log)
+	}
+
+	c := p.browser(phone)
+	defer c.CloseIdleConnections()
+	res, err := c.Get("https://wiki." + gate + "/out-of-turn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := io.ReadAll(res.Body); err != nil || string(b) != "ok" {
+		t.Errorf("%q, %v", b, err)
+	}
+	_ = res.Body.Close()
+	time.Sleep(300 * time.Millisecond)
+
+	res, err = c.Get("https://wiki." + gate + "/stream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if _, err := io.ReadFull(res.Body, make([]byte, 5)); err != nil {
+		t.Fatal(err)
+	}
+	issue("thief.lab")
+	if status, body, _ := p.get(t, phone, "wiki"); status != 503 || !strings.Contains(body, "<h1>Wiki is stopped</h1>") {
+		t.Errorf("another certificate: %d, %.200q\n%s", status, body, p.log)
+	}
+	start := time.Now()
+	if _, err := io.Copy(io.Discard, res.Body); err == nil || time.Since(start) > 2*time.Second {
+		t.Errorf("the stream of a stopped place ended after %v with %v", time.Since(start), err)
+	}
+	if err := at.asBorted(t, func(c *proxyclient.Client) error {
+		served, stops, err := c.Wait(context.Background(), 1)
+		if err == nil && (served != 1 || len(stops) != 1 || stops[0].Number != 5 || stops[0].Shown.Name != "thief.lab") {
+			err = fmt.Errorf("table %d, %+v", served, stops)
+		}
+		return err
+	}); err != nil {
+		t.Errorf("borted heard: %v", err)
+	}
+
+	issue("appliance.lab")
+	if err := at.asBorted(t, func(c *proxyclient.Client) error {
+		table[0].Cert, err = c.Look(context.Background(), table[0].App, "wiki")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	at.send(t, p, 2, table)
+	res, err = c.Get("https://wiki." + gate + "/stream")
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("once trusted: %v, %v\n%s", res, err, p.log)
+	}
+	defer res.Body.Close()
+	close(lock)
+	start = time.Now()
+	if _, err := io.Copy(io.Discard, res.Body); err == nil || time.Since(start) > 2*time.Second {
+		t.Errorf("a locked device's stream ended after %v with %v", time.Since(start), err)
+	}
+	if status, body, _ := p.get(t, phone, "wiki"); status != 403 || !strings.Contains(body, "<h1>Locked</h1>") {
+		t.Errorf("a locked device: %d, %.200q", status, body)
+	}
+	p.stop(t)
+	if log := p.log.String(); strings.Contains(log, "secret") || strings.Contains(log, "/stream") || !strings.Contains(log, "showed another certificate") {
+		t.Errorf("the journal:\n%s", log)
 	}
 }

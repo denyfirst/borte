@@ -14,10 +14,12 @@ import (
 	"github.com/denyfirst/borte/web"
 )
 
-// state is why borte-proxy shows a page of its own instead of an app.
+// state is what a device gets at a name: the app, or why borte-proxy shows
+// a page of its own instead.
 type state string
 
 const (
+	opens   state = "opens"   // the app
 	locked  state = "locked"  // the device's unlock window is closed, at any name
 	none    state = "none"    // no place at this name for this device, or no answer from borte-netd
 	stalled state = "stalled" // the app did not answer
@@ -118,11 +120,14 @@ func icon(id string, size ...string) template.HTML {
 	return template.HTML(`<svg class="` + class + `" aria-hidden="true" ` + drawn + `</svg>`) // #nosec G203 -- icons.svg's own shapes, and a size only place.html names.
 }
 
-// ownHeaders go on every answer borte-proxy gives itself. HSTS is for the
+// hsts goes on every answer, an app's that sets none included. It is for the
 // name asked for alone; the pages hold every name under theirs to HTTPS.
+var hsts = [2]string{"Strict-Transport-Security", "max-age=31536000"}
+
+// ownHeaders go on every answer borte-proxy gives itself.
 var ownHeaders = [][2]string{
 	{"Content-Security-Policy", pageCSP},
-	{"Strict-Transport-Security", "max-age=31536000"},
+	hsts,
 	{"X-Content-Type-Options", "nosniff"},
 	{"Referrer-Policy", "no-referrer"},
 	{"Cross-Origin-Resource-Policy", "same-origin"},
@@ -149,12 +154,13 @@ func answer(w http.ResponseWriter, r *http.Request, v view) error {
 	return nil
 }
 
-// sentence answers with one line of plain text.
+// sentence answers with one line of plain text, in Borte's own words: never
+// what a request asked for.
 func sentence(w http.ResponseWriter, status int, line string) {
 	setOwn(w)
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(status)
-	_, _ = w.Write([]byte(line + "\n"))
+	_, _ = w.Write([]byte(line + "\n")) // #nosec G705 -- plain text with nosniff, and nothing in it is the request's.
 }
 
 func setOwn(w http.ResponseWriter) {

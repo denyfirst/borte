@@ -209,9 +209,19 @@ pull request or more:
      fetch nothing (`TestBorteProxysPageCarriesAllItNeeds`), and port 80
      only leads to HTTPS (`TestPort80OnlyLeadsToHTTPS`). As a process
      beside `borted` and root, it opens only what `borted` sent
-     (`TestKernelBorteProxyOpensWhatBortedSends`, CI). A place that opens
-     says its app is not answering until part (e) builds the way there, and
-     no install runs `borte-proxy` until part (f).
+     (`TestKernelBorteProxyOpensWhatBortedSends`, CI). No install runs
+     `borte-proxy` until part (f).
+   - *6e done 21 December 2026.* A place that opens shows its app. The app
+     gets what the browser asked for, and `borte-proxy` alone says who asks
+     (`TestAnAppAndADeviceGetEachOthersWords`); WebSocket works, and is the
+     only other protocol (`TestWebSocketIsTheOnlyUpgrade`). Every
+     connection to an HTTPS app checks the certificate its place is held
+     to, and another one stops the place for everyone
+     (`TestAnotherCertificateStopsThePlace`). Access that ends ends what
+     runs within one second, whatever it is and whether or not the device
+     reads (`TestAccessThatEndsEndsItsRequestsWithinASecond`), and all of
+     it holds for the process itself
+     (`TestKernelBorteProxyOpensTheAppItself`, CI).
 7. **The exit suite:** requests that name every other place, a `Host` unlike
    the TLS name, absolute-form URIs and IP literals; a byte comparison of
    the answers for an unknown place and one not granted, in DNS and HTTP;
