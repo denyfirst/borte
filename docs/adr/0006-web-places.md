@@ -1,7 +1,8 @@
 # 0006 — Web places: a name and HTTPS inside the tunnel, never on the internet
 
 Date: 2026-11-30; amended 18 December 2026 (the details Phase 4's design
-needed). Status: accepted, the owner's decision of 30 November 2026. How
+needed) and 22 December 2026 (a device with nothing to unlock). Status:
+accepted, the owner's decision of 30 November 2026. How
 `borte-proxy` is built is [ADR 0012](0012-borte-proxy.md).
 
 ## Context
@@ -164,6 +165,9 @@ Phase 4's design needed these before any page was drawn:
     place has that name. `May`'s refusal says whether the device is locked;
     that is the same for every name, so it tells nothing of which places
     exist;
+  - a device that holds nothing a code opens: "No place here" at every name,
+    since it has nothing to unlock. The unlock page tells it the same
+    (22 December 2026);
   - an unlocked device: "No place here" for an unknown name and for a place
     it may not reach alike, with the address it asked for;
   - a place the device may reach whose app did not answer: "not answering",

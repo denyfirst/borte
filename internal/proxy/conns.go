@@ -129,6 +129,16 @@ func (c *deviceConn) Write(b []byte) (int, error) {
 	return n, err
 }
 
+// cut ends c at once, with a reset, for a device whose access ended. It
+// waits for no device that reads nothing, as TLS's own goodbye would, and the
+// system drops what the device had yet to take instead of sending it on.
+func (c *deviceConn) cut() {
+	if tcp, ok := c.Conn.(*net.TCPConn); ok {
+		_ = tcp.SetLinger(0)
+	}
+	_ = c.Close()
+}
+
 func (c *deviceConn) Close() error {
 	err := c.Conn.Close()
 	c.ended.Do(func() {

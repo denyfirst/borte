@@ -14,7 +14,7 @@ const (
 	NotFound Status = 2 // no such device, grant or place
 	Invalid  Status = 3 // well-formed, but not a request the helper takes (an address outside the tunnel block)
 	Failed   Status = 4 // the kernel refused; the helper's own log says why
-	Locked   Status = 5 // May only: the device's unlock window is closed, whatever place it asked about
+	Locked   Status = 5 // May only: the device's unlock window is closed and something of its needs it, whatever place it asked about
 )
 
 // PeersPerReply bounds one page of Peers, so that a reply stays well under

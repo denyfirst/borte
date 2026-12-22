@@ -64,14 +64,15 @@ func (s *site) open(w http.ResponseWriter, r *http.Request, c *deviceConn, asked
 	ended := make(chan struct{})
 	stopEnding := context.AfterFunc(g.ctx, func() {
 		defer close(ended)
-		cancel()
 		if answered.Load() {
-			// The connection is this device's at this name alone. Closing
-			// it does not wait for a device that reads nothing, as TLS's
-			// own goodbye would.
-			_ = c.Close()
+			// The connection is this device's at this name alone. It goes
+			// before the app's does, or a WebSocket would close it in the
+			// ordinary way first.
+			c.cut()
+			cancel()
 			return
 		}
+		cancel()
 		// A page says why. A time that has passed ends what still waits
 		// for the rest of the request.
 		_ = limits.SetReadDeadline(time.Unix(1, 0))

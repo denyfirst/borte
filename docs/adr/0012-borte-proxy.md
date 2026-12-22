@@ -5,7 +5,8 @@ Date: 21 December 2026; amended the same day by parts (b), the look's limits,
 gets no page, and the connection limits built with the listeners, and (e),
 what a request keeps and loses on its way to the app, which connections
 carry it, and how access that ends reaches it; and on 22 December by part
-(f), how `borted` keeps the table and the stops, and systemd's fence.
+(f), how `borted` keeps the table and the stops, and systemd's fence, and by
+part (g), a device with nothing to unlock and the reset when access ends.
 Status: accepted for Phase 4, step 6.
 [ADR 0006](0006-web-places.md) decided what web places are and how they
 look; this record decides how the process that serves them is built, and
@@ -164,7 +165,10 @@ What is missing is the process itself, and the link between it and `borted`:
   number. For a name no web place has, it asks under a number none has.
   So the answer and its time are the same for an unknown place and one
   the device may not open.
-  - **Locked:** the Locked page, at every name.
+  - **Locked:** the Locked page, at every name. `borte-netd` says it only of
+    a device that holds something a code opens. A device with nothing to
+    unlock hears no at every name, so no one is sent to a page that has
+    nothing to unlock. The unlock page tells that device the same.
   - **No:** "No place here", at every name.
   - **Yes:** the app, unless the place is stopped, which gets its page.
   - **No answer from `borte-netd`:** refused, with the "No place here"
@@ -213,9 +217,10 @@ What is missing is the process itself, and the link between it and `borted`:
   connection carries no request, and its next request is asked about anew.
   - It holds for the table too: requests end when `borted` stops, moves or
     removes the place, or holds its app to another certificate.
-  - When the app's answer has begun, the device's connection closes,
-    whether or not the device reads. Before that, the device gets the page
-    that says why.
+  - When the app's answer has begun, the device's connection is reset,
+    whether or not the device reads. A connection closed in the ordinary way
+    would go on sending what a slow device had yet to take, megabytes of
+    it. Before the answer has begun, the device gets the page that says why.
   - A `borte-netd` that gives no answer within two seconds has not said
     yes, so the requests end then.
 - **Every answer carries `Strict-Transport-Security`** for its own name,
@@ -412,5 +417,8 @@ Each part is one pull request, in this order:
 - **No identity headers to apps,** as ADR 0006 says. An app knows only the
   device's tunnel address.
 - **No paths in the log** until an admin asks for them.
+- **What an app had answered whole goes on to a slow device.** The gate's
+  system then holds its last part, about 4 MB at most as Linux comes, and no
+  request runs any more. The app gave it while the device was open.
 - **1 GiB a request body.** Real apps, in step 8, may show the need for a
   per-place option, which would come as its own decision.
