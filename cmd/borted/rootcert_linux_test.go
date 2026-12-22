@@ -99,6 +99,13 @@ func TestRootsCertificateRequestsRunBesideItsOthers(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	// Each answer comes once its request's turn is over, so the next one,
+	// sent at once, is never refused for it.
+	for i := range 200 {
+		if r := readReply(t, rootConn(t, path, terms), terms); !r.OK {
+			t.Fatalf("request %d after an answer: %q", i+1, r.Why)
+		}
+	}
 	// An order that runs when borted stops ends first.
 	// The fake is read on borted's side under its lock; the socket that
 	// orders the two is not something the race detector sees.
@@ -108,7 +115,7 @@ func TestRootsCertificateRequestsRunBesideItsOthers(t *testing.T) {
 	c.certd.mu.Unlock()
 	order = rootConn(t, path, orderReq)
 	if r := readReply(t, order, orderReq); r.Stage != issuer.StageRequest {
-		t.Fatalf("the second order: %v", r.Stage)
+		t.Fatalf("the second order: %v, %q", r.Stage, r.Why)
 	}
 	cancel()
 	if err := <-served; err != nil {
