@@ -7,8 +7,8 @@ what a request keeps and loses on its way to the app, which connections
 carry it, and how access that ends reaches it; and on 22 December by part
 (f), how `borted` keeps the table and the stops, and systemd's fence, and by
 part (g), a device with nothing to unlock and the reset when access ends,
-and by step 7's exit suite, a space in a query and the marks in a header's
-name.
+and by step 7's exit suite, a space in a query, a length that is no number
+and the marks in a header's name.
 Status: accepted for Phase 4, step 6.
 [ADR 0006](0006-web-places.md) decided what web places are and how they
 look; this record decides how the process that serves them is built, and
@@ -193,7 +193,8 @@ What is missing is the process itself, and the link between it and `borted`:
   - Everything else goes as it came: the path and the query to the
     letter, cookies and the app's own headers. HTTP/2 lets a space into a
     query, where it would end the address on the app's request line, so
-    such a request gets `400`, as over HTTP/1.1.
+    such a request gets `400`, as over HTTP/1.1. So does one over HTTP/2
+    whose length is no number, which Go would pass on without its body.
   - The app's answer goes back as the app gave it, without
     `borte-proxy`'s own headers and without `Alt-Svc`, which would lead a
     browser to a port no device can reach.

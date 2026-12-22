@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
@@ -183,6 +184,14 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodConnect || !strings.HasPrefix(r.URL.RequestURI(), "/") || strings.Contains(r.URL.RawQuery, " ") {
 		sentence(w, http.StatusBadRequest, "This request is for no address.")
 		return
+	}
+	// Over HTTP/2, Go reads a length that is no number as none, and the app
+	// would get the request without its body. Over HTTP/1.1 it refuses it.
+	if length := r.Header["Content-Length"]; len(length) != 0 {
+		if _, err := strconv.ParseUint(length[0], 10, 63); err != nil {
+			sentence(w, http.StatusBadRequest, "This request's length is no number.")
+			return
+		}
 	}
 	c, ok := r.Context().Value(connKey{}).(*deviceConn)
 	if !ok {

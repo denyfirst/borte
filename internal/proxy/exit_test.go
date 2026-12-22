@@ -234,6 +234,8 @@ type frames struct {
 	block  bytes.Buffer
 	dec    *hpack.Decoder
 	stream uint32
+	// between runs before a request's body goes.
+	between func()
 }
 
 const (
@@ -290,6 +292,9 @@ func (f *frames) ask(fields [][2]string, body string) streamed {
 	}
 	f.write(frameHeaders, flags, id, f.block.Bytes())
 	if body != "" {
+		if f.between != nil {
+			f.between()
+		}
 		f.write(frameData, flagEnd, id, []byte(body))
 	}
 	var a streamed
@@ -348,6 +353,9 @@ type attempt struct {
 	fields string // "name: value", one to a line
 	body   string
 	want   []string // what grafana's app reads when the device may open it
+	// between, if any, runs after the headers went, over HTTP/2, and before
+	// the body does.
+	between func()
 }
 
 var (
@@ -379,6 +387,7 @@ func (r *running) send(t testing.TB, x attempt, patience time.Duration) string {
 		f := r.framed(t, label)
 		defer f.c.Close()
 		_ = f.c.SetDeadline(time.Now().Add(patience))
+		f.between = x.between
 		return f.ask(fields, x.body).status
 	}
 	c, br := r.browser(t, label)
@@ -545,11 +554,16 @@ var framings = []attempt{
 
 	{fields: over2("{g}", "/a", ""), body: "hello", want: []string{`GET /a "hello"`}},
 	{fields: over2("{g}", "/a", "\ncontent-length: 5"), body: "hello", want: []string{`GET /a "hello"`}},
-	{fields: over2("{g}", "/a", "\ncontent-length: 0"), body: "GET /b HTTP/1.1\r\n\r\n"},
+
 	{fields: over2("{g}", "/a", "\ncontent-length: 4"), body: "hello"},
 	{fields: over2("{g}", "/a", "\ncontent-length: 6"), body: "hello"},
 	{fields: over2("{g}", "/a", "\ncontent-length: 5\ncontent-length: 6"), body: "hello"},
 	{fields: over2("{g}", "/a", "\ncontent-length: +5"), body: "hello"},
+	{fields: over2("{g}", "/a", "\ncontent-length: +5")},
+	{fields: over2("{g}", "/a", "\ncontent-length: 5, 5")},
+	{fields: over2("{g}", "/a", "\ncontent-length: 0x5")},
+	{fields: over2("{g}", "/a", "\ncontent-length: ")},
+	{fields: over2("{g}", "/a", "\ncontent-length: 99999999999999999999")},
 	{fields: over2("{g}", "/a", "\ncontent-length: 5")},
 	{fields: over2("{g}", "/a", "\ntransfer-encoding: chunked"), body: "0\r\n\r\nGET /b HTTP/1.1\r\n\r\n"},
 	{fields: over2("{g}", "/a", "\nconnection: transfer-encoding"), body: "0\r\n\r\n"},
@@ -633,6 +647,49 @@ func TestADeviceReachesOnlyThePlacesItMayOpen(t *testing.T) { try(t, heads) }
 // borte-netd was asked about, each written in the one form.
 func TestARequestsFramingNeverReachesTheApp(t *testing.T) { try(t, framings) }
 
+// beyond is a request over HTTP/2 that says it has no body, and one after it.
+var beyond = attempt{fields: over2("{g}", "/a", "\ncontent-length: 0"), body: "GET /b HTTP/1.1\r\n\r\n"}
+
+// A body longer than its request says breaks the request off. That may come
+// before the app has the request or after it, so the app reads the request
+// as its headers say, or nothing; never the body.
+func TestABodyPastItsLengthNeverReachesTheApp(t *testing.T) {
+	r := serveWeb(t)
+	app := r.strict(t, grafanaApp, "grafana."+gate)
+	r.netd.set(func(f *fakeNetd) { f.status[9] = netwire.OK })
+	var got, odd []string
+	read := func() {
+		g, o := app.read()
+		got, odd = append(got, g...), append(odd, o...)
+	}
+	const times = 20
+	held := beyond
+	held.between = func() { // the body goes once the app has the request
+		for until, had := time.Now().Add(5*time.Second), len(got); len(got) == had && len(odd) == 0 && time.Now().Before(until); read() {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	for range times {
+		r.send(t, held, 10*time.Second)
+	}
+	if len(got) != times {
+		t.Errorf("the app read %d requests of %d before their bodies went", len(got), times)
+	}
+	for range times {
+		r.send(t, beyond, 10*time.Second)
+	}
+	if err := r.stop(); err != nil {
+		t.Fatal(err)
+	}
+	read()
+	if len(odd) != 0 || len(got) > 2*times || slices.ContainsFunc(got, func(g string) bool { return g != `GET /a ""` }) {
+		t.Errorf("the app read %q, and in another form %q", got, odd)
+	}
+	if asked := len(r.netd.questions()); asked < len(got) {
+		t.Errorf("%d questions for %d requests", asked, len(got))
+	}
+}
+
 // Whatever a device sends, an app reads only requests borte-netd said yes
 // to, each in the one form and for its own name.
 func FuzzWhatAnAppReads(f *testing.F) {
@@ -641,6 +698,7 @@ func FuzzWhatAnAppReads(f *testing.F) {
 			f.Add(x.fields != "", x.lines+x.fields, x.body)
 		}
 	}
+	f.Add(true, beyond.fields, beyond.body)
 	r := serveWeb(f)
 	r.netd.set(func(n *fakeNetd) { n.status[9] = netwire.OK })
 	app := r.strict(f, grafanaApp, "grafana."+gate)
@@ -649,16 +707,32 @@ func FuzzWhatAnAppReads(f *testing.F) {
 		if h2 {
 			x = attempt{fields: sent, body: body}
 		}
-		r.send(t, x, 200*time.Millisecond)
-		got, odd := app.read()
-		if len(odd) != 0 {
-			t.Errorf("the app read %q", odd)
+		read := func() []string {
+			got, odd := app.read()
+			if len(odd) != 0 {
+				t.Errorf("the app read %q", odd)
+			}
+			return got
 		}
-		if asked := len(r.netd.questions()); asked < len(got) {
-			t.Errorf("%d questions, and the app read %q", asked, got)
-		}
-		if d := r.dials(); slices.ContainsFunc(d, func(at string) bool { return at != grafanaApp }) {
-			t.Errorf("connected to %v", d)
+		for again := 0; ; again++ {
+			r.send(t, x, 200*time.Millisecond)
+			got := read()
+			if d := r.dials(); slices.ContainsFunc(d, func(at string) bool { return at != grafanaApp }) {
+				t.Errorf("connected to %v", d)
+			}
+			asked := len(r.netd.questions())
+			if asked >= len(got) {
+				return
+			}
+			if again == 2 {
+				t.Fatalf("%d questions, and the app read %q", asked, got)
+			}
+			// A request its device broke off may reach the app a moment
+			// later, among the next one's. One read and never asked about
+			// is read so again.
+			time.Sleep(100 * time.Millisecond)
+			read()
+			r.netd.questions()
 		}
 	})
 }

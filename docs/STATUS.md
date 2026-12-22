@@ -291,15 +291,18 @@ pull request or more:
        one place is open to the device, while it is locked, while
        `borte-netd` is silent and with nothing granted
        (`TestADeviceReachesOnlyThePlacesItMayOpen`).
-     - 82 requests, most of which two servers could read differently, in the
-       same four states (`TestARequestsFramingNeverReachesTheApp`), and a fuzz target
-       that starts from both lists (`FuzzWhatAnAppReads`).
+     - 86 requests, most of which two servers could read differently, in the
+       same four states (`TestARequestsFramingNeverReachesTheApp`), and a
+       fuzz target that starts from both lists (`FuzzWhatAnAppReads`).
+     - A body longer than its request says, sent before the app has the
+       request and after
+       (`TestABodyPastItsLengthNeverReachesTheApp`).
      - The answers for no place, one not granted and a stopped one, compared
        byte by byte over both protocols
        (`TestAnUnknownPlaceAndOneNotGrantedAreAnsweredAlike`), and the
        resolver's for 300 types of question
        (`TestAWebPlacesNameIsAnsweredLikeNone`).
-   - It found two faults, both mended.
+   - It found three faults, all mended.
      - HTTP/2 lets a space into a query, and the app's request line then
        held two versions: `GET /a?x HTTP/1.1 HTTP/1.1`. Such a request is
        now refused, as HTTP/1.1 already refuses it.
@@ -308,6 +311,9 @@ pull request or more:
        app that the request came from whichever device the sender named.
        lighttpd refuses such a request itself since 1.4.83, of June 2026.
        The header is now removed like the others.
+     - Over HTTP/2, a request whose length is no number, as `+5`, could
+       reach the app without its body, and nothing said so. It is now
+       refused, as over HTTP/1.1.
    - On the VM, with a real device and the real processes:
      - no way of naming Board on a connection for Git reached it, and the
        device found two ports open at the places' address, 80 and 443, and
