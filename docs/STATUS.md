@@ -284,6 +284,55 @@ pull request or more:
    the TLS name, absolute-form URIs and IP literals; a byte comparison of
    the answers for an unknown place and one not granted, in DNS and HTTP;
    the desync and fuzz corpus; log scans.
+   - *Done 22 December 2026.* The tests write HTTP/1.1 and HTTP/2 byte by
+     byte, and the app behind them takes a request only in the one form
+     every server reads alike.
+     - 75 requests, most of which name another place or machine, sent while
+       one place is open to the device, while it is locked, while
+       `borte-netd` is silent and with nothing granted
+       (`TestADeviceReachesOnlyThePlacesItMayOpen`).
+     - 86 requests, most of which two servers could read differently, in the
+       same four states (`TestARequestsFramingNeverReachesTheApp`), and a
+       fuzz target that starts from both lists (`FuzzWhatAnAppReads`).
+     - A body longer than its request says, sent before the app has the
+       request and after
+       (`TestABodyPastItsLengthNeverReachesTheApp`).
+     - The answers for no place, one not granted and a stopped one, compared
+       byte by byte over both protocols
+       (`TestAnUnknownPlaceAndOneNotGrantedAreAnsweredAlike`), and the
+       resolver's for 300 types of question
+       (`TestAWebPlacesNameIsAnsweredLikeNone`).
+   - It found three faults, all mended.
+     - HTTP/2 lets a space into a query, and the app's request line then
+       held two versions: `GET /a?x HTTP/1.1 HTTP/1.1`. Such a request is
+       now refused, as HTTP/1.1 already refuses it.
+     - `X.Forwarded.For` reached the app. A server that makes every mark in
+       a header's name an underscore, as lighttpd does, could then tell its
+       app that the request came from whichever device the sender named.
+       lighttpd refuses such a request itself since 1.4.83, of June 2026.
+       The header is now removed like the others.
+     - Over HTTP/2, a request whose length is no number, as `+5`, could
+       reach the app without its body, and nothing said so. It is now
+       refused, as over HTTP/1.1.
+   - On the VM, with a real device and the real processes:
+     - no way of naming Board on a connection for Git reached it, and the
+       device found two ports open at the places' address, 80 and 443, and
+       none at the apps;
+     - both answers were the same, in DNS for 69 types over UDP and TCP and
+       in HTTP, and took as long. Over three runs of 40 rounds, a place not
+       open and none differed by less than the 7 µs the measure can tell, no
+       more than two names with no place did. An answer takes about 440 µs;
+     - with `borted` and its sockets stopped, a window that ended took a
+       WebSocket, a stream, a download and an upload with it: the gate held
+       none of their connections 747 ms later;
+     - no path, query, cookie, body or unknown name sent is in a journal of
+       Borte's, the audit log or the store;
+     - in the browser an admin was signed in with, a page of a web place's
+       could not lock a device, add a person, sign the admin out, read or
+       frame the admin pages, or replace their cookie.
+   - One limit came of it: web places share a parent name, so one place's
+     page can set a cookie the others get
+     ([ADR 0006](adr/0006-web-places.md#consequences)).
 8. **Real apps,** on the VM and then with the owner on real phones:
    Keybash, a wiki and Git behind a name.
 

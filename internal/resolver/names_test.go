@@ -1,6 +1,8 @@
 package resolver
 
 import (
+	"bytes"
+	"fmt"
 	"net/netip"
 	"strings"
 	"testing"
@@ -108,6 +110,28 @@ func TestNamesUnderThePagesNameLeadToThePlaces(t *testing.T) {
 	for _, name := range []string{"xgate.borte.test.", "borte.test.", "gate.borte.test.example.", "gate-borte.test."} {
 		if act, _, _ := tb.decide(ask(t, name, dnsmessage.TypeA, true), true); act != pass {
 			t.Errorf("%s is not Borte's, but was answered (%v)", name, act)
+		}
+	}
+}
+
+// The resolver answers a web place's name as it does any other under the
+// pages' name, byte for byte but for the name, whatever is asked: it holds
+// no list of them.
+func TestAWebPlacesNameIsAnsweredLikeNone(t *testing.T) {
+	tb := testTable(t, testNames)
+	for typ := range dnsmessage.Type(300) {
+		for _, admin := range []bool{false, true} {
+			var got [2]string
+			for i, label := range []string{"wiki", "none"} {
+				act, _, out := tb.decide(ask(t, label+"."+testNames.Name+".", typ, true), admin)
+				if act == pass || !bytes.Contains(out, []byte(label)) {
+					t.Fatalf("%s, type %d: action %v, %q", label, typ, act, out)
+				}
+				got[i] = fmt.Sprint(act, strings.ReplaceAll(string(out), label, "name"))
+			}
+			if got[0] != got[1] {
+				t.Errorf("type %d, admin %v: %q and %q", typ, admin, got[0], got[1])
+			}
 		}
 	}
 }

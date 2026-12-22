@@ -190,10 +190,16 @@ func rewrite(pr *httputil.ProxyRequest, asked, device string, a app) {
 }
 
 // saysWhoAsks reports whether a header tells an app who a request is from,
-// or how it came: only borte-proxy says that. Many apps read an underscore
-// in a header's name as a hyphen.
+// or how it came: only borte-proxy says that. Many servers hand an app an
+// underscore in a header's name as they do a hyphen, and some, as lighttpd,
+// every mark there is.
 func saysWhoAsks(name string) bool {
-	name = strings.ToLower(strings.ReplaceAll(name, "_", "-"))
+	name = strings.Map(func(c rune) rune {
+		if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' {
+			return c
+		}
+		return '-'
+	}, strings.ToLower(name))
 	return name == "forwarded" || name == "x-real-ip" || strings.HasPrefix(name, "x-forwarded")
 }
 
