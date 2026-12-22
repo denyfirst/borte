@@ -47,6 +47,9 @@ func runInstall(c command, stdout io.Writer) error {
 	if err := install.RootOnly(c.certd); err != nil {
 		return fmt.Errorf("borte-certd at %s: %w. Install it with: install -m 0755 -o root -g root borte-certd /usr/local/bin/", c.certd, err)
 	}
+	if err := install.RootOnly(c.proxy); err != nil {
+		return fmt.Errorf("borte-proxy at %s: %w. Install it with: install -m 0755 -o root -g root borte-proxy /usr/local/bin/", c.proxy, err)
+	}
 	if exe, err := os.Executable(); err != nil {
 		return err
 	} else if err := install.RootOnly(exe); err != nil {
@@ -141,7 +144,7 @@ func runInstall(c command, stdout io.Writer) error {
 		Endpoint: c.endpoint, Name: c.pagesName, Port: c.port, Ceiling: c.allow, Block: block,
 		BortedUID: ids.Users["borted"], ProxyUID: ids.Users["borte-proxy"], CertdUID: ids.Users["borte-certd"],
 		Binary: c.netd, Borted: c.borted, Kill: kill, Sysctl: sysctl, ForwardOnlyTunnel: onlyTunnel,
-		Lookup: c.lookup, Certd: c.certd, Directory: install.LetsEncrypt, Upstreams: upstreams, Installed: time.Now(),
+		Lookup: c.lookup, Certd: c.certd, Proxy: c.proxy, Directory: install.LetsEncrypt, Upstreams: upstreams, Installed: time.Now(),
 	})
 	if err != nil {
 		return err
@@ -168,7 +171,7 @@ func runInstall(c command, stdout io.Writer) error {
 	if err := install.Write("/", []install.File{{Path: install.SealCredential, Owner: "root", Group: "root", Mode: 0o600, Content: sealed}}, ids); err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, "Starting borte-netd and borted…")
+	fmt.Fprintln(stdout, "Starting Borte's services…")
 	if err := run(systemctl, "daemon-reload"); err != nil {
 		return err
 	}
@@ -204,7 +207,7 @@ func runInstall(c command, stdout io.Writer) error {
 		return notStarted(startErr)
 	}
 
-	pagesAddr, admin, _ := install.Gateway(block)
+	pagesAddr, admin, places := install.Gateway(block)
 	fmt.Fprintf(stdout, "\nBorte is installed.\n\n")
 	fmt.Fprintf(stdout, "  Devices reach the gate at   %s, UDP port %d (open only this port to the internet)\n", c.endpoint, c.port)
 	fmt.Fprintf(stdout, "  Devices' addresses          %s (the gate is %s)\n", block, pagesAddr)
@@ -220,6 +223,7 @@ func runInstall(c command, stdout io.Writer) error {
 		fmt.Fprintln(stdout, "  This host forwarded nothing before, and still forwards nothing but the tunnel's traffic.")
 	}
 	fmt.Fprintf(stdout, "  The pages' name             %s (the pages at %s, the admin page at %s)\n", c.pagesName, pagesAddr, admin)
+	fmt.Fprintf(stdout, "  Web places' names           under it, such as wiki.%s (at %s)\n", c.pagesName, places)
 	names := make([]string, len(upstreams))
 	for i, u := range upstreams {
 		names[i] = u.Addr().String()

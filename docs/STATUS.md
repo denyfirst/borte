@@ -65,8 +65,8 @@ pull request or more:
      for devices, so no grant can be made from one. The add form asks "How
      people reach it", offers the name in the browser from the first name
      and says in one sentence what will happen; a web place's card links its
-     name. `borted` does not offer them yet (`AdminConfig.Look`):
-     step 6 turns them on with `borte-proxy`. An `https://` app waits for
+     name. `borted` offers them only with `borte-proxy`, which step 6
+     brings (`AdminConfig.Look`). An `https://` app waits for
      4c, and a group for 4d, when `borte-netd` learns of web places.
    - *4c, first half, done 19 December 2026.* The add form takes an
      `https://` app. It shows the certificate the app shows: a public one by
@@ -235,6 +235,24 @@ pull request or more:
      (`TestALookGoesThroughBorteNetdFirst`); the gate's page shows the
      wildcard's card from the first web place on. No unit passes `-proxy`
      until part (f2), so every gate is as before.
+   - *6f2 done 22 December 2026, and part (f) with it.* `borte install`
+     sets up `borte-proxy` with the rest: its two listeners on the web
+     places' address, the socket `borted` asks on, and its service, which
+     runs as its own user with no capability and reaches only the
+     ceiling's TCP networks, behind `borte-netd`'s rule
+     (`TestBorteProxyRunsWithNoCapabilityAndReachesOnlyTheCeiling`,
+     `TestBorteProxyListensOnlyOnTheWebPlacesAddress`). `borte-proxy`
+     takes the units as the installer writes them
+     (`TestTheInstallersUnitsAreOnesBorteProxyTakes`). `INSTALL.md` builds
+     six programs, no longer advises `issuewild ";"`, and says what an app
+     sees. On the VM, installed from scratch by `borte install`:
+     `borte-proxy` is ready after `borte-netd`, at install and after a
+     reboot; `borted` sends it the table at once, and again after it is
+     killed and after `borte-netd` restarts; a locked device gets the
+     Locked page at a web place's name, under a wildcard of root's own; and
+     from `borte-proxy`'s own control group nothing outside the ceiling is
+     reached. A gate installed before has no web places until it is
+     installed anew. Part (g) opens a real app.
 7. **The exit suite:** requests that name every other place, a `Host` unlike
    the TLS name, absolute-form URIs and IP literals; a byte comparison of
    the answers for an unknown place and one not granted, in DNS and HTTP;

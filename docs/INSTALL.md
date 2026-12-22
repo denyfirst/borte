@@ -30,16 +30,16 @@ On the computer with Go:
 ```sh
 git clone https://github.com/denyfirst/borte
 cd borte
-for p in borte borte-netd borted borte-lookup borte-certd; do
+for p in borte borte-netd borted borte-lookup borte-certd borte-proxy; do
   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o out/$p ./cmd/$p
 done
 ```
 
-For an ARM server, use `GOARCH=arm64`. Copy the five programs in `out` to
+For an ARM server, use `GOARCH=arm64`. Copy the six programs in `out` to
 the server, then put them in place as root:
 
 ```sh
-sudo install -m 0755 -o root -g root borte borte-netd borted borte-lookup borte-certd /usr/local/bin/
+sudo install -m 0755 -o root -g root borte borte-netd borted borte-lookup borte-certd borte-proxy /usr/local/bin/
 ```
 
 ## 2. Install the gate
@@ -74,17 +74,19 @@ It ends with what it set up and the next steps. Keep that text.
 
    When the name's zone is at deSEC, skip this step.
 2. **Allow Let's Encrypt in a CAA record,** if the domain has one, at the
-   name or at any domain above it. Add these at the name:
+   name or at any domain above it. Add this at the name:
 
    ```
    gate.example.org.  CAA  0 issue "letsencrypt.org; validationmethods=dns-01"
-   gate.example.org.  CAA  0 issuewild ";"
    ```
 
-   The records closest to the name are the only ones a CA reads, so the
-   second keeps any CA from giving a wildcard under it. Once Borte has its
-   certificate, the gate's page offers a narrower `issue` record that names
-   Borte's own Let's Encrypt account; put that in the first one's place.
+   The records closest to the name are the only ones a CA reads. This one
+   holds for the [web places'](#7-web-places) certificate too, unless a
+   record `issuewild ";"` stands beside it: an earlier version of this page
+   advised that one, and it refuses every wildcard, so remove it. Once Borte
+   has its certificate, the gate's page offers a narrower `issue` record
+   that names Borte's own Let's Encrypt account; put that in this one's
+   place.
 3. **Make a deSEC token** that can write that one record and nothing else.
    deSEC's web pages make only tokens that can write every record, so make
    this one through deSEC's API, from your own computer rather than the
@@ -199,6 +201,38 @@ sudo borte device add
 sudo borte device add --public-key KEY
 ```
 
+## 7. Web places
+
+A web app opens at a name of its own under the pages' name, such as
+`https://wiki.gate.example.org`, and only for devices that may open it. Add
+it on the Places page: choose "Borte opens it", its name in the browser and
+where the app is, an `http://` or `https://` address inside the ceiling. SSH,
+RDP and files stay "Direct". Then let a group open it, on the People page.
+
+- **The certificate.** Borte gets one for `*.gate.example.org` when you add
+  the first web place, from Let's Encrypt and through the same DNS record as
+  the pages'. It takes several minutes, and the gate's page shows it. Public
+  records then hold `*.gate.example.org`, never a place's own name. With no
+  web place, Borte gets none.
+- **With a certificate of your own** for the pages, give the web places one
+  too, for `*.gate.example.org`:
+
+  ```sh
+  sudo borte certificate --places --chain FILE --key FILE
+  ```
+
+- **What the app sees.** Every request comes from the gate's own address on
+  the app's network. The device's is in `X-Forwarded-For`, with
+  `X-Forwarded-Host` and `X-Forwarded-Proto`. Have the app trust these three
+  only from the gate's address: from anyone else, they are whatever the
+  sender wrote.
+- **Keep the app's other doors shut.** Borte guards only the way through the
+  gate. If the app's server lets in only the gate, no one on its network can
+  go around it.
+
+A gate installed before Borte had web places does not offer them, and Borte
+has no command to upgrade it yet: install on a new server.
+
 ## What the internet sees
 
 Only the UDP port. To see what listens on the server:
@@ -208,9 +242,9 @@ sudo ss -lntup
 ```
 
 The UDP port is the kernel's WireGuard, listed with no program. `borted`
-listens on the tunnel's addresses alone, for the pages and for names.
-Anything else listed, such as `sshd`, is the server's own and yours to
-keep from the internet.
+listens on the tunnel's addresses alone, for the pages and for names, and so
+does `borte-proxy`, for the web places. Anything else listed, such as `sshd`,
+is the server's own and yours to keep from the internet.
 
 ## Removing it
 

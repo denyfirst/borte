@@ -272,7 +272,9 @@ protocol and network, so whoever sends grants must send whole port lists.
   of the file. Nor does it tell a compromised `borted` anything it could not
   learn by asking for grants and reading the refusals. `borted` does not
   start without it, so the page never draws a ceiling it does not have.
-  After changing the ceiling, root restarts `borte-netd` and `borted`.
+  After changing the ceiling, root restarts `borte-netd` and `borted`. A
+  network root adds for an app also goes into `borte-proxy`'s unit
+  ([ADR 0012](0012-borte-proxy.md#installing-and-turning-it-on)).
 - **A place outside the ceiling** is refused where it is typed, with what
   root allowed there and what is missing, and the refusal is in the audit
   log. A place the ceiling no longer covers after root narrows it stays, and
