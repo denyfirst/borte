@@ -321,10 +321,14 @@ func (r *Renewer) Step(ctx context.Context) time.Duration {
 		r.log().Error("the subscriber agreement root said yes to cannot be read", "error", err.Error())
 		return Every
 	case yes == (issuer.Yes{}):
-		if !r.idle {
-			r.idle = true
+		switch {
+		case r.idle:
+		case r.Which == issuer.Places:
+			r.log().Info("no certificate is ordered for the web places: there is none yet, root gave a wildcard of its own, or root has said yes to no CA's agreement")
+		default:
 			r.log().Warn("no certificate is ordered until root says yes to Let's Encrypt's subscriber agreement: sudo borte certificate --lets-encrypt")
 		}
+		r.idle = true
 		r.mu.Lock()
 		r.owed = false
 		r.mu.Unlock()

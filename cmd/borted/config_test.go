@@ -18,7 +18,7 @@ func TestBortedConfigTakesOnlyWhatRootMeant(t *testing.T) {
 	if c.Name != "gate.example.org" || c.Admin != netip.MustParseAddr("10.77.0.2") || c.Pages != netip.MustParseAddr("10.77.0.1") ||
 		c.Places != netip.MustParseAddr("10.77.0.3") || c.Block != netip.MustParsePrefix("10.77.0.0/24") ||
 		c.StateDir != "/var/lib/borted" || c.Netd != "/run/borte-netd/main.sock" || c.Lookup != "/run/borte-lookup/lookup.sock" ||
-		c.Root != "/run/borted/root.sock" || c.Certd != "" {
+		c.Root != "/run/borted/root.sock" || c.Certd != "" || c.Proxy != "" {
 		t.Fatalf("parsed %+v", c)
 	}
 	if c, err := parseConfig([]string{"-name", "gate.example.org", "-admin", "fd77::2", "-pages", "fd77::1", "-places", "fd77::3", "-block", "fd77::/64"}, io.Discard); err != nil ||
@@ -28,6 +28,15 @@ func TestBortedConfigTakesOnlyWhatRootMeant(t *testing.T) {
 	if c, err := parseConfig(append(slices.Clone(goodArgs), "-certd", "/run/borte-certd/certd.sock"), io.Discard); err != nil ||
 		c.Certd != "/run/borte-certd/certd.sock" {
 		t.Fatalf("with borte-certd: %+v, %v", c, err)
+	}
+	withProxy := append(slices.Clone(goodArgs), "-certd", "/run/borte-certd/certd.sock", "-proxy", "/run/borte-proxy/borted.sock")
+	if c, err := parseConfig(withProxy, io.Discard); err != nil || c.Proxy != "/run/borte-proxy/borted.sock" {
+		t.Fatalf("with borte-proxy: %+v, %v", c, err)
+	}
+	proxyAt := func(path string) []string {
+		out := slices.Clone(withProxy)
+		out[len(out)-1] = path
+		return out
 	}
 	replace := func(flag, value string) []string {
 		out := slices.Clone(goodArgs)
@@ -84,6 +93,13 @@ func TestBortedConfigTakesOnlyWhatRootMeant(t *testing.T) {
 		"certd on netd's socket":    replace("-certd", "/run/borte-netd/main.sock"),
 		"certd on root's socket":    replace("-certd", "/run/borted/root.sock"),
 		"certd on lookup's socket":  replace("-certd", "/run/borte-lookup/lookup.sock"),
+		"a proxy with no certd":     replace("-proxy", "/run/borte-proxy/borted.sock"),
+		"a relative proxy socket":   proxyAt("borted.sock"),
+		"an unclean proxy socket":   proxyAt("/run/borte-proxy//borted.sock"),
+		"proxy on netd's socket":    proxyAt("/run/borte-netd/main.sock"),
+		"proxy on lookup's socket":  proxyAt("/run/borte-lookup/lookup.sock"),
+		"proxy on root's socket":    proxyAt("/run/borted/root.sock"),
+		"proxy on certd's socket":   proxyAt("/run/borte-certd/certd.sock"),
 	} {
 		if _, err := parseConfig(args, io.Discard); !errors.Is(err, errUsage) {
 			t.Errorf("%s: %v", name, err)

@@ -222,6 +222,19 @@ pull request or more:
      reads (`TestAccessThatEndsEndsItsRequestsWithinASecond`), and all of
      it holds for the process itself
      (`TestKernelBorteProxyOpensTheAppItself`, CI).
+   - *Part (f) comes in two:* (f1) `borted`'s side of the web places;
+     (f2) `borte-proxy`'s units, the installer and `INSTALL.md`.
+   - *6f1 done 22 December 2026.* Started with `-proxy`, `borted` keeps
+     `borte-proxy`'s table as the store says, and keeps each stop it tells
+     (`internal/webplaces`, `TestBortedKeepsBorteProxysTable`, Linux). It
+     runs the wildcard's renewer through `borte-proxy`, and only while a
+     web place exists
+     (`TestTheWildcardIsOrderedOnlyWhileAWebPlaceExists`). The Places page
+     then offers web places, and has `borte-proxy` look at an app's
+     certificate once `borte-netd` opened its address
+     (`TestALookGoesThroughBorteNetdFirst`); the gate's page shows the
+     wildcard's card from the first web place on. No unit passes `-proxy`
+     until part (f2), so every gate is as before.
 7. **The exit suite:** requests that name every other place, a `Host` unlike
    the TLS name, absolute-form URIs and IP literals; a byte comparison of
    the answers for an unknown place and one not granted, in DNS and HTTP;

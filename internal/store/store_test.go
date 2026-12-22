@@ -138,3 +138,53 @@ func TestOpenGivesUpOnAFileAnotherProcessHolds(t *testing.T) {
 		t.Fatalf("the second Open waited %v", took)
 	}
 }
+
+// Whoever keeps something as the store says hears of every change that
+// landed, and of no other.
+func TestChangedClosesOnceAnUpdateLands(t *testing.T) {
+	s, err := Open(storetest.Dir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	closed := func(c <-chan struct{}) bool {
+		select {
+		case <-c:
+			return true
+		default:
+			return false
+		}
+	}
+	first := s.Changed()
+	failed := errors.New("the change was refused")
+	if err := s.Update(func(*bolt.Tx) error { return failed }); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	if err := s.View(func(*bolt.Tx) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if closed(first) || closed(s.Changed()) {
+		t.Error("a read or a change that failed was told as one that landed")
+	}
+	put := func() {
+		t.Helper()
+		if err := s.Update(func(tx *bolt.Tx) error {
+			if closed(first) {
+				t.Error("a change was told before it landed")
+			}
+			return tx.Bucket(Meta).Put([]byte("test"), []byte("x"))
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put()
+	second := s.Changed()
+	if !closed(first) || closed(second) {
+		t.Errorf("after a change: told %v, and of the next one already %v", closed(first), closed(second))
+	}
+	first = second
+	put()
+	if !closed(second) {
+		t.Error("the next change was not told")
+	}
+}

@@ -55,7 +55,7 @@ type root struct {
 	certd   certAsker
 	renewer *renew.Renewer
 	// placesRenewer gets the web places' wildcard through borte-proxy; nil
-	// until borted runs it (ADR 0009), and without borte-certd.
+	// when borted runs without it.
 	placesRenewer *renew.Renewer
 	log           *slog.Logger
 	now           func() time.Time

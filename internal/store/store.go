@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -84,6 +85,9 @@ var ErrSchema = errors.New("the database is of another version or holds what thi
 type Store struct {
 	db   *bolt.DB
 	from uint32
+
+	mu      sync.Mutex
+	changed chan struct{} // closed once an Update lands, then made anew
 }
 
 // Open opens the database in dir, creating it if it is not there. The
@@ -102,7 +106,7 @@ func Open(dir string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	return &Store{db: db, from: from}, nil
+	return &Store{db: db, from: from, changed: make(chan struct{})}, nil
 }
 
 // prepare writes a new file's schema, or checks an existing one's and
@@ -161,7 +165,25 @@ func prepare(tx *bolt.Tx) (uint32, error) {
 }
 
 // Update runs fn in one read-write transaction: all of it lands, or none.
-func (s *Store) Update(fn func(*bolt.Tx) error) error { return s.db.Update(fn) }
+func (s *Store) Update(fn func(*bolt.Tx) error) error {
+	if err := s.db.Update(fn); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	close(s.changed)
+	s.changed = make(chan struct{})
+	return nil
+}
+
+// Changed returns a channel that closes once another Update has landed.
+// Whoever keeps something as the store says takes it before reading, so no
+// change is missed.
+func (s *Store) Changed() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.changed
+}
 
 // View runs fn in one read-only transaction.
 func (s *Store) View(fn func(*bolt.Tx) error) error { return s.db.View(fn) }

@@ -45,6 +45,7 @@ import (
 
 const (
 	childArgs    = "BORTED_TEST_ARGS"
+	childMore    = "BORTED_TEST_MORE_ARGS" // flags after childArgs's
 	childPort    = "BORTED_TEST_PORT"
 	childDNSPort = "BORTED_TEST_DNS_PORT"
 	childRootUID = "BORTED_TEST_ROOT_UID"
@@ -64,13 +65,13 @@ func TestBortedChild(t *testing.T) {
 	port, _ = strconv.ParseUint(os.Getenv(childDNSPort), 10, 16)
 	dnsPort = uint16(port)
 	netdUID = uint32(os.Geteuid()) // #nosec G115 -- a Linux UID fits in uint32.
-	lookupUID = netdUID
+	lookupUID, proxyUID = netdUID, netdUID
 	rootUID = netdUID
 	if uid, err := strconv.ParseUint(os.Getenv(childRootUID), 10, 32); err == nil {
 		rootUID = uint32(uid)
 	}
 	t.Setenv("LISTEN_PID", strconv.Itoa(os.Getpid()))
-	cfg, err := parseConfig(strings.Fields(args), os.Stderr)
+	cfg, err := parseConfig(strings.Fields(args+" "+os.Getenv(childMore)), os.Stderr)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,6 +26,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/denyfirst/borte/internal/activation"
+
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/certclient"
@@ -40,6 +41,7 @@ import (
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/passkey"
+	"github.com/denyfirst/borte/internal/proxyclient"
 	"github.com/denyfirst/borte/internal/renew"
 	"github.com/denyfirst/borte/internal/resolver"
 	"github.com/denyfirst/borte/internal/seal"
@@ -63,10 +65,10 @@ func main() {
 
 // Only this package's tests change these; nothing at run time can.
 var (
-	// netdUID, lookupUID and certdUID are the users that made borte-netd's
-	// main socket, borte-lookup's socket and borte-certd's socket: systemd,
-	// as root.
-	netdUID, lookupUID, certdUID uint32
+	// netdUID, lookupUID, certdUID and proxyUID are the users that made
+	// borte-netd's main socket, borte-lookup's socket, borte-certd's socket
+	// and borte-proxy's socket: systemd, as root.
+	netdUID, lookupUID, certdUID, proxyUID uint32
 	// httpsPort is the port both pages' listeners must be bound to, and
 	// dnsPort the resolver's.
 	httpsPort uint16 = install.HTTPSPort
@@ -169,7 +171,17 @@ func run(cfg config, log *slog.Logger) error {
 	var certd *certclient.Client
 	if cfg.Certd != "" {
 		certd = certclient.New(cfg.Certd, certdUID)
-		renewer = newRenewer(cfg, db, certd, certs, log)
+		get := keypair.Getter{Name: cfg.Name, Certd: certd, Keep: certs.Keep, Now: time.Now}
+		renewer = newRenewer(issuer.Pages, cfg.Name, db, certd, log.With("part", "certificate"))
+		renewer.Current = func(context.Context) (*x509.Certificate, error) { return leafOf(certs.Current()), nil }
+		renewer.Get = get.Get
+	}
+	// borte-proxy, when borted runs with it, opens the web places: the
+	// Places page offers them, and the gate's page shows their certificate.
+	var web *webSide
+	if cfg.Proxy != "" {
+		web = newWebSide(cfg.Name, db, netd, proxyclient.New(cfg.Proxy, proxyUID, cfg.Name), certd, log)
+		web.follow(renewer)
 	}
 	// The gate's page asks the renewer only when there is one.
 	var pictures pictured
@@ -180,21 +192,22 @@ func run(cfg config, log *slog.Logger) error {
 			return renewNow(ctx, db.View, issuer.Pages, func() *x509.Certificate { return leafOf(certs.Current()) }, renewer, record)
 		}
 	}
-	// The web places' card and its Renew now come with their renewer,
-	// which borte-proxy's step wires (ADR 0009); until then the page shows
-	// the pages' card alone.
 	// One set of passkey challenges for both listeners, so its bound holds
 	// for all of them.
 	passkeys := passkey.NewChallenges(time.Now)
 	// The admin listener serves the admin pages and their sessions; the
 	// pages' listener serves the unlock page, and never reads a session.
-	adminPages := pages.AdminRoutes(pages.AdminConfig{Name: cfg.Name, Store: db, Keys: keys, Sessions: sessions,
+	admin := pages.AdminConfig{Name: cfg.Name, Store: db, Keys: keys, Sessions: sessions,
 		InSet: adminSet.holds, Revoked: adminSet.drop, Ceiling: ceil, Grants: syncer, Windows: windows,
 		Enrol:       pages.Enrolment{Endpoint: settings.Peer(), DNS: settings.Pages, AllowedIPs: settings.AllowedIPs, Addrs: install.DeviceAddrs(settings.Block)},
 		Gate:        pages.Gate{Block: settings.Block, Installed: settings.Installed},
 		Certificate: func(tx *bolt.Tx) pages.Cert { return certCard(tx, issuer.Pages, leafOf(certs.Current()), pictures) },
 		RenewNow:    renewing,
-		Peers:       adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages"), Passkeys: passkeys})
+		Peers:       adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages"), Passkeys: passkeys}
+	if web != nil {
+		web.offer(ctx, &admin)
+	}
+	adminPages := pages.AdminRoutes(admin)
 	unlockPage := pages.DeviceRoutes(pages.DeviceConfig{Name: cfg.Name, Store: db, Keys: keys, Ceiling: ceil, Windows: windows,
 		Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "unlock page"), Passkeys: passkeys})
 	handlers := []struct {
@@ -217,6 +230,9 @@ func run(cfg config, log *slog.Logger) error {
 	if certd != nil {
 		rootSide.certd = certd
 	}
+	if web != nil {
+		rootSide.placesRenewer = web.renewer
+	}
 	bg.Go(func() { stopped <- rootSide.serve(ctx, sockets.Unix[install.RootListener]) })
 	if err := activation.Notify("READY=1"); err != nil {
 		shutdown(servers)
@@ -226,6 +242,9 @@ func run(cfg config, log *slog.Logger) error {
 	go adminSet.keep(ctx, netd, peersEvery, log)
 	if renewer != nil {
 		bg.Go(func() { renewer.Run(ctx) })
+	}
+	if web != nil {
+		bg.Go(func() { web.run(ctx) })
 	}
 
 	for {
@@ -274,44 +293,6 @@ func checkAudit(db *store.Store, log *slog.Logger) {
 		return
 	}
 	log.Error("the audit log is broken", "records_that_hold", c.Records, "why", c.Why)
-}
-
-// newRenewer keeps the pages' certificate from Let's Encrypt through
-// borte-certd, under the agreement root said yes to. borted holds its key
-// in certs.
-func newRenewer(cfg config, db *store.Store, certd *certclient.Client, certs *keypair.Holder, log *slog.Logger) *renew.Renewer {
-	get := keypair.Getter{Name: cfg.Name, Certd: certd, Keep: certs.Keep, Now: time.Now}
-	return &renew.Renewer{
-		Which: issuer.Pages,
-		Name:  cfg.Name,
-		Certd: certd,
-		Agreed: func() (issuer.Yes, error) {
-			var yes issuer.Yes
-			err := db.View(func(tx *bolt.Tx) error {
-				var err error
-				yes, err = renew.Agreed(tx)
-				return err
-			})
-			return yes, err
-		},
-		Current: func(context.Context) (*x509.Certificate, error) { return leafOf(certs.Current()), nil },
-		Get:     get.Get,
-		Kept: func(leaf *x509.Certificate, directory string) error {
-			return db.Update(func(tx *bolt.Tx) error { return renew.Mark(tx, issuer.Pages, leaf, directory) })
-		},
-		From: func(leaf *x509.Certificate) (directory string) {
-			_ = db.View(func(tx *bolt.Tx) error { directory = renew.From(tx, issuer.Pages, leaf); return nil })
-			return directory
-		},
-		Record: func(r audit.Record) error {
-			return db.Update(func(tx *bolt.Tx) error {
-				_, err := audit.Append(tx, r)
-				return err
-			})
-		},
-		Now: time.Now,
-		Log: log.With("part", "certificate"),
-	}
 }
 
 func shutdown(servers []*http.Server) {
