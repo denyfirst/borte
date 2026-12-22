@@ -258,8 +258,8 @@ func TestMayAnswersOnlyForUnlockedGrantedDevices(t *testing.T) {
 	if r := do(e, netwire.Request{Verb: netwire.AddWebPlace, Place: 7, Backend: netip.MustParseAddrPort("10.20.5.10:8080")}); r.Status != netwire.OK {
 		t.Fatalf("AddWebPlace: %+v", r)
 	}
-	if r := ask(); r.Status != netwire.Locked {
-		t.Fatalf("no grant yet, and locked: %+v", r)
+	if r := ask(); r.Status != netwire.Refused {
+		t.Fatalf("no grant yet, so nothing to unlock: %+v", r)
 	}
 	do(e, netwire.Request{Verb: netwire.GrantWebPlace, Addr: dev, Place: 7, Until: clk.at(5 * time.Hour)})
 	if r := ask(); r.Status != netwire.Locked {
@@ -356,6 +356,44 @@ func TestMaySaysLockedTheSameForEveryPlace(t *testing.T) {
 	if b, err := netwire.EncodeReply(may, netwire.Reply{Status: netwire.Locked}); err != nil || len(b) != 3 {
 		t.Fatalf("locked travels as %x, %v", b, err)
 	}
+}
+
+// A code opens nothing for a device that holds nothing needing one. So it is
+// not sent to unlock itself: it hears the same no for every place.
+func TestADeviceWithNothingToUnlockIsNotToldItIsLocked(t *testing.T) {
+	e, _, clk := newTestEngine(t)
+	dev, other := netip.MustParseAddr("10.77.0.10"), netip.MustParseAddr("10.77.0.11")
+	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(1), Addr: dev})
+	do(e, netwire.Request{Verb: netwire.AddPeer, Key: keyN(2), Addr: other})
+	do(e, netwire.Request{Verb: netwire.AddWebPlace, Place: 7, Backend: netip.MustParseAddrPort("10.20.5.10:8080")})
+	hears := func(when string, want netwire.Status) {
+		t.Helper()
+		for _, place := range []uint32{7, 8, ^uint32(0)} {
+			if r := do(e, netwire.Request{Verb: netwire.May, Addr: dev, Place: place}); !reflect.DeepEqual(r, netwire.Reply{Status: want}) {
+				t.Errorf("%s, place %d: %+v; want %v", when, place, r, want)
+			}
+		}
+	}
+	hears("nothing granted", netwire.Refused)
+	do(e, netwire.Request{Verb: netwire.GrantWebPlace, Addr: other, Place: 7})
+	do(e, ssh(other))
+	hears("another device's grants", netwire.Refused)
+	open := ssh(dev)
+	open.NeedsUnlock = false
+	do(e, open)
+	hears("a network always open", netwire.Refused)
+	// Each kind of grant that needs a code is something to unlock, until its
+	// last second.
+	needs := ssh(dev)
+	needs.Until = clk.at(time.Hour)
+	do(e, needs)
+	hears("a network that needs a code", netwire.Locked)
+	clk.add(time.Hour)
+	hears("which has ended", netwire.Refused)
+	do(e, netwire.Request{Verb: netwire.GrantWebPlace, Addr: dev, Place: 7, Until: clk.at(time.Hour)})
+	hears("a web place", netwire.Locked)
+	clk.add(time.Hour)
+	hears("which has ended", netwire.Refused)
 }
 
 func TestEngineKeepsStateWhenTheKernelRefuses(t *testing.T) {

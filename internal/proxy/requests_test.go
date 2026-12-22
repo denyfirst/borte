@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -230,6 +231,53 @@ func TestAccessThatEndsEndsItsRequestsWithinASecond(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A connection whose access ended is reset. Closed in the ordinary way, the
+// system would go on sending what a slow device had yet to take, megabytes
+// of it, for as long as the device liked.
+func TestADeviceGetsNothingMoreOnceItsAccessEnded(t *testing.T) {
+	for _, h2 := range []bool{true, false} {
+		t.Run(fmt.Sprintf("a stream no one reads, HTTP/2 %v", h2), func(t *testing.T) {
+			t.Parallel()
+			r := serveWeb(t)
+			r.open()
+			var gone atomic.Int64
+			r.behind(t, grafanaApp, nil, flowing(&gone))
+			streams("/flood", false)(t, r, h2)
+			r.netd.set(func(f *fakeNetd) { f.lockedAll = true })
+			wait(t, "the device's connection ends", func() bool { return strings.Contains(r.journal.String(), "a connection ended") })
+			r.mu.Lock()
+			device := r.devices[0].Conn
+			r.mu.Unlock()
+			wasReset(t, device)
+		})
+	}
+	t.Run("a WebSocket", func(t *testing.T) {
+		t.Parallel()
+		r := serveWeb(t)
+		r.open()
+		var gone atomic.Int64
+		r.behind(t, grafanaApp, nil, flowing(&gone))
+		c, _, res := r.socket(t, "grafana", "GET", "websocket", "\r\n")
+		if res.StatusCode != http.StatusSwitchingProtocols {
+			t.Fatal(res.StatusCode)
+		}
+		r.netd.set(func(f *fakeNetd) { f.lockedAll = true })
+		wait(t, "the device's connection ends", func() bool { return strings.Contains(r.journal.String(), "a connection ended") })
+		wasReset(t, c.NetConn())
+	})
+}
+
+// wasReset fails unless c, read to its end, was reset.
+func wasReset(t *testing.T, c net.Conn) {
+	t.Helper()
+	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	n, err := io.Copy(io.Discard, c)
+	const onWindows = syscall.Errno(10054) // WSAECONNRESET
+	if !errors.Is(err, syscall.ECONNRESET) && !errors.Is(err, onWindows) {
+		t.Errorf("after %d more bytes the device's connection ended with %v, not a reset", n, err)
 	}
 }
 

@@ -252,7 +252,34 @@ pull request or more:
      Locked page at a web place's name, under a wildcard of root's own; and
      from `borte-proxy`'s own control group nothing outside the ceiling is
      reached. A gate installed before has no web places until it is
-     installed anew. Part (g) opens a real app.
+     installed anew.
+   - *6g done 22 December 2026, and step 6 with it.* On the VM, with every
+     process as `borte install` set it up, an admin adds two apps, puts them
+     in a group, and a device opens them by name: Git, by `git` itself, and
+     a small HTTPS app with a certificate of its own, a form, a cookie and a
+     WebSocket, in a real browser too. Seen there:
+     - the first web place brings the wildcard with nothing asked of root,
+       from a test CA and through the DNS record, in five minutes, nearly all
+       of them the wait for the name servers;
+     - `git` clones, and pushes 60 MB; 400 MB come down and 60 MB go up
+       whole; the app is told the device's address and none it invented;
+     - a locked device's requests never reach an app, a device in no group
+       gets the same page at every name, and not even an unlocked one
+       reaches an app around the gate;
+     - a lock, a group that changes and a device revoked end a WebSocket, a
+       stream, a download and an upload within one second, and a place
+       removed ends the stream it had;
+     - another certificate stops the place until the admin trusts it;
+     - what was unlocked stays so after `borte-proxy` is killed, after
+       `borte-netd` restarts and after the gate reboots.
+
+     It found two faults, both mended. A connection closed at the end of
+     access went on sending a slow device what the system still held, half
+     a megabyte in that run; it is now reset
+     (`TestADeviceGetsNothingMoreOnceItsAccessEnded`). And a device with
+     nothing to unlock was shown the Locked page, whose button led to a page
+     with nothing to unlock; it now gets "No place here"
+     (`TestADeviceWithNothingToUnlockIsNotToldItIsLocked`).
 7. **The exit suite:** requests that name every other place, a `Host` unlike
    the TLS name, absolute-form URIs and IP literals; a byte comparison of
    the answers for an unknown place and one not granted, in DNS and HTTP;

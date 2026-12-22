@@ -184,6 +184,22 @@ func (s state) clone() state {
 	}
 }
 
+// needsUnlock reports whether the device at addr holds anything only an
+// unlock opens: a web place, or a network whose grant needs one.
+func (s state) needsUnlock(addr netip.Addr, now int64) bool {
+	for k, until := range s.web {
+		if k.addr == addr && future(until, now) {
+			return true
+		}
+	}
+	for k, g := range s.grants {
+		if k.addr == addr && k.needsUnlock && future(g.until, now) {
+			return true
+		}
+	}
+	return false
+}
+
 // NewEngine checks that the tunnel and the ceiling cannot meet: the tunnel
 // block may not overlap any ceiling rule, so a grant can never point one
 // device at another or at the gateway's own addresses.
@@ -506,10 +522,11 @@ func (e *Engine) decide(tx *state, req netwire.Request, now int64) (netwire.Repl
 
 // may answers the proxy's question from the same state. A device that is
 // not enrolled, or whose enrolment has ended, is refused. One whose unlock
-// window is closed is told it is locked before its place is looked at, so
-// that answer is the same for every place and tells nothing of which exist.
-// An unlocked device hears yes only for a web place it is granted, until the
-// earliest end; an unknown place and a refused one get the same no.
+// window is closed is answered before its place is looked at, so that answer
+// is the same for every place and tells nothing of which exist: locked, or
+// refused when it holds nothing a code would open. An unlocked device hears
+// yes only for a web place it is granted, until the earliest end; an unknown
+// place and a refused one get the same no.
 func (e *Engine) may(req netwire.Request, now int64) netwire.Reply {
 	refused := netwire.Reply{Status: netwire.Refused}
 	if req.Verb != netwire.May {
@@ -525,6 +542,9 @@ func (e *Engine) may(req netwire.Request, now int64) netwire.Reply {
 	}
 	unlockUntil := e.s.unlocked[req.Addr]
 	if unlockUntil <= now {
+		if !e.s.needsUnlock(req.Addr, now) {
+			return refused
+		}
 		return netwire.Reply{Status: netwire.Locked}
 	}
 	webUntil, granted := e.s.web[webKey{req.Addr, req.Place}]

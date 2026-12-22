@@ -99,6 +99,15 @@ func fuzzRequest(op, x, y, z byte, now time.Time) netwire.Request {
 // never told "yes" for a locked device, and is told a device is locked for
 // every place alike or for none.
 func FuzzEngineHoldsTheCeiling(f *testing.F) {
+	holdsWhatNeedsACode := func(e *Engine, addr netip.Addr, now int64) (held bool) {
+		for k, until := range e.s.web {
+			held = held || k.addr == addr && (until == 0 || until > now)
+		}
+		for k, g := range e.s.grants {
+			held = held || k.needsUnlock && k.addr == addr && (g.until == 0 || g.until > now)
+		}
+		return held
+	}
 	f.Add([]byte{0, 1, 5, 0, 3, 0, 1, 0, 5, 0, 8, 0, 12, 0, 1, 0})
 	f.Add([]byte{0, 1, 1, 0, 8, 0, 0, 0, 10, 0, 3, 0, 5, 0, 30, 0, 12, 0, 0, 0, 15, 20, 0, 0, 12, 0, 0, 0})
 	f.Add([]byte{0, 2, 2, 1, 3, 1, 0, 2, 7, 0, 0, 0, 0, 3, 3, 2, 1, 3, 0, 0})
@@ -154,6 +163,9 @@ func FuzzEngineHoldsTheCeiling(f *testing.F) {
 					}
 					if r.Status == netwire.Locked && e.s.unlocked[req.Addr] > clk.t.Unix() {
 						t.Fatalf("the proxy was told an unlocked device is locked: %+v", req)
+					}
+					if r.Status == netwire.Locked && !holdsWhatNeedsACode(e, req.Addr, clk.t.Unix()) {
+						t.Fatalf("the proxy was told a device with nothing to unlock is locked: %+v", req)
 					}
 					for place := uint32(1); place <= 4; place++ {
 						if o := do(e, netwire.Request{Verb: netwire.May, Addr: req.Addr, Place: place}); (o.Status == netwire.Locked) != (r.Status == netwire.Locked) {
