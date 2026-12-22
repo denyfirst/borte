@@ -266,11 +266,18 @@ with a secret filter held by tests; the family's own QR and TOTP code;
 WebAuthn Level 3 for passkeys; framework-free HTML, CSS and JS embedded in the
 binary. Dependencies are listed in `docs/third-party/` as they arrive.
 
-Releases follow Porch's method ([docs/releasing.md in Porch](https://github.com/denyfirst/porch/blob/main/docs/releasing.md)):
+Releases follow the method all Denyfirst products share, as Rootwell holds it
+([docs/releasing.md in Rootwell](https://github.com/denyfirst/rootwell/blob/main/docs/releasing.md)):
 a signed tag; a public workflow that builds in a log anyone can read and
-cannot sign; the maintainer signs `SHA256SUMS` with the denyfirst release key
-on their own machine and does not build; `reproduce.yml` rebuilds the same
-bytes elsewhere. Added from the competitor study: an SBOM and provenance
+cannot sign; the maintainer rebuilds the same bytes on their own machine and
+signs `SHA256SUMS` with the denyfirst release key; `reproduce.yml` rebuilds
+them once more after publishing. One key signs for every product, so each
+signs in a namespace of its own: Borte's is `borte-release@denyfirst.dev`, and
+a list signed for another product is refused
+(`TestTheReleaseKeySignsForBorteAlone`,
+`TestEveryReleaseCommandNamesBortesNamespace`,
+`TestAListSignedForAnotherProductIsRefused`).
+Added from the competitor study: an SBOM and provenance
 attestation. CI gates: `gofmt`, `go vet`, `staticcheck`, `gosec`,
 `govulncheck`, `actionlint`, race tests, fuzzing of every parser, and a
 network-namespace lab.
