@@ -55,7 +55,7 @@ type root struct {
 	certd   certAsker
 	renewer *renew.Renewer
 	// placesRenewer gets the web places' wildcard through borte-proxy; nil
-	// until borted runs it (ADR 0009), and without borte-certd.
+	// when borted runs without it.
 	placesRenewer *renew.Renewer
 	log           *slog.Logger
 	now           func() time.Time
@@ -68,15 +68,18 @@ type root struct {
 
 func refuse(why string) rootwire.Reply { return rootwire.Reply{Why: why} }
 
-// beside starts f beside root's other requests, when no other of root's
-// certificate requests runs. It reports whether f was started.
-func (r *root) beside(f func()) bool {
+// beside starts f, and tell after it, beside root's other requests, when
+// no other of root's certificate requests runs. It reports whether f was
+// started. f's turn is over before tell gives root the answer, so what
+// root asks next, as soon as it has it, is not refused for f.
+func (r *root) beside(f, tell func()) bool {
 	if !r.certBusy.CompareAndSwap(false, true) {
 		return false
 	}
 	r.long.Go(func() {
-		defer r.certBusy.Store(false)
 		f()
+		r.certBusy.Store(false)
+		tell()
 	})
 	return true
 }

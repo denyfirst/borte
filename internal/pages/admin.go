@@ -94,8 +94,8 @@ type AdminConfig struct {
 	Origin string
 	// Look has borte-proxy look at the certificate the app at shows when it
 	// is asked for name (ADR 0006), which borted may not reach itself. Nil
-	// offers no places Borte opens: borted leaves it nil until borte-proxy
-	// opens them, so no admin adds a place that no one can open.
+	// offers no places Borte opens: borted leaves it nil when it runs
+	// without borte-proxy, so no admin adds a place that no one can open.
 	Look func(ctx context.Context, at netip.AddrPort, name string) (appcert.Cert, error)
 	// Passkeys holds the passkey challenges borted gives, shared with the
 	// unlock page's.

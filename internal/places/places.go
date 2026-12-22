@@ -221,6 +221,12 @@ func List(tx *bolt.Tx) ([]Place, error) {
 	return out, nil
 }
 
+// HasWeb reports whether Borte keeps a web place.
+func HasWeb(tx *bolt.Tx) (bool, error) {
+	all, err := List(tx)
+	return slices.ContainsFunc(all, func(p Place) bool { return p.Web != nil }), err
+}
+
 // ByID returns one place.
 func ByID(tx *bolt.Tx, id string) (Place, error) {
 	if !store.ValidID([]byte(id)) {

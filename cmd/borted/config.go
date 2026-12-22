@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/netip"
 	"path"
+	"slices"
 
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/pages"
@@ -27,6 +28,7 @@ type config struct {
 	Lookup   string       // borte-lookup's socket
 	Root     string       // root's socket, which systemd passes; it must be at this path
 	Certd    string       // borte-certd's socket, or "" when the pages' certificate is not from Let's Encrypt
+	Proxy    string       // borte-proxy's socket, or "" when Borte opens no web places
 }
 
 // names is what the resolver answers for the gate itself.
@@ -53,6 +55,7 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&c.Lookup, "lookup", install.LookupSocket, "borte-lookup's socket")
 	fs.StringVar(&c.Root, "root", install.RootSocket, "root's socket, which systemd passes")
 	fs.StringVar(&c.Certd, "certd", "", "borte-certd's socket, when the pages' certificate comes from Let's Encrypt")
+	fs.StringVar(&c.Proxy, "proxy", "", "borte-proxy's socket, when Borte opens web places; it needs -certd")
 	if err := fs.Parse(args); err != nil {
 		return config{}, errUsage
 	}
@@ -93,6 +96,14 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 		}
 		if c.Certd == c.Netd || c.Certd == c.Lookup || c.Certd == c.Root {
 			return config{}, fmt.Errorf("%w: -certd is a socket of its own", errUsage)
+		}
+	}
+	if c.Proxy != "" {
+		if !path.IsAbs(c.Proxy) || path.Clean(c.Proxy) != c.Proxy {
+			return config{}, fmt.Errorf("%w: -proxy must be an absolute, clean path", errUsage)
+		}
+		if c.Certd == "" || slices.Contains([]string{c.Netd, c.Lookup, c.Root, c.Certd}, c.Proxy) {
+			return config{}, fmt.Errorf("%w: -proxy is a socket of its own, and needs -certd for the web places' certificate", errUsage)
 		}
 	}
 	return c, nil

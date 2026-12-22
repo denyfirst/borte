@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"log/slog"
 	"math/big"
 	"net"
 	"slices"
@@ -495,6 +496,25 @@ func TestNoOrderWithoutTheAgreement(t *testing.T) {
 	w.agreed, w.agreedErr = yes, nil
 	if w.r.Step(ctx); !slices.Equal(w.certd.yeses, []issuer.Yes{yes}) {
 		t.Errorf("ordered under %+v", w.certd.yeses)
+	}
+}
+
+// Each certificate's log says once why nothing is ordered: a gate with no
+// web place is no gate root must do something about.
+func TestTheLogSaysOnceWhyNothingIsOrdered(t *testing.T) {
+	for which, want := range map[issuer.Which]string{
+		issuer.Pages:  `level=WARN msg="no certificate is ordered until root says yes to Let's Encrypt's subscriber agreement: sudo borte certificate --lets-encrypt"`,
+		issuer.Places: `level=INFO msg="no certificate is ordered for the web places: there is none yet, root gave a wildcard of its own, or root has said yes to no CA's agreement"`,
+	} {
+		w := newWorldOf(t, which)
+		var said bytes.Buffer
+		w.agreed, w.r.Log = issuer.Yes{}, slog.New(slog.NewTextHandler(&said, nil))
+		for range 3 {
+			w.r.Step(context.Background())
+		}
+		if got := said.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, want) {
+			t.Errorf("borted said:\n%s\nwant once: %s", got, want)
+		}
 	}
 }
 

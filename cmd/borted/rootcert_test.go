@@ -499,15 +499,18 @@ func TestRootsOwnWildcardWaitsUntilNoWebPlacesOrderRuns(t *testing.T) {
 
 // TestRootsCertificateRequestsRunOneAtATime: root's agreement and order
 // run beside root's other requests, one at a time, and borted waits for
-// the one that runs before it stops.
+// the one that runs before it stops. A request's turn is over before root
+// has its answer, so root's next one, sent at once, is not refused for it.
 func TestRootsCertificateRequestsRunOneAtATime(t *testing.T) {
 	r, _ := newRoot(t)
 	release, ran := make(chan struct{}), make(chan struct{})
-	if !r.beside(func() { close(ran); <-release }) {
+	untold := func() {}
+	if !r.beside(func() { close(ran); <-release }, untold) {
 		t.Fatal("the first request did not start")
 	}
 	<-ran
-	if r.beside(func() { t.Error("a second request ran beside the first") }) {
+	never := func() { t.Error("a second request ran beside the first") }
+	if r.beside(never, never) {
 		t.Fatal("a second request started")
 	}
 	waited := make(chan struct{})
@@ -519,10 +522,12 @@ func TestRootsCertificateRequestsRunOneAtATime(t *testing.T) {
 	}
 	close(release)
 	<-waited
-	again := make(chan struct{})
-	if !r.beside(func() { close(again) }) {
+	next := make(chan bool, 1)
+	if !r.beside(untold, func() { next <- r.beside(untold, untold) }) {
 		t.Fatal("no request starts after the first ended")
 	}
-	<-again
+	if !<-next {
+		t.Error("a request sent as the last one's answer came was refused for it")
+	}
 	r.waitBeside()
 }

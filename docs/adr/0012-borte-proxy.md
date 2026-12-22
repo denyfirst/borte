@@ -79,7 +79,7 @@ What is missing is the process itself, and the link between it and `borted`:
       proxy takes a new table only once its last part has come, so it
       never serves half of one.
     - `borted` sends it at every change, and again whenever the proxy
-      says it has an older one, as after a restart.
+      says it has another one, as after a restart.
     - Each table has a number, a newer one's larger. The proxy takes only
       a newer one than it serves, and its answer says which one that is,
       so after its own restart `borted` numbers its tables above it.
@@ -89,8 +89,10 @@ What is missing is the process itself, and the link between it and `borted`:
     - that the proxy holds an older table than `borted` last sent.
 
     `borted` keeps a stop with `pages.StopPlace`, as an admin's card then
-    shows it. The proxy has already stopped opening the place: it never
-    waits for `borted` to agree.
+    shows it, and tries again while the store does not take it. The proxy
+    has already stopped opening the place: it never waits for `borted` to
+    agree. Whatever the proxy answers, `borted` waits at least a second
+    before it asks again, so none can keep it busy.
     - A stop is told again until the telling has been sent, then no more.
     - The place stays stopped until `borted`'s next table, which then
       rules, since an admin may have trusted a certificate meanwhile. A
@@ -283,7 +285,12 @@ What is missing is the process itself, and the link between it and `borted`:
   adds none never has a wildcard in the public logs. Neither does one
   whose `CAA` record allows no wildcard.
   - The first web place wakes the renewer, and so does the pages' first
-    certificate, which brings the account the wildcard's order needs.
+    certificate, which brings the account the wildcard's order needs. So
+    does a proxy that stops answering, or answers again, so the card says
+    either within a minute.
+  - The card shows the wildcard the proxy last named. `borted` asks which
+    one it holds after every wait, so at least every half a minute, and no
+    page waits for the proxy.
   - The gate's page shows the web places' card from the first web place
     on, or once root gives a wildcard of its own.
 - **`INSTALL.md`'s `issuewild ";"` record goes:** the `issue` record then
@@ -359,7 +366,8 @@ Each part is one pull request, in this order:
 5. **The way to the app:** the headers, the body's limit, WebSocket, the
    app's certificate on every connection and the stop, and closing within
    one second.
-6. **`borted` and install:**
+6. **`borted` and install,** in two pull requests: `borted`'s side, then
+   the units, the installer and `INSTALL.md`:
    - the web places' renewer and card;
    - the look through the proxy;
    - stops kept;
