@@ -1,11 +1,15 @@
-# Keys trusted to sign denyfirst releases, Borte's among them.
+# The key trusted to sign Borte's releases. Borte has none yet.
 #
 # Anyone can check a release with it:
 #   ssh-keygen -Y verify -f .allowed_signers -I releases@denyfirst.dev \
-#              -n file -s SHA256SUMS.sig < SHA256SUMS
+#              -n borte-release@denyfirst.dev -s SHA256SUMS.sig < SHA256SUMS
+#
+# One key signs the releases of every Denyfirst product. The namespace says
+# which product a list is for, and the key is trusted here for Borte's alone:
+# a list signed for another product is refused.
 #
 # This key is not the one that pushes to GitHub, and GitHub does not hold a
 # copy: signing happens on the maintainer's machine. If that ever changes,
 # this file changes with it, and its history is the record of when.
 
-releases@denyfirst.dev namespaces="file" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDD7Ie9zRf76RynH052/Abkv5k2nzosQd2DihyQMixVR denyfirst releases
+releases@denyfirst.dev namespaces="borte-release@denyfirst.dev" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDD7Ie9zRf76RynH052/Abkv5k2nzosQd2DihyQMixVR denyfirst releases
