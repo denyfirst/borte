@@ -4,7 +4,8 @@ Date: 21 December 2026; amended the same day by parts (b), the look's limits,
 (c), the wire and how a stop is told, (d), what the pages carry, what
 gets no page, and the connection limits built with the listeners, and (e),
 what a request keeps and loses on its way to the app, which connections
-carry it, and how access that ends reaches it.
+carry it, and how access that ends reaches it; and on 22 December by part
+(f), how `borted` keeps the table and the stops, and systemd's fence.
 Status: accepted for Phase 4, step 6.
 [ADR 0006](0006-web-places.md) decided what web places are and how they
 look; this record decides how the process that serves them is built, and
@@ -41,6 +42,11 @@ What is missing is the process itself, and the link between it and `borted`:
   with Go's standard library: no nginx, no configuration file. Its unit
   has the same sandbox as `borte-certd`'s, with network families for the
   apps.
+- **It is held to the ceiling twice.** `borte-netd`'s output rule lets it
+  connect only to the apps of web places someone may open. Apart from that
+  rule, systemd lets it reach only the networks the ceiling opens for TCP,
+  and only over their address families, so an nftables table someone
+  removed by mistake does not let it out.
 - **It starts only once `borte-netd` is ready,** so the output rule that
   holds it is in place before it can connect anywhere. Like
   `borte-certd`, it requires `borte-netd` and stops with it.
@@ -319,10 +325,20 @@ What is missing is the process itself, and the link between it and `borted`:
   - the two listeners, on 443 and 80;
   - the socket `borted` asks on.
 
-  `borted`'s unit gains the socket's path. An install from before has no
-  proxy until it is installed again, as `INSTALL.md` will say.
+  `borted`'s unit gains the socket's path. The proxy runs from the start,
+  with no web place and no wildcard, so the first web place needs nothing
+  from root.
+- **The systemd fence holds the ceiling as install wrote it.** Root who
+  later adds a network for an app also adds it to `IPAddressAllow=` in the
+  proxy's unit, with `systemctl edit borte-proxy`, and `AF_INET6` to
+  `RestrictAddressFamilies=` when it is the first over IPv6; without them,
+  the app is not answering. A network root takes out needs nothing more: `borte-netd`
+  reads the ceiling itself.
+- **An install from before has no proxy.** `borte install` refuses a server
+  that has Borte, so web places come with a new install, as `INSTALL.md`
+  says. Upgrading in place comes with the packages of a later phase.
 - **The Places page offers web places only while `borted` has the proxy,**
-  through `AdminConfig.Look`. Until step 6 ends, every place stays Direct.
+  through `AdminConfig.Look`.
 
 ### Tests
 

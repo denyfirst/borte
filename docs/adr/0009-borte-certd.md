@@ -224,9 +224,10 @@ the same record and the same narrow token prove both.
   the waits of the next section.
 - **One `CAA` record covers both.** An `issue` record holds for a wildcard
   too when the name has no `issuewild` record. The `issuewild ";"` that
-  [INSTALL.md](../INSTALL.md) advises today refuses every wildcard, so it
-  leaves that page when the first gate orders one, and the gate's page then
-  says to remove it where it is the reason an order failed.
+  [INSTALL.md](../INSTALL.md) advised until 22 December 2026 refuses every
+  wildcard, so it left that page with the first install that can order one,
+  and the gate's page says to remove it where it is the reason an order
+  failed.
 
 ### Renewal and failure
 
@@ -403,9 +404,9 @@ them.
 Each certificate has its own card: the pages' and the web places' wildcard,
 which has its own key ([ADR 0006](0006-web-places.md)). With both, the
 section is "Certificates", the pages' card comes first, and each is named
-above its title. `borted` gives the web places' card once it runs their
-renewer, which Phase 4's step 6 wires; until then the pages' card stands
-alone, unnamed. The cards follow their approved designs: `web-gate.html`;
+above its title. `borted` gives the web places' card while a web place
+exists, or once root gives a wildcard of its own; until then the pages' card
+stands alone, unnamed. The cards follow their approved designs: `web-gate.html`;
 `web-gate-states.html` for the web places' other states; and
 `web-gate-own.html` for a wildcard of root's own.
 

@@ -4,7 +4,10 @@ package keypair
 
 import (
 	"bytes"
+	"log/slog"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,5 +96,30 @@ func TestEachHolderReadsItsOwnFilesForItsOwnName(t *testing.T) {
 	places.Load()
 	if pages.Current() != nil || places.Current() != nil {
 		t.Error("the pages' certificate was taken from the web places' files, or for them")
+	}
+}
+
+// TestNoWildcardIsNoWarning: a gate whose pages have no certificate is one
+// root must do something about, and the log warns of it. A gate with no web
+// place needs no wildcard, so that its holder has none is only said.
+func TestNoWildcardIsNoWarning(t *testing.T) {
+	owner := uint32(os.Geteuid()) // #nosec G115 -- a Linux UID fits in uint32.
+	for _, c := range []struct {
+		name  string
+		files Files
+		want  string
+	}{
+		{"gate.example.org", PagesFiles, `level=WARN msg="there is no certificate yet, so every handshake is refused until one is in place" `},
+		{"*.gate.example.org", PlacesFiles, `level=INFO msg="there is no certificate for the web places yet, so every handshake is refused; borted has one ordered once there is a web place" `},
+	} {
+		dir := filepath.Join(t.TempDir(), "state")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		var said bytes.Buffer
+		NewHolder(c.name, dir, owner, c.files, slog.New(slog.NewTextHandler(&said, nil))).Load()
+		if got := said.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, c.want) {
+			t.Errorf("%s: said %q, want %q", c.name, got, c.want)
+		}
 	}
 }

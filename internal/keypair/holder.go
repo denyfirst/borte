@@ -74,7 +74,13 @@ func (h *Holder) Load() {
 	cert, err := Read(h.dir, h.owner, h.files, h.name, time.Now())
 	switch {
 	case errors.Is(err, fs.ErrNotExist) && h.Current() == nil:
-		h.log.Warn("there is no certificate yet, so every handshake is refused until one is in place",
+		// Without the pages' certificate no page opens. A gate with no web
+		// place has no wildcard and needs none, so that is no warning.
+		level, say := slog.LevelWarn, "there is no certificate yet, so every handshake is refused until one is in place"
+		if h.files == PlacesFiles {
+			level, say = slog.LevelInfo, "there is no certificate for the web places yet, so every handshake is refused; borted has one ordered once there is a web place"
+		}
+		h.log.Log(context.Background(), level, say,
 			"certificate", filepath.Join(h.dir, h.files.Cert), "key", filepath.Join(h.dir, h.files.Key))
 	case err != nil:
 		h.log.Error("the certificate was not taken; the one in use, if any, stays", "why", err.Error())

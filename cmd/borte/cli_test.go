@@ -18,7 +18,8 @@ func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
 	}
 	if c.name != cmdInstall || c.endpoint != "gate.example.com" || c.port != 51820 || len(c.allow) != 2 ||
 		c.block.IsValid() || c.netd != "/usr/local/bin/borte-netd" || c.pagesName != "borte.example.org" || c.borted != "/usr/local/bin/borted" ||
-		c.lookup != "/usr/local/bin/borte-lookup" || c.certd != "/usr/local/bin/borte-certd" {
+		c.lookup != "/usr/local/bin/borte-lookup" || c.certd != "/usr/local/bin/borte-certd" ||
+		c.proxy != "/usr/local/bin/borte-proxy" {
 		t.Fatalf("parsed %+v", c)
 	}
 	with := func(extra ...string) []string { return append(append([]string(nil), good...), extra...) }
@@ -50,6 +51,8 @@ func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
 		"borte-certd as borted":        with("--certd", "/usr/local/bin/borted"),
 		"borte-certd as borte-netd":    with("--certd", "/usr/local/bin/borte-netd"),
 		"borte-certd as borte-lookup":  with("--certd", "/usr/local/bin/borte-lookup"),
+		"a relative borte-proxy":       with("--proxy", "borte-proxy"),
+		"a borte-proxy with a flag":    with("--proxy", "/usr/local/bin/borte-proxy -borted /tmp/s"),
 		"a block inside the ceiling":   with("--block", "10.20.5.0/24"),
 		"a block on link-local":        with("--block", "169.254.1.0/24"),
 		"a block with host bits":       with("--block", "10.99.0.1/24"),
@@ -122,6 +125,7 @@ func TestInstallSaysWhichAnswerIsWrong(t *testing.T) {
 		"--borted":   with("--borted", "borted"),
 		"--lookup":   with("--lookup", "borte-lookup"),
 		"--certd":    with("--certd", "borte-certd"),
+		"--proxy":    with("--proxy", "borte-proxy"),
 	} {
 		_, err := parse(args)
 		if err == nil || !strings.Contains(err.Error(), flag) || strings.Contains(err.Error(), "line 2") ||
@@ -136,6 +140,11 @@ func TestInstallSaysWhichAnswerIsWrong(t *testing.T) {
 	for _, other := range []string{"/usr/local/bin/borte-netd", "/usr/local/bin/borted", "/usr/local/bin/borte-lookup"} {
 		if _, err := parse(with("--certd", other)); err == nil || !strings.Contains(err.Error(), "--certd, --lookup, --borted and --netd are four programs") {
 			t.Errorf("borte-certd as %s: %v", other, err)
+		}
+	}
+	for _, other := range []string{"/usr/local/bin/borte-netd", "/usr/local/bin/borted", "/usr/local/bin/borte-lookup", "/usr/local/bin/borte-certd"} {
+		if _, err := parse(with("--proxy", other)); err == nil || !strings.Contains(err.Error(), "--proxy, --certd, --lookup, --borted and --netd are five programs") {
+			t.Errorf("borte-proxy as %s: %v", other, err)
 		}
 	}
 	// No --name at all says what the name is for.

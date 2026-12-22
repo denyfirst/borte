@@ -31,8 +31,9 @@ func TestBortedRunsWithNoPrivilegeInASandbox(t *testing.T) {
 	for _, line := range []string{
 		"Type=notify", "NotifyAccess=main", "User=borted", "Group=borted",
 		"ExecStart=/usr/local/bin/borted -name borte.example.org -admin 10.77.0.2 -pages 10.77.0.1 -places 10.77.0.3 -block 10.77.0.0/24" +
-			" -state-dir /var/lib/borted -netd /run/borte-netd/main.sock -lookup /run/borte-lookup/lookup.sock -root /run/borted/root.sock -certd /run/borte-certd/certd.sock",
-		"After=borted-admin.socket borted-pages.socket borted-dns-udp.socket borted-dns-tcp.socket borted-root.socket borte-netd-main.socket borte-netd.service borte-lookup.socket borte-certd.socket",
+			" -state-dir /var/lib/borted -netd /run/borte-netd/main.sock -lookup /run/borte-lookup/lookup.sock -root /run/borted/root.sock -certd /run/borte-certd/certd.sock" +
+			" -proxy /run/borte-proxy/borted.sock",
+		"After=borted-admin.socket borted-pages.socket borted-dns-udp.socket borted-dns-tcp.socket borted-root.socket borte-netd-main.socket borte-netd.service borte-lookup.socket borte-certd.socket borte-proxy-borted.socket",
 		"ExecReload=/usr/bin/kill -HUP $MAINPID",
 		"CapabilityBoundingSet=", "AmbientCapabilities=", "NoNewPrivileges=yes",
 		"StateDirectory=borted", "StateDirectoryMode=0700", "UMask=0077",
@@ -48,7 +49,7 @@ func TestBortedRunsWithNoPrivilegeInASandbox(t *testing.T) {
 		"LoadCredentialEncrypted=seal:/etc/credstore.encrypted/borted.seal",
 		"LoadCredential=ceiling:/etc/borte/ceiling",
 		"LoadCredential=settings:/etc/borte/install.json",
-		"Wants=borte-netd-main.socket borte-lookup.socket",
+		"Wants=borte-netd-main.socket borte-lookup.socket borte-proxy-borted.socket",
 		"WantedBy=multi-user.target",
 	} {
 		if !strings.Contains(u, "\n"+line+"\n") {
