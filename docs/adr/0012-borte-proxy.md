@@ -6,7 +6,9 @@ gets no page, and the connection limits built with the listeners, and (e),
 what a request keeps and loses on its way to the app, which connections
 carry it, and how access that ends reaches it; and on 22 December by part
 (f), how `borted` keeps the table and the stops, and systemd's fence, and by
-part (g), a device with nothing to unlock and the reset when access ends.
+part (g), a device with nothing to unlock and the reset when access ends,
+and by step 7's exit suite, a space in a query and the marks in a header's
+name.
 Status: accepted for Phase 4, step 6.
 [ADR 0006](0006-web-places.md) decided what web places are and how they
 look; this record decides how the process that serves them is built, and
@@ -184,10 +186,14 @@ What is missing is the process itself, and the link between it and `borted`:
   `X-Forwarded-Proto` to `https`. The app gets the name the browser asked
   for as its `Host`, so one server can hold several places. No header
   names the person.
-  - A name with an underscore for a hyphen, as in `X_Forwarded_For`, is
-    removed too: many apps read the two as one.
+  - A name with an underscore or another mark for a hyphen, as in
+    `X_Forwarded_For` or `X.Forwarded.For`, is removed too: many servers
+    hand an app the first as they do a hyphen, and some, as lighttpd, all
+    of them.
   - Everything else goes as it came: the path and the query to the
-    letter, cookies and the app's own headers.
+    letter, cookies and the app's own headers. HTTP/2 lets a space into a
+    query, where it would end the address on the app's request line, so
+    such a request gets `400`, as over HTTP/1.1.
   - The app's answer goes back as the app gave it, without
     `borte-proxy`'s own headers and without `Alt-Svc`, which would lead a
     browser to a port no device can reach.

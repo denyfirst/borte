@@ -202,6 +202,12 @@ Phase 4's design needed these before any page was drawn:
   send same-site requests to them. The pages accept a state-changing request
   only with `Sec-Fetch-Site: same-origin` and the exact `Origin`, and a place
   cannot set or replace their `__Host-` cookies.
+- Web places are same-site with each other too. A hostile app's page can set
+  a cookie for the parent name, which every other web place then gets, and
+  send them requests with the person's cookies. An app that names its own
+  cookies `__Host-` and checks where a request comes from is safe from both.
+  An app that nobody trusts beside the others is better reached Direct, by
+  its address.
 - `borte-netd` grows: the read-only question on a socket of its own, a
   backend set and an output rule for the proxy's UID, and a third tunnel
   listener next to the pages' two, each accepting packets only from `wg0`.

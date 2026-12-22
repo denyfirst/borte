@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -96,7 +97,7 @@ func (l *logged) String() string {
 }
 
 // wildcard is the web places' certificate, from the tests' CA.
-func wildcard(t *testing.T) *keypair.Certificates {
+func wildcard(t testing.TB) *keypair.Certificates {
 	t.Helper()
 	chain, key, _ := pagestest.Issue(t, "*."+gate)
 	cert, err := keypair.ParseCertificate(chain, key, "*."+gate, time.Now())
@@ -155,7 +156,7 @@ func (r *running) dials() []string {
 	return d
 }
 
-func loopback(t *testing.T) net.Listener {
+func loopback(t testing.TB) net.Listener {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -166,7 +167,7 @@ func loopback(t *testing.T) net.Listener {
 
 // serveWeb serves wiki and git, held to one certificate each, and a plain
 // grafana. No app answers until the test puts one there.
-func serveWeb(t *testing.T, edits ...func(*Web)) *running {
+func serveWeb(t testing.TB, edits ...func(*Web)) *running {
 	t.Helper()
 	r := &running{netd: &fakeNetd{status: map[uint32]netwire.Status{}}, places: NewPlaces(), journal: &logged{}, apps: map[string]string{}}
 	send(r.places, 1, []proxywire.Place{place(5, "wiki", own), place(7, "git", public), place(9, "grafana", appcert.Cert{})})
@@ -332,33 +333,58 @@ func TestNothingOpensWithoutBorteNetdsYes(t *testing.T) {
 }
 
 // A device cannot tell a place it may not open from none at all: the
-// question asked, the status, the headers and the body are the same but for
-// the name it typed, at every path and for every kind of request. A locked
-// device cannot either.
+// question asked and every byte of the answer are the same but for the name
+// it typed, over both protocols, at every path and for every kind of
+// request. A locked device cannot either, and a place that is stopped tells
+// neither of them.
 func TestAnUnknownPlaceAndOneNotGrantedAreAnsweredAlike(t *testing.T) {
 	r := serveWeb(t)
-	c := r.client(t, true)
+	stop := place(7, "docs", public)
+	stop.Stopped = true
+	send(r.places, 2, []proxywire.Place{place(5, "wiki", own), stop, place(9, "grafana", appcert.Cert{})})
+	date := regexp.MustCompile(`(?m)^[Dd]ate: .*\n`)
+	// answer sends the request byte by byte and returns the answer's, over
+	// HTTP/2 the headers in their order and the body.
+	answer := func(label, method, path, dest string, h2 bool) string {
+		t.Helper()
+		var got string
+		if h2 {
+			f := r.framed(t, label)
+			defer f.c.Close()
+			a := f.ask([][2]string{{":method", method}, {":scheme", "https"}, {":authority", label + "." + gate}, {":path", path}, {"sec-fetch-dest", dest}}, "")
+			got = strings.Join(a.fields, "\n") + "\n\n" + string(a.body)
+		} else {
+			c, br := r.browser(t, label)
+			defer c.Close()
+			_, _ = fmt.Fprintf(c, "%s %s HTTP/1.1\r\nHost: %s.%s\r\nSec-Fetch-Dest: %s\r\nConnection: close\r\n\r\n", method, path, label, gate, dest)
+			b, err := io.ReadAll(br)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = string(b)
+		}
+		if !strings.Contains(got, "404") && !strings.Contains(got, "403") || !date.MatchString(got) {
+			t.Errorf("%s %s at %s, HTTP/2 %v: %.200q", method, path, label, h2, got)
+		}
+		return strings.ReplaceAll(date.ReplaceAllString(got, ""), label+".", "it.")
+	}
 	for _, locked := range []bool{false, true} {
 		r.netd.set(func(f *fakeNetd) { f.lockedAll = locked })
 		for _, x := range []struct{ method, path, dest string }{
 			{"GET", "/", "document"}, {"GET", "/", ""}, {"HEAD", "/", ""}, {"POST", "/login", "document"}, {"GET", "/a/b?c=d", "image"},
 			{"DELETE", "/api/1", "empty"}, {"OPTIONS", "/api", "empty"}, {"GET", "/.well-known/x", ""}, {"PROPFIND", "/dav", ""},
 		} {
-			seen := map[string][]string{}
-			for _, label := range []string{"wiki", "none"} { // names of one length, so the lengths are the same too
-				res, body := fetch(t, c, x.method, "https://"+label+"."+gate+x.path, func(q *http.Request) {
-					if x.dest != "" {
-						q.Header.Set("Sec-Fetch-Dest", x.dest)
+			for _, h2 := range []bool{true, false} {
+				none := answer("none", x.method, x.path, x.dest, h2)
+				r.netd.questions()
+				for _, label := range []string{"wiki", "docs"} { // names of one length, so the lengths are the same too
+					if got := answer(label, x.method, x.path, x.dest, h2); got != none {
+						t.Errorf("%s %s for %q, HTTP/2 %v, locked %v: %s, not granted, gets\n%.400q\nno place gets\n%.400q", x.method, x.path, x.dest, h2, locked, label, got, none)
 					}
-				})
-				res.Header.Del("Date")
-				seen[label] = []string{res.Status, fmt.Sprint(res.Header), strings.ReplaceAll(body, label+".", "it."), fmt.Sprint(res.ContentLength)}
-				if q := r.netd.questions(); len(q) != 1 || q[0].device != loop || q[0].place == 0 {
-					t.Errorf("%s %s at %s: asked %v", x.method, x.path, label, q)
+					if q := r.netd.questions(); len(q) != 1 || q[0].device != loop || q[0].place == 0 {
+						t.Errorf("%s %s at %s: asked %v", x.method, x.path, label, q)
+					}
 				}
-			}
-			if !slices.Equal(seen["wiki"], seen["none"]) {
-				t.Errorf("%s %s for %q, locked %v: a place not granted gets\n%.300q\nno place gets\n%.300q", x.method, x.path, x.dest, locked, seen["wiki"], seen["none"])
 			}
 		}
 	}

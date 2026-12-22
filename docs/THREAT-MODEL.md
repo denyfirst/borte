@@ -56,6 +56,9 @@ held by code and tests, and grows as code lands.
   fix a bug in them.
 - MFA covers an unlock window, not each connection.
 - Traffic analysis (sizes, timing) is not hidden.
+- Web places are not fenced from each other in a browser: one's page can set
+  a cookie the others get, and send them requests with the person's cookies
+  ([ADR 0006](adr/0006-web-places.md#consequences)).
 - On a host that already forwarded packets before Borte (a router, or a
   container host), forwarding that does not involve the tunnel stays the host
   firewall's job: Borte changes nothing there.

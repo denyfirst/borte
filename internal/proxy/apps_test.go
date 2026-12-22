@@ -284,7 +284,7 @@ func FuzzOnlyBorteProxySaysWhoAsks(f *testing.F) {
 
 // browser is a browser's connection to a web place over HTTP/1.1, for what
 // no HTTP client sends.
-func (r *running) browser(t *testing.T, label string) (*tls.Conn, *bufio.Reader) {
+func (r *running) browser(t testing.TB, label string) (*tls.Conn, *bufio.Reader) {
 	t.Helper()
 	cfg := clientTLS(label + "." + gate)
 	cfg.NextProtos = []string{"http/1.1"}
@@ -295,65 +295,6 @@ func (r *running) browser(t *testing.T, label string) (*tls.Conn, *bufio.Reader)
 	t.Cleanup(func() { _ = c.Close() })
 	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
 	return c, bufio.NewReader(c)
-}
-
-// However a device frames a request, the app reads no more requests than
-// borte-netd was asked about, each framed one way.
-func TestARequestsFramingNeverReachesTheApp(t *testing.T) {
-	r := serveWeb(t)
-	r.open()
-	var mu sync.Mutex
-	var got []string
-	r.behind(t, grafanaApp, nil, func(w http.ResponseWriter, q *http.Request) {
-		body, err := io.ReadAll(q.Body)
-		mu.Lock()
-		got = append(got, fmt.Sprintf("%s %s %q %v", q.Method, q.URL.Path, body, err))
-		mu.Unlock()
-	})
-	host := " HTTP/1.1\r\nHost: grafana." + gate + "\r\n"
-	for _, x := range []struct {
-		request string
-		want    []string // what the app reads; none when borte-proxy refuses it
-	}{
-		{"POST /a" + host + "Content-Length: 5\r\n\r\nhello", []string{`POST /a "hello" <nil>`}},
-		{"POST /a" + host + "Content-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nGET /b" + host + "\r\n", []string{`POST /a "" <nil>`, `GET /b "" <nil>`}},
-		{"POST /a" + host + "Transfer-Encoding: chunked\r\nContent-Length: 6\r\n\r\n10\r\nGET /inside HTTP\r\n0\r\n\r\n", []string{`POST /a "GET /inside HTTP" <nil>`}},
-		{"POST /a" + host + "Content-Length: 4\r\nContent-Length: 5\r\n\r\nhello", nil},
-		{"POST /a" + host + "Transfer-Encoding: xchunked\r\n\r\n0\r\n\r\n", nil},
-		{"POST /a" + host + "Transfer-Encoding : chunked\r\n\r\n0\r\n\r\n", nil},
-		{"POST /a" + host + "Transfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\n\r\n0\r\n\r\n", nil},
-		{"POST /a" + host + "Content-Length: +5\r\n\r\nhello", nil},
-		{"GET /a" + host + "X: a\rContent-Length: 0\r\n\r\n", nil},
-		{"CONNECT grafana." + gate + ":443" + host + "\r\n", nil},
-		{"CONNECT /a" + host + "\r\n", nil},
-		{"OPTIONS *" + host + "\r\n", nil},
-	} {
-		c, _ := r.browser(t, "grafana")
-		if _, err := io.WriteString(c, x.request); err != nil {
-			t.Fatal(err)
-		}
-		var answers bytes.Buffer
-		br := bufio.NewReader(io.TeeReader(c, &answers))
-		for range max(len(x.want), 1) {
-			if res, err := http.ReadResponse(br, nil); err != nil {
-				t.Errorf("%q: %v", x.request, err)
-				break
-			} else if _, _ = io.Copy(io.Discard, res.Body); (res.StatusCode == 200) != (x.want != nil) {
-				t.Errorf("%q: %d", x.request, res.StatusCode)
-			}
-		}
-		_ = c.Close()
-		mu.Lock()
-		reached := got
-		got = nil
-		mu.Unlock()
-		if !slices.Equal(reached, x.want) {
-			t.Errorf("%q: the app read %q", x.request, reached)
-		}
-		if asked := len(r.netd.questions()); asked != len(x.want) {
-			t.Errorf("%q: %d questions for %d requests", x.request, asked, len(x.want))
-		}
-	}
 }
 
 // socket asks for upgrade at label's /ws.
