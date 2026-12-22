@@ -20,6 +20,8 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
+	stdlog "log"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -72,6 +74,9 @@ func run(cfg config, log *slog.Logger) error {
 	if me == cfg.BortedUID {
 		return errors.New("borte-proxy must run as a user of its own, not as borted's")
 	}
+	// Go's HTTP client says what it finds odd, an app's own bytes among it,
+	// through the standard logger. borte-proxy never writes through it.
+	stdlog.SetOutput(io.Discard)
 	// No other process of this user may read the wildcard's key from
 	// memory or trace borte-proxy.
 	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
@@ -83,9 +88,10 @@ func run(cfg config, log *slog.Logger) error {
 	certs.Load()
 	roots, err := x509.SystemCertPool()
 	if err != nil {
-		log.Warn("this server's list of public authorities cannot be read, so every app's certificate is taken for the app's own", "error", err.Error())
+		log.Warn("this server's list of public authorities cannot be read, so every app's certificate is taken for the app's own, and no app with a public one opens", "error", err.Error())
 		roots = nil
 	}
+	dial := (&net.Dialer{}).DialContext
 
 	sockets, err := activation.Take(
 		activation.Want{Name: install.ProxyHTTPSListener, Kind: activation.TCP, At: netip.AddrPortFrom(cfg.Places, httpsPort)},
@@ -120,14 +126,15 @@ func run(cfg config, log *slog.Logger) error {
 				return nil
 			},
 			Look: func(ctx context.Context, at netip.AddrPort, name string) (appcert.Cert, error) {
-				return appcert.Look(ctx, (&net.Dialer{}).DialContext, at, name, roots, time.Now())
+				return appcert.Look(ctx, dial, at, name, roots, time.Now())
 			},
 			Log: log.With("part", "borted"),
 		}, sockets.Unix[install.ProxyBortedListener])
 	}()
 	go func() {
-		stopped <- proxy.ServeWeb(ctx, proxy.Web{Name: cfg.Name, Places: places, Certs: certs.Certificates, May: netd.May, Log: log.With("part", "web places")},
-			sockets.TCP[install.ProxyHTTPSListener], sockets.TCP[install.ProxyHTTPListener])
+		stopped <- proxy.ServeWeb(ctx, proxy.Web{
+			Name: cfg.Name, Places: places, Certs: certs.Certificates, May: netd.May, Dial: dial, Roots: roots, Log: log.With("part", "web places"),
+		}, sockets.TCP[install.ProxyHTTPSListener], sockets.TCP[install.ProxyHTTPListener])
 	}()
 	if err := activation.Notify("READY=1"); err != nil {
 		cancel()

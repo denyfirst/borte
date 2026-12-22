@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"log/slog"
 	"net"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/denyfirst/borte/internal/appcert"
 	"github.com/denyfirst/borte/internal/hostname"
 	"github.com/denyfirst/borte/internal/keypair"
 	"github.com/denyfirst/borte/internal/netwire"
@@ -24,7 +26,14 @@ type Web struct {
 	// May asks borte-netd whether the device at a tunnel address may open
 	// the place of a number now: netclient.Questions.May.
 	May func(ctx context.Context, device netip.Addr, place uint32) (netwire.Reply, error)
-	Log *slog.Logger // nil discards
+	// Dial connects to the apps, and Roots judges the certificates public
+	// authorities made for them. Without Roots none of those apps opens.
+	Dial  appcert.Dial
+	Roots *x509.CertPool
+	Log   *slog.Logger // nil discards
+	// body is the longest body a request may have, maxBody for 0. Only this
+	// package's tests set it.
+	body int64
 }
 
 // Limits on a request and its connection.
@@ -33,7 +42,8 @@ const (
 	maxStreams    = 100
 	headerTimeout = 10 * time.Second // also the TLS handshake's
 	idleTimeout   = 2 * time.Minute
-	// pageTimeout bounds reading a request and writing its answer.
+	// pageTimeout bounds reading a request borte-proxy answers itself, and
+	// writing its answer. An app's take as long as access lasts.
 	pageTimeout = 30 * time.Second
 	// mayTimeout bounds borte-netd's answer. Without one, nothing opens.
 	mayTimeout = 2 * time.Second
@@ -42,7 +52,7 @@ const (
 )
 
 func (c Web) check() error {
-	if !hostname.Valid(c.Name) || c.Places == nil || c.Certs == nil || c.Certs.Name() != "*."+c.Name || c.May == nil {
+	if !hostname.Valid(c.Name) || c.Places == nil || c.Certs == nil || c.Certs.Name() != "*."+c.Name || c.May == nil || c.Dial == nil {
 		return ErrConfig
 	}
 	return nil
@@ -56,6 +66,8 @@ func (c Web) check() error {
 // answered only after borte-netd was asked about the device and the place,
 // under a number no place has when there is none at that name. So a device
 // learns nothing of a place it may not open, not even from the time taken.
+// A yes opens the place's app, and is asked for again while the request
+// runs.
 func ServeWeb(ctx context.Context, cfg Web, https, plain net.Listener) error {
 	if err := cfg.check(); err != nil {
 		return err
@@ -80,6 +92,13 @@ func ServeWeb(ctx context.Context, cfg Web, https, plain net.Listener) error {
 	defer cancel()
 	for _, srv := range servers {
 		_ = srv.Shutdown(end)
+	}
+	// What still runs ends now. A WebSocket's connection is no server's any
+	// more, so Shutdown and Close pass it by.
+	last, done := context.WithTimeout(context.Background(), time.Second)
+	defer done()
+	s.running.stop(last)
+	for _, srv := range servers {
 		_ = srv.Close()
 	}
 	for range left {
@@ -93,8 +112,10 @@ func ServeWeb(ctx context.Context, cfg Web, https, plain net.Listener) error {
 
 // site answers devices' requests.
 type site struct {
-	cfg Web
-	log *slog.Logger
+	cfg     Web
+	log     *slog.Logger
+	running *requests
+	maxBody int64
 }
 
 func newSite(cfg Web) *site {
@@ -102,7 +123,12 @@ func newSite(cfg Web) *site {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &site{cfg: cfg, log: log}
+	s := &site{cfg: cfg, log: log, maxBody: maxBody}
+	if cfg.body != 0 {
+		s.maxBody = cfg.body
+	}
+	s.running = newRequests(s.still)
+	return s
 }
 
 // server returns one listener's server: HTTP/1.1 and HTTP/2 over TLS, or
@@ -123,7 +149,9 @@ func (s *site) server(h http.Handler, secure bool) *http.Server {
 	}
 	if secure {
 		protocols.SetHTTP2(true)
-		srv.HTTP2 = &http.HTTP2Config{MaxConcurrentStreams: maxStreams, MaxReadFrameSize: 1 << 14}
+		// A browser always reads its HTTP/2 connection, whatever it does
+		// with one answer: one that takes no byte for so long is gone.
+		srv.HTTP2 = &http.HTTP2Config{MaxConcurrentStreams: maxStreams, MaxReadFrameSize: 1 << 14, WriteByteTimeout: pageTimeout}
 		srv.TLSConfig = s.cfg.Certs.TLSConfig()
 		srv.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
 			if t, ok := c.(*tls.Conn); ok {
@@ -149,23 +177,52 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		sentence(w, http.StatusMisdirectedRequest, "This is not the address of this connection.")
 		return
 	}
+	// "OPTIONS *" and CONNECT ask for no address at a place, and CONNECT
+	// would make a tunnel of the connection.
+	if r.Method == http.MethodConnect || !strings.HasPrefix(r.URL.RequestURI(), "/") {
+		sentence(w, http.StatusBadRequest, "This request is for no address.")
+		return
+	}
+	c, ok := r.Context().Value(connKey{}).(*deviceConn)
+	if !ok {
+		sentence(w, http.StatusInternalServerError, "Borte lost this connection.")
+		return
+	}
 	asked := r.TLS.ServerName
 	label := strings.TrimSuffix(asked, "."+s.cfg.Name)
-	device := deviceOf(r.RemoteAddr)
 	pl, known := s.cfg.Places.Place(label)
-	if c, ok := r.Context().Value(connKey{}).(*deviceConn); ok && known {
+	if known {
 		c.at(label)
 	}
-	st := s.decide(r.Context(), device, pl, known)
-	if err := answer(w, r, newView(st, s.cfg.Name, asked, device, pl)); err != nil {
+	st := s.decide(r.Context(), c.device, pl, known)
+	if st == opens {
+		s.open(w, r, c, asked, pl)
+		return
+	}
+	s.show(w, r, newView(st, s.cfg.Name, asked, c.device, pl))
+}
+
+// show answers with one of borte-proxy's own pages.
+func (s *site) show(w http.ResponseWriter, r *http.Request, v view) {
+	if err := answer(w, r, v); err != nil {
 		s.log.Error("proxy: a page could not be drawn", "error", err.Error())
 	}
 }
 
+// still says whether a device's requests at an app may go on: they may only
+// while the table holds the place just as it was and borte-netd says yes.
+func (s *site) still(p pass) state {
+	pl, known := s.cfg.Places.Place(p.app.label)
+	st := s.decide(context.Background(), p.device, pl, known)
+	if st == opens && appOf(pl) != p.app {
+		return stalled // the place changed: a browser that asks again gets it
+	}
+	return st
+}
+
 // decide says what device gets at pl, which is only a number when no place
 // is known at the name. borte-netd is asked every time, and only its yes
-// opens a place. The way to the app is ADR 0012's next part; until it is
-// built, no app answers.
+// opens a place.
 func (s *site) decide(ctx context.Context, device netip.Addr, pl proxywire.Place, known bool) state {
 	// A browser that leaves does not end the question: the connection to
 	// borte-netd it goes over is the next device's too.
@@ -183,7 +240,7 @@ func (s *site) decide(ctx context.Context, device netip.Addr, pl proxywire.Place
 	case pl.Stopped:
 		return stopped
 	}
-	return stalled
+	return opens
 }
 
 // redirect sends a browser on port 80 to the same address over HTTPS, and

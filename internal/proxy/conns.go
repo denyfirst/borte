@@ -3,6 +3,7 @@ package proxy
 import (
 	"log/slog"
 	"net"
+	"net/http"
 	"net/netip"
 	"sync"
 	"sync/atomic"
@@ -93,11 +94,28 @@ type deviceConn struct {
 	open       *open
 	log        *slog.Logger
 	ended      sync.Once
+	mu         sync.Mutex
+	to         app             // the app apps lead to
+	apps       *http.Transport // nil until a request opened one
 }
 
 // at notes the web place asked for on c. A connection is for one name, so
 // the first is the only one.
 func (c *deviceConn) at(label string) { c.place.CompareAndSwap(nil, &label) }
+
+// way returns c's own way to a's app, which made makes when c has none or
+// the place's app changed. No other device's requests go over it.
+func (c *deviceConn) way(a app, made func() *http.Transport) *http.Transport {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.apps == nil || c.to != a {
+		if c.apps != nil {
+			c.apps.CloseIdleConnections()
+		}
+		c.to, c.apps = a, made()
+	}
+	return c.apps
+}
 
 func (c *deviceConn) Read(b []byte) (int, error) {
 	n, err := c.Conn.Read(b)
@@ -115,6 +133,11 @@ func (c *deviceConn) Close() error {
 	err := c.Conn.Close()
 	c.ended.Do(func() {
 		c.open.leave(c.device)
+		c.mu.Lock()
+		if c.apps != nil {
+			c.apps.CloseIdleConnections()
+		}
+		c.mu.Unlock()
 		line := []any{"device", c.device.String(), "began", c.began.UTC().Format(time.RFC3339), "received", c.read.Load(), "sent", c.sent.Load()}
 		if p := c.place.Load(); p != nil {
 			line = append(line, "place", *p)

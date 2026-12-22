@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -114,6 +115,44 @@ type running struct {
 	places       *Places
 	journal      *logged
 	stop         func() error // ends it and returns what ServeWeb did
+
+	mu     sync.Mutex
+	apps   map[string]string // where an app of the table truly listens
+	dialed []string
+
+	devices []*deaf // every connection client made
+}
+
+// dial connects to the apps the test put behind the table's addresses.
+// Nothing listens at the others.
+func (r *running) dial(ctx context.Context, network, address string) (net.Conn, error) {
+	r.mu.Lock()
+	r.dialed = append(r.dialed, address)
+	at, ok := r.apps[address]
+	r.mu.Unlock()
+	if until, bounded := ctx.Deadline(); !bounded || time.Until(until) > 5*time.Second {
+		return nil, errors.New("connecting may take longer than five seconds")
+	}
+	if !ok {
+		return nil, &net.OpError{Op: "dial", Net: network, Err: errors.New("connection refused")}
+	}
+	return (&net.Dialer{}).DialContext(ctx, network, at)
+}
+
+// put makes the app at a table's address one that listens at real.
+func (r *running) put(address, real string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.apps[address] = real
+}
+
+// dials returns where connections to apps were tried since the last call.
+func (r *running) dials() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.dialed
+	r.dialed = nil
+	return d
 }
 
 func loopback(t *testing.T) net.Listener {
@@ -126,14 +165,17 @@ func loopback(t *testing.T) net.Listener {
 }
 
 // serveWeb serves wiki and git, held to one certificate each, and a plain
-// grafana.
-func serveWeb(t *testing.T) *running {
+// grafana. No app answers until the test puts one there.
+func serveWeb(t *testing.T, edits ...func(*Web)) *running {
 	t.Helper()
-	r := &running{netd: &fakeNetd{status: map[uint32]netwire.Status{}}, places: NewPlaces(), journal: &logged{}}
+	r := &running{netd: &fakeNetd{status: map[uint32]netwire.Status{}}, places: NewPlaces(), journal: &logged{}, apps: map[string]string{}}
 	send(r.places, 1, []proxywire.Place{place(5, "wiki", own), place(7, "git", public), place(9, "grafana", appcert.Cert{})})
 	https, plain := loopback(t), loopback(t)
 	r.https, r.plain = https.Addr().String(), plain.Addr().String()
-	cfg := Web{Name: gate, Places: r.places, Certs: wildcard(t), May: r.netd.may, Log: slog.New(slog.NewTextHandler(r.journal, nil))}
+	cfg := Web{Name: gate, Places: r.places, Certs: wildcard(t), May: r.netd.may, Dial: r.dial, Roots: pagestest.Roots(), Log: slog.New(slog.NewTextHandler(r.journal, nil))}
+	for _, edit := range edits {
+		edit(&cfg)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- ServeWeb(ctx, cfg, https, plain) }()
@@ -158,7 +200,29 @@ func clientTLS(name string) *tls.Config {
 	return &tls.Config{RootCAs: pagestest.Roots(), ServerName: name, NextProtos: []string{"h2", "http/1.1"}, MinVersion: tls.VersionTLS12}
 }
 
+// deaf is a device's connection that reads nothing more once it stopped.
+type deaf struct {
+	net.Conn
+	stopped atomic.Bool
+	closed  chan struct{}
+	once    sync.Once
+}
+
+func (d *deaf) Read(b []byte) (int, error) {
+	if d.stopped.Load() {
+		<-d.closed
+		return 0, net.ErrClosed
+	}
+	return d.Conn.Read(b)
+}
+
+func (d *deaf) Close() error {
+	d.once.Do(func() { close(d.closed) })
+	return d.Conn.Close()
+}
+
 // client is a browser that reaches every name at addr, over HTTP/2 or 1.1.
+// Its connections are deaf ones, which hear until they are stopped.
 func (r *running) client(t *testing.T, h2 bool) *http.Client {
 	t.Helper()
 	var p http.Protocols
@@ -170,7 +234,15 @@ func (r *running) client(t *testing.T, h2 bool) *http.Client {
 			if strings.HasSuffix(addr, ":80") {
 				to = r.plain
 			}
-			return (&net.Dialer{}).DialContext(ctx, "tcp", to)
+			c, err := (&net.Dialer{}).DialContext(ctx, "tcp", to)
+			if err != nil {
+				return nil, err
+			}
+			d := &deaf{Conn: c, closed: make(chan struct{})}
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.devices = append(r.devices, d)
+			return d, nil
 		}}
 	t.Cleanup(tr.CloseIdleConnections)
 	return &http.Client{Transport: tr, Timeout: 10 * time.Second,
@@ -461,8 +533,8 @@ func TestBorteProxyBoundsARequestsHeaders(t *testing.T) {
 			t.Errorf("a server without its times: %+v", srv)
 		}
 	}
-	if n := s.server(s, true).HTTP2.MaxConcurrentStreams; n != 100 {
-		t.Errorf("%d streams on one connection", n)
+	if h2 := s.server(s, true).HTTP2; h2.MaxConcurrentStreams != 100 || h2.WriteByteTimeout != 30*time.Second {
+		t.Errorf("HTTP/2 without its limits: %+v", h2)
 	}
 }
 
@@ -523,7 +595,7 @@ type failing struct{ net.Listener }
 func (failing) Accept() (net.Conn, error) { return nil, errors.New("no more") }
 
 func TestServeWebNeedsAllItServesFrom(t *testing.T) {
-	good := Web{Name: gate, Places: NewPlaces(), Certs: wildcard(t), May: (&fakeNetd{}).may}
+	good := Web{Name: gate, Places: NewPlaces(), Certs: wildcard(t), May: (&fakeNetd{}).may, Dial: (&net.Dialer{}).DialContext}
 	for what, edit := range map[string]func(*Web){
 		"no name":             func(c *Web) { c.Name = "" },
 		"a name of one label": func(c *Web) { c.Name = "gate" },
@@ -532,6 +604,7 @@ func TestServeWebNeedsAllItServesFrom(t *testing.T) {
 		"the pages' own":      func(c *Web) { c.Certs = keypair.NewCertificates(gate) },
 		"another wildcard":    func(c *Web) { c.Certs = keypair.NewCertificates("*.example.org") },
 		"no question":         func(c *Web) { c.May = nil },
+		"no way to the apps":  func(c *Web) { c.Dial = nil },
 	} {
 		cfg := good
 		edit(&cfg)

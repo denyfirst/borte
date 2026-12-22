@@ -6,9 +6,12 @@
 // then opens the app only while it shows that exact certificate.
 //
 // A look ends inside the TLS handshake. Borte sends the app nothing but the
-// name it would ask for, and no code here turns verification off: the
-// handshake trusts no authority, so it always stops at the app's
-// certificate, which the error carries.
+// name it would ask for: the handshake trusts no authority, so it always
+// stops at the app's certificate, which the error carries.
+//
+// To open the app, Borte's proxy judges the certificate itself in every
+// handshake ([Cert.Check]), since neither way of knowing one is crypto/tls's
+// own. No switch leaves the check out.
 //
 // [ADR 0006]: https://github.com/denyfirst/borte/blob/main/docs/adr/0006-web-places.md
 package appcert

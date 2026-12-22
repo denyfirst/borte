@@ -1,8 +1,10 @@
 # 0012 — `borte-proxy`: serving web places
 
 Date: 21 December 2026; amended the same day by parts (b), the look's limits,
-(c), the wire and how a stop is told, and (d), what the pages carry, what
-gets no page, and the connection limits built with the listeners.
+(c), the wire and how a stop is told, (d), what the pages carry, what
+gets no page, and the connection limits built with the listeners, and (e),
+what a request keeps and loses on its way to the app, which connections
+carry it, and how access that ends reaches it.
 Status: accepted for Phase 4, step 6.
 [ADR 0006](0006-web-places.md) decided what web places are and how they
 look; this record decides how the process that serves them is built, and
@@ -170,22 +172,44 @@ What is missing is the process itself, and the link between it and `borted`:
   `X-Forwarded-Proto` to `https`. The app gets the name the browser asked
   for as its `Host`, so one server can hold several places. No header
   names the person.
+  - A name with an underscore for a hyphen, as in `X_Forwarded_For`, is
+    removed too: many apps read the two as one.
+  - Everything else goes as it came: the path and the query to the
+    letter, cookies and the app's own headers.
+  - The app's answer goes back as the app gave it, without
+    `borte-proxy`'s own headers and without `Alt-Svc`, which would lead a
+    browser to a port no device can reach.
 - **Limits:**
   - 64 KiB of headers;
   - a body of 1 GiB at most;
   - ten seconds to send the headers;
   - two minutes idle;
-  - 100 streams on one HTTP/2 connection;
-  - 64 connections from one device, and 2,048 in all.
+  - 100 streams on one HTTP/2 connection, which closes when the device
+    takes no byte of it for half a minute;
+  - 64 connections from one device, and 2,048 in all;
+  - 512 requests of one device's at apps at once, since each holds a
+    connection to an app. One more gets `429`.
+
+  An app's traffic has no time limit of its own: a download, an upload or a
+  WebSocket may take as long as access lasts.
 
   Go's server already refuses ambiguous framing, and the request to the
   app is written anew by the proxy, never passed on as bytes.
-- **WebSocket works,** through Go's reverse proxy.
+- **WebSocket works,** through Go's reverse proxy. It is the only protocol a
+  connection may change to: any other would carry requests the proxy never
+  reads, so the app never hears of it.
 - **Access that ends closes its connections within one second.** Every
-  request still running, a WebSocket included, is asked about again each
-  second, once for each device and place among them. When the answer is
-  not yes, the proxy ends them at once. An idle connection carries no
-  request, and its next request is asked about anew.
+  request still running, a WebSocket included, is asked about again every
+  three quarters of a second, once for each device and place among them.
+  When the answer is not yes, the proxy ends them at once. An idle
+  connection carries no request, and its next request is asked about anew.
+  - It holds for the table too: requests end when `borted` stops, moves or
+    removes the place, or holds its app to another certificate.
+  - When the app's answer has begun, the device's connection closes,
+    whether or not the device reads. Before that, the device gets the page
+    that says why.
+  - A `borte-netd` that gives no answer within two seconds has not said
+    yes, so the requests end then.
 - **Every answer carries `Strict-Transport-Security`** for its own name,
   for a year, unless the app set its own.
 
@@ -205,8 +229,18 @@ What is missing is the process itself, and the link between it and `borted`:
   connection, stops opening the place, and tells `borted` with what it
   showed. An app that does not answer stops nothing: the page says it is
   not answering.
+  - A public certificate for the right name that has ended, or is not yet
+    valid, opens nothing and stops nothing, and the journal says so: it is
+    the certificate the admin took, or this server's clock is wrong. So is
+    a public one when the server's roots cannot be read.
+- **A device's connections to an app are its own.** Each connection of a
+  device's has its own to the app, over HTTP/1.1, and they end with it. One
+  waits a second for the same device's next request, since a page's files
+  come together. So no answer meant for one device can reach another,
+  whatever an app does with its connections.
 - **Five seconds to connect,** ten for the app's TLS handshake, and two
-  minutes for its first answer. Past these, the app is not answering.
+  minutes for its first answer. Past these, the app is not answering. Nor is
+  one whose answer has more than 256 KiB of headers.
 
 ### The pages it shows
 
@@ -263,6 +297,9 @@ What is missing is the process itself, and the link between it and `borted`:
   - the place, when the name is a web place's;
   - when it began, and by the line's own time when it ended;
   - the bytes each way.
+- **When an app does not answer,** the place and why, in the proxy's own
+  words, and when it shows another certificate, both certificates' names or
+  fingerprints. Never what the app sent.
 - **Never** a path, a query, a header, a body, or a name that is no web
   place's, which would show what a person typed.
 - The audit log keeps only what `borted` decides: stops, trust and the
@@ -318,8 +355,7 @@ Each part is one pull request, in this order:
    proxy's side of the socket and `borted`'s client, not yet wired.
 4. **`borte-proxy` serving:** the listeners, TLS with the wildcard, the
    table, the question per request, the four pages, `421`, the redirect,
-   the log, and every limit but the body's. Until part 5, a place that
-   opens says its app is not answering.
+   the log, and every limit but the body's.
 5. **The way to the app:** the headers, the body's limit, WebSocket, the
    app's certificate on every connection and the stop, and closing within
    one second.
