@@ -31,7 +31,8 @@ server with nothing sensitive behind it. The design is in
 [docs/PRODUCT-PLAN.md](docs/PRODUCT-PLAN.md), what it defends against in
 [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md), the rules every change keeps in
 [docs/SECURITY-INVARIANTS.md](docs/SECURITY-INVARIANTS.md), and where the work
-stands in [docs/STATUS.md](docs/STATUS.md).
+stands in [docs/STATUS.md](docs/STATUS.md). When there is a release,
+[docs/VERIFY.md](docs/VERIFY.md) says how to check it.
 
 ## Run the checks
 

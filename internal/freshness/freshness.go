@@ -133,6 +133,7 @@ const (
 	goModFile     = "go.mod"
 	ciWorkflow    = ".github/workflows/ci.yml"
 	freshWorkflow = ".github/workflows/freshness.yml"
+	buildWorkflow = ".github/workflows/build-release.yml"
 )
 
 var (
@@ -201,7 +202,7 @@ func Pins(root fs.FS) ([]Pin, error) {
 	}
 
 	tools := map[string]Pin{}
-	for _, file := range []string{ciWorkflow, freshWorkflow} {
+	for _, file := range []string{ciWorkflow, freshWorkflow, buildWorkflow} {
 		text, err := read(file)
 		if errors.Is(err, fs.ErrNotExist) && file != ciWorkflow {
 			continue

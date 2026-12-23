@@ -90,3 +90,10 @@ tag, `v*`, and signs a release. Two keys are never mixed:
   nothing else, in Borte's own namespace, `borte-release@denyfirst.dev`. It is
   never a GitHub secret, and never in a repository, a log, a test, CI or an
   `ssh-agent`.
+
+[docs/RELEASING.md](docs/RELEASING.md) is the procedure and
+[docs/adr/0013-releases.md](docs/adr/0013-releases.md) the reasons. A change
+to a release script, to a release workflow or to the lines people paste runs
+the script's own test first, `scripts/test-*.sh`, and breaks what it changes
+on purpose to see that test fail. `scripts/build.sh` holds the one build
+command: never write a second one.

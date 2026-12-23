@@ -14,11 +14,14 @@ concurrency:
 
 # No third-party actions. The checkout's short-lived token is used only to
 # fetch, never stored in git configuration; tools are pinned by version.
+#
+# "Build and test", which main requires, waits for the parts it is split into
+# and passes only if every one of them did.
 jobs:
-  build:
-    name: Build and test
+  tests:
+    name: Tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -56,6 +59,42 @@ jobs:
           GOOS=linux GOARCH=arm64 go build -trimpath ./...
           # Development happens on Windows too.
           GOOS=windows go vet ./...
+
+      - name: Every test the docs cite exists
+        run: |
+          set -eu
+          cited="$({ grep -ohE '`(Test|Fuzz)[A-Za-z0-9_]+' docs/*.md docs/adr/*.md || true; } | tr -d '`' | sort -u)"
+          missing=0
+          for name in ${cited}; do
+            if ! grep -rqE "^func ${name}\(" --include='*_test.go' .; then
+              echo "docs cite ${name}, which no test defines" >&2
+              missing=1
+            fi
+          done
+          exit "${missing}"
+
+  labs:
+    name: Browser, kernel and certificate labs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the exact event commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth 1 origin "${GITHUB_SHA}"
+          unset auth
+          git checkout -q FETCH_HEAD
+
+      - name: Use the Go toolchain go.mod names
+        run: echo "GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod)" >> "${GITHUB_ENV}"
 
       - name: Browser tests, the pages in the runner's Chrome with its virtual authenticator
         run: |
@@ -105,28 +144,167 @@ jobs:
             exit 1
           fi
 
-      - name: Fuzz every parser briefly
+  fuzz:
+    name: Fuzz, part ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the exact event commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth 1 origin "${GITHUB_SHA}"
+          unset auth
+          git checkout -q FETCH_HEAD
+
+      - name: Use the Go toolchain go.mod names
+        run: echo "GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod)" >> "${GITHUB_ENV}"
+
+      - name: Fuzz every parser of this part briefly
+        env:
+          PART: ${{ matrix.part }}
         run: |
           set -eu
           targets="$({ grep -rhoE '^func Fuzz[A-Za-z0-9_]+' --include='*_test.go' cmd internal web || true; } | sed 's/^func //' | sort -u)"
+          n=0
           for target in ${targets}; do
+            n=$((n + 1))
+            test "$((n % 5))" -eq "${PART}" || continue
             dirs="$(grep -rlE "^func ${target}\(" --include='*_test.go' cmd internal web | xargs -n1 dirname | sort -u)"
             test "$(printf '%s\n' "${dirs}" | wc -l)" -eq 1
             go test -run='^$' -fuzz="^${target}\$" -fuzztime=30s "./${dirs}"
           done
+          test "${n}" -gt 0
 
-      - name: Every test the docs cite exists
+  release:
+    name: The release build and its checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      sums: ${{ steps.release.outputs.sums }}
+    steps:
+      - name: Check out the exact event commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          cited="$({ grep -ohE '`(Test|Fuzz)[A-Za-z0-9_]+' docs/*.md docs/adr/*.md || true; } | tr -d '`' | sort -u)"
-          missing=0
-          for name in ${cited}; do
-            if ! grep -rqE "^func ${name}\(" --include='*_test.go' .; then
-              echo "docs cite ${name}, which no test defines" >&2
-              missing=1
-            fi
-          done
-          exit "${missing}"
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth 1 origin "${GITHUB_SHA}"
+          unset auth
+          git checkout -q FETCH_HEAD
+
+      - name: Use the Go toolchain go.mod names
+        run: echo "GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod)" >> "${GITHUB_ENV}"
+
+      # The same bytes twice on this machine, and what a release of this commit
+      # would hold, whose hash the Windows job compares with its own.
+      - name: Two builds of this commit are the same bytes
+        id: release
+        run: |
+          set -eu
+          bash scripts/test-reproducible-build.sh "${RUNNER_TEMP}/release"
+          sums="$(cd "${RUNNER_TEMP}/release" && sha256sum --text -- * | LC_ALL=C sort -k2)"
+          printf '%s\n' "${sums}"
+          echo "sums=$(printf '%s\n' "${sums}" | sha256sum | cut -d' ' -f1)" >>"${GITHUB_OUTPUT}"
+
+      # Each runs once in a release, so a mistake in one would otherwise show
+      # on that day.
+      - name: The tag and list checks refuse what they must
+        run: |
+          sh scripts/test-release-tag.sh
+          sh scripts/test-release-list.sh
+
+      - name: The lines people paste stop at every wrong release
+        run: sh scripts/test-install-lines.sh "${RUNNER_TEMP}/release"
+
+      # The rebuild and the signature need Windows; it says that it skips them.
+      - name: The signing script runs only the tag's own files
+        run: sh scripts/test-release-script.sh
+
+  # The maintainer rebuilds, signs and publishes on Windows, in Windows
+  # PowerShell.
+  release-windows:
+    name: The release on Windows
+    needs: release
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the exact event commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth 1 origin "${GITHUB_SHA}"
+          unset auth
+          git checkout -q FETCH_HEAD
+
+      - name: Windows builds the same bytes as Linux
+        shell: bash
+        env:
+          LINUX: ${{ needs.release.outputs.sums }}
+        run: |
+          set -eu
+          bash scripts/build.sh v0.0.0-ci dist-local
+          sums="$(cd dist-local && sha256sum --text -- * | LC_ALL=C sort -k2)"
+          printf '%s\n' "${sums}"
+          have="$(printf '%s\n' "${sums}" | sha256sum | cut -d' ' -f1)"
+          if [ -z "${LINUX}" ] || [ "${have}" != "${LINUX}" ]; then
+            echo "::error::Windows built other bytes than Linux. Compare the two lists of hashes." >&2
+            exit 1
+          fi
+
+      - name: release.ps1 signs a draft only if it is what the tag builds
+        shell: bash
+        run: sh scripts/test-release-script.sh
+
+      - name: A release tag goes only to its own repository
+        shell: bash
+        run: sh scripts/test-tag-push.sh
+
+      - name: The publish block publishes only what was signed
+        shell: bash
+        run: sh scripts/test-publish-block.sh
+
+  # It runs always and reads every result. Without always() a part that fails
+  # would make this job skipped, and GitHub lets a skipped check merge.
+  build:
+    name: Build and test
+    if: always()
+    needs: [tests, labs, fuzz, release, release-windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every part passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -eu
+          echo "tests, labs, fuzz, release, release-windows: ${RESULTS}"
+          test "${RESULTS}" = 'success success success success success'
 
   analysis:
     name: Static and vulnerability analysis
