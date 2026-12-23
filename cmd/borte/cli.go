@@ -65,6 +65,9 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
   borte admin remove NAME [--revoke]
       Removes an admin. Their device leaves the admin-device set and stays
       enrolled; with --revoke it is revoked too.
+
+  borte --version
+      Shows which release this is. Every Borte program answers it.
 `
 
 // The commands.

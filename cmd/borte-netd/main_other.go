@@ -6,9 +6,14 @@ package main
 import (
 	"fmt"
 	"os"
+
+	"github.com/denyfirst/borte/internal/version"
 )
 
 func main() {
+	if version.Print(os.Stdout, "borte-netd", os.Args[1:]) {
+		return
+	}
 	if _, err := parseConfig(os.Args[1:], os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "borte-netd:", err)
 		os.Exit(2)
