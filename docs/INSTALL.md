@@ -273,8 +273,11 @@ RDP and files stay "Direct". Then let a group open it, on the People page.
   address, everyone shares that limit, and one person's wrong passwords can
   keep the others from signing in.
 - **When access ends,** the gate closes a web place's connections. To a Direct
-  place it stops every packet at once but tells neither side: a page may look
-  open for a while, and the app may keep its side for a few minutes.
+  place it stops every packet at once, in both directions. Whichever side
+  sends next is told that the connection is over: the page says so on its next
+  request, and an app hears of it as soon as it sends anything. An app that
+  sends nothing keeps its side until it does. Unlocking again opens new
+  connections; it does not bring the old ones back.
 - **Keep the app's other doors shut.** Borte guards only the way through the
   gate. If the app's server lets in only the gate, no one on its network can
   go around it.

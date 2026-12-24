@@ -34,7 +34,8 @@ admin account cannot widen them.
   expiry, unlock, lock, statistics, rotate the server key) and reconciles
   desired state with the kernel, so a crash leaves no stale peer.
 - Expiry is enforced in `borte-netd`, and again by nftables set timeouts in
-  the kernel, so access ends even with both daemons stopped.
+  the kernel, so access ends even with both daemons stopped. It ends in both
+  directions ([ADR 0010](0010-unlocking.md#the-window)).
 
 ## Consequences
 

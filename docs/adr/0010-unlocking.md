@@ -69,6 +69,24 @@ log, and what the unlock page shows.
 - **The end is the kernel's.** At the timeout the device's address leaves
   the `unlocked` set, and its next packet to a place that needs a code is
   dropped, connection or not. Nothing in `borted` or `borte-netd` has to run.
+- **It ends in both directions, and each side is told** (24 December 2026).
+  A place's packets to a device are held to the same grants as the device's
+  own. Until then an open connection's replies still reached a locked device.
+  A TCP connection whose access has ended is reset, each side as soon as it
+  sends anything, so no page or app takes a dead connection for a live one.
+  Keybash asked for this after a day behind Borte. What follows:
+  - A device's TCP to anything it may not reach is reset at once instead of
+    left to time out. The reset is the same whatever the reason, so it tells
+    only that the gate refuses. Everything else a device may not send is
+    dropped in silence, and so is what another device or the places' network
+    sends to a device unasked. The internet still gets no answer.
+  - A lapse is final for a connection that was busy: unlocking again does not
+    bring it back. An open connection may also end when an admin changes the
+    place it goes to or whether it needs a code, since the old grant is taken
+    back before the new one is given.
+  - A restart of `borte-netd` ends nothing. Its new table drops in silence
+    until the saved grants are back, and starts to reset in that same
+    transaction.
 
 ### A person's code
 

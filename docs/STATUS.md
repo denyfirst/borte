@@ -368,7 +368,7 @@ pull request or more:
        is, Keybash wants the port in `Host` and `Origin`, which browsers
        leave out on 443, and refuses every request at such a name.
      - *Keybash, as a Direct place,* unchanged and with its own certificate:
-       all of the same worked. A lock stopped every packet, but told neither
+       all of the same worked. A lock stopped the person, but told neither
        side. The page still said "Connected" 90 seconds later, and Keybash
        kept the terminal open for more than two minutes, until its own check
        for a lost device ended it.
@@ -378,8 +378,30 @@ pull request or more:
      minute, the next from the gate's address was refused, whoever it was
      for.
    - Not tried: Keybash's remote desktops.
-   - Both are now in [INSTALL.md](INSTALL.md#7-web-places). No fault of
-     Borte's was found. The phones are next.
+   - *A fault of Borte's, found and fixed the same day.* Keybash's makers
+     asked that a Direct place's connections be cut when access ends, and
+     looking for how showed that a lock stopped only what the device sent.
+     The firewall let every reply of an open connection through, so what the
+     app still sent reached a locked device: over TCP until the app had filled
+     the window, over UDP without an end. Now replies are held to the same
+     grants, and a refused TCP packet is answered with a reset, so both sides
+     know ([ADR 0010](adr/0010-unlocking.md#the-window)).
+     - The lab sends real packets through all three ends of access: a lock, a
+       grant taken back, and the kernel's own timeout
+       (`TestKernelLabEndsADirectPlaceBothWays`). The device was told within
+       two milliseconds of sending. With the old rule the same test shows the
+       fault at all three.
+     - A first version would have ended every open connection at a restart of
+       `borte-netd`, in the moment its new table holds no grant yet. The
+       table now stays silent until the grants are back
+       (`TestKernelLabKeepsSessionsAcrossARestart`).
+     - Ten deliberate breaks of the rules were each caught.
+     - On the test VM, on one connection with the old rule and the new in
+       turns, the new one carried 100.5% of the old one's traffic to the
+       place and 98.9% to the device, at about 2 Gbit/s; the runs differed by
+       more than that.
+   - Limits for one address and what an app is told when access ends are now
+     in [INSTALL.md](INSTALL.md#7-web-places). The phones are next.
 
 ## Phase 3 — done 18 December 2026
 

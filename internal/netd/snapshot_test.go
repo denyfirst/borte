@@ -114,6 +114,11 @@ func TestStateSurvivesARestartExactly(t *testing.T) {
 	if ops[OpAddPeer] != 2 || ops[OpAllow] != 3 || ops[OpUnlock] != 1 || ops[OpAllowBackend] != 1 {
 		t.Fatalf("restored kernel changes: %v", ops)
 	}
+	// What the kernel refuses may end a connection only from the batch that
+	// puts the grants back.
+	if len(a2.applied) != 1 || ops[OpEndRefused] != 1 {
+		t.Fatalf("%d batches, with OpEndRefused %d times; want the one that restores, with it once", len(a2.applied), ops[OpEndRefused])
+	}
 	// The quarantine and the proxy's answers carry over too.
 	if r := do(e2, netwire.Request{Verb: netwire.AddPeer, Key: keyN(9), Addr: netip.MustParseAddr("10.77.0.12")}); r.Status != netwire.Invalid {
 		t.Fatalf("the quarantine was lost: %+v", r)
@@ -316,13 +321,13 @@ func TestRestoreKeepsTheKernelsSessionsAndRemovesTheRest(t *testing.T) {
 	}
 
 	// A first start, or a state that holds no device, with a kernel that
-	// kept a peer: only the removal.
+	// kept a peer: only the removal, and refusals end connections from here.
 	e4, a4, _ := newTestEngine(t)
 	a4.stats = map[[32]byte]PeerStats{keyN(9): {Handshake: 5}}
 	if err := e4.Restore(newState().snapshot()); err != nil {
 		t.Fatal(err)
 	}
-	if want := [][]Change{{{Op: OpRemovePeer, Key: keyN(9)}}}; !reflect.DeepEqual(a4.applied, want) {
+	if want := [][]Change{{{Op: OpRemovePeer, Key: keyN(9)}, {Op: OpEndRefused}}}; !reflect.DeepEqual(a4.applied, want) {
 		t.Fatalf("applied %+v, want only the stray removed", a4.applied)
 	}
 }

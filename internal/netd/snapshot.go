@@ -331,10 +331,12 @@ func (e *Engine) restore(s Snapshot) error {
 	}
 	changes = append(gone, changes...)
 
-	if len(changes) > 0 {
-		if err := e.apply.Apply(changes); err != nil {
-			return err
-		}
+	// Until now the kernel held no grant and dropped every device's packet
+	// without a word, which an open connection outlasts. From here on what
+	// it refuses is refused for good, and it says so.
+	changes = append(changes, Change{Op: OpEndRefused})
+	if err := e.apply.Apply(changes); err != nil {
+		return err
 	}
 	e.s = tx
 	if dropped > 0 {
