@@ -401,7 +401,23 @@ pull request or more:
        place and 98.9% to the device, at about 2 Gbit/s; the runs differed by
        more than that.
    - Limits for one address and what an app is told when access ends are now
-     in [INSTALL.md](INSTALL.md#7-web-places). The phones are next.
+     in [INSTALL.md](INSTALL.md#7-web-places).
+   - *The phones, begun 24 December 2026.* The owner opened Gitea by its name
+     on a public test server, unlocked, made an account and a repository, and
+     locked the device. The app's page stayed on the screen after the lock,
+     until the browser was started again.
+     - In Chrome on the lab's gate, a page left alone did stay, a reload or a
+       link showed Locked at once, and "back" from there brought the app's
+       last page up from the browser's memory. That last is mended: the
+       Locked page has the browser forget the app
+       ([ADR 0012](adr/0012-borte-proxy.md#the-pages-it-shows)), so "back"
+       from it shows Locked too. It took Chrome about 20 ms more, with 25,000
+       other files in its cache.
+     - The page left alone stays on purpose. What was typed before the lock,
+       in Gitea's issue form and in a plain one, was still there to be sent
+       after unlocking.
+     - The first web place's name shows a browser error for about six minutes,
+       until its certificate comes, and the Places page does not say so yet.
 
 ## Phase 3 — done 18 December 2026
 

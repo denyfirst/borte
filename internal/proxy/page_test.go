@@ -110,6 +110,25 @@ func TestBorteProxysPageCarriesAllItNeeds(t *testing.T) {
 	}
 }
 
+// A device that may not open an app is shown a page that has the browser
+// forget what it kept of the app, its cache alone: not its cookies, which
+// the app keeps for the next time. An app that is only not answering, or
+// stopped, loses nothing, and neither does one whose open page asks for its
+// data again and again.
+func TestTheBrowserForgetsAnAppTheDeviceMayNotOpen(t *testing.T) {
+	pl := place(5, "wiki", own)
+	for st, want := range map[state]string{locked: `"cache"`, none: `"cache"`, stalled: "", stopped: ""} {
+		if got := strings.Join(drawn(t, st, "wiki."+gate, pl).Header().Values("Clear-Site-Data"), "; "); got != want {
+			t.Errorf("%s: the page's Clear-Site-Data is %q, want %q", st, got, want)
+		}
+		w, r := httptest.NewRecorder(), httptest.NewRequest("GET", "/api", nil)
+		r.Header.Set("Sec-Fetch-Dest", "empty")
+		if err := answer(w, r, newView(st, gate, "wiki."+gate, phone, pl)); err != nil || w.Header().Values("Clear-Site-Data") != nil {
+			t.Errorf("%s: the one line has the browser forget %q, %v", st, w.Header().Values("Clear-Site-Data"), err)
+		}
+	}
+}
+
 // A place's name is text on its page, whatever it holds.
 func TestAPlacesNameIsOnlyText(t *testing.T) {
 	pl := place(5, "wiki", own)
