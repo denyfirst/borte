@@ -183,6 +183,12 @@ Phase 4's design needed these before any page was drawn:
   - A link only leads there: what `borte-netd` answers for the request still
     decides. A stopped place is linked too, so its own page says why it
     does not open.
+  - While the first certificate is not there, a browser shows an error at
+    every web place's name, not a page of Borte's. So until it comes the
+    unlock page links none (24 December 2026): it says they are ready in a
+    few minutes, or not ready yet. The Places page shows their names as text
+    and says the same, with the way to the reason. One that ended is left to
+    the gate's page and the menu's mark.
 - **The wildcard** is obtained beside the pages' certificate, from a request
   `borte-proxy` makes, and the gate's page shows both. Root may put a
   wildcard of its own in place, as for the pages.

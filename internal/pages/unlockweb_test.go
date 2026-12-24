@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"errors"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -44,6 +45,26 @@ func (u *unlockLab) addsWeb(typed map[string]string) map[string]string {
 		u.t.Fatal(err)
 	}
 	return ids
+}
+
+// onlyWeb leaves Rauf the group of the web places alone.
+func (u *unlockLab) onlyWeb() {
+	u.t.Helper()
+	if err := u.db.Update(func(tx *bolt.Tx) error {
+		groups, err := people.ListGroups(tx)
+		if err != nil {
+			return err
+		}
+		for _, g := range groups {
+			if g.Name == "Web" {
+				_, _, err = people.Change(tx, u.rauf.ID, people.Details{Name: "Rauf", Groups: []string{g.ID}}, u.now)
+				return err
+			}
+		}
+		return errors.New("no group of web places")
+	}); err != nil {
+		u.t.Fatal(err)
+	}
 }
 
 // webLink is a web place's chip on an unlocked device's page.

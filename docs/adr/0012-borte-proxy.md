@@ -323,6 +323,11 @@ What is missing is the process itself, and the link between it and `borted`:
     page waits for the proxy.
   - The gate's page shows the web places' card from the first web place
     on, or once root gives a wildcard of its own.
+  - The Places page and an unlocked device's page say from the same word
+    that a web place is not open yet. Until the proxy first said what it
+    serves, after `borted` started, they say nothing of it: a missing answer
+    is not a missing certificate
+    (`TestBortedSaysWhetherItHeardOfTheWildcard`).
 - **`INSTALL.md`'s `issuewild ";"` record goes:** the `issue` record then
   governs wildcards too, and the narrower one the gate's page offers names
   Borte's own account for both.

@@ -104,7 +104,8 @@ type webLab struct {
 	certd   *certdFake
 	proxy   *proxyFake
 	web     *webSide
-	offered pages.AdminConfig // what the admin pages were given
+	offered pages.AdminConfig  // what the admin pages were given
+	device  pages.DeviceConfig // and the devices' own
 }
 
 func newWebLab(t *testing.T, netd asker) *webLab {
@@ -117,7 +118,7 @@ func newWebLab(t *testing.T, netd asker) *webLab {
 	l := &webLab{t: t, db: db, certd: newCertdFake(t)}
 	l.proxy = &proxyFake{certd: l.certd}
 	l.web = newWebSide(webName, db, netd, l.proxy, dueLater{l.certd}, slog.New(slog.DiscardHandler))
-	l.web.offer(t.Context(), &l.offered)
+	l.web.offer(t.Context(), &l.offered, &l.device)
 	l.update(func(tx *bolt.Tx) error { return renew.Agree(tx, leYes) })
 	return l
 }
@@ -154,8 +155,17 @@ func (l *webLab) add(label string) places.Place {
 	return p
 }
 
+// card is what the pages are told of the wildcard, a device's page the same
+// as the admins'.
 func (l *webLab) card() (c pages.Cert, shown bool) {
-	_ = l.db.View(func(tx *bolt.Tx) error { c, shown = l.offered.PlacesCertificate(tx); return nil })
+	l.t.Helper()
+	_ = l.db.View(func(tx *bolt.Tx) error {
+		c, shown = l.offered.PlacesCertificate(tx)
+		if d, too := l.device.PlacesCertificate(tx); too != shown || !reflect.DeepEqual(d, c) {
+			l.t.Errorf("a device's page is told %+v, %v, and the admins' %+v, %v", d, too, c, shown)
+		}
+		return nil
+	})
 	return c, shown
 }
 
@@ -200,7 +210,7 @@ func TestTheWildcardIsOrderedOnlyWhileAWebPlaceExists(t *testing.T) {
 
 		// A borted that starts anew still counts the week from it.
 		again, offered := newWebSide(webName, l.db, nil, l.proxy, dueLater{l.certd}, slog.New(slog.DiscardHandler)), pages.AdminConfig{}
-		again.offer(t.Context(), &offered)
+		again.offer(t.Context(), &offered, &pages.DeviceConfig{})
 		if _, err := again.held(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -267,6 +277,46 @@ func TestThePagesCertificateBringsTheWebPlaces(t *testing.T) {
 		_ = l.db.View(func(tx *bolt.Tx) error {
 			if !renew.Ours(tx, issuer.Pages, kept) {
 				t.Error("the pages' certificate was not marked as Borte's")
+			}
+			return nil
+		})
+	})
+}
+
+// TestBortedSaysWhetherItHeardOfTheWildcard: until borte-proxy first said
+// which certificate it serves, the card's missing one says nothing, so a
+// borted that starts anew does not call the web places not ready.
+func TestBortedSaysWhetherItHeardOfTheWildcard(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newWebLab(t, nil)
+		l.add("wiki")
+		if c, shown := l.card(); !shown || !c.Unheard || c.Leaf != nil {
+			t.Fatalf("before borte-proxy was asked: shown %v, %+v", shown, c)
+		}
+		l.proxy.set(errors.New("connection refused"))
+		if _, err := l.web.held(t.Context()); err == nil {
+			t.Fatal("a silent borte-proxy answered")
+		}
+		if c, _ := l.card(); !c.Unheard {
+			t.Errorf("borte-proxy did not answer, and borted says it heard: %+v", c)
+		}
+		l.proxy.set(nil)
+		if _, err := l.web.held(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if c, _ := l.card(); c.Unheard || c.Leaf != nil {
+			t.Errorf("borte-proxy serves none yet, and borted says %+v", c)
+		}
+
+		// An order's own answer counts as well.
+		again, offered := newWebSide(webName, l.db, nil, l.proxy, dueLater{l.certd}, slog.New(slog.DiscardHandler)), pages.AdminConfig{}
+		again.offer(t.Context(), &offered, &pages.DeviceConfig{})
+		if _, err := again.renewer.Get(t.Context(), leYes, nil); err != nil {
+			t.Fatal(err)
+		}
+		_ = l.db.View(func(tx *bolt.Tx) error {
+			if c, _ := offered.PlacesCertificate(tx); c.Unheard || c.Leaf == nil {
+				t.Errorf("an order brought one, and borted says %+v", c)
 			}
 			return nil
 		})

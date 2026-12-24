@@ -40,7 +40,7 @@
           </div>
         </section>
 {{- with .Certs}}
-        <section class="section">
+        <section class="section" id="certificates">
           <div class="section-head"><h2>Certificate{{if gt (len .) 1}}s{{end}}</h2></div>
 {{- range .}}
           <div class="card cert" data-tone="{{.Tone}}">

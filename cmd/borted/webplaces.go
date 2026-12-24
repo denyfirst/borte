@@ -49,6 +49,8 @@ type webSide struct {
 	// page never waits for borte-proxy. The keeper asks again at least
 	// every half a minute.
 	leaf atomic.Pointer[x509.Certificate]
+	// heard is whether borte-proxy said it since borted started.
+	heard atomic.Bool
 }
 
 func newWebSide(name string, db *store.Store, netd asker, proxy proxyAsker, certd renew.Certd, log *slog.Logger) *webSide {
@@ -58,7 +60,7 @@ func newWebSide(name string, db *store.Store, netd asker, proxy proxyAsker, cert
 	w.renewer.Get = func(ctx context.Context, yes issuer.Yes, stage func(issuer.Stage)) (*x509.Certificate, error) {
 		leaf, err := proxy.Order(ctx, yes, stage)
 		if err == nil {
-			w.leaf.Store(leaf)
+			w.serves(leaf)
 		}
 		return leaf, err
 	}
@@ -70,11 +72,12 @@ func newWebSide(name string, db *store.Store, netd asker, proxy proxyAsker, cert
 	return w
 }
 
-// offer has the admin pages offer web places, look at their apps'
-// certificates and show the wildcard's card. An admin's Renew now there
-// runs on ctx, borted's own.
-func (w *webSide) offer(ctx context.Context, c *pages.AdminConfig) {
-	c.Look, c.PlacesCertificate = w.look, w.card
+// offer has the admin pages, c, offer web places, look at their apps'
+// certificates and show the wildcard's card, and an unlocked device's page,
+// d, say while there is no wildcard yet. An admin's Renew now there runs on
+// ctx, borted's own.
+func (w *webSide) offer(ctx context.Context, c *pages.AdminConfig, d *pages.DeviceConfig) {
+	c.Look, c.PlacesCertificate, d.PlacesCertificate = w.look, w.card, w.card
 	c.RenewPlaces = func(record func() error) error {
 		return renewNow(ctx, w.db.View, issuer.Places, w.leaf.Load, w.renewer, record)
 	}
@@ -103,9 +106,15 @@ func (w *webSide) follow(pages *renew.Renewer) {
 func (w *webSide) held(ctx context.Context) (*x509.Certificate, error) {
 	leaf, err := w.proxy.Holds(ctx)
 	if err == nil {
-		w.leaf.Store(leaf)
+		w.serves(leaf)
 	}
 	return leaf, err
+}
+
+// serves keeps that borte-proxy serves leaf, nil when it has none yet.
+func (w *webSide) serves(leaf *x509.Certificate) {
+	w.leaf.Store(leaf)
+	w.heard.Store(true)
 }
 
 // card is the web places' card. It is there from the first web place on, or
@@ -114,7 +123,12 @@ func (w *webSide) card(tx *bolt.Tx) (pages.Cert, bool) {
 	if some, err := places.HasWeb(tx); err != nil || !some && !renew.PlacesOwn(tx) {
 		return pages.Cert{}, false
 	}
-	return certCard(tx, issuer.Places, w.leaf.Load(), w.renewer), true
+	// heard before leaf: the other way round, a certificate said in between
+	// would be drawn as none.
+	heard := w.heard.Load()
+	c := certCard(tx, issuer.Places, w.leaf.Load(), w.renewer)
+	c.Unheard = !heard
+	return c, true
 }
 
 // look has borte-proxy read the certificate the app at shows when it is

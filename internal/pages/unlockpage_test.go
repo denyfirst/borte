@@ -162,7 +162,7 @@ func newUnlockLab(t *testing.T) *unlockLab {
 // when it is empty.
 func (u *unlockLab) unlockPagesAt(host, origin string) http.Handler {
 	return Guard(host, DeviceRoutes(DeviceConfig{Name: host, Origin: origin, Store: u.db, Keys: u.keys, Ceiling: u.ceiling, Windows: u.windows,
-		Peers: func() []netwire.PeerInfo { return u.peers }, Now: u.clock, Log: u.log, Passkeys: u.challenges}))
+		Peers: func() []netwire.PeerInfo { return u.peers }, Now: u.clock, Log: u.log, Passkeys: u.challenges, PlacesCertificate: u.saidOfPlaces}))
 }
 
 // clock is the lab's time, after what runs meanwhile.

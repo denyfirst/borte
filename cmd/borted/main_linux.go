@@ -208,12 +208,12 @@ func run(cfg config, log *slog.Logger) error {
 		Certificate: func(tx *bolt.Tx) pages.Cert { return certCard(tx, issuer.Pages, leafOf(certs.Current()), pictures) },
 		RenewNow:    renewing,
 		Peers:       adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages"), Passkeys: passkeys}
+	device := pages.DeviceConfig{Name: cfg.Name, Store: db, Keys: keys, Ceiling: ceil, Windows: windows,
+		Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "unlock page"), Passkeys: passkeys}
 	if web != nil {
-		web.offer(ctx, &admin)
+		web.offer(ctx, &admin, &device)
 	}
-	adminPages := pages.AdminRoutes(admin)
-	unlockPage := pages.DeviceRoutes(pages.DeviceConfig{Name: cfg.Name, Store: db, Keys: keys, Ceiling: ceil, Windows: windows,
-		Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "unlock page"), Passkeys: passkeys})
+	adminPages, unlockPage := pages.AdminRoutes(admin), pages.DeviceRoutes(device)
 	handlers := []struct {
 		listener string
 		h        http.Handler
