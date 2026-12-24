@@ -58,6 +58,7 @@
 {{- end}}
 {{- else if ne .State "waiting"}}
         <div class="unlock-places">
+{{- if .Coded}}
           <p class="unlock-label"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg>{{if eq .State "open"}}Open with your {{else}}With your {{end}}{{if .Passkeys}}<span data-passkey-only hidden>passkey or </span>{{end}}code</p>
           <div class="chips">
 {{- range .Coded}}
@@ -68,6 +69,15 @@
 {{- end}}
 {{- end}}
           </div>
+{{- end}}
+{{- with .Unready}}
+          <p class="unlock-label"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>{{if eq $.Wait "coming"}}Ready in a few minutes{{else}}Not ready yet{{end}}</p>
+          <div class="chips">
+{{- range .}}
+            <span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg>{{.Name}}</span>
+{{- end}}
+          </div>
+{{- end}}
 {{- with .Open}}
           <p class="unlock-label"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-unlock"/></svg>Always open</p>
           <div class="chips">
@@ -169,10 +179,13 @@
           </div>
           <div class="tunnel-way" aria-hidden="true"><span class="tunnel-lock"><svg class="icon"><use href="/assets/icons.svg#{{if eq .State "open"}}i-unlock{{else if eq .State "nothing"}}i-check{{else if eq .State "waiting"}}i-clock{{else}}i-lock{{end}}"/></svg></span></div>
           <div class="tunnel-end">
-            <span class="kind places"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{if or (eq .State "open") (eq .State "nothing")}}i-check{{else}}i-lock{{end}}"/></svg></span></span>
+            <span class="kind places{{if and .Unready (not .Coded)}} stalled{{end}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg><span class="kind-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{if and .Unready (not .Coded)}}i-clock{{else if or (eq .State "open") (eq .State "nothing")}}i-check{{else}}i-lock{{end}}"/></svg></span></span>
 {{- if eq .State "nothing"}}
             <span class="tunnel-name">{{places (len .Open)}}</span>
             <span class="tunnel-addr">always open</span>
+{{- else if and .Unready (not .Coded)}}
+            <span class="tunnel-name">{{places (len .Unready)}}</span>
+            <span class="tunnel-addr">not ready yet</span>
 {{- else}}
             <span class="tunnel-name">{{places (len .Coded)}}</span>
             <span class="tunnel-addr">{{if eq .State "open"}}open now{{else}}{{if eq (len .Coded) 1}}needs{{else}}need{{end}} {{if or (eq .State "nocode") .Setup}}a{{else}}your{{end}} code{{end}}</span>

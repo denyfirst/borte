@@ -28,6 +28,10 @@ type Cert struct {
 	// Leaf is the certificate in use; nil before the first. The pages
 	// always have one; the web places' card says when there is none yet.
 	Leaf *x509.Certificate
+	// Unheard is true until the certificate's holder first said which one
+	// it serves: a nil Leaf then says nothing. borted hears it within a
+	// second of starting.
+	Unheard bool
 	// Ours is true when Borte got Leaf, with a key its holder made.
 	Ours bool
 	// Orders names the CA Borte orders from under root's yes; it is ""
@@ -84,6 +88,46 @@ const (
 	warnDays   = 30
 	urgentDays = 14
 )
+
+// Why the web places do not open in a browser yet, as webWait says it.
+const (
+	waitComing = "coming" // an order runs, or starts on its own at once
+	waitFailed = "failed" // the last order failed
+	waitNone   = "none"   // nothing is on its way now
+)
+
+// webWait says why no browser opens a web place yet: c, their wildcard's
+// certificate, never came. It is "" once there is one, also one that ended,
+// which the gate's page and the menu say, and while borted has not heard.
+func webWait(c Cert, now time.Time) string {
+	switch {
+	case c.Leaf != nil:
+		return ""
+	case c.Running != "":
+		return waitComing
+	case c.WaitsForPages:
+		return waitNone
+	case c.Failed != "":
+		return waitFailed
+	case c.Unheard:
+		return ""
+	case c.Orders == "" || c.Next.After(now.Add(time.Minute)):
+		return waitNone
+	}
+	return waitComing
+}
+
+// webWaitIn is webWait for what borted says in tx; "" when it says nothing.
+func webWaitIn(tx *bolt.Tx, said func(*bolt.Tx) (Cert, bool), now time.Time) string {
+	if said == nil {
+		return ""
+	}
+	c, ok := said(tx)
+	if !ok {
+		return ""
+	}
+	return webWait(c, now)
+}
 
 // certView is the gate's page's certificate card.
 type certView struct {

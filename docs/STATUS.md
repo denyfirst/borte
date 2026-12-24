@@ -416,8 +416,13 @@ pull request or more:
      - The page left alone stays on purpose. What was typed before the lock,
        in Gitea's issue form and in a plain one, was still there to be sent
        after unlocking.
-     - The first web place's name shows a browser error for about six minutes,
-       until its certificate comes, and the Places page does not say so yet.
+     - The first web place's name showed a browser error for about six
+       minutes, until its certificate came, and no page said why. Now, until
+       it comes, the Places page and an unlocked person's page say the place
+       is not open yet and give no link, and both pages turn to links by
+       themselves once it is there
+       (`TestBrowserThePagesFollowTheCertificateOnItsWay`). The design is
+       `design/web-places-wait.html`.
 
 ## Phase 3 — done 18 December 2026
 

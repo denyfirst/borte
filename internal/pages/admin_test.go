@@ -218,7 +218,15 @@ func (l *lab) adminPagesAt(host, origin string) http.Handler {
 func (l *lab) devicePages() http.Handler {
 	return DeviceRoutes(DeviceConfig{Name: name, Store: l.db, Keys: l.keys, Ceiling: l.ceiling, Windows: l.windows,
 		Peers: func() []netwire.PeerInfo { return l.peers }, Now: func() time.Time { return l.now }, Log: l.log,
-		Passkeys: l.passkeys})
+		Passkeys: l.passkeys, PlacesCertificate: l.saidOfPlaces})
+}
+
+// saidOfPlaces is what borted says of the web places' wildcard now.
+func (l *lab) saidOfPlaces(tx *bolt.Tx) (Cert, bool) {
+	if l.placesCert == nil {
+		return Cert{}, false
+	}
+	return l.placesCert(tx)
 }
 
 func (l *lab) add(who string, at netip.Addr, n byte) {

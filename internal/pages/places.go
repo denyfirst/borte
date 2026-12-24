@@ -31,6 +31,7 @@ type placeRow struct {
 	Where      string    // where devices connect, or "" for a web place
 	Web        string    // a web place's whole name in the browser, or ""
 	App        string    // and its app's address
+	Wait       string    // why no browser opens it yet, as webWait says it, or ""
 	CertName   string    // the name an https:// app's public certificate is for, or ""
 	Trusted    time.Time // when an admin trusted the app's own certificate, or zero
 	Stopped    time.Time // when Borte stopped opening it, or zero
@@ -102,10 +103,11 @@ func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signe
 		if !in.Fresh.IsZero() {
 			v.FreshUntil = in.FreshUntil().Unix()
 		}
+		wait := webWaitIn(tx, a.PlacesCertificate, a.Now())
 		for _, p := range all {
 			row := placeRow{ID: p.ID, Name: p.Name, Kind: p.Kind(), Icon: p.Icon, Outside: p.Outside(a.Ceiling)}
 			if p.Web != nil {
-				row.Web, row.App = p.Web.Label+"."+a.Name, p.Web.App.String()
+				row.Web, row.App, row.Wait = p.Web.Label+"."+a.Name, p.Web.App.String(), wait
 				row.CertName = p.Web.Cert.Name
 				if p.Web.App.TLS && !p.Web.Cert.Public() {
 					row.Trusted = time.Unix(p.Web.Trusted, 0)

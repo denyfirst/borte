@@ -697,8 +697,10 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
 .how-where.web a { font-weight: 600; text-decoration: none; }
 .how-where.web a:hover { text-decoration: underline; }
 .how-from { color: var(--ink-faint); }
-.place-card > .check:not(.bad) { color: var(--ink-soft); }
-.place-card > .check:not(.bad) .icon { color: var(--ink-faint); }
+/* Its name while no browser opens it yet: text, not a link. */
+.how-where.web b { font-weight: 600; color: var(--ink-soft); }
+.place-card > .check:not(.bad, .warn) { color: var(--ink-soft); }
+.place-card > .check:not(.bad, .warn) .icon { color: var(--ink-faint); }
 .place-card > .btn { justify-self: start; align-self: flex-start; }
 /* The name in the browser: the part the admin types, and the gate's name
    after it, in one field. */
@@ -758,6 +760,8 @@ a.chip:hover { border-color: currentColor; }
 .check .icon { margin-top: 1px; }
 .check.bad { color: var(--bad); }
 .check.ok { color: var(--ok); }
+.check.warn { color: var(--warn); }
+.check.warn a { font-weight: 600; color: inherit; }
 .choice { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
 .choice label {
   position: relative; display: grid; align-content: start; gap: 2px; padding: var(--s3);

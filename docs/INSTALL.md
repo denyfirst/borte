@@ -248,9 +248,11 @@ RDP and files stay "Direct". Then let a group open it, on the People page.
 
 - **The certificate.** Borte gets one for `*.gate.example.org` when you add
   the first web place, from Let's Encrypt and through the same DNS record as
-  the pages'. It takes several minutes, and the gate's page shows it. Public
-  records then hold `*.gate.example.org`, never a place's own name. With no
-  web place, Borte gets none.
+  the pages'. That takes about six minutes, and until then the place does not
+  open: the Places page and the page of a person who unlocks say so, and give
+  no link to it yet. If the certificate does not come, "See why" leads to the
+  gate's page. Public records then hold `*.gate.example.org`, never a place's
+  own name. With no web place, Borte gets none.
 - **With a certificate of your own** for the pages, give the web places one
   too, for `*.gate.example.org`:
 

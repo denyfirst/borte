@@ -52,6 +52,10 @@ type DeviceConfig struct {
 	// Passkeys are the passkey challenges waiting, in borted's memory,
 	// shared with the admin pages so their bound holds for both.
 	Passkeys *passkey.Challenges
+	// PlacesCertificate is what borted says of the web places' wildcard, as
+	// the admin pages' is. An unlocked device's page says from it only that
+	// a web place is not ready yet. Nil says nothing.
+	PlacesCertificate func(tx *bolt.Tx) (Cert, bool)
 }
 
 type devicePages struct {
@@ -207,6 +211,10 @@ type unlockView struct {
 	Setup string
 	Coded []placeChip // the places that need the code, by name
 	Open  []placeChip // the places always open, by name
+	// Unready are an open device's web places that no browser opens yet, by
+	// name, and Wait is why, as webWait says it. They are not in Coded.
+	Unready []placeChip
+	Wait    string
 	// Window is how long an unlock lasts, "10 hours"; Cut, when not zero,
 	// is the person's or the device's end, which comes first.
 	Window string
@@ -298,24 +306,38 @@ func (p *devicePages) unlockPage(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		open := h.peer.Unlocked > now.Unix()
+		if open {
+			v.Wait = webWaitIn(tx, p.PlacesCertificate, now)
+		}
 		named := make(map[string]placeChip, len(all))
+		unready := map[string]bool{}
 		for _, pl := range all {
 			chip := placeChip{Name: pl.Name, Icon: pl.Icon}
 			// Only an unlocked device is told a web place's name in the
 			// browser. A stopped one is linked too: borte-proxy says why
 			// it does not open.
+			// While their certificate never came, none is linked: the
+			// browser would show an error, not a page of Borte's.
 			if open && pl.Web != nil {
-				chip.Go = pl.Web.Label + "." + p.Name
+				if v.Wait == "" {
+					chip.Go = pl.Web.Label + "." + p.Name
+				} else {
+					unready[pl.ID] = true
+				}
 			}
 			named[pl.ID] = chip
 		}
 		for _, id := range s.Places {
-			if slices.Contains(s.Open, id) {
+			switch {
+			case unready[id]:
+				v.Unready = append(v.Unready, named[id])
+			case slices.Contains(s.Open, id):
 				v.Open = append(v.Open, named[id])
-			} else {
+			default:
 				v.Coded = append(v.Coded, named[id])
 			}
 		}
+		byChipName(v.Unready)
 		byChipName(v.Coded)
 		byChipName(v.Open)
 		v.Name, v.Icon, v.Noun = h.device.Name, kindIcon(h.device), nounOf(h.device)
