@@ -91,8 +91,8 @@ func (p *Places) Stop(number uint32, held, shown appcert.Cert) bool {
 	return true
 }
 
-// take takes one part of a table and returns the version served after it.
-func (p *Places) take(r proxywire.Request) uint64 {
+// Take takes one part of a table and returns the version served after it.
+func (p *Places) Take(r proxywire.Request) uint64 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	switch {

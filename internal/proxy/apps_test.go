@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -240,6 +241,79 @@ func TestAnAppAndADeviceGetEachOthersWords(t *testing.T) {
 		} {
 			check(c, x[0], x[1], x[2], h2, true)
 			check(c, x[0], x[1], x[2], h2, false)
+		}
+	}
+}
+
+// A browser that keeps an app's page shows it again without asking anyone,
+// so none may keep one, whatever the app says of it. What a page is made of
+// stays kept as the app says.
+func TestNoBrowserKeepsAnAppsPage(t *testing.T) {
+	r := serveWeb(t)
+	r.open()
+	type answer struct {
+		header http.Header
+		status int
+	}
+	var says atomic.Pointer[answer]
+	r.behind(t, grafanaApp, nil, func(w http.ResponseWriter, _ *http.Request) {
+		a := says.Load()
+		maps.Copy(w.Header(), a.header)
+		w.WriteHeader(a.status)
+	})
+	const html = "text/html; charset=utf-8"
+	c := map[bool]*http.Client{true: r.client(t, true), false: r.client(t, false)}
+	for _, x := range []struct {
+		dest, kind string
+		status     int
+		kept       bool
+	}{
+		{"document", html, 200, false},
+		{"document", "application/pdf", 200, false},
+		{"document", "", 200, false},
+		{"document", "", 304, false},
+		{"document", html, 404, false},
+		// An old browser, or a program, does not say what it asks for.
+		{"", html, 200, false},
+		{"", "TEXT/HTML", 200, false},
+		{"", "application/xhtml+xml", 200, false},
+		{"", "text/html; charset", 200, false},
+		{"", "application/json", 200, true},
+		{"", "text/htmlx", 200, true},
+		{"", "", 304, true},
+		{"empty", html, 200, true},
+		{"script", "text/javascript", 200, true},
+		{"style", "text/css", 200, true},
+		{"image", "image/png", 200, true},
+		{"iframe", html, 200, true},
+		{"documents", "image/png", 200, true},
+	} {
+		for _, app := range [][]string{nil, {"max-age=31536000, immutable"}, {"private", "max-age=60"}, {"no-store"}} {
+			for _, method := range []string{"GET", "POST"} {
+				for h2, client := range c {
+					said := http.Header{"Etag": {`"1"`}, "Vary": {"Cookie"}, "Content-Type": {x.kind}}
+					if app != nil {
+						said["Cache-Control"] = app
+					}
+					if x.kind == "" {
+						said["Content-Type"] = nil // and none is guessed
+					}
+					says.Store(&answer{said, x.status})
+					res, _ := fetch(t, client, method, "https://grafana."+gate+"/x", func(q *http.Request) {
+						if x.dest != "" {
+							q.Header.Set("Sec-Fetch-Dest", x.dest)
+						}
+					})
+					want := []string{"no-store"}
+					if x.kept {
+						want = app
+					}
+					if got := res.Header.Values("Cache-Control"); !slices.Equal(got, want) || res.StatusCode != x.status ||
+						res.Header.Get("Etag") != `"1"` || res.Header.Get("Vary") != "Cookie" || res.Header.Get("Set-Cookie") != "" || res.Header.Get("Clear-Site-Data") != "" {
+						t.Errorf("%s for %q, %q, %d, HTTP/2 %v, the app says %q: %d with %q, not %q; %v", method, x.dest, x.kind, x.status, h2, app, res.StatusCode, got, want, res.Header)
+					}
+				}
+			}
 		}
 	}
 }

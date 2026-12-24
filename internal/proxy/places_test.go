@@ -42,7 +42,7 @@ func send(p *Places, v uint64, table []proxywire.Place) []uint64 {
 	parts := proxywire.Split(table)
 	var served []uint64
 	for i, part := range parts {
-		served = append(served, p.take(proxywire.Request{Verb: proxywire.Table, Table: v, Part: i, Parts: len(parts), Places: part}))
+		served = append(served, p.Take(proxywire.Request{Verb: proxywire.Table, Table: v, Part: i, Parts: len(parts), Places: part}))
 	}
 	return served
 }
@@ -62,14 +62,14 @@ func TestATableIsTakenOnlyWholeNewerAndInOrder(t *testing.T) {
 	table := many(2*proxywire.PerPart + 5)
 	parts := proxywire.Split(table)
 	for i, pt := range parts[:2] {
-		if got := p.take(part(7, i, 3, pt)); got != 0 {
+		if got := p.Take(part(7, i, 3, pt)); got != 0 {
 			t.Fatalf("part %d of 3 served table %d", i, got)
 		}
 		if _, ok := p.Place("place-0"); ok {
 			t.Fatalf("part %d of 3 opened a place", i)
 		}
 	}
-	if got := p.take(part(7, 2, 3, parts[2])); got != 7 {
+	if got := p.Take(part(7, 2, 3, parts[2])); got != 7 {
 		t.Fatalf("the last part served %d", got)
 	}
 	for _, pl := range table {
@@ -84,19 +84,19 @@ func TestATableIsTakenOnlyWholeNewerAndInOrder(t *testing.T) {
 	for name, try := range map[string]func() uint64{
 		"an older table":       func() uint64 { return send(p, 6, one)[0] },
 		"the same table again": func() uint64 { return send(p, 7, one)[0] },
-		"a later part first":   func() uint64 { return p.take(part(8, 1, 2, one)) },
+		"a later part first":   func() uint64 { return p.Take(part(8, 1, 2, one)) },
 		"a part skipped": func() uint64 {
-			p.take(part(8, 0, 3, parts[0]))
-			return p.take(part(8, 2, 3, parts[2]))
+			p.Take(part(8, 0, 3, parts[0]))
+			return p.Take(part(8, 2, 3, parts[2]))
 		},
 		"a part of another table between": func() uint64 {
-			p.take(part(8, 0, 2, parts[0]))
-			p.take(part(9, 0, 2, parts[0]))
-			return p.take(part(8, 1, 2, one))
+			p.Take(part(8, 0, 2, parts[0]))
+			p.Take(part(9, 0, 2, parts[0]))
+			return p.Take(part(8, 1, 2, one))
 		},
 		"a part saying another count": func() uint64 {
-			p.take(part(8, 0, 2, parts[0]))
-			return p.take(part(8, 1, 3, parts[1]))
+			p.Take(part(8, 0, 2, parts[0]))
+			return p.Take(part(8, 1, 3, parts[1]))
 		},
 		"a label twice across parts": func() uint64 {
 			dup := many(proxywire.PerPart + 1)
@@ -122,7 +122,7 @@ func TestATableIsTakenOnlyWholeNewerAndInOrder(t *testing.T) {
 
 	// A newer table's first part starts it again, and it replaces the
 	// whole of the one served.
-	p.take(part(8, 0, 3, parts[0]))
+	p.Take(part(8, 0, 3, parts[0]))
 	if got := send(p, 9, one); got[0] != 9 {
 		t.Fatalf("a newer table served %v", got)
 	}
@@ -275,7 +275,7 @@ func TestNewsComesAtOnceOrWhenItHappens(t *testing.T) {
 	// Taking parts wakes no one until the table is whole.
 	p.heard(rest)
 	_, _, woken = p.news(4)
-	p.take(part(5, 0, 2, table[:proxywire.PerPart]))
+	p.Take(part(5, 0, 2, table[:proxywire.PerPart]))
 	if closed(woken) {
 		t.Fatal("half a table woke borted")
 	}

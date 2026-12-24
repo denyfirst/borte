@@ -112,19 +112,22 @@ func TestBorteProxysPageCarriesAllItNeeds(t *testing.T) {
 
 // A device that may not open an app is shown a page that has the browser
 // forget what it kept of the app, its cache alone: not its cookies, which
-// the app keeps for the next time. An app that is only not answering, or
-// stopped, loses nothing, and neither does one whose open page asks for its
-// data again and again.
+// the app keeps for the next time. A cookie that is over in a second has it
+// drop the page just left. An app that is only not answering, or stopped,
+// loses nothing, and neither does one whose open page asks for its data
+// again and again.
 func TestTheBrowserForgetsAnAppTheDeviceMayNotOpen(t *testing.T) {
 	pl := place(5, "wiki", own)
-	for st, want := range map[state]string{locked: `"cache"`, none: `"cache"`, stalled: "", stopped: ""} {
-		if got := strings.Join(drawn(t, st, "wiki."+gate, pl).Header().Values("Clear-Site-Data"), "; "); got != want {
-			t.Errorf("%s: the page's Clear-Site-Data is %q, want %q", st, got, want)
+	const cookie = "__Host-borte-closed=1; Path=/; Max-Age=1; Secure; HttpOnly; SameSite=Strict"
+	for st, want := range map[state][2]string{locked: {`"cache"`, cookie}, none: {`"cache"`, cookie}, stalled: {}, stopped: {}} {
+		h := drawn(t, st, "wiki."+gate, pl).Header()
+		if got := [2]string{strings.Join(h.Values("Clear-Site-Data"), "; "), strings.Join(h.Values("Set-Cookie"), " and ")}; got != want {
+			t.Errorf("%s: the page's Clear-Site-Data and cookie are %q, want %q", st, got, want)
 		}
 		w, r := httptest.NewRecorder(), httptest.NewRequest("GET", "/api", nil)
 		r.Header.Set("Sec-Fetch-Dest", "empty")
-		if err := answer(w, r, newView(st, gate, "wiki."+gate, phone, pl)); err != nil || w.Header().Values("Clear-Site-Data") != nil {
-			t.Errorf("%s: the one line has the browser forget %q, %v", st, w.Header().Values("Clear-Site-Data"), err)
+		if err := answer(w, r, newView(st, gate, "wiki."+gate, phone, pl)); err != nil || w.Header().Values("Clear-Site-Data") != nil || w.Header().Values("Set-Cookie") != nil {
+			t.Errorf("%s: the one line has the browser forget: %v, %v", st, w.Header(), err)
 		}
 	}
 }

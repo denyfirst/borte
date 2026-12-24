@@ -137,6 +137,9 @@ type browser struct {
 	// exceptions and errors, but not failed requests, which the pages
 	// answer on purpose.
 	troubles map[string][]string
+	// ordinary has a tab open in the profile itself, which keeps files on
+	// the disk, and not in a private window of its own.
+	ordinary bool
 }
 
 type cdpCall struct {
@@ -159,7 +162,8 @@ type cdpAnswer struct {
 
 // startBrowser starts the browser BORTE_BROWSER names, headless, with a
 // profile of its own, or skips the test when it names none.
-func startBrowser(t *testing.T) *browser {
+// With flags, it gets those too.
+func startBrowser(t *testing.T, flags ...string) *browser {
 	t.Helper()
 	program := os.Getenv("BORTE_BROWSER")
 	if program == "" {
@@ -176,7 +180,8 @@ func startBrowser(t *testing.T) *browser {
 	cmd := exec.Command(program, "--headless=new", "--remote-debugging-port=0", "--remote-allow-origins=http://127.0.0.1",
 		"--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
 		"--disable-component-update", "--disable-default-apps", "--disable-extensions", "--disable-sync",
-		"--password-store=basic", "--use-mock-keychain", "about:blank")
+		"--password-store=basic", "--use-mock-keychain")
+	cmd.Args = append(append(cmd.Args, flags...), "about:blank")
 	cmd.Stdout, cmd.Stderr = out, out
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -407,14 +412,18 @@ var (
 func (b *browser) open(t *testing.T, base string, s screen, passkeys bool) *tab {
 	t.Helper()
 	p := &tab{t: t, b: b, base: base}
-	var context struct {
-		ID string `json:"browserContextId"`
+	where := map[string]any{"url": "about:blank"}
+	if !b.ordinary {
+		var context struct {
+			ID string `json:"browserContextId"`
+		}
+		p.must(b.call("", "Target.createBrowserContext", map[string]any{"disposeOnDetach": true}, &context))
+		where["browserContextId"] = context.ID
 	}
-	p.must(b.call("", "Target.createBrowserContext", map[string]any{"disposeOnDetach": true}, &context))
 	var target struct {
 		ID string `json:"targetId"`
 	}
-	p.must(b.call("", "Target.createTarget", map[string]any{"url": "about:blank", "browserContextId": context.ID}, &target))
+	p.must(b.call("", "Target.createTarget", where, &target))
 	var attached struct {
 		Session string `json:"sessionId"`
 	}

@@ -269,6 +269,10 @@ RDP and files stay "Direct". Then let a group open it, on the People page.
   if it has a setting for that. The app gets the name in `Host` as browsers
   send it, without a port, since the port is 443. An app that insists on a
   port there refuses every request.
+- **Pages are not kept.** Borte has the browser keep no page of a web place,
+  so none is left in its cache on the device. Pictures, scripts and styles
+  are kept as the app says. "Back" to a page that answered a form may ask
+  whether to send the form again.
 - **Limits for one address.** An app that does not read `X-Forwarded-For`
   sees everyone behind the gate as one address, and so does every app at a
   Direct place. If it limits sign-in attempts or connections for each
@@ -277,7 +281,9 @@ RDP and files stay "Direct". Then let a group open it, on the People page.
 - **When access ends,** the gate closes a web place's connections. A page
   already open stays on the screen, with what was typed on it, until it next
   loads something: a press on a link then shows Borte's Locked page, and
-  "back" no longer brings the app up. To a Direct
+  "back" no longer brings the app up. Nor does a browser that is started
+  again. Only "back" pressed before the Locked page was shown may bring up a
+  page left in the last three minutes, as it was. To a Direct
   place it stops every packet at once, in both directions. Whichever side
   sends next is told that the connection is over: the page says so on its next
   request, and an app hears of it as soon as it sends anything. An app that

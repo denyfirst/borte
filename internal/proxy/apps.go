@@ -7,6 +7,7 @@ import (
 	"io"
 	stdlog "log"
 	"maps"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -102,6 +103,11 @@ func (s *site) open(w http.ResponseWriter, r *http.Request, c *deviceConn, asked
 			}
 			// Another way to the app is one no device can take.
 			res.Header.Del("Alt-Svc")
+			if isPage(r, res.Header) {
+				// Whatever the app says: a page the browser kept, it shows
+				// again without asking anyone, after a lock too.
+				res.Header.Set("Cache-Control", "no-store")
+			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
@@ -111,6 +117,21 @@ func (s *site) open(w http.ResponseWriter, r *http.Request, c *deviceConn, asked
 		// What it would log may hold what an app sent.
 		ErrorLog: stdlog.New(io.Discard, "", 0),
 	}).ServeHTTP(w, r.WithContext(ctx))
+}
+
+// isPage says whether a browser opens the app's answer to r as a page: it
+// asked for one, or it does not say what it asked for, as an old one does
+// not, and got HTML. What a page is made of is not: its scripts, styles and
+// pictures stay kept as the app says, or every page would load them anew.
+func isPage(r *http.Request, answer http.Header) bool {
+	switch r.Header.Get("Sec-Fetch-Dest") {
+	case "document":
+		return true
+	case "":
+		kind, _, _ := mime.ParseMediaType(answer.Get("Content-Type"))
+		return kind == "text/html" || kind == "application/xhtml+xml"
+	}
+	return false
 }
 
 // failed answers a request whose app gave no answer to pass on.

@@ -135,6 +135,10 @@ var ownHeaders = [][2]string{
 	{"Cache-Control", "no-store"},
 }
 
+// changed is a cookie for the name asked for alone. It says nothing, and is
+// gone after a second: only that it was set counts.
+const changed = "__Host-borte-closed=1; Path=/; Max-Age=1; Secure; HttpOnly; SameSite=Strict"
+
 // answer shows v: the page to a browser that opens one, and its one line to
 // anything a page or a program asks for besides.
 func answer(w http.ResponseWriter, r *http.Request, v view) error {
@@ -154,6 +158,10 @@ func answer(w http.ResponseWriter, r *http.Request, v view) error {
 		// line above does not ask for this: an app left open in a tab would
 		// have the browser do it at every try.
 		w.Header().Set("Clear-Site-Data", `"cache"`)
+		// It forgets before it leaves the app's page, and may keep that one
+		// whole just after. A page that says no-store, as each app's does by
+		// isPage, it drops all the same once a cookie changed.
+		w.Header().Set("Set-Cookie", changed)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(statuses[v.State])
