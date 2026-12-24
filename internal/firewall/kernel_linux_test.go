@@ -73,7 +73,7 @@ func TestKernelTakesTheTableAndItsChanges(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"forward", "input", "output", "postrouting"}) {
+	if !slices.Equal(names, []string{"forward", "input", "output", "postrouting", "refused"}) {
 		t.Fatalf("chains: %v", names)
 	}
 
@@ -146,6 +146,53 @@ func TestKernelTakesTheTableAndItsChanges(t *testing.T) {
 	defer f2.Close()
 	if len(elements(t, f2, setLocked)) != 0 || len(elements(t, f2, setBackends6)) != 0 {
 		t.Fatal("a fresh table kept old elements")
+	}
+}
+
+// TestKernelEndsRefusedConnectionsOnlyOnceToldTo: a fresh table drops what
+// it refuses without a word, and answers with a reset only after the change
+// that says every grant is in place, once however often it comes. A table
+// made anew is quiet again. What the packets then do is the lab's.
+func TestKernelEndsRefusedConnectionsOnlyOnceToldTo(t *testing.T) {
+	kernel(t)
+	resets := func(f *Firewall) (resets, rules int) {
+		t.Helper()
+		got, err := f.conn.GetRules(f.table, &nftables.Chain{Name: "refused", Table: f.table})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range got {
+			for _, e := range r.Exprs {
+				if e, ok := e.(*expr.Reject); ok && e.Type == unix.NFT_REJECT_TCP_RST {
+					resets++
+				}
+			}
+		}
+		return resets, len(got)
+	}
+	for range 2 {
+		f, err := New(good, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Apply([]netd.Change{{Op: netd.OpAdmit, Addr: netip.MustParseAddr("10.77.0.10")}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, rules := resets(f); rules != 0 {
+			t.Fatalf("a table with no grants restored refuses with %d rules, want silence", rules)
+		}
+		for range 2 {
+			if err := f.Apply([]netd.Change{{Op: netd.OpEndRefused}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n, rules := resets(f); n != 1 || rules != 1 {
+			t.Fatalf("%d resets in %d rules, want one", n, rules)
+		}
+		listing(t)
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

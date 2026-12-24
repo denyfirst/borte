@@ -152,7 +152,10 @@ Borte keeps its own nftables table (`inet borte`) and leaves the host's
 firewall alone. Forwarding drops device-to-device traffic first, lets locked
 devices reach only the gateway's DNS, the unlock page and the web places'
 locked page, then allows
-`saddr . daddr . dport` from the allow sets, and drops the rest. The admin
+`saddr . daddr . dport` from the allow sets, and refuses the rest: TCP with a
+reset, so an app knows at once, and anything else in silence. A place's
+replies to a device are held to the same sets, so access that ends does so in
+both directions. The admin
 page has its own listener, because nftables cannot see URL paths. The
 gateway's own loopback, link-local and cloud metadata addresses can never be
 inside the ceiling. Set elements carry kernel timeouts, so access ends even if

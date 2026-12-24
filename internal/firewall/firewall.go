@@ -8,8 +8,11 @@
 //	forward:     device to device: drop
 //	             device . proto . address . port in @grants: accept
 //	             unlocked device and in @grants_locked: accept
-//	             anything else from a device: drop
-//	             to a device: only replies (ct established, related)
+//	             anything else from a device: refused, then drop
+//	             to a device, a reply (ct established) to what the device may
+//	             still send, by the same sets: accept; an ICMP error about
+//	             its traffic (ct related): accept; any other reply: refused,
+//	             then drop; anything else: drop
 //	             a tunnel address arriving on another interface: drop
 //	             with ForwardOnlyTunnel, anything else forwarded: drop
 //	input:       to a tunnel address, or from one, on another interface: drop
@@ -28,6 +31,11 @@
 //	             drop; TCP 443 and DNS on UDP or TCP 53: accept;
 //	             anything else: drop, with no rule for replies
 //	postrouting: from the tunnel to elsewhere: masquerade
+//	refused:     TCP: answer the sender with a reset, so both sides of a
+//	             connection whose access has ended learn it when they send.
+//	             Empty in a fresh table, until netd.OpEndRefused says that
+//	             every grant is in place: a restart of borte-netd only makes
+//	             open connections wait
 //
 // Set elements carry the end of their grant, their unlock window, their
 // admin device's enrolment or their look as a kernel timeout, so access ends

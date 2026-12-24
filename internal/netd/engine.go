@@ -96,6 +96,7 @@ const (
 	OpAdmit                         // add the device to the admin-device set, until its enrolment ends
 	OpUnadmit                       // remove it
 	OpAllowLook                     // let borte-proxy's UID connect to an app's address until Until, for one look
+	OpEndRefused                    // from here on, answer refused TCP with a reset: every grant is in place
 )
 
 // Change is one kernel change. Only the fields its Op needs are set.

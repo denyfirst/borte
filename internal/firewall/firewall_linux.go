@@ -37,6 +37,10 @@ type Firewall struct {
 	now   func() time.Time
 	table *nftables.Table
 	sets  map[string]*nftables.Set
+	// refused is the chain that ends a refused TCP connection. It is empty,
+	// so refused packets are dropped without a word, until ends.
+	refused *nftables.Chain
+	ends    bool
 }
 
 // New replaces any `inet borte` table with a fresh one in one atomic
@@ -115,13 +119,24 @@ func (f *Firewall) install() error {
 	wg := f.cfg.Interface
 	tcp, udp := byte(ceiling.TCP), byte(ceiling.UDP)
 
+	f.refused = f.conn.AddChain(&nftables.Chain{Name: "refused", Table: f.table})
+	refused := &expr.Verdict{Kind: expr.VerdictJump, Chain: f.refused.Name}
+
 	fwd := chain("forward", nftables.ChainHookForward, nftables.ChainPriorityRef(-10), nftables.ChainTypeFilter)
 	rule(fwd, iif(wg, false), f.family(), f.inBlock(true), v(drop)) // a tunnel address from elsewhere
 	rule(fwd, iif(wg, true), oif(wg, true), v(drop))                // device to device
 	rule(fwd, iif(wg, true), f.family(), f.grantKey(), f.lookup(setGrants, reg32), v(accept))
 	rule(fwd, iif(wg, true), f.family(), f.loadAddr(true, reg1), f.lookup(setUnlocked, reg1), f.grantKey(), f.lookup(setLocked, reg32), v(accept))
+	rule(fwd, iif(wg, true), v(refused))
 	rule(fwd, iif(wg, true), v(drop))
-	rule(fwd, oif(wg, true), ctState(expr.CtStateBitESTABLISHED|expr.CtStateBitRELATED), v(accept))
+	// A reply is held to the same grants as what it answers, so access that
+	// ends, by a change or by its kernel timeout, ends in both directions.
+	// Only a connection's own packets are told; anything else sent to a
+	// device is dropped without a word.
+	rule(fwd, oif(wg, true), ctState(expr.CtStateBitRELATED), v(accept))
+	rule(fwd, oif(wg, true), ctState(expr.CtStateBitESTABLISHED), f.family(), f.replyKey(), f.lookup(setGrants, reg32), v(accept))
+	rule(fwd, oif(wg, true), ctState(expr.CtStateBitESTABLISHED), f.family(), f.loadAddr(false, reg1), f.lookup(setUnlocked, reg1), f.replyKey(), f.lookup(setLocked, reg32), v(accept))
+	rule(fwd, oif(wg, true), ctState(expr.CtStateBitESTABLISHED), v(refused))
 	rule(fwd, oif(wg, true), v(drop))
 	if f.cfg.ForwardOnlyTunnel {
 		rule(fwd, f.family(), v(drop)) // neither from nor to the tunnel: the host routed none of it before Borte
@@ -279,13 +294,23 @@ func destIn(p netip.Prefix) []expr.Any {
 
 // grantKey loads source . l4proto . destination . destination port into
 // consecutive 32-bit registers, the layout grantKeys encodes.
-func (f *Firewall) grantKey() []expr.Any {
+func (f *Firewall) grantKey() []expr.Any { return f.key(true) }
+
+// replyKey is the grantKey of what a packet to a device answers: the device
+// is its destination, and the port the grant names is its source port.
+func (f *Firewall) replyKey() []expr.Any { return f.key(false) }
+
+func (f *Firewall) key(fromDevice bool) []expr.Any {
 	_, _, size := f.addrSpan()
 	regs := size / 4
-	src := f.loadAddr(true, reg32)
-	dst := f.loadAddr(false, reg32+regs+1)
-	return append(append(src, meta(expr.MetaKeyL4PROTO, reg32+regs)), append(dst,
-		&expr.Payload{DestRegister: reg32 + 2*regs + 1, Base: expr.PayloadBaseTransportHeader, Offset: 2, Len: 2})...)
+	port := uint32(0) // the source port
+	if fromDevice {
+		port = 2 // the destination port
+	}
+	device := f.loadAddr(fromDevice, reg32)
+	place := f.loadAddr(!fromDevice, reg32+regs+1)
+	return append(append(device, meta(expr.MetaKeyL4PROTO, reg32+regs)), append(place,
+		&expr.Payload{DestRegister: reg32 + 2*regs + 1, Base: expr.PayloadBaseTransportHeader, Offset: port, Len: 2})...)
 }
 
 func backendKey4() []expr.Any {
@@ -351,6 +376,7 @@ type element struct {
 
 func (f *Firewall) applyOnce(changes []netd.Change) error {
 	var batch []element
+	ends := f.ends
 	for _, c := range changes {
 		switch c.Op {
 		case netd.OpAllow, netd.OpDisallow:
@@ -385,6 +411,8 @@ func (f *Firewall) applyOnce(changes []netd.Change) error {
 			key := backendKey(c.Backend)
 			batch = append(batch, element{set, nftables.SetElement{Key: key}, true},
 				element{set, nftables.SetElement{Key: key, Timeout: f.timeout(c.Until)}, false})
+		case netd.OpEndRefused:
+			ends = true
 		case netd.OpAddPeer, netd.OpRemovePeer, netd.OpDropConnections:
 			// WireGuard and conntrack: not this layer.
 		default:
@@ -416,7 +444,17 @@ func (f *Firewall) applyOnce(changes []netd.Change) error {
 			return err
 		}
 	}
-	return f.conn.Flush()
+	if ends && !f.ends {
+		// A reset answers the sender in the other side's name, so each side
+		// learns that the connection is over as soon as it sends anything.
+		f.conn.AddRule(&nftables.Rule{Table: f.table, Chain: f.refused,
+			Exprs: append(l4(byte(ceiling.TCP)), &expr.Reject{Type: unix.NFT_REJECT_TCP_RST})})
+	}
+	if err := f.conn.Flush(); err != nil {
+		return err
+	}
+	f.ends = ends
+	return nil
 }
 
 func contains(els []nftables.SetElement, want nftables.SetElement) bool {

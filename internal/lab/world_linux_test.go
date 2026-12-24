@@ -410,6 +410,13 @@ func build(t *testing.T, o options) *world {
 // saved state.
 func (w *world) start(t *testing.T) {
 	t.Helper()
+	w.startWith(t, func() {})
+}
+
+// startWith runs before when the new table is in and the saved state is not
+// yet restored.
+func (w *world) startWith(t *testing.T, before func()) {
+	t.Helper()
 	err := w.gate.in(func() (err error) {
 		w.fw, err = firewall.New(firewall.Config{Interface: "wg0", Block: block, Pages: pages, Admin: admin, Places: places,
 			ProxyUID: 981, CertdUID: 983, ForwardOnlyTunnel: w.o.forwardOnlyTunnel}, time.Now)
@@ -433,6 +440,7 @@ func (w *world) start(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	before()
 	if err := w.engine.Resume(&w.saved); err != nil {
 		t.Fatalf("restoring the saved state: %v", err)
 	}
@@ -482,17 +490,19 @@ func (w *world) grant(t *testing.T, d *device, p ceiling.Proto, network string, 
 }
 
 // service is an echo server that remembers each line or datagram it was
-// sent and who sent it, as it saw them.
+// sent and who sent it, as it saw them, and how each connection ended.
 type service struct {
 	name  string
 	mu    sync.Mutex
 	seen  map[string]netip.AddrPort
 	conns []net.Conn
+	ends  map[netip.AddrPort]error // by the other side's address, what its connection's read ended with
+	udp   *net.UDPConn
 }
 
 func (w *world) serve(t *testing.T, name string, n *ns, udp bool, at netip.AddrPort) {
 	t.Helper()
-	s := &service{name: name, seen: map[string]netip.AddrPort{}}
+	s := &service{name: name, seen: map[string]netip.AddrPort{}, ends: map[netip.AddrPort]error{}}
 	w.svc[name] = s
 	if udp {
 		var c *net.UDPConn
@@ -500,6 +510,7 @@ func (w *world) serve(t *testing.T, name string, n *ns, udp bool, at netip.AddrP
 			t.Fatalf("%s: %v", name, err)
 		}
 		t.Cleanup(func() { _ = c.Close() })
+		s.udp = c
 		go s.echoUDP(c)
 		return
 	}
@@ -533,6 +544,9 @@ func (s *service) accept(l net.Listener) {
 			for {
 				line, err := r.ReadString('\n')
 				if err != nil {
+					s.mu.Lock()
+					s.ends[from] = err
+					s.mu.Unlock()
 					return
 				}
 				s.note(strings.TrimSuffix(line, "\n"), from)
@@ -578,6 +592,94 @@ func (s *service) saw(token string, d time.Duration) (netip.AddrPort, bool) {
 	}
 }
 
+// ended waits up to d for the connection from an address to end and says
+// what it ended with; nil if it is still open.
+func (s *service) ended(from netip.AddrPort, d time.Duration) error {
+	deadline := time.Now().Add(d)
+	for {
+		s.mu.Lock()
+		err := s.ends[from]
+		s.mu.Unlock()
+		if err != nil || !time.Now().Before(deadline) {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// link is a TCP connection from a device to a service, seen from both ends.
+type link struct {
+	c      net.Conn
+	r      *bufio.Reader
+	server net.Conn       // the service's end
+	from   netip.AddrPort // the device's side as the service sees it
+}
+
+// talk opens a connection from d to s at to and has one line echoed.
+func talk(t *testing.T, d *device, s *service, to netip.AddrPort) *link {
+	t.Helper()
+	l := &link{c: d.dial(t, to)}
+	l.r = bufio.NewReader(l.c)
+	line := l.say(t, "hello")
+	from, seen := s.saw(line, patience)
+	if !seen {
+		t.Fatalf("%s never saw the line it echoed", s.name)
+	}
+	l.from = from
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.conns {
+		if c.RemoteAddr().(*net.TCPAddr).AddrPort() == from {
+			l.server = c
+		}
+	}
+	if l.server == nil {
+		t.Fatalf("%s holds no connection from %v", s.name, from)
+	}
+	return l
+}
+
+// say has a line echoed over l, and returns it.
+func (l *link) say(t *testing.T, when string) string {
+	t.Helper()
+	line := when + " " + nonce()
+	if err := l.c.SetWriteDeadline(time.Now().Add(patience)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(l.c, line+"\n"); err != nil {
+		t.Fatalf("the open connection, %s: %v", when, err)
+	}
+	if err := l.c.SetWriteDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := l.read(patience); err != nil || got != line+"\n" {
+		t.Fatalf("the open connection, %s: %q, %v", when, got, err)
+	}
+	return line
+}
+
+// read waits up to d for the device's side to be sent a line.
+func (l *link) read(d time.Duration) (string, error) {
+	if err := l.c.SetReadDeadline(time.Now().Add(d)); err != nil {
+		return "", err
+	}
+	return l.r.ReadString('\n')
+}
+
+// datagram is the next datagram c is sent within d, or "".
+func datagram(t *testing.T, c *net.UDPConn, d time.Duration) string {
+	t.Helper()
+	if err := c.SetReadDeadline(time.Now().Add(d)); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 1500)
+	n, err := c.Read(buf)
+	if err != nil && !timedOut(err) {
+		t.Fatal(err)
+	}
+	return string(buf[:n])
+}
+
 // push writes line on every connection the service holds.
 func (s *service) push(line string) {
 	s.mu.Lock()
@@ -596,6 +698,7 @@ type probe struct {
 	udp    bool
 	at     *service // the service that would see it
 	want   bool     // whether it must arrive; if not, it must be dropped without an answer
+	reset  bool     // it must not arrive either, and a TCP reset must say so at once
 	seenAs netip.Addr
 }
 
@@ -675,6 +778,7 @@ func (p probe) sendUDP(token string) error {
 
 // exchangeTCP connects and has one line echoed. A probe that must be
 // dropped must time out: a reset would show the port to whoever sent it.
+// One that must be reset is refused before it could time out.
 func (p probe) exchangeTCP(token string) error {
 	timeout := quiet
 	if p.want {
@@ -693,6 +797,15 @@ func (p probe) exchangeTCP(token string) error {
 		if err == nil {
 			_ = c.Close()
 			return errors.New("it connected; it must be dropped")
+		}
+		if p.reset {
+			if !errors.Is(err, unix.ECONNREFUSED) {
+				return fmt.Errorf("it was not reset at once: %v", err)
+			}
+			if _, seen := p.at.saw(token, 0); seen {
+				return fmt.Errorf("%s saw it; it must be reset", p.at.name)
+			}
+			return nil
 		}
 		if !timedOut(err) {
 			return fmt.Errorf("it was answered (%v); it must be dropped without an answer", err)

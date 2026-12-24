@@ -269,6 +269,8 @@ func checkChange(t *testing.T, e *Engine, c Change) {
 		if now := e.now().Unix(); c.Until <= now || c.Until > now+int64(LookFor/time.Second) {
 			t.Fatalf("a look open past LookFor, or not at all: %+v", c)
 		}
+	case OpEndRefused:
+		t.Fatalf("a request, not a restore, sent OpEndRefused: %+v", c)
 	}
 	if c.HasPSK == (c.PSK == [32]byte{}) {
 		t.Fatalf("a change's preshared key and its flag disagree: %+v", c)

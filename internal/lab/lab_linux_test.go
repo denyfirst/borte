@@ -4,12 +4,14 @@ package lab
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/wgctrl"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
@@ -103,10 +105,12 @@ func TestKernelLabKeepsDevicesApart(t *testing.T) {
 // TestKernelLabHoldsTheCeiling: a device reaches exactly what it was
 // granted, inside the ceiling, and nothing else: not another port, not
 // another network the ceiling allows, not the gate itself through a
-// granted network, and not a locked grant until it is unlocked. The
-// network behind sees the gate's address, and cannot open a connection to
-// a device. An open grant and a locked one share a network, and a port in
-// both is open.
+// granted network, and not a locked grant until it is unlocked. A device's
+// TCP to what it may not reach is reset at once, whatever the reason, so
+// the reset tells it nothing more; the rest is dropped without an answer.
+// The network behind sees the gate's address, and cannot open a connection
+// to a device. An open grant and a locked one share a network, and a port
+// in both is open.
 func TestKernelLabHoldsTheCeiling(t *testing.T) {
 	w := build(t, options{})
 	d0, d1 := w.devices[0], w.devices[1]
@@ -125,11 +129,12 @@ func TestKernelLabHoldsTheCeiling(t *testing.T) {
 	}
 	w.expect(t,
 		probe{name: "granted, open and locked", from: d0.ns, to: netip.AddrPortFrom(host1, 22), at: w.svc["ssh"], want: true, seenAs: gateLAN},
-		probe{name: "outside the ceiling", from: d0.ns, to: netip.AddrPortFrom(host1, 3389), at: w.svc["rdp"]},
+		probe{name: "outside the ceiling", from: d0.ns, to: netip.AddrPortFrom(host1, 3389), at: w.svc["rdp"], reset: true},
+		probe{name: "a port nothing listens on, not granted", from: d0.ns, to: netip.AddrPortFrom(host1, 8080), at: w.svc["https"], reset: true},
 		probe{name: "in the ceiling, not granted", from: d0.ns, to: netip.AddrPortFrom(host1, 53), udp: true, at: w.svc["dns"]},
-		probe{name: "granted but locked", from: d0.ns, to: netip.AddrPortFrom(host1, 443), at: w.svc["https"]},
-		probe{name: "the granted port on another network in the ceiling", from: d0.ns, to: netip.AddrPortFrom(host2, 22), at: w.svc["ssh"]},
-		probe{name: "another device, granted nothing", from: d1.ns, to: netip.AddrPortFrom(host1, 22), at: w.svc["ssh"]},
+		probe{name: "granted but locked", from: d0.ns, to: netip.AddrPortFrom(host1, 443), at: w.svc["https"], reset: true},
+		probe{name: "the granted port on another network in the ceiling", from: d0.ns, to: netip.AddrPortFrom(host2, 22), at: w.svc["ssh"], reset: true},
+		probe{name: "another device, granted nothing", from: d1.ns, to: netip.AddrPortFrom(host1, 22), at: w.svc["ssh"], reset: true},
 		probe{name: "the gate's own sshd, inside the granted network", from: d0.ns, to: netip.AddrPortFrom(gateLAN, 22), at: w.svc["host-ssh"]},
 		probe{name: "the network behind to a device", from: w.behind, to: netip.AddrPortFrom(d0.addr, 22), at: w.svc["device0-ssh"]},
 		probe{name: "the network behind to a device, UDP", from: w.behind, to: netip.AddrPortFrom(d0.addr, 53), udp: true, at: w.svc["device0-dns"]},
@@ -140,12 +145,133 @@ func TestKernelLabHoldsTheCeiling(t *testing.T) {
 	}
 	w.expect(t,
 		probe{name: "unlocked", from: d0.ns, to: netip.AddrPortFrom(host1, 443), at: w.svc["https"], want: true},
-		probe{name: "unlocked, but another device", from: d1.ns, to: netip.AddrPortFrom(host1, 443), at: w.svc["https"]},
+		probe{name: "unlocked, but another device", from: d1.ns, to: netip.AddrPortFrom(host1, 443), at: w.svc["https"], reset: true},
 	)
 	if r := w.ask(netwire.Request{Verb: netwire.Lock, Addr: d0.addr}); r.Status != netwire.OK {
 		t.Fatalf("locking: %v", r.Status)
 	}
-	w.expect(t, probe{name: "locked again", from: d0.ns, to: netip.AddrPortFrom(host1, 443), at: w.svc["https"]})
+	w.expect(t, probe{name: "locked again", from: d0.ns, to: netip.AddrPortFrom(host1, 443), at: w.svc["https"], reset: true})
+}
+
+// TestKernelLabEndsADirectPlaceBothWays: a device's access to a Direct
+// place ends under its open connections, by a lock, by a grant taken back
+// and by the kernel's own timeout with borte-netd asked nothing. From then
+// on nothing passes in either direction, over TCP or UDP, and whoever sends
+// first on an open TCP connection is told at once with a reset. What the
+// device may still reach goes on, and access given again opens new
+// connections.
+func TestKernelLabEndsADirectPlaceBothWays(t *testing.T) {
+	w := build(t, options{})
+	d := w.devices[0]
+	w.enrol(t, d)
+	w.grant(t, d, ceiling.TCP, "10.20.1.0/24", 22, false) // stays
+	web, dns := netip.AddrPortFrom(host1, 443), netip.AddrPortFrom(host1, 53)
+	const place = "10.20.1.5/32" // host1; what ends is a grant of its own
+	ask := func(r netwire.Request) {
+		t.Helper()
+		if reply := w.ask(r); reply.Status != netwire.OK {
+			t.Fatalf("verb %d: %v", r.Verb, reply.Status)
+		}
+	}
+	unlock := func() {
+		t.Helper()
+		ask(netwire.Request{Verb: netwire.Unlock, Key: d.key.PublicKey(), Addr: d.addr, Until: time.Now().Add(time.Minute).Unix()})
+	}
+	takeBack := func(p ceiling.Proto, needsUnlock bool) {
+		t.Helper()
+		ask(netwire.Request{Verb: netwire.RevokeGrant, Addr: d.addr, Proto: p, Network: netip.MustParsePrefix(place), NeedsUnlock: needsUnlock})
+	}
+	both := func(needsUnlock bool, until int64) {
+		t.Helper()
+		for p, port := range map[ceiling.Proto]uint16{ceiling.TCP: 443, ceiling.UDP: 53} {
+			g := grant(d, p, place, port, needsUnlock)
+			g.Until = until
+			ask(g)
+		}
+	}
+
+	for _, end := range []struct {
+		name       string
+		open, shut func()
+	}{
+		{"a lock", func() { both(true, 0); unlock() }, func() { ask(netwire.Request{Verb: netwire.Lock, Addr: d.addr}) }},
+		{"a grant taken back", func() { unlock() }, func() { takeBack(ceiling.TCP, true); takeBack(ceiling.UDP, true) }},
+		{"the kernel's timeout", func() { both(false, time.Now().Add(3*time.Second).Unix()) }, func() { time.Sleep(4 * time.Second) }},
+	} {
+		end.open()
+		stays := talk(t, d, w.svc["ssh"], netip.AddrPortFrom(host1, 22))
+		speaks := talk(t, d, w.svc["https"], web) // the device sends first after the end
+		hears := talk(t, d, w.svc["https"], web)  // the server does
+		var u *net.UDPConn
+		if err := d.ns.in(func() (err error) { u, err = net.DialUDP("udp4", nil, net.UDPAddrFromAddrPort(dns)); return err }); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = u.Close() })
+		token := end.name + " " + nonce()
+		if _, err := u.Write([]byte(token)); err != nil {
+			t.Fatal(err)
+		}
+		from, seen := w.svc["dns"].saw(token, patience)
+		if !seen {
+			t.Fatalf("%s: the datagram before the end never arrived", end.name)
+		}
+		if got := datagram(t, u, patience); got != token {
+			t.Fatalf("%s: the answer before the end: %q", end.name, got)
+		}
+		if _, err := w.svc["dns"].udp.WriteToUDPAddrPort([]byte("one more"), from); err != nil {
+			t.Fatal(err)
+		}
+		if got := datagram(t, u, patience); got != "one more" {
+			t.Fatalf("%s: the server's own datagram before the end: %q, so its silence after proves nothing", end.name, got)
+		}
+
+		end.shut()
+
+		// The server's words reach no one, and it is told.
+		if _, err := io.WriteString(hears.server, "from behind\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.svc["dns"].udp.WriteToUDPAddrPort([]byte("from behind"), from); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.svc["https"].ended(hears.from, quiet); !errors.Is(err, unix.ECONNRESET) {
+			t.Errorf("%s: the server was not told that the connection is over: %v", end.name, err)
+		}
+		if got := datagram(t, u, quiet); got != "" {
+			t.Errorf("%s: a datagram from behind reached the device: %q", end.name, got)
+		}
+		if got, err := hears.read(quiet / 10); err == nil || !timedOut(err) {
+			t.Errorf("%s: the device got something the server sent: %q, %v", end.name, got, err)
+		}
+
+		// The device's words reach no one, and it is told.
+		after := "after " + nonce()
+		start := time.Now()
+		if _, err := io.WriteString(speaks.c, after+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := speaks.read(quiet); !errors.Is(err, unix.ECONNRESET) {
+			t.Errorf("%s: the device was not told that the connection is over: %q, %v", end.name, got, err)
+		}
+		t.Logf("%s: the device was told in %v", end.name, time.Since(start))
+		if _, err := u.Write([]byte(after)); err != nil {
+			t.Fatal(err)
+		}
+		w.expect(t, probe{name: end.name + ", a new connection", from: d.ns, to: web, at: w.svc["https"], reset: true})
+		if _, seen := w.svc["https"].saw(after, 0); seen {
+			t.Errorf("%s: the server got the device's line", end.name)
+		}
+		if _, seen := w.svc["dns"].saw(after, quiet); seen {
+			t.Errorf("%s: the server got the device's datagram", end.name)
+		}
+
+		// What was never closed goes on.
+		stays.say(t, "still open after "+end.name)
+	}
+
+	both(true, 0)
+	unlock()
+	w.expect(t, probe{name: "access given again", from: d.ns, to: web, at: w.svc["https"], want: true})
 }
 
 // TestKernelLabGivesAnUngrantedDeviceOnlyThePages: a device routes
@@ -178,7 +304,7 @@ func TestKernelLabGivesAnUngrantedDeviceOnlyThePages(t *testing.T) {
 		probe{name: "the host's mDNS on the pages' address", from: d.ns, to: netip.AddrPortFrom(pages, 5353), udp: true, at: w.svc["host-mdns"]},
 		probe{name: "the host's sshd on its public address", from: d.ns, to: netip.AddrPortFrom(public, 22), at: w.svc["host-ssh"]},
 		probe{name: "the host's sshd on another device's side", from: d.ns, to: netip.AddrPortFrom(other, 22), at: w.svc["host-ssh"]},
-		probe{name: "the metadata endpoint", from: d.ns, to: netip.AddrPortFrom(metadata, 80), at: w.svc["metadata"]},
+		probe{name: "the metadata endpoint", from: d.ns, to: netip.AddrPortFrom(metadata, 80), at: w.svc["metadata"], reset: true},
 		probe{name: "the internet", from: d.ns, to: netip.AddrPortFrom(strangerAddr, 5353), udp: true, at: w.svc["stranger"]},
 	)
 
@@ -260,8 +386,10 @@ func TestKernelLabRevokesWithinOneSecond(t *testing.T) {
 // TestKernelLabKeepsSessionsAcrossARestart: a restart of borte-netd, as an
 // update makes, ends no device's session. A device inside goes on at once,
 // on the connection it had open, without shaking hands again, so a network
-// that slows every new tunnel does not slow it. The kernel then holds
-// exactly the restored peers: a device whose enrolment ended while
+// that slows every new tunnel does not slow it. What either side sends
+// while the new table still holds no grant is dropped without a word, so
+// the connection only waits: a reset there would end it. The kernel then
+// holds exactly the restored peers: a device whose enrolment ended while
 // borte-netd was down, and a peer it never saved, are out.
 func TestKernelLabKeepsSessionsAcrossARestart(t *testing.T) {
 	w := build(t, options{})
@@ -272,22 +400,7 @@ func TestKernelLabKeepsSessionsAcrossARestart(t *testing.T) {
 	w.enrolUntil(t, ended, until)
 	w.expect(t, probe{name: "the ending device, before", from: ended.ns, to: netip.AddrPortFrom(pages, 443), at: w.svc["pages"], want: true})
 
-	c := kept.dial(t, netip.AddrPortFrom(host1, 22))
-	r := bufio.NewReader(c)
-	say := func(when string) {
-		t.Helper()
-		line := when + " " + nonce() + "\n"
-		if err := c.SetDeadline(time.Now().Add(patience)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.WriteString(c, line); err != nil {
-			t.Fatalf("the open connection, %s: %v", when, err)
-		}
-		if got, err := r.ReadString('\n'); err != nil || got != line {
-			t.Fatalf("the open connection, %s: %q, %v", when, got, err)
-		}
-	}
-	say("before")
+	open := talk(t, kept, w.svc["ssh"], netip.AddrPortFrom(host1, 22))
 	before := kept.handshake(t)
 
 	// A peer the kernel holds and borte-netd never saved.
@@ -309,9 +422,24 @@ func TestKernelLabKeepsSessionsAcrossARestart(t *testing.T) {
 	for time.Now().Unix() <= until {
 		time.Sleep(100 * time.Millisecond)
 	}
-	w.start(t)
-
-	say("after the restart")
+	w.startWith(t, func() {
+		// The new table is in and no grant is: both sides send now.
+		if _, err := io.WriteString(open.c, "sent into the restart\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(open.server, "from behind, into the restart\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, seen := w.svc["ssh"].saw("sent into the restart", quiet); seen {
+			t.Error("a device's line passed a table without grants")
+		}
+	})
+	for _, want := range []string{"from behind, into the restart\n", "sent into the restart\n"} {
+		if got, err := open.read(patience); err != nil || got != want {
+			t.Fatalf("what was sent into the restart: %q, %v; want %q", got, err, want)
+		}
+	}
+	open.say(t, "after the restart")
 	w.expect(t,
 		probe{name: "a new connection", from: kept.ns, to: netip.AddrPortFrom(host1, 22), at: w.svc["ssh"], want: true},
 		probe{name: "the ended device", from: ended.ns, to: netip.AddrPortFrom(pages, 443), at: w.svc["pages"]},
