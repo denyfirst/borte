@@ -148,6 +148,13 @@ func answer(w http.ResponseWriter, r *http.Request, v view) error {
 		return err
 	}
 	setOwn(w)
+	if v.State == locked || v.State == none {
+		// The browser forgets the pages it kept of this name, so "back" does
+		// not bring the app up again on a device that may not open it. The one
+		// line above does not ask for this: an app left open in a tab would
+		// have the browser do it at every try.
+		w.Header().Set("Clear-Site-Data", `"cache"`)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(statuses[v.State])
 	_, _ = w.Write(page.Bytes())

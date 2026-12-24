@@ -272,7 +272,10 @@ RDP and files stay "Direct". Then let a group open it, on the People page.
   Direct place. If it limits sign-in attempts or connections for each
   address, everyone shares that limit, and one person's wrong passwords can
   keep the others from signing in.
-- **When access ends,** the gate closes a web place's connections. To a Direct
+- **When access ends,** the gate closes a web place's connections. A page
+  already open stays on the screen, with what was typed on it, until it next
+  loads something: a press on a link then shows Borte's Locked page, and
+  "back" no longer brings the app up. To a Direct
   place it stops every packet at once, in both directions. Whichever side
   sends next is told that the connection is over: the page says so on its next
   request, and an app hears of it as soon as it sends anything. An app that

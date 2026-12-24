@@ -290,6 +290,18 @@ What is missing is the process itself, and the link between it and `borted`:
   - stopped: `503`.
 
   None of them is cached.
+- **The browser forgets the app** when it is shown Locked or "No place here"
+  (24 December 2026): the page carries `Clear-Site-Data: "cache"`. Without
+  it, "back" from that page brought the app's last page up again from the
+  browser's own memory. The app's cookies stay, so a person who unlocks is
+  still signed in there. Only the page asks for this, not the one line, or an
+  app left open in a tab would have the browser do it at every try. "Back"
+  pressed before the browser was shown either page asks the gate nothing, and
+  still brings up what the browser kept.
+- **A page already open stays on the screen** until it next loads something,
+  and nothing on it is new after the lock. Borte leaves it there: it changes
+  no app's pages, and what the person had typed is still there to be sent
+  once they unlock.
 
 ### The wildcard
 
