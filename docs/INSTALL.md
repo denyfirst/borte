@@ -263,6 +263,18 @@ RDP and files stay "Direct". Then let a group open it, on the People page.
   `X-Forwarded-Host` and `X-Forwarded-Proto`. Have the app trust these three
   only from the gate's address: from anyone else, they are whatever the
   sender wrote.
+- **What to tell the app.** Its own address, `https://wiki.gate.example.org`,
+  if it has a setting for that. The app gets the name in `Host` as browsers
+  send it, without a port, since the port is 443. An app that insists on a
+  port there refuses every request.
+- **Limits for one address.** An app that does not read `X-Forwarded-For`
+  sees everyone behind the gate as one address, and so does every app at a
+  Direct place. If it limits sign-in attempts or connections for each
+  address, everyone shares that limit, and one person's wrong passwords can
+  keep the others from signing in.
+- **When access ends,** the gate closes a web place's connections. To a Direct
+  place it stops every packet at once but tells neither side: a page may look
+  open for a while, and the app may keep its side for a few minutes.
 - **Keep the app's other doors shut.** Borte guards only the way through the
   gate. If the app's server lets in only the gate, no one on its network can
   go around it.

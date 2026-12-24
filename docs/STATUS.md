@@ -354,6 +354,32 @@ pull request or more:
      ([ADR 0006](adr/0006-web-places.md#consequences)).
 8. **Real apps,** on the VM and then with the owner on real phones:
    Keybash, a wiki and Git behind a name.
+   - *The VM's half done 24 December 2026.* Each app ran as its makers ship
+     it, unless said otherwise, and was used from a device, in a real browser.
+     - *Gitea,* for Git and the wiki, as a web place: signing in, a file
+       uploaded from the page, a wiki page written and read, `git` cloning
+       and pushing 300 MB, and 200 MB of large files. Its live channel closed
+       within a second of a lock.
+     - *Keybash, as a web place:* a server added, a terminal, 4 MB of output
+       in two seconds, and 24 MB uploaded whole. A terminal left quiet for
+       135 seconds still answered. A lock closed the terminal and the Files
+       page within about a second, and nothing the person had started was
+       left on the server. For this, a lab copy of Keybash was changed: as it
+       is, Keybash wants the port in `Host` and `Origin`, which browsers
+       leave out on 443, and refuses every request at such a name.
+     - *Keybash, as a Direct place,* unchanged and with its own certificate:
+       all of the same worked. A lock stopped every packet, but told neither
+       side. The page still said "Connected" 90 seconds later, and Keybash
+       kept the terminal open for more than two minutes, until its own check
+       for a lost device ended it.
+   - The gate has one address on the apps' network, for web places and Direct
+     ones alike, so Keybash's limits for one address are shared by everyone
+     behind the gate: after 30 wrong sign-ins from one device within a
+     minute, the next from the gate's address was refused, whoever it was
+     for.
+   - Not tried: Keybash's remote desktops.
+   - Both are now in [INSTALL.md](INSTALL.md#7-web-places). No fault of
+     Borte's was found. The phones are next.
 
 ## Phase 3 — done 18 December 2026
 
