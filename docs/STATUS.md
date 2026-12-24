@@ -408,14 +408,26 @@ pull request or more:
      until the browser was started again.
      - In Chrome on the lab's gate, a page left alone did stay, a reload or a
        link showed Locked at once, and "back" from there brought the app's
-       last page up from the browser's memory. That last is mended: the
-       Locked page has the browser forget the app
-       ([ADR 0012](adr/0012-borte-proxy.md#the-pages-it-shows)), so "back"
-       from it shows Locked too. It took Chrome about 20 ms more, with 25,000
+       last page up from the browser's memory. The Locked page then had the
+       browser forget the app. It took Chrome about 20 ms more, with 25,000
        other files in its cache.
+     - That was not enough. On an Android phone the owner went back twice,
+       and the second time brought Gitea up again. The lab had tried only
+       a private window, a reload and one "back". In an ordinary window, a
+       browser started again showed the app's pages from its disk without
+       asking the gate, and so did "back" before Locked was shown. A link to
+       Locked and then "back" brought up the page just left.
+     - Now no browser keeps an app's page, and Locked drops the page just
+       left too ([ADR 0012](adr/0012-borte-proxy.md#the-pages-it-shows),
+       `TestBrowserALockedAppDoesNotComeBack`). Tried again with Gitea on the
+       lab's gate, after a reload, a link and a restart: every "back" showed
+       Locked. Chrome still brings up a page left less than three minutes
+       ago when "back" is pressed before anything else; after three minutes
+       it showed Locked.
      - The page left alone stays on purpose. What was typed before the lock,
        in Gitea's issue form and in a plain one, was still there to be sent
-       after unlocking.
+       after unlocking. A plain form also has it after Locked and "back".
+       Gitea's does not once the person leaves it: the browser asks first.
      - The first web place's name showed a browser error for about six
        minutes, until its certificate came, and no page said why. Now, until
        it comes, the Places page and an unlocked person's page say the place

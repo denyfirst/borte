@@ -198,6 +198,8 @@ What is missing is the process itself, and the link between it and `borted`:
   - The app's answer goes back as the app gave it, without
     `borte-proxy`'s own headers and without `Alt-Svc`, which would lead a
     browser to a port no device can reach.
+  - One thing of a page's answer is Borte's to say: that no browser keeps it
+    (`Cache-Control: no-store`), as [below](#the-pages-it-shows).
 - **Limits:**
   - 64 KiB of headers;
   - a body of 1 GiB at most;
@@ -290,14 +292,32 @@ What is missing is the process itself, and the link between it and `borted`:
   - stopped: `503`.
 
   None of them is cached.
-- **The browser forgets the app** when it is shown Locked or "No place here"
-  (24 December 2026): the page carries `Clear-Site-Data: "cache"`. Without
-  it, "back" from that page brought the app's last page up again from the
-  browser's own memory. The app's cookies stay, so a person who unlocks is
-  still signed in there. Only the page asks for this, not the one line, or an
-  app left open in a tab would have the browser do it at every try. "Back"
-  pressed before the browser was shown either page asks the gate nothing, and
-  still brings up what the browser kept.
+- **No browser keeps an app's page** (24 December 2026). One it kept, it
+  shows again without asking the gate: at "back", and when it is started
+  again with its old tabs. So an app's answer to a browser that opens a page
+  goes out with `Cache-Control: no-store`, whatever the app says of it, and
+  the page is not left in the browser's cache on the device.
+  - What a page is made of, its scripts, styles and pictures, stays kept as
+    the app says, so an app is as quick as before.
+  - "Back" to an app's page asks the app for it again. If the page answered
+    a form, the browser asks first whether to send the form again, as at
+    every app that says `no-store` itself.
+  - An app that keeps pages with a service worker still shows those. Borte
+    does not reach into an app's own store in the browser.
+- **The browser forgets the app** when it is shown Locked or "No place here":
+  - the page carries `Clear-Site-Data: "cache"`, so the pictures and data
+    the browser may keep go too, and any page from before;
+  - it sets a cookie that says nothing and is gone after a second. Chrome
+    keeps the page just left whole in its memory, and does so after it
+    cleared the rest. It drops a `no-store` page there once a cookie of its
+    name changed.
+
+  The app's cookies stay, so a person who unlocks is still signed in there.
+  Only the page asks for this, not the one line, or an app left open in a
+  tab would have the browser do it at every try.
+- **What is left:** Chrome may keep the pages opened last whole for three
+  minutes. "Back" pressed in that time, before the browser was shown Locked,
+  brings one up as it was left. It gets nothing new.
 - **A page already open stays on the screen** until it next loads something,
   and nothing on it is new after the lock. Borte leaves it there: it changes
   no app's pages, and what the person had typed is still there to be sent

@@ -133,7 +133,7 @@ func (s *server) serveConn(ctx context.Context, conn packetConn) {
 	}
 	switch req.Verb {
 	case proxywire.Table:
-		_ = s.send(conn, req.Verb, proxywire.Reply{Kind: proxywire.KindServed, Table: s.cfg.Places.take(req)})
+		_ = s.send(conn, req.Verb, proxywire.Reply{Kind: proxywire.KindServed, Table: s.cfg.Places.Take(req)})
 	case proxywire.Wait:
 		s.wait(ctx, conn, req.Table)
 	case proxywire.Look:
