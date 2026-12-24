@@ -1,0 +1,179 @@
+name: Build release
+
+# Builds a release from its signed tag, on a machine the maintainer does not
+# control, in a log anyone can read, and leaves it in a draft (ADR 0013). It
+# cannot sign: the release key is not on GitHub. The maintainer builds the
+# same bytes again, compares and signs (scripts/release.ps1). A draft is seen
+# by nobody else, so nothing reaches a user unsigned.
+#
+# On a pushed tag GitHub runs the workflow file of the tag itself, so what
+# stops a stranger's tag is the ruleset "Only admins create release tags", not
+# the check below, which catches the maintainer's own mistakes.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build'
+        required: true
+
+permissions: {}
+
+# One build of a tag at a time. Two would delete and replace each other's
+# draft half way. The second waits; one that has begun is never cancelled.
+concurrency:
+  group: build-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  # main's copy of the check, never the tag's own, in a job of its own that
+  # holds no token and hands the build nothing but the commit it checked.
+  tag:
+    name: Check the release tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    outputs:
+      commit: ${{ steps.check.outputs.commit }}
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Refuse a tag that is not a signed release tag on main
+        id: check
+        run: |
+          set -euo pipefail
+          # Its characters first: grep matches a name with a line break in it
+          # on its first line alone.
+          case "${TAG}" in
+          '' | *[!A-Za-z0-9.-]*)
+            echo "::error::A release tag holds only letters, digits, dots and hyphens." >&2
+            exit 1
+            ;;
+          esac
+          if ! printf '%s' "${TAG}" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?'; then
+            echo "::error::'${TAG}' is neither vX.Y.Z nor vX.Y.Z-rcN." >&2
+            exit 1
+          fi
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --no-tags origin "+refs/tags/${TAG}:refs/tags/${TAG}" \
+            "+refs/heads/main:refs/remotes/origin/main"
+          git show refs/remotes/origin/main:scripts/check-release-tag.sh >"${RUNNER_TEMP}/check-release-tag.sh"
+          sh "${RUNNER_TEMP}/check-release-tag.sh" "${TAG}" refs/remotes/origin/main
+          printf 'commit=%s\n' "$(git rev-parse "refs/tags/${TAG}^{commit}")" >>"${GITHUB_OUTPUT}"
+
+  build:
+    name: Build
+    needs: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Check out the tagged source
+        env:
+          CHECKED: ${{ needs.tag.outputs.commit }}
+        run: |
+          set -euo pipefail
+          # Checked here too: this job does not lean on another for what
+          # reaches its commands.
+          case "${TAG}" in
+          '' | *[!A-Za-z0-9.-]*)
+            echo "::error::A release tag holds only letters, digits, dots and hyphens." >&2
+            exit 1
+            ;;
+          esac
+          if ! printf '%s' "${TAG}" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?'; then
+            echo "::error::'${TAG}' is neither vX.Y.Z nor vX.Y.Z-rcN." >&2
+            exit 1
+          fi
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "+refs/tags/${TAG}:refs/tags/${TAG}"
+          git checkout -q --detach "refs/tags/${TAG}"
+          echo "commit $(git rev-parse HEAD)"
+          if [ "$(git rev-parse HEAD)" != "${CHECKED}" ]; then
+            echo "::error::${TAG} is not on the commit the tag job checked." >&2
+            exit 1
+          fi
+          echo "GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod)" >>"${GITHUB_ENV}"
+
+      # For a pushed tag only. A build started by hand is the maintainer's
+      # decision, and anybody can open a pull request from a fork.
+      - name: Refuse to build while a pull request waits on main
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          open="$(gh pr list --repo "${GITHUB_REPOSITORY}" --state open --base main \
+            --json number,title --jq '.[] | "\(.number): \(.title)"')"
+          if [ -n "${open}" ]; then
+            echo "::error::A pull request is open against main. Nothing is built for ${TAG}." >&2
+            printf '%s\n' "${open}" >&2
+            echo "docs/RELEASING.md says what to do." >&2
+            exit 1
+          fi
+
+      # The tag's own script, never main's.
+      - name: Build
+        run: bash scripts/build.sh "${TAG}" dist
+
+      # BUILD first, so that the list covers it, and the signature with it.
+      - name: Write the build record and the list
+        run: |
+          set -euo pipefail
+          {
+            echo "tag ${TAG}"
+            echo "commit $(git rev-parse HEAD)"
+            echo "toolchain $(go version)"
+            echo "goroot $(go env GOROOT)"
+            echo "runner ${RUNNER_OS} ${RUNNER_ARCH}"
+            echo "buildscript $(sha256sum scripts/build.sh | cut -d' ' -f1)"
+            echo "cgo disabled"
+            echo "workflow ${GITHUB_RUN_ID}"
+          } >dist/BUILD
+          cd dist
+          sha256sum -- * | LC_ALL=C sort -k2 >../SHA256SUMS
+          mv ../SHA256SUMS SHA256SUMS
+          cat BUILD SHA256SUMS
+
+      # The check the maintainer and reproduce.yml run on it later.
+      - name: Refuse to stage a list that is not the release's
+        run: sh scripts/check-release-list.sh dist "${TAG}"
+
+      # After the build, not before it: no test runs beside what is released.
+      - name: Refuse to stage a build that does not pass its own tests
+        run: |
+          set -euo pipefail
+          go vet ./...
+          go test -count=1 -timeout=10m ./...
+
+      - name: Refuse to stage a build with a known vulnerability
+        run: |
+          set -euo pipefail
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+      - name: Stage a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            if [ "$(gh release view "${TAG}" --json isDraft --jq .isDraft)" != "true" ]; then
+              echo "::error::${TAG} is published already. Cut the next number." >&2
+              exit 1
+            fi
+            echo "replacing the draft for ${TAG}"
+            gh release delete "${TAG}" --yes
+          fi
+          gh release create "${TAG}" dist/* --draft --verify-tag --title "${TAG}" \
+            --notes "Built by workflow run ${GITHUB_RUN_ID} from $(git rev-parse HEAD). This draft has no signature yet."
+          echo "docs/RELEASING.md says how the maintainer checks, signs and publishes it."

@@ -1,0 +1,149 @@
+name: Reproduce
+
+# Builds a published release once more from its tag and compares it with what
+# was published (ADR 0013). It says in public that the signature is there, that
+# it is Borte's, and that the archives are what the source makes. It signs
+# nothing and holds no key.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to reproduce'
+        required: true
+
+permissions: {}
+
+jobs:
+  # As in build-release.yml: main's copy of the check, in a job of its own.
+  tag:
+    name: Check the release tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    outputs:
+      commit: ${{ steps.check.outputs.commit }}
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    steps:
+      - name: Refuse a tag that is not a signed release tag on main
+        id: check
+        run: |
+          set -euo pipefail
+          case "${TAG}" in
+          '' | *[!A-Za-z0-9.-]*)
+            echo "::error::A release tag holds only letters, digits, dots and hyphens." >&2
+            exit 1
+            ;;
+          esac
+          if ! printf '%s' "${TAG}" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?'; then
+            echo "::error::'${TAG}' is neither vX.Y.Z nor vX.Y.Z-rcN." >&2
+            exit 1
+          fi
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --no-tags origin "+refs/tags/${TAG}:refs/tags/${TAG}" \
+            "+refs/heads/main:refs/remotes/origin/main"
+          git show refs/remotes/origin/main:scripts/check-release-tag.sh >"${RUNNER_TEMP}/check-release-tag.sh"
+          sh "${RUNNER_TEMP}/check-release-tag.sh" "${TAG}" refs/remotes/origin/main
+          printf 'commit=%s\n' "$(git rev-parse "refs/tags/${TAG}^{commit}")" >>"${GITHUB_OUTPUT}"
+
+  reproduce:
+    name: Reproduce the release
+    needs: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    steps:
+      - name: Check out the tagged source
+        env:
+          CHECKED: ${{ needs.tag.outputs.commit }}
+        run: |
+          set -euo pipefail
+          case "${TAG}" in
+          '' | *[!A-Za-z0-9.-]*)
+            echo "::error::A release tag holds only letters, digits, dots and hyphens." >&2
+            exit 1
+            ;;
+          esac
+          if ! printf '%s' "${TAG}" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?'; then
+            echo "::error::'${TAG}' is neither vX.Y.Z nor vX.Y.Z-rcN." >&2
+            exit 1
+          fi
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "+refs/tags/${TAG}:refs/tags/${TAG}"
+          git checkout -q --detach "refs/tags/${TAG}"
+          echo "commit $(git rev-parse HEAD)"
+          if [ "$(git rev-parse HEAD)" != "${CHECKED}" ]; then
+            echo "::error::${TAG} is not on the commit the tag job checked." >&2
+            exit 1
+          fi
+          echo "GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod)" >>"${GITHUB_ENV}"
+
+      # Every file, not only the list: the files are what a user downloads.
+      - name: Fetch the published release and check every file against its list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release download "${TAG}" --dir published
+          sh scripts/check-release-list.sh published "${TAG}"
+          cat published/BUILD
+
+      # The maintainer signs by hand, so a draft published a step early would
+      # reach users unsigned and nothing else would say so.
+      - name: Check that it is signed, for Borte, by the key main trusts
+        run: |
+          set -euo pipefail
+          if [ ! -f published/SHA256SUMS.sig ]; then
+            echo "::error::${TAG} is published without SHA256SUMS.sig." >&2
+            exit 1
+          fi
+          ssh-keygen -Y verify -f .allowed_signers -I releases@denyfirst.dev \
+            -n borte-release@denyfirst.dev -s published/SHA256SUMS.sig <published/SHA256SUMS
+          # The pages write main's key out for a reader, so the tag's has to be
+          # the same one.
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/.allowed_signers" \
+            -o "${RUNNER_TEMP}/allowed_signers.main"
+          if ! diff -u .allowed_signers "${RUNNER_TEMP}/allowed_signers.main"; then
+            echo "::error::The tag and main trust different release keys." >&2
+            exit 1
+          fi
+
+      # The script decides the bytes. A comparison made by another one would
+      # say nothing.
+      - name: Check that the tag's build script is the one that built it
+        run: |
+          set -euo pipefail
+          have="$(sha256sum scripts/build.sh | cut -d' ' -f1)"
+          want="$(awk '$1 == "buildscript" { print $2 }' published/BUILD)"
+          if [ "${have}" != "${want}" ]; then
+            echo "::error::It was built by another build script than the tag's." >&2
+            printf '  released with %s\n  the tag holds %s\n' "${want}" "${have}" >&2
+            exit 1
+          fi
+
+      - name: Build it again
+        run: |
+          go version
+          go env GOROOT
+          bash scripts/build.sh "${TAG}" rebuilt
+
+      - name: Compare
+        run: |
+          set -euo pipefail
+          (cd rebuilt && sha256sum -- * | LC_ALL=C sort -k2) >rebuilt.sums
+          # BUILD is a record, which nothing makes again.
+          awk '$2 != "BUILD"' published/SHA256SUMS | LC_ALL=C sort -k2 >published.sums
+          if ! diff -u published.sums rebuilt.sums; then
+            echo "::error::The published files are not what the tagged source makes." >&2
+            echo "Compare the toolchain and goroot above with BUILD first: another Go makes other bytes." >&2
+            exit 1
+          fi
+          echo "The published archives are what the tagged source makes."

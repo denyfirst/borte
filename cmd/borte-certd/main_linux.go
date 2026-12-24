@@ -35,12 +35,16 @@ import (
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/issuer"
 	"github.com/denyfirst/borte/internal/logsafe"
+	"github.com/denyfirst/borte/internal/version"
 )
 
 // maxRoots bounds the lab's file of CA certificates.
 const maxRoots = 1 << 20
 
 func main() {
+	if version.Print(os.Stdout, "borte-certd", os.Args[1:]) {
+		return
+	}
 	cfg, err := parseConfig(os.Args[1:], os.Stderr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "borte-certd:", err)

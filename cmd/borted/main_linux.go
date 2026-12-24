@@ -26,6 +26,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/denyfirst/borte/internal/activation"
+	"github.com/denyfirst/borte/internal/version"
 
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
@@ -51,6 +52,9 @@ import (
 )
 
 func main() {
+	if version.Print(os.Stdout, "borted", os.Args[1:]) {
+		return
+	}
 	cfg, err := parseConfig(os.Args[1:], os.Stderr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "borted:", err)

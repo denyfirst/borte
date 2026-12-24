@@ -24,10 +24,14 @@ import (
 	"github.com/denyfirst/borte/internal/kernel"
 	"github.com/denyfirst/borte/internal/logsafe"
 	"github.com/denyfirst/borte/internal/netd"
+	"github.com/denyfirst/borte/internal/version"
 	"github.com/denyfirst/borte/internal/wireguard"
 )
 
 func main() {
+	if version.Print(os.Stdout, "borte-netd", os.Args[1:]) {
+		return
+	}
 	cfg, err := parseConfig(os.Args[1:], os.Stderr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "borte-netd:", err)

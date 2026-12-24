@@ -23,9 +23,13 @@ import (
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/logsafe"
 	"github.com/denyfirst/borte/internal/lookup"
+	"github.com/denyfirst/borte/internal/version"
 )
 
 func main() {
+	if version.Print(os.Stdout, "borte-lookup", os.Args[1:]) {
+		return
+	}
 	cfg, err := parseConfig(os.Args[1:], os.Stderr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "borte-lookup:", err)

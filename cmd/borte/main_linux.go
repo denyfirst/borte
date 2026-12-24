@@ -12,9 +12,14 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/denyfirst/borte/internal/version"
 )
 
 func main() {
+	if version.Print(os.Stdout, "borte", os.Args[1:]) {
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == relayCommand {
 		os.Exit(relay(os.Stdin, os.Stdout, os.Stderr))
 	}

@@ -241,6 +241,8 @@ explain, never frighten.
 
 ## 7. Install, update, recovery
 
+- An archive for each processor, checked and unpacked with the lines in
+  [INSTALL.md](INSTALL.md).
 - Signed `.deb` packages for the newest Debian and Ubuntu LTS releases (the
   exact list is checked when the first package is built). A container image
   stays an open question: it needs `NET_ADMIN` and host networking and adds no
@@ -266,8 +268,8 @@ with a secret filter held by tests; the family's own QR and TOTP code;
 WebAuthn Level 3 for passkeys; framework-free HTML, CSS and JS embedded in the
 binary. Dependencies are listed in `docs/third-party/` as they arrive.
 
-Releases follow the method all Denyfirst products share, as Rootwell holds it
-([docs/releasing.md in Rootwell](https://github.com/denyfirst/rootwell/blob/main/docs/releasing.md)):
+Releases follow the method all Denyfirst products share
+([RELEASING.md](RELEASING.md), [ADR 0013](adr/0013-releases.md)):
 a signed tag; a public workflow that builds in a log anyone can read and
 cannot sign; the maintainer rebuilds the same bytes on their own machine and
 signs `SHA256SUMS` with the denyfirst release key; `reproduce.yml` rebuilds
@@ -277,7 +279,7 @@ a list signed for another product is refused
 (`TestTheReleaseKeySignsForBorteAlone`,
 `TestEveryReleaseCommandNamesBortesNamespace`,
 `TestAListSignedForAnotherProductIsRefused`).
-Added from the competitor study: an SBOM and provenance
+Still to come, from the competitor study: an SBOM and provenance
 attestation. CI gates: `gofmt`, `go vet`, `staticcheck`, `gosec`,
 `govulncheck`, `actionlint`, race tests, fuzzing of every parser, and a
 network-namespace lab.

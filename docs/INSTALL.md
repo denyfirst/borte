@@ -12,7 +12,7 @@ sensitive behind it.
   Open nothing else for Borte at your provider's firewall. How you reach the
   server's shell is yours to keep narrow, for example your provider's
   console, or SSH allowed only from your own address.
-- **A computer with Go 1.27.5** to build Borte.
+- **A computer with Go 1.27.5** to build Borte, until it has a release.
 - **A name for the pages,** in a domain you control, such as
   `gate.example.org`. Devices find it through Borte inside the tunnel, so it
   needs no address record on the internet.
@@ -23,7 +23,44 @@ sensitive behind it.
 - **For the first admin,** a phone or computer with the WireGuard app and an
   authenticator app.
 
-## 1. Build it
+## 1. Get it
+
+### From a release
+
+**There is none yet: [build it](#build-it-yourself) instead.** Every release
+installs this way. Paste the lines on the server. `V` is the newest release,
+and `F` its archive for the server's processor:
+
+<!-- scripts/test-install-lines.sh runs these lines as they are here. -->
+```sh
+V=vX.Y.Z
+F="borte_${V}_linux_$(dpkg --print-architecture).tar.gz"
+mkdir -p "borte-${V}" && cd "borte-${V}"
+for f in "${F}" SHA256SUMS SHA256SUMS.sig; do for try in 1 2 3; do curl -fsSLO "https://github.com/denyfirst/borte/releases/download/${V}/${f}" && break; sleep 2; done; done
+echo 'releases@denyfirst.dev ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDD7Ie9zRf76RynH052/Abkv5k2nzosQd2DihyQMixVR' > allowed_signers
+ssh-keygen -Y verify -f allowed_signers -I releases@denyfirst.dev -n borte-release@denyfirst.dev -s SHA256SUMS.sig < SHA256SUMS && awk -v f="${F}" 'length($1) == 64 && $1 !~ /[^0-9a-f]/ && $0 == $1 "  " $2 && $2 == f { n++ } END { exit n != 1 }' SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS && test -f "${F}" || { rm -f "${F}"; echo 'STOP: the download did not verify and was removed'; }
+rm -f allowed_signers SHA256SUMS SHA256SUMS.sig
+sudo tar -xzf "${F}" -C /usr/local
+```
+
+The check has to print `Good "borte-release@denyfirst.dev" signature for
+releases@denyfirst.dev with ED25519 key
+SHA256:ut6bginhZ4lZINMSXNDv3vJ6fyvmDHhtnoBJH0/Nr9Y`, then the archive's name
+with `OK`. Otherwise it prints `STOP` and removes what it downloaded, so the
+last line has nothing to unpack. A `curl:` error above a good check is a try
+that was repeated. `STOP` below such errors means that a download kept
+failing, or that `V` names no release.
+
+The last line puts Borte's six programs in `/usr/local/bin` and its licence in
+`/usr/local/share/doc/borte`. `borte --version` then says which release it is.
+[VERIFY.md](VERIFY.md) says what each part of the check proves, and how to
+build the same release yourself.
+
+The archive is yours until root unpacks it. A program that runs under your
+account on the server could change it before that, as it could change what you
+type: use an account nothing else runs under.
+
+### Build it yourself
 
 On the computer with Go:
 

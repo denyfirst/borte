@@ -1,5 +1,24 @@
 # Where Borte stands
 
+## The release path — built 24 December 2026
+
+How a release is built, checked, signed and published, from Rootwell's, which
+is the model for every Denyfirst product: [ADR 0013](adr/0013-releases.md),
+[RELEASING.md](RELEASING.md) and [VERIFY.md](VERIFY.md). Nothing has been
+released. A release holds an archive for each processor with the six programs,
+and each program says which release it is. CI builds the same bytes twice on
+Linux and once on Windows, and runs every script and every line a person
+pastes against good and wrong releases.
+
+Before the first release:
+
+- the repository settings RELEASING.md names, a dry run on a candidate's tag,
+  and the candidate installed on a clean machine;
+- the licence texts of Go and of every module, in the archive with the
+  programs;
+- an independent security review;
+- Phase 7, and the owner's word.
+
 ## Phase 4 — begun 18 December 2026
 
 Web places ([ADR 0006](adr/0006-web-places.md)): a web app inside the

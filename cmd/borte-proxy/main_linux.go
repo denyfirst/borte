@@ -40,9 +40,13 @@ import (
 	"github.com/denyfirst/borte/internal/logsafe"
 	"github.com/denyfirst/borte/internal/netclient"
 	"github.com/denyfirst/borte/internal/proxy"
+	"github.com/denyfirst/borte/internal/version"
 )
 
 func main() {
+	if version.Print(os.Stdout, "borte-proxy", os.Args[1:]) {
+		return
+	}
 	cfg, err := parseConfig(os.Args[1:], os.Stderr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "borte-proxy:", err)
