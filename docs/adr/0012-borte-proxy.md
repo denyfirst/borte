@@ -297,8 +297,9 @@ What is missing is the process itself, and the link between it and `borted`:
   again with its old tabs. So an app's answer to a browser that opens a page
   goes out with `Cache-Control: no-store`, whatever the app says of it, and
   the page is not left in the browser's cache on the device.
-  - What a page is made of, its scripts, styles and pictures, stays kept as
-    the app says, so an app is as quick as before.
+  - What a page is made of, its scripts, styles and pictures, and the data it
+    asks for, stay kept as the app says until Locked is shown, so an app is
+    as quick as before.
   - "Back" to an app's page asks the app for it again. If the page answered
     a form, the browser asks first whether to send the form again, as at
     every app that says `no-store` itself.

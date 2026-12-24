@@ -142,7 +142,6 @@ const changed = "__Host-borte-closed=1; Path=/; Max-Age=1; Secure; HttpOnly; Sam
 // answer shows v: the page to a browser that opens one, and its one line to
 // anything a page or a program asks for besides.
 func answer(w http.ResponseWriter, r *http.Request, v view) error {
-
 	if d := r.Header.Get("Sec-Fetch-Dest"); d != "" && d != "document" {
 		sentence(w, statuses[v.State], v.line())
 		return nil
