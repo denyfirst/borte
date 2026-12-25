@@ -397,6 +397,21 @@ pull request or more:
      - *As a Direct place,* the page now said the connection was lost about
        six seconds after the lock, and by then the server had nothing left of
        it. Before, both waited for more than a minute.
+   - *Keybash from a phone, 25 December 2026,* on the public test server, at a
+     name of the gate's. The owner made the first account, added a server and
+     used its terminal from an Android phone. "Lock now" ended the terminal
+     about a second later, and connecting again showed Locked.
+     - "Back" then showed Keybash's list of servers. Keybash opens a terminal
+       in a tab of its own, so "back" had closed that tab and shown the first
+       one as it was left. Tried on the lab's gate, that tab gets nothing more
+       from Keybash while the device is locked: every question it asks is
+       refused, and what is opened from it or loaded anew shows Locked.
+     - No session started there at first, for a reason that was not Borte's.
+       That server runs Debian 13, whose newer bubblewrap needs a system call
+       (`openat2`) that systemd refuses to a service with
+       `RestrictSUIDSGID=yes`, as Keybash's has. With that one setting off on
+       the test server, sessions start. Keybash's makers have been told, and
+       the trial is to be repeated with their own answer.
    - Not tried: Keybash's remote desktops.
    - *A fault of Borte's, found and fixed the same day.* Keybash's makers
      asked that a Direct place's connections be cut when access ends, and
