@@ -13,23 +13,29 @@ import (
 // device is called. A name of 64 bytes, the most a device may have, with
 // spaces or as one word, and an IPv6 address break onto lines of their own
 // inside their end; the ends stay as wide as each other, the tunnel at least
-// 64px, and nothing leaves the card.
+// 64px, and nothing leaves the box around them. An IPv4 address stays on one
+// line, on a phone 360px wide too: one read "10.200.103." and, under it, "4".
 func TestBrowserALongNameKeepsTheTunnelWhole(t *testing.T) {
 	br := startBrowser(t)
 	u := newUnlockLab(t)
 	b := browse(t, u.lab, u.unlockPagesAt)
 	b.at(func() { b.as = phoneAt })
-	for _, s := range []screen{phoneScreen, laptopScreen} {
+	for _, s := range []screen{{360, 780, true}, phoneScreen, laptopScreen} {
 		p := b.open(br, t, b.device, s, false)
 		p.visit("/")
-		for _, called := range []struct{ name, addr string }{
-			{"Phone", "10.77.0.20"},
-			{"Nigar's work laptop at the front desk, by the window on floor 3", "10.77.0.20"},
-			{strings.Repeat("nigars_work_laptop_", 4)[:64], "fd12:3456:789a:bcde:f012:3456:789a:bcde"},
+		for _, called := range []struct {
+			name, addr string
+			lines      int // of the address; 0 is any number
+		}{
+			{"Phone", "10.77.0.20", 1},
+			{"Phone", "100.100.100.100", 1}, // as long as one gets
+			{"Nigar's work laptop at the front desk, by the window on floor 3", "10.200.103.4", 1},
+			{strings.Repeat("nigars_work_laptop_", 4)[:64], "fd12:3456:789a:bcde:f012:3456:789a:bcde", 0},
 		} {
 			var got struct {
-				Left, Way, Right, Lock, Card, Page float64
+				Left, Way, Right, Lock, Past, Page float64
 				Centre, Spill                      float64
+				Lines                              int
 			}
 			p.must(p.eval(`(() => {
 				const t = document.querySelector(".tunnel");
@@ -37,19 +43,23 @@ func TestBrowserALongNameKeepsTheTunnelWhole(t *testing.T) {
 				t.querySelector(".tunnel-end .tunnel-addr").textContent = `+jsString(called.addr)+`;
 				const [left, way, right] = [...t.children].map((e) => e.getBoundingClientRect());
 				const lock = t.querySelector(".tunnel-lock").getBoundingClientRect();
-				const card = t.closest(".signin-card, .signin-box").getBoundingClientRect();
+				const around = t.getBoundingClientRect();
 				const spill = Math.max(...[...t.querySelectorAll(".tunnel-name, .tunnel-addr")].map((e) => {
 					const [box, end] = [e.getBoundingClientRect(), e.closest(".tunnel-end").getBoundingClientRect()];
 					return Math.max(end.left - box.left, box.right - end.right);
 				}));
-				return {left: left.width, way: way.width, right: right.width, lock: lock.width,
-					card: Math.max(left.right, way.right, right.right) - card.right,
+				const addr = document.createRange();
+				addr.selectNodeContents(t.querySelector(".tunnel-end .tunnel-addr"));
+				return {lines: new Set([...addr.getClientRects()].map((r) => Math.round(r.top))).size,
+					left: left.width, way: way.width, right: right.width, lock: lock.width,
+					past: Math.max(around.left - left.left, right.right - around.right),
 					page: document.documentElement.scrollWidth - innerWidth,
 					centre: Math.abs((lock.left + lock.right) / 2 - (left.right + right.left) / 2), spill};
 			})()`, &got))
-			if got.Way < 64 || got.Lock == 0 || got.Left != got.Right || got.Centre > 1 || got.Spill > 0 || got.Card > 0 || got.Page > 0 {
-				t.Errorf("%dpx wide, called %q at %s: ends %.0f and %.0f, tunnel %.0f with a lock %.0f off by %.1f, spilling %.0f, past the card %.0f, past the page %.0f",
-					s.width, called.name, called.addr, got.Left, got.Right, got.Way, got.Lock, got.Centre, got.Spill, got.Card, got.Page)
+			if got.Way < 64 || got.Lock == 0 || got.Left != got.Right || got.Centre > 1 || got.Spill > 0 || got.Past > 0 || got.Page > 0 ||
+				called.lines != 0 && got.Lines != called.lines {
+				t.Errorf("%dpx wide, called %q at %s: ends %.0f and %.0f, tunnel %.0f with a lock %.0f off by %.1f, spilling %.0f, past the box around it %.0f, past the page %.0f, the address on %d lines",
+					s.width, called.name, called.addr, got.Left, got.Right, got.Way, got.Lock, got.Centre, got.Spill, got.Past, got.Page, got.Lines)
 			}
 		}
 		p.calm()
