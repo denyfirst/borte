@@ -8,7 +8,8 @@ carry it, and how access that ends reaches it; and on 22 December by part
 (f), how `borted` keeps the table and the stops, and systemd's fence, and by
 part (g), a device with nothing to unlock and the reset when access ends,
 and by step 7's exit suite, a space in a query, a length that is no number
-and the marks in a header's name.
+and the marks in a header's name; and on 25 December by an iPhone, one
+connection for several names.
 Status: accepted for Phase 4, step 6.
 [ADR 0006](0006-web-places.md) decided what web places are and how they
 look; this record decides how the process that serves them is built, and
@@ -161,8 +162,25 @@ What is missing is the process itself, and the link between it and `borted`:
   with no name, the pages' own name or any other is refused in the
   handshake. So is one that resumes an earlier connection under such a
   name: Go picks no certificate then, so the name is checked apart.
-- **The `Host` must be the connection's TLS name,** written the same way,
-  with no port but 443. Anything else, an IP address included, gets `421`.
+- **The `Host` names the place.** Over HTTP/1.1 it must be the connection's
+  TLS name, written the same way, with no port but 443. Over HTTP/2 it may
+  also be any other name one label under the pages' name. Anything else, an
+  IP address and the pages' own name included, gets `421`.
+  - **Why another name may come** (25 December 2026). Over HTTP/2 a browser
+    may send requests for several names on one connection, when one
+    certificate covers them and they lead to one address, as every web place
+    does. Until then such a request got `421` too, after which most browsers
+    ask again on a connection of its own. An iPhone's do not: a person who
+    had Keybash open and went to Gitea saw only that answer. WebKit, which
+    every browser there is built on, has a
+    [report](https://bugs.webkit.org/show_bug.cgi?id=219939) of the same.
+  - **It opens nothing more.** The TLS name never decided who may enter. The
+    device's address and the place asked for do, for each request, and the
+    place is now always read from the request itself: for the question to
+    `borte-netd`, the app, the headers and the page shown.
+  - **Not taken:** a certificate for each name, which would put every place's
+    name in the public logs, and HTTP/1.1 alone, which would make every page
+    of many files slower and limit an app open in several tabs.
 - **The proxy asks `borte-netd` for every request,** under the place's
   number. For a name no web place has, it asks under a number none has.
   So the answer and its time are the same for an unknown place and one
@@ -230,6 +248,8 @@ What is missing is the process itself, and the link between it and `borted`:
     whether or not the device reads. A connection closed in the ordinary way
     would go on sending what a slow device had yet to take, megabytes of
     it. Before the answer has begun, the device gets the page that says why.
+  - A browser that shares the connection between places loses what still ran
+    there at the others. It opens a new one for the next request.
   - A `borte-netd` that gives no answer within two seconds has not said
     yes, so the requests end then.
 - **Every answer carries `Strict-Transport-Security`** for its own name,
@@ -256,7 +276,8 @@ What is missing is the process itself, and the link between it and `borted`:
     the certificate the admin took, or this server's clock is wrong. So is
     a public one when the server's roots cannot be read.
 - **A device's connections to an app are its own.** Each connection of a
-  device's has its own to the app, over HTTP/1.1, and they end with it. One
+  device's has its own to each place's app, over HTTP/1.1, and they end with
+  it. No two places share one, even when one server holds both. One
   waits a second for the same device's next request, since a page's files
   come together. So no answer meant for one device can reach another,
   whatever an app does with its connections.
@@ -357,7 +378,8 @@ What is missing is the process itself, and the link between it and `borted`:
 
 - **Per connection, in the proxy's journal:**
   - the device's address;
-  - the place, when the name is a web place's;
+  - each place asked for on it, in that order, and no name that is no web
+    place's;
   - when it began, and by the line's own time when it ended;
   - the bytes each way.
 - **When an app does not answer,** the place and why, in the proxy's own
@@ -395,7 +417,7 @@ What is missing is the process itself, and the link between it and `borted`:
 - **The wire:** each verb's one form, every malformed message refused,
   fuzzed.
 - **The proxy, in Go:**
-  - the `Host` against the TLS name;
+  - the `Host` against the TLS name, and several places on one connection;
   - the same answer for an unknown place and one not granted, in
     status, body and the question asked;
   - the Locked page at every name;

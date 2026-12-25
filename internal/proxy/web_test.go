@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -395,17 +396,22 @@ func TestAnUnknownPlaceAndOneNotGrantedAreAnsweredAlike(t *testing.T) {
 	}
 }
 
-// A request for another name than its connection's is answered 421 and asks
-// nothing: a browser may share one HTTP/2 connection between names, and
-// borte-netd was asked about none of the others.
-func TestARequestIsOnlyForItsConnectionsName(t *testing.T) {
+// A request for what is not one label under the pages' name is answered 421
+// and asks nothing. So is one for another such name than its connection's
+// over HTTP/1.1, where no browser shares a connection.
+func TestARequestIsOnlyForANameItsConnectionMayCarry(t *testing.T) {
 	r := serveWeb(t)
 	r.netd.set(func(f *fakeNetd) { f.status = map[uint32]netwire.Status{5: netwire.OK, 7: netwire.OK} })
 	for _, h2 := range []bool{true, false} {
 		c := r.client(t, h2)
+		other := 421
+		if h2 {
+			other = 502
+		}
 		for host, want := range map[string]int{
-			"wiki." + gate: 502, "wiki." + gate + ":443": 502,
-			"git." + gate: 421, gate: 421, "wiki." + gate + ":80": 421, "wiki." + gate + ":8443": 421, "wiki." + gate + ".": 421,
+			"wiki." + gate: 502, "wiki." + gate + ":443": 502, "git." + gate: other, "git." + gate + ":443": other,
+			"git." + gate + ":80": 421, "git." + gate + ":443:443": 421, "GIT." + gate: 421, "git." + gate + ".": 421, "a.git." + gate: 421,
+			"." + gate: 421, "*." + gate: 421, "-git." + gate: 421, "git" + gate: 421, "git.": 421, gate: 421, gate + ":443": 421, "wiki." + gate + ":80": 421, "wiki." + gate + ":8443": 421, "wiki." + gate + ".": 421,
 			"WIKI." + gate: 421, "10.77.0.3": 421, "[fd77::3]": 421, "wiki": 421, "wiki." + gate + ".evil.example": 421, "evil.example": 421,
 		} {
 			res, body := fetch(t, c, "GET", "https://wiki."+gate+"/", func(q *http.Request) { q.Host = host })
@@ -415,6 +421,24 @@ func TestARequestIsOnlyForItsConnectionsName(t *testing.T) {
 			}
 			if want == 421 && (body != "This is not the address of this connection.\n" || res.Header.Get("Cache-Control") != "no-store") {
 				t.Errorf("Host %q: %q %v", host, body, res.Header)
+			}
+		}
+	}
+}
+
+// A connection whose own name is none of the web places' carries no request
+// for one either. The handshake refuses such a connection already.
+func TestOnlyAConnectionForAWebPlaceCarriesRequests(t *testing.T) {
+	r := serveWeb(t)
+	s := r.site(t)
+	for _, conn := range []*tls.ConnectionState{nil, {}, {ServerName: gate}, {ServerName: "wiki.example.com"}, {ServerName: "evil" + gate}} {
+		for _, major := range []int{1, 2} {
+			q := httptest.NewRequest("GET", "https://wiki."+gate+"/", nil)
+			q.TLS, q.ProtoMajor = conn, major
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, q)
+			if asked := r.netd.questions(); w.Code != http.StatusMisdirectedRequest || len(asked) != 0 {
+				t.Errorf("%+v, HTTP/%d: %d, asked %v", conn, major, w.Code, asked)
 			}
 		}
 	}
@@ -679,5 +703,104 @@ func TestABrowserThatLeavesDoesNotEndTheQuestion(t *testing.T) {
 	close(left)
 	if err := <-saw; err != nil {
 		t.Error(err)
+	}
+}
+
+// sharing is a request for label's place on a connection made for another's, as
+// an iPhone's browsers send it.
+func sharing(label string) func(*http.Request) {
+	return func(q *http.Request) { q.Host = label + "." + gate }
+}
+
+// A browser may send the requests of several web places over the one HTTP/2
+// connection it made for the first, since one certificate covers them all.
+// Each is asked about and answered as on a connection of its own, and the
+// journal names every place the connection was for.
+func TestOneConnectionCarriesSeveralPlaces(t *testing.T) {
+	r := serveWeb(t)
+	r.open()
+	mine, held := ownCert(t)
+	send(r.places, 2, []proxywire.Place{place(5, "wiki", held), place(7, "git", public), place(9, "grafana", appcert.Cert{})})
+	says := func(name string) http.HandlerFunc {
+		return func(w http.ResponseWriter, q *http.Request) {
+			_, _ = io.WriteString(w, strings.Join([]string{name, q.Host, q.Header.Get("X-Forwarded-Host"), q.Header.Get("X-Forwarded-For"), q.RemoteAddr}, " "))
+		}
+	}
+	r.behind(t, wikiApp, &mine, says("wiki"))
+	r.behind(t, grafanaApp, nil, says("grafana"))
+	c := r.client(t, true)
+	from := map[string]string{} // each app's own connection
+	for i, label := range []string{"wiki", "grafana", "wiki", "grafana", "grafana", "wiki"} {
+		res, body := fetch(t, c, "GET", "https://wiki."+gate+"/", sharing(label))
+		name := label + "." + gate
+		app, ok := strings.CutPrefix(body, strings.Join([]string{label, name, name, "127.0.0.1 "}, " "))
+		if res.StatusCode != http.StatusOK || !ok {
+			t.Fatalf("request %d, for %s: %d %q", i, label, res.StatusCode, body)
+		}
+		if was, again := from[label]; again && was != app {
+			t.Errorf("request %d went to %s's app over a new connection", i, label)
+		}
+		from[label] = app
+		if q, want := r.netd.questions(), (question{loop, map[string]uint32{"wiki": 5, "grafana": 9}[label]}); !slices.Equal(q, []question{want}) {
+			t.Errorf("request %d, for %s, asked %v", i, label, q)
+		}
+	}
+	if from["wiki"] == from["grafana"] {
+		t.Error("two places' apps were asked over one connection")
+	}
+
+	// What a device may not open, it gets there as on a connection of its
+	// own, and no app hears of it.
+	r.dials()
+	for state, set := range map[string]func(*fakeNetd){
+		"wiki alone is open": func(f *fakeNetd) { f.status[5] = netwire.OK },
+		"locked":             func(f *fakeNetd) { f.lockedAll = true },
+		"unheard":            func(f *fakeNetd) { f.status[5], f.status[9], f.fail = netwire.OK, netwire.OK, true },
+	} {
+		r.netd.set(set)
+		for _, label := range []string{"git", "grafana", "nothing-here"} {
+			shared, page := fetch(t, c, "GET", "https://wiki."+gate+"/", sharing(label))
+			asked := r.netd.questions()
+			own, same := fetch(t, r.client(t, true), "GET", "https://"+label+"."+gate+"/", nil)
+			if shared.StatusCode != own.StatusCode || shared.StatusCode < 400 || page != same || !slices.Equal(asked, r.netd.questions()) || len(asked) != 1 {
+				t.Errorf("%s, %s: %d on a shared connection, %d on its own; asked %v", state, label, shared.StatusCode, own.StatusCode, asked)
+			}
+		}
+	}
+	if d := r.dials(); len(d) != 0 {
+		t.Errorf("apps were asked at %v", d)
+	}
+	c.CloseIdleConnections()
+	wait(t, "the shared connection's line", func() bool { return strings.Contains(r.journal.String(), " place=wiki,grafana,git\n") })
+	if strings.Contains(r.journal.String(), "nothing-here") {
+		t.Errorf("the journal holds a name no place has:\n%s", r.journal)
+	}
+}
+
+// Access that ends at a place ends what runs there within a second, on a
+// connection made for another place too.
+func TestAccessThatEndsIsFeltOnASharedConnection(t *testing.T) {
+	r := serveWeb(t)
+	r.open()
+	var gone atomic.Int64
+	r.behind(t, grafanaApp, nil, flowing(&gone))
+	c := r.client(t, true)
+	c.Timeout = 0
+	q, err := http.NewRequest("GET", "https://wiki."+gate+"/stream", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharing("grafana")(q)
+	res, err := c.Do(q)
+	if err != nil || res.StatusCode != http.StatusOK {
+		t.Fatalf("%v %v", res, err)
+	}
+	defer res.Body.Close()
+	r.netd.set(func(f *fakeNetd) { f.status[5] = netwire.OK }) // wiki stays open
+	start := time.Now()
+	_, err = io.Copy(io.Discard, res.Body)
+	wait(t, "the app's side ends", func() bool { return gone.Load() == 1 })
+	if took := time.Since(start); err == nil || took > 2*time.Second {
+		t.Errorf("it ended after %v with %v", took, err)
 	}
 }

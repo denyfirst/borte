@@ -66,9 +66,10 @@ func (s *site) open(w http.ResponseWriter, r *http.Request, c *deviceConn, asked
 	stopEnding := context.AfterFunc(g.ctx, func() {
 		defer close(ended)
 		if answered.Load() {
-			// The connection is this device's at this name alone. It goes
-			// before the app's does, or a WebSocket would close it in the
-			// ordinary way first.
+			// The connection is this device's alone. It goes before the
+			// app's does, or a WebSocket would close it in the ordinary way
+			// first. It takes other places' requests on it along: that the
+			// device gets nothing more of this one counts for more.
 			c.cut()
 			cancel()
 			return

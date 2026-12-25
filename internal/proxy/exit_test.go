@@ -353,6 +353,7 @@ type attempt struct {
 	fields string // "name: value", one to a line
 	body   string
 	want   []string // what grafana's app reads when the device may open it
+	wiki   bool     // it is for wiki's place, and borte-netd is asked about that alone
 	// between, if any, runs after the headers went, over HTTP/2, and before
 	// the body does.
 	between func()
@@ -411,8 +412,8 @@ func (r *running) send(t testing.TB, x attempt, patience time.Duration) string {
 	return status
 }
 
-// heads are the ways a device names a place, or a machine, that is not the
-// one its connection is for.
+// heads are the ways a device names a place, or a machine, on a connection
+// that is for another, and what it may get by them.
 var heads = []attempt{
 	{lines: "GET /secret HTTP/1.1\r\nHost: {g}\r\n\r\n", want: plainly},
 	{lines: "GET /secret HTTP/1.1\r\nHost: {g}:443\r\n\r\n", want: plainly},
@@ -464,18 +465,24 @@ var heads = []attempt{
 	{lines: "GET /secret HTTP/1.1\r\nHost: {g}\r\nConnection: X-Forwarded-For, X-Forwarded-Host, Host\r\n\r\n", want: plainly},
 	{lines: "GET /ws HTTP/1.1\r\nHost: {w}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"},
 	{lines: "GET /secret HTTP/1.1\r\nHost: {g}\r\n\r\nGET /secret HTTP/1.1\r\nHost: {w}\r\n\r\n", want: plainly},
-	{label: "wiki", lines: "GET /secret HTTP/1.1\r\nHost: {w}\r\n\r\n"},
+	{label: "wiki", lines: "GET /secret HTTP/1.1\r\nHost: {w}\r\n\r\n", wiki: true},
 	{label: "wiki", lines: "GET /secret HTTP/1.1\r\nHost: {g}\r\n\r\n"},
-	{label: "wiki", lines: "GET https://{w}/secret HTTP/1.1\r\nHost: {g}\r\n\r\n"},
+	{label: "wiki", lines: "GET https://{w}/secret HTTP/1.1\r\nHost: {g}\r\n\r\n", wiki: true},
 	{label: "none", lines: "GET /secret HTTP/1.1\r\nHost: {g}\r\n\r\n"},
 
+	// Over HTTP/2 a connection carries other places' names too, and each
+	// is asked about as itself.
 	{fields: over2("{g}", "/secret", ""), want: plainly},
-	{fields: over2("{w}", "/secret", "")},
-	{fields: over2("{w}", "/secret", "\nhost: {g}")},
+	{fields: over2("{w}", "/secret", ""), wiki: true},
+	{fields: over2("{w}:443", "/secret", ""), wiki: true},
+	{fields: over2("{w}", "/secret", "\nhost: {g}"), wiki: true},
+	{fields: over2("{w}", "/secret", "\nx-forwarded-host: {g}"), wiki: true},
+	{fields: over2("{w}", "//{g}/secret", ""), wiki: true},
 	{fields: over2("{g}", "/secret", "\nhost: {w}"), want: plainly},
-	{fields: over2("", "/secret", "\nhost: {w}")},
+	{fields: over2("", "/secret", "\nhost: {w}"), wiki: true},
 	{fields: over2("", "/secret", "\nhost: {g}"), want: plainly},
-	{fields: over2("", "/secret", "\nhost: {w}\nhost: {g}")},
+	{fields: over2("", "/secret", "\nhost: {w}\nhost: {g}"), wiki: true}, // the first counts, for everything
+	{fields: over2("", "/secret", "\nhost: {g}\nhost: {w}"), want: plainly},
 	{fields: over2("", "/secret", "")},
 	{fields: over2("{g}, {w}", "/secret", "")},
 	{fields: over2("{g}@{w}", "/secret", "")},
@@ -489,8 +496,10 @@ var heads = []attempt{
 	{fields: ":method: CONNECT\n:authority: {g}"},
 	{fields: ":method: CONNECT\n:scheme: https\n:authority: {g}\n:path: /secret\n:protocol: websocket"},
 	{fields: over2("{g}", "/secret", "\nx.forwarded.host: {w}\nx_real-ip: 10.0.0.1\nx+forwarded+for: 10.0.0.1"), want: plainly},
-	{label: "wiki", fields: over2("{w}", "/secret", "")},
-	{label: "wiki", fields: over2("{g}", "/secret", "")},
+	{label: "wiki", fields: over2("{w}", "/secret", ""), wiki: true},
+	{label: "wiki", fields: over2("{g}", "/secret", ""), want: plainly},
+	{label: "none", fields: over2("{g}", "/secret", ""), want: plainly},
+	{label: "none", fields: over2("{w}", "/secret", ""), wiki: true},
 }
 
 // framings are requests two servers could read differently, or one server
@@ -615,16 +624,14 @@ func try(t *testing.T, attempts []attempt) {
 			if (status == "200") != (want != nil) {
 				t.Errorf("%s: answered %s", what, status)
 			}
-			asked := 0
+			asked := map[uint32]int{}
 			for _, q := range r.netd.questions() {
-				if q.place == 9 {
-					asked++
-				} else if x.label == "" || q.place == 7 {
+				if asked[q.place]++; q.place != 9 && (q.place != 5 || !x.wiki) {
 					t.Errorf("%s: borte-netd was asked about place %d", what, q.place)
 				}
 			}
-			if asked < len(want) {
-				t.Errorf("%s: %d questions for %d requests", what, asked, len(want))
+			if asked[9] < len(want) || x.wiki && (asked[5] != 1 || asked[9] != 0) {
+				t.Errorf("%s: asked about %v for %d requests", what, asked, len(want))
 			}
 			if d := r.dials(); len(want) == 0 && len(d) != 0 && state != "open" || slices.ContainsFunc(d, func(at string) bool { return at != grafanaApp }) {
 				t.Errorf("%s: connected to %v", what, d)
@@ -720,7 +727,12 @@ func FuzzWhatAnAppReads(f *testing.F) {
 			if d := r.dials(); slices.ContainsFunc(d, func(at string) bool { return at != grafanaApp }) {
 				t.Errorf("connected to %v", d)
 			}
-			asked := len(r.netd.questions())
+			asked := 0
+			for _, q := range r.netd.questions() {
+				if q.place == 9 { // the one the app is behind
+					asked++
+				}
+			}
 			if asked >= len(got) {
 				return
 			}
