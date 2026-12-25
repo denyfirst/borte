@@ -35,12 +35,15 @@ and `SHA256SUMS` over those three with its signature. Nothing else:
 `scripts/check-release-list.sh` refuses a draft with a file more or less, and
 the workflow, the maintainer and `reproduce.yml` run that same check.
 
-Each archive holds Borte's six programs and its licence, laid out for
+Each archive holds Borte's six programs, its licence, and one file with the
+licence texts of everything else the programs contain, laid out for
 `/usr/local`. A small program of Borte's own writes it
 (`internal/release/borte-archive`), because `tar` and `gzip` differ from one
 machine to the next and so would the bytes. Every file is root's, with a fixed
 mode and time (`TestAnArchiveFollowsFromItsFilesAlone`), and an archive can
-hold nothing but those seven files (`TestAnArchiveOfAnythingElseIsRefused`).
+hold nothing but those eight files (`TestAnArchiveOfAnythingElseIsRefused`).
+The [third-party page](../third-party/README.md) says where the texts come
+from and what checks that none is missing.
 
 ### The same bytes on every machine
 

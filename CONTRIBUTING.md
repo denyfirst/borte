@@ -74,7 +74,8 @@ files, branches or settings from here.
 
 They stay few: the Go standard library, the `golang.org/x` modules, bbolt,
 and the WireGuard and netlink libraries the network helper needs. A new one
-needs a reason, an exact version and its licence in `docs/third-party/`.
+needs a reason, an exact version, and its licence and the licence's text in
+`docs/third-party/`.
 
 Workflows use no third-party actions, name their runner by version, and start
 from `permissions: {}`: each job asks for what it needs. Tools are pinned to
