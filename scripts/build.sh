@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds what a release holds into a folder: one archive for each processor,
-# with Borte's six programs and its licence.
+# with Borte's six programs, its licence and the licence texts of everything
+# else the programs contain.
 #
 #   bash scripts/build.sh v0.1.0 dist
 #
@@ -51,7 +52,8 @@ for arch in amd64 arm64; do
     # Written by a program of Borte's own: tar and gzip differ from one
     # machine to the next, and so would the bytes.
     go run ./internal/release/borte-archive -programs "${work}/${arch}" \
-        -licence LICENSE -out "${out}/borte_${tag}_linux_${arch}.tar.gz"
+        -licence LICENSE -others docs/third-party/licences \
+        -out "${out}/borte_${tag}_linux_${arch}.tar.gz"
 done
 
 ls -la "$out"

@@ -15,31 +15,40 @@ import (
 	"time"
 )
 
-// folder makes what scripts/build.sh hands over: the programs and a licence.
-func folder(t *testing.T, names []string) (from, licence string) {
+// folder makes what scripts/build.sh hands over: the programs, a licence and
+// the licences of others.
+func folder(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	from, licence = filepath.Join(dir, "programs"), filepath.Join(dir, "LICENSE")
-	if err := os.Mkdir(from, 0o700); err != nil {
-		t.Fatal(err)
+	files := map[string]string{
+		"LICENSE":                         "the licence\r\nof Borte\n",
+		"others/example.org/b/LICENSE.md": "The licence of b.\r\n\r\nKeep it.\r\n",
+		"others/example.org/b/PATENTS":    "its patents",
+		"others/example.org/a/v2/LICENSE": "\n   The licence of a.\n\n",
+		"others/typeface/LICENSE":         "The typeface's licence, © its makers.\n",
 	}
-	for _, name := range names {
-		if err := os.WriteFile(filepath.Join(from, name), []byte("the program "+name), 0o600); err != nil {
+	for _, name := range programs {
+		files["programs/"+name] = "the program " + name
+	}
+	for name, holds := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(holds), 0o600)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(licence, []byte("the licence\r\nof Borte\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return from, licence
+	return dir
+}
+
+func pack(out io.Writer, dir string) error {
+	return write(out, filepath.Join(dir, "programs"), filepath.Join(dir, "LICENSE"), filepath.Join(dir, "others"))
 }
 
 // Unpacked by root in /usr/local, the archive puts six programs in bin and the
-// licence beside the documents, each root's, and touches nothing else.
-func TestAnArchiveHoldsTheProgramsAndTheLicence(t *testing.T) {
-	from, licence := folder(t, programs)
+// licences beside the documents, each root's, and touches nothing else. Every
+// text of the others is there whole, under the name of what it belongs to.
+func TestAnArchiveHoldsTheProgramsAndTheLicences(t *testing.T) {
 	var out bytes.Buffer
-	if err := write(&out, from, licence); err != nil {
+	if err := pack(&out, folder(t)); err != nil {
 		t.Fatal(err)
 	}
 	compressed, err := gzip.NewReader(&out)
@@ -72,6 +81,39 @@ func TestAnArchiveHoldsTheProgramsAndTheLicence(t *testing.T) {
 		want = append(want, fmt.Sprintf("755 bin/%s %q", name, "the program "+name))
 	}
 	want = append(want, `644 share/doc/borte/LICENSE "the licence\nof Borte\n"`)
+	line := strings.Repeat("=", 78)
+	others := `Borte's own licence is the file LICENSE beside this one. Its programs also
+contain what is listed here, each under its own licence: Go's standard
+library, Go modules, and the typeface of Borte's pages.
+
+` + line + `
+example.org/a/v2/LICENSE
+` + line + `
+
+
+   The licence of a.
+
+` + line + `
+example.org/b/LICENSE.md
+` + line + `
+
+The licence of b.
+
+Keep it.
+
+` + line + `
+example.org/b/PATENTS
+` + line + `
+
+its patents
+
+` + line + `
+typeface/LICENSE
+` + line + `
+
+The typeface's licence, © its makers.
+`
+	want = append(want, fmt.Sprintf("644 share/doc/borte/THIRD-PARTY-LICENSES.txt %q", others))
 	if !slices.Equal(got, want) {
 		t.Errorf("the archive holds\n%s\nnot\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -80,76 +122,122 @@ func TestAnArchiveHoldsTheProgramsAndTheLicence(t *testing.T) {
 // The same files make the same bytes, whatever their times and modes, and one
 // changed byte makes others.
 func TestAnArchiveFollowsFromItsFilesAlone(t *testing.T) {
-	pack := func(change func(from string)) []byte {
+	after := func(change func(dir string) error) []byte {
 		t.Helper()
-		from, licence := folder(t, programs)
-		change(from)
+		dir := folder(t)
+		if err := change(dir); err != nil {
+			t.Fatal(err)
+		}
 		var out bytes.Buffer
-		if err := write(&out, from, licence); err != nil {
+		if err := pack(&out, dir); err != nil {
 			t.Fatal(err)
 		}
 		return out.Bytes()
 	}
-	first := pack(func(string) {})
-	again := pack(func(from string) {
+	first := after(func(string) error { return nil })
+	again := after(func(dir string) error {
 		old := time.Date(2001, time.February, 3, 4, 5, 6, 0, time.Local)
-		if err := errors.Join(os.Chtimes(filepath.Join(from, "borted"), old, old), os.Chmod(filepath.Join(from, "borte"), 0o400)); err != nil {
-			t.Fatal(err)
-		}
+		return errors.Join(
+			os.Chtimes(filepath.Join(dir, "programs/borted"), old, old), os.Chmod(filepath.Join(dir, "programs/borte"), 0o400),
+			os.Chtimes(filepath.Join(dir, "others/typeface/LICENSE"), old, old), os.Chmod(filepath.Join(dir, "others/typeface/LICENSE"), 0o400))
 	})
 	if !bytes.Equal(first, again) {
 		t.Error("the same files made two archives")
 	}
-	other := pack(func(from string) {
-		if err := os.WriteFile(filepath.Join(from, "borted"), []byte("the program borteD"), 0o600); err != nil {
-			t.Fatal(err)
+	for _, name := range []string{"programs/borted", "LICENSE", "others/typeface/LICENSE"} {
+		other := after(func(dir string) error { return os.WriteFile(filepath.Join(dir, name), []byte("another"), 0o600) })
+		if bytes.Equal(first, other) {
+			t.Errorf("another %s made the same archive", name)
 		}
-	})
-	if bytes.Equal(first, other) {
-		t.Error("another program made the same archive")
 	}
 }
 
 func TestAnArchiveOfAnythingElseIsRefused(t *testing.T) {
-	for what, change := range map[string]func(from, licence string) error{
-		"a program missing": func(from, _ string) error { return os.Remove(filepath.Join(from, "borte-proxy")) },
-		"a file more":       func(from, _ string) error { return os.WriteFile(filepath.Join(from, "notes"), []byte("x"), 0o600) },
-		"an empty program":  func(from, _ string) error { return os.Truncate(filepath.Join(from, "borted"), 0) },
-		"a folder in a program's place": func(from, _ string) error {
-			path := filepath.Join(from, "borted")
+	for what, change := range map[string]func(dir string) error{
+		"a program missing": func(dir string) error { return os.Remove(filepath.Join(dir, "programs/borte-proxy")) },
+		"a file more":       func(dir string) error { return os.WriteFile(filepath.Join(dir, "programs/notes"), []byte("x"), 0o600) },
+		"an empty program":  func(dir string) error { return os.Truncate(filepath.Join(dir, "programs/borted"), 0) },
+		"a folder in a program's place": func(dir string) error {
+			path := filepath.Join(dir, "programs/borted")
 			return errors.Join(os.Remove(path), os.Mkdir(path, 0o700))
 		},
-		"no licence": func(_, licence string) error { return os.Remove(licence) },
+		"no licence":                 func(dir string) error { return os.Remove(filepath.Join(dir, "LICENSE")) },
+		"an empty licence":           func(dir string) error { return os.Truncate(filepath.Join(dir, "LICENSE"), 0) },
+		"an empty text of another's": func(dir string) error { return os.Truncate(filepath.Join(dir, "others/example.org/b/PATENTS"), 0) },
+		"no folder of the others":    func(dir string) error { return os.RemoveAll(filepath.Join(dir, "others")) },
+		"no text in that folder": func(dir string) error {
+			return errors.Join(os.RemoveAll(filepath.Join(dir, "others/example.org")), os.Remove(filepath.Join(dir, "others/typeface/LICENSE")))
+		},
 	} {
-		from, licence := folder(t, programs)
-		if err := change(from, licence); err != nil {
+		dir := folder(t)
+		if err := change(dir); err != nil {
 			t.Fatal(err)
 		}
-		if err := write(io.Discard, from, licence); err == nil {
+		if err := pack(io.Discard, dir); err == nil {
 			t.Errorf("%s: it was packed", what)
 		}
 	}
 }
 
+// A link among the texts would put a file from anywhere on the building
+// machine into the release.
+func TestAnArchiveFollowsNoLink(t *testing.T) {
+	dir := folder(t)
+	away := filepath.Join(t.TempDir(), "away")
+	if err := os.WriteFile(away, []byte("not a licence"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(away, filepath.Join(dir, "others/typeface/NOTICE")); err != nil {
+		t.Skipf("this machine makes no links: %v", err)
+	}
+	if err := pack(io.Discard, dir); err == nil {
+		t.Error("it was packed")
+	}
+}
+
+// A folder that cannot be read stops the build, and does not quietly leave its
+// texts out.
+func TestAnArchiveMissesNoFolderOfTexts(t *testing.T) {
+	dir := folder(t)
+	closed := filepath.Join(dir, "others/example.org/b")
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) })
+	if _, err := os.ReadDir(closed); err == nil {
+		t.Skip("this machine reads it all the same: Windows, or root")
+	}
+	if err := pack(io.Discard, dir); err == nil {
+		t.Error("it was packed")
+	}
+}
+
 // An archive that is there already is left as it is.
 func TestAnArchiveIsNeverWrittenOver(t *testing.T) {
-	from, licence := folder(t, programs)
+	dir := folder(t)
+	from, licence, others := filepath.Join(dir, "programs"), filepath.Join(dir, "LICENSE"), filepath.Join(dir, "others")
 	out := filepath.Join(t.TempDir(), "borte.tar.gz")
-	if err := run(from, licence, out, nil); err != nil {
+	if err := run(from, licence, others, out, nil); err != nil {
 		t.Fatal(err)
 	}
 	first, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := run(from, licence, out, nil); err == nil {
+	if err := run(from, licence, others, out, nil); err == nil {
 		t.Error("it wrote over an archive")
 	}
 	if after, err := os.ReadFile(out); err != nil || !bytes.Equal(first, after) {
 		t.Errorf("the archive changed: %v", err)
 	}
-	if err := run(from, licence, out+"2", []string{"more"}); err == nil {
+	if err := run(from, licence, others, out+"2", []string{"more"}); err == nil {
 		t.Error("it took an argument it does not know")
+	}
+	if err := run(from, licence, "", out+"2", nil); err == nil {
+		t.Error("it packed without the others' licences")
+	}
+	if _, err := os.Stat(out + "2"); err == nil {
+		t.Error("it began an archive it was wrongly asked for")
 	}
 }
 

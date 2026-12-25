@@ -51,8 +51,9 @@ last line has nothing to unpack. A `curl:` error above a good check is a try
 that was repeated. `STOP` below such errors means that a download kept
 failing, or that `V` names no release.
 
-The last line puts Borte's six programs in `/usr/local/bin` and its licence in
-`/usr/local/share/doc/borte`. `borte --version` then says which release it is.
+The last line puts Borte's six programs in `/usr/local/bin`, and in
+`/usr/local/share/doc/borte` its licence and those of the code it contains.
+`borte --version` then says which release it is.
 [VERIFY.md](VERIFY.md) says what each part of the check proves, and how to
 build the same release yourself.
 

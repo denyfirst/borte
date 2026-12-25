@@ -5,17 +5,21 @@
 How a release is built, checked, signed and published, from Rootwell's, which
 is the model for every Denyfirst product: [ADR 0013](adr/0013-releases.md),
 [RELEASING.md](RELEASING.md) and [VERIFY.md](VERIFY.md). Nothing has been
-released. A release holds an archive for each processor with the six programs,
-and each program says which release it is. CI builds the same bytes twice on
-Linux and once on Windows, and runs every script and every line a person
-pastes against good and wrong releases.
+released. A release holds an archive for each processor with the six programs
+and the licence of everything in them, and each program says which release it
+is. CI builds the same bytes twice on Linux and once on Windows, and runs
+every script and every line a person pastes against good and wrong releases.
+
+The licence texts came on 25 December 2026. The test that compares them with
+what Go compiles in found the [third-party page](third-party/README.md) wrong
+twice, and it is corrected: `ti-mo/netfilter` is under the MIT licence, not
+Apache-2.0, and `golang.org/x/crypto` was listed with an old version and
+without its main use, asking for certificates.
 
 Before the first release:
 
 - the repository settings RELEASING.md names, a dry run on a candidate's tag,
   and the candidate installed on a clean machine;
-- the licence texts of Go and of every module, in the archive with the
-  programs;
 - an independent security review;
 - Phase 7, and the owner's word.
 
