@@ -1,8 +1,9 @@
 # 0006 — Web places: a name and HTTPS inside the tunnel, never on the internet
 
 Date: 2026-11-30; amended 18 December 2026 (the details Phase 4's design
-needed) and 22 December 2026 (a device with nothing to unlock). Status:
-accepted, the owner's decision of 30 November 2026. How
+needed), 22 December 2026 (a device with nothing to unlock) and 25 December
+2026 (one connection for several names). Status: accepted, the owner's
+decision of 30 November 2026. How
 `borte-proxy` is built is [ADR 0012](0012-borte-proxy.md).
 
 ## Context
@@ -65,9 +66,11 @@ serve the box's files or reach any address the box can.
 - **Locked devices** reach the places address only to get one page, "Locked —
   unlock to continue", with a link to the unlock page. No request of theirs
   reaches a backend.
-- **Per request:** the `Host` must be the connection's TLS name, otherwise the
-  answer is `421 Misdirected Request`, so a browser that shares one HTTP/2
-  connection across names opens a separate one per place. Client-sent
+- **Per request:** the `Host` must be a name one label under the pages' name,
+  otherwise the answer is `421 Misdirected Request`. The place it names is the
+  one asked about and opened. A browser may share one HTTP/2 connection across
+  names; `421` was to make it open a separate one per place, but an iPhone's
+  show that answer to the person instead. Client-sent
   `Forwarded`, `X-Forwarded-*` and `X-Real-IP` are removed and Borte sets its
   own. Header size, body size and idle time are bounded; ambiguous message
   framing is refused. WebSocket works. A long-lived connection closes within

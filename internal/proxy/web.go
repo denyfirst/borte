@@ -63,10 +63,11 @@ func (c Web) check() error {
 // web places, and on plain, port 80, only the way to https.
 //
 // A connection on https completes its handshake only for a name one label
-// under the pages' name. Each request on it must be for that name, and is
-// answered only after borte-netd was asked about the device and the place,
-// under a number no place has when there is none at that name. So a device
-// learns nothing of a place it may not open, not even from the time taken.
+// under the pages' name. Each request on it must be for such a name too, as
+// site.asked says, and is answered only after borte-netd was asked about the
+// device and the place at that name, under a number no place has when there
+// is none. So a device learns nothing of a place it may not open, not even
+// from the time taken.
 // A yes opens the place's app, and is asked for again while the request
 // runs.
 func ServeWeb(ctx context.Context, cfg Web, https, plain net.Listener) error {
@@ -169,12 +170,28 @@ func (s *site) server(h http.Handler, secure bool) *http.Server {
 // connKey is where a request's context holds its *deviceConn.
 type connKey struct{}
 
+// asked is the name r is for, and whether its connection may carry it: one
+// for the name its TLS handshake was for or, over HTTP/2, for any other one
+// label under the pages' name.
+//
+// A browser sends requests for several names over one HTTP/2 connection when
+// one certificate covers them all and they lead to one address, as the web
+// places' do. Most ask again on a connection of its own when they get 421
+// for it, but an iPhone's show that to the person. So the request's own name
+// is the one that counts, for the question to borte-netd and for everything
+// after it. No browser shares a connection over HTTP/1.1.
+func (s *site) asked(r *http.Request) (string, bool) {
+	if r.TLS == nil || !strings.HasSuffix(r.TLS.ServerName, "."+s.cfg.Name) {
+		return "", false
+	}
+	name := strings.TrimSuffix(r.Host, ":443")
+	return name, name == r.TLS.ServerName || r.ProtoMajor == 2 && keypair.Covers("*."+s.cfg.Name, name)
+}
+
 // ServeHTTP answers one request for a web place.
 func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// HTTP/2 may carry requests for several names over one connection, and
-	// a browser that does asks again on a connection of its own.
-	if r.TLS == nil || !strings.HasSuffix(r.TLS.ServerName, "."+s.cfg.Name) ||
-		r.Host != r.TLS.ServerName && r.Host != r.TLS.ServerName+":443" {
+	asked, ok := s.asked(r)
+	if !ok {
 		sentence(w, http.StatusMisdirectedRequest, "This is not the address of this connection.")
 		return
 	}
@@ -198,7 +215,6 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		sentence(w, http.StatusInternalServerError, "Borte lost this connection.")
 		return
 	}
-	asked := r.TLS.ServerName
 	label := strings.TrimSuffix(asked, "."+s.cfg.Name)
 	pl, known := s.cfg.Places.Place(label)
 	if known {

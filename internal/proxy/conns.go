@@ -5,6 +5,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -82,39 +84,55 @@ func deviceOf(addr string) netip.Addr {
 }
 
 // deviceConn is one connection from a device. As it ends, the journal gets one
-// line of it: the device, the web place, when it began, and the bytes each
+// line of it: the device, the web places, when it began, and the bytes each
 // way. A name that is no web place's is left out, since it would show what
 // a person typed; so is everything asked for.
 type deviceConn struct {
 	net.Conn
 	device     netip.Addr
 	began      time.Time
-	place      atomic.Pointer[string]
 	read, sent atomic.Int64
 	open       *open
 	log        *slog.Logger
 	ended      sync.Once
 	mu         sync.Mutex
-	to         app             // the app apps lead to
-	apps       *http.Transport // nil until a request opened one
+	places     []string       // each web place asked for, by its label
+	ways       map[string]way // the way to each one's app, by its label
 }
 
-// at notes the web place asked for on c. A connection is for one name, so
-// the first is the only one.
-func (c *deviceConn) at(label string) { c.place.CompareAndSwap(nil, &label) }
+// way is one device connection's own way to one place's app.
+type way struct {
+	to   app
+	over *http.Transport
+}
+
+// at notes a web place asked for on c.
+func (c *deviceConn) at(label string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !slices.Contains(c.places, label) {
+		c.places = append(c.places, label)
+	}
+}
 
 // way returns c's own way to a's app, which made makes when c has none or
-// the place's app changed. No other device's requests go over it.
+// the place's app changed. No other device's requests go over it, and no
+// other place's.
 func (c *deviceConn) way(a app, made func() *http.Transport) *http.Transport {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.apps == nil || c.to != a {
-		if c.apps != nil {
-			c.apps.CloseIdleConnections()
-		}
-		c.to, c.apps = a, made()
+	had, ok := c.ways[a.label]
+	if ok && had.to == a {
+		return had.over
 	}
-	return c.apps
+	if ok {
+		had.over.CloseIdleConnections()
+	}
+	if c.ways == nil {
+		c.ways = map[string]way{}
+	}
+	c.ways[a.label] = way{a, made()}
+	return c.ways[a.label].over
 }
 
 func (c *deviceConn) Read(b []byte) (int, error) {
@@ -144,14 +162,14 @@ func (c *deviceConn) Close() error {
 	c.ended.Do(func() {
 		c.open.leave(c.device)
 		c.mu.Lock()
-		if c.apps != nil {
-			c.apps.CloseIdleConnections()
+		for _, w := range c.ways {
+			w.over.CloseIdleConnections()
+		}
+		line := []any{"device", c.device.String(), "began", c.began.UTC().Format(time.RFC3339), "received", c.read.Load(), "sent", c.sent.Load()}
+		if len(c.places) != 0 {
+			line = append(line, "place", strings.Join(c.places, ","))
 		}
 		c.mu.Unlock()
-		line := []any{"device", c.device.String(), "began", c.began.UTC().Format(time.RFC3339), "received", c.read.Load(), "sent", c.sent.Load()}
-		if p := c.place.Load(); p != nil {
-			line = append(line, "place", *p)
-		}
 		c.log.Info("proxy: a connection ended", line...)
 	})
 	return err

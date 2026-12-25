@@ -228,8 +228,9 @@ pull request or more:
      (`TestNothingOpensWithoutBorteNetdsYes`). An unknown place and one
      not granted get the same answer
      (`TestAnUnknownPlaceAndOneNotGrantedAreAnsweredAlike`), and a request
-     for another name than its connection's gets `421`
-     (`TestARequestIsOnlyForItsConnectionsName`). The four approved pages
+     for another name than its connection's gets `421`, which since 25
+     December holds over HTTP/1.1 alone
+     (`TestARequestIsOnlyForANameItsConnectionMayCarry`). The four approved pages
      fetch nothing (`TestBorteProxysPageCarriesAllItNeeds`), and port 80
      only leads to HTTPS (`TestPort80OnlyLeadsToHTTPS`). As a process
      beside `borted` and root, it opens only what `borted` sent
@@ -412,6 +413,22 @@ pull request or more:
        `RestrictSUIDSGID=yes`, as Keybash's has. With that one setting off on
        the test server, sessions start. Keybash's makers have been told, and
        the trial is to be repeated with their own answer.
+   - *An iPhone, 25 December 2026, and a fault of Borte's it found.* In
+     Chrome on the owner's iPhone, Keybash's terminal opened, and "Lock now"
+     ended it. Gitea, opened after it, showed only "This is not the address
+     of this connection."
+     - Every web place has one address and one certificate, so a browser may
+       send both places' requests over one connection. `borte-proxy` answered
+       the second place's with `421`, which other browsers take as a word to
+       ask again on a new connection. An iPhone's show it to the person. With
+       one web place, as in the trials before, it could not be seen.
+     - Now each request is asked about and answered for the place it names,
+       on whichever connection it came
+       ([ADR 0012](adr/0012-borte-proxy.md#each-request),
+       `TestOneConnectionCarriesSeveralPlaces`). Who may open a place is
+       decided as before. Fourteen deliberate breaks were each caught.
+     - The iPhone is to be tried again with this in place, and "back" after
+       a lock with it.
    - Not tried: Keybash's remote desktops.
    - *A fault of Borte's, found and fixed the same day.* Keybash's makers
      asked that a Direct place's connections be cut when access ends, and
