@@ -18,8 +18,9 @@ without its main use, asking for certificates.
 
 Before the first release:
 
-- the repository settings RELEASING.md names, a dry run on a candidate's tag,
-  and the candidate installed on a clean machine;
+- a dry run on a candidate's tag, and the candidate installed on a clean
+  machine; the repository settings RELEASING.md names were switched on and
+  read back on 25 December 2026;
 - an independent security review;
 - Phase 7, and the owner's word.
 
@@ -381,6 +382,21 @@ pull request or more:
      behind the gate: after 30 wrong sign-ins from one device within a
      minute, the next from the gate's address was refused, whoever it was
      for.
+   - *Keybash again, on 25 December 2026,* with the changes its makers made
+     since, built from its main branch and installed by its own installer,
+     both unchanged. It behaves as it should in both ways now.
+     - *As a web place,* told the port browsers use and that the gate says
+       who asks (its `--browser-port` and `--gate`): all of the above worked
+       at a name on 443. A lock ended the terminal and the Files page in half
+       a second, and left nothing running on the server. After unlocking, the
+       person was still signed in to Keybash.
+     - Each person behind the gate has limits of their own in it. After 30
+       wrong sign-ins within a minute, the next from that device was refused,
+       also with somebody else's address written in its headers, while another
+       device signed in. Keybash's Activity shows each device's own address.
+     - *As a Direct place,* the page now said the connection was lost about
+       six seconds after the lock, and by then the server had nothing left of
+       it. Before, both waited for more than a minute.
    - Not tried: Keybash's remote desktops.
    - *A fault of Borte's, found and fixed the same day.* Keybash's makers
      asked that a Direct place's connections be cut when access ends, and
