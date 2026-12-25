@@ -7,13 +7,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	bolt "go.etcd.io/bbolt"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/qrcode"
@@ -221,6 +224,46 @@ func TestAnAdminAddsADeviceByItsPublicKey(t *testing.T) {
 	}
 }
 
+// TestANewDeviceIsItsPersonsAtOnce: a person whose device was just added
+// finds their places on the gate's page and unlocks them there, before
+// borted reads borte-netd's devices again. Revoked, the device is no one's
+// there at once, and its key may be enrolled again.
+func TestANewDeviceIsItsPersonsAtOnce(t *testing.T) {
+	u := newUnlockLab(t)
+	k, err := wgtypes.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := k.PublicKey()
+	var w world
+	w.token, w.csrf = u.signIn("Leyla Aliyeva", leylaAt)
+	for _, way := range []struct{ name, key string }{{"Second phone", ""}, {"Tablet", public.String()}, {"Tablet", public.String()}} {
+		held := len(u.enrolled)
+		e := added(t, u.adding(w, u.rauf.ID, way.name, way.key))
+		d, ok := u.device(e.ID)
+		at := netip.MustParseAddr(e.Addr)
+		if !ok || d.Addr != at || way.key != "" && d.Key != public || !slices.Equal(u.enrolled[held:], []netwire.PeerInfo{{Addr: at, Key: d.Key}}) {
+			t.Fatalf("%s: kept as %+v, said to be added as %+v", way.name, d, u.enrolled[held:])
+		}
+		if p := u.page(at); !strings.Contains(p, "Unlock your places") || !strings.Contains(p, "Git") {
+			t.Fatalf("%s: the new device is no one's on the page:\n%s", way.name, p)
+		}
+		u.now = u.now.Add(factor.Step * time.Second)
+		if res := u.unlock(at, u.codeOf(u.rauf)); res.Code != http.StatusOK {
+			t.Fatalf("%s: unlocking it: %d %+v", way.name, res.Code, said(t, res))
+		}
+		if r := u.revoking(w, e.ID); r.StatusCode != http.StatusOK {
+			t.Fatalf("%s: revoking it: %s", way.name, r.Status)
+		}
+		if p := u.page(at); strings.Contains(p, "Git") || !strings.Contains(p, "This device is inside the tunnel") {
+			t.Fatalf("%s: a revoked device is someone's on the page:\n%s", way.name, p)
+		}
+		if res := u.unlock(at, u.codeOf(u.rauf)); res.Code != http.StatusForbidden || said(t, res).Say != sayNoOnes {
+			t.Fatalf("%s: unlocking a revoked device: %d", way.name, res.Code)
+		}
+	}
+}
+
 func TestAddingADeviceRefusesWhatCannotBeOne(t *testing.T) {
 	l := newLab(t)
 	w := newWorld(l)
@@ -381,8 +424,8 @@ func TestWhenBorteNetdFailsNoDeviceIsKept(t *testing.T) {
 			if len(asked) != len(verbs) || len(verbs) > 0 && (asked[0] != verbs[0] || asked[len(asked)-1] != verbs[len(verbs)-1]) {
 				t.Fatalf("%s: asked %v", label, asked)
 			}
-			if len(l.audit()) != records || len(l.devices()) != kept {
-				t.Fatalf("%s: kept or recorded", label)
+			if len(l.audit()) != records || len(l.devices()) != kept || len(l.enrolled) != 0 {
+				t.Fatalf("%s: kept, recorded, or said to be added", label)
 			}
 			l.holdsNoSecret([]string{res.Body.String()}, private, labPSK)
 		}

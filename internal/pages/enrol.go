@@ -256,6 +256,7 @@ func (a *adminPages) addDevice(w http.ResponseWriter, r *http.Request, in signed
 		a.refusedEnrol(w, err)
 		return
 	}
+	a.Added(d.Addr, d.Key)
 	out := enrolled{ID: d.ID, Addr: d.Addr.String(), Name: d.Name, Whose: whose}
 	if remote {
 		out.Remote = text

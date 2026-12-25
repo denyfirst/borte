@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -89,8 +90,10 @@ type lab struct {
 	// tap sees each request the lab sends and its answer.
 	tap func(call, *http.Request, *httptest.ResponseRecorder)
 	// revoked is each device the pages took out of the admin-device set,
-	// as its address and its key's first byte.
-	revoked []string
+	// as its address and its key's first byte, and enrolled each one they
+	// said was added since the last read.
+	revoked  []string
+	enrolled []netwire.PeerInfo
 	// cert is what borted says of the pages' certificate; nil says nothing.
 	cert func(*bolt.Tx) Cert
 	// renew is borted's Renew now; nil offers none.
@@ -208,6 +211,12 @@ func (l *lab) adminPagesAt(host, origin string) http.Handler {
 			if got, ok := l.inSet[a]; ok && got == k {
 				delete(l.inSet, a)
 			}
+			l.peers = slices.DeleteFunc(slices.Clone(l.peers), func(p netwire.PeerInfo) bool { return p.Addr == a && p.Key == k })
+		},
+		Added: func(a netip.Addr, k [32]byte) {
+			l.enrolled = append(l.enrolled, netwire.PeerInfo{Addr: a, Key: k})
+			l.peers = append(slices.Clone(l.peers), netwire.PeerInfo{Addr: a, Key: k})
+			slices.SortFunc(l.peers, func(p, q netwire.PeerInfo) int { return p.Addr.Compare(q.Addr) })
 		},
 		Ceiling: l.ceiling, Grants: l.syncer, Windows: l.windows, Peers: func() []netwire.PeerInfo { return l.peers },
 		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, PlacesCertificate: l.placesCert, RenewPlaces: l.renewPlaces, Look: l.look, Now: now, Log: l.log, Passkeys: l.passkeys}))

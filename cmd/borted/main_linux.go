@@ -202,7 +202,7 @@ func run(cfg config, log *slog.Logger) error {
 	// The admin listener serves the admin pages and their sessions; the
 	// pages' listener serves the unlock page, and never reads a session.
 	admin := pages.AdminConfig{Name: cfg.Name, Store: db, Keys: keys, Sessions: sessions,
-		InSet: adminSet.holds, Revoked: adminSet.drop, Ceiling: ceil, Grants: syncer, Windows: windows,
+		InSet: adminSet.holds, Revoked: adminSet.drop, Added: adminSet.add, Ceiling: ceil, Grants: syncer, Windows: windows,
 		Enrol:       pages.Enrolment{Endpoint: settings.Peer(), DNS: settings.Pages, AllowedIPs: settings.AllowedIPs, Addrs: install.DeviceAddrs(settings.Block)},
 		Gate:        pages.Gate{Block: settings.Block, Installed: settings.Installed},
 		Certificate: func(tx *bolt.Tx) pages.Cert { return certCard(tx, issuer.Pages, leafOf(certs.Current()), pictures) },

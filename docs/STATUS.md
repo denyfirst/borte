@@ -404,6 +404,17 @@ pull request or more:
        turns, the new one carried 100.5% of the old one's traffic to the
        place and 98.9% to the device, at about 2 Gbit/s; the runs differed by
        more than that.
+   - *Another fault of Borte's, found on 25 December 2026 while Keybash was
+     tried again.* A device just added was no one's on the gate's page until
+     `borted` next read `borte-netd`'s devices, up to 30 seconds later: its
+     person saw no places, and the right code was refused. For as long, a
+     device removed could not be added again with the same key. Now the pages
+     know both at once
+     (`TestANewDeviceIsItsPersonsAtOnce`,
+     `TestAnAddedDeviceIsHeldAtOnceAndAnEarlierReadKeepsIt`). On the test VM
+     a new device waited about 20 seconds for its places before, four times
+     out of five; now they are in the first answer, 0.1 seconds after it was
+     added.
    - Limits for one address and what an app is told when access ends are now
      in [INSTALL.md](INSTALL.md#7-web-places).
    - *The phones, begun 24 December 2026.* The owner opened Gitea by its name

@@ -463,13 +463,20 @@ func TestARevokedDeviceLeavesTheSetAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Another key at its address takes nothing out.
+	handedOut := a.peers()
 	a.drop(at11.Addr, [32]byte{9})
-	if !a.holds(at11.Addr, at11.Key) || !a.has(at11.Addr) {
+	if !a.holds(at11.Addr, at11.Key) || !a.has(at11.Addr) || !slices.Equal(a.peers(), held) {
 		t.Fatal("a drop of another key took the device out")
 	}
 	revoke(at11)
 	if a.holds(at11.Addr, at11.Key) || a.has(at11.Addr) || !a.holds(at12.Addr, at12.Key) {
 		t.Fatal("the revoked device is still in the set, or the other one left")
+	}
+	if len(handedOut) != 4 || handedOut[1] != at11 {
+		t.Fatal("the drop changed a list already handed out")
+	}
+	if !slices.Equal(a.peers(), held) {
+		t.Fatalf("the devices after the drop: %+v", a.peers())
 	}
 
 	// Two reads borte-netd answers with what it held as they began, just
@@ -496,7 +503,7 @@ func TestARevokedDeviceLeavesTheSetAtOnce(t *testing.T) {
 		if err := <-ended[i]; err != nil {
 			t.Fatal(err)
 		}
-		if a.has(at12.Addr) || a.has(at11.Addr) {
+		if a.has(at12.Addr) || a.has(at11.Addr) || !slices.Equal(a.peers(), held) {
 			t.Fatalf("read %d, which began before the drop, put the device back", i+1)
 		}
 	}
@@ -509,6 +516,110 @@ func TestARevokedDeviceLeavesTheSetAtOnce(t *testing.T) {
 	}
 	if !a.holds(at12.Addr, at12.Key) || len(a.dropped) != 0 {
 		t.Fatalf("a read after the drop: in the set %v, %d drops kept", a.has(at12.Addr), len(a.dropped))
+	}
+}
+
+// begun starts a read that borte-netd answers with what it held as the read
+// began, and returns what lets it end.
+func begun(t *testing.T, a *adminDevices, held []netwire.PeerInfo) (end func()) {
+	t.Helper()
+	held = slices.Clone(held)
+	began, answer, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		_, _, err := a.read(context.Background(), askFunc(func(ctx context.Context, req netwire.Request) (netwire.Reply, error) {
+			close(began)
+			<-answer
+			return paged(held, nil)(ctx, req)
+		}))
+		done <- err
+	}()
+	<-began
+	return func() {
+		t.Helper()
+		close(answer)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// What the admin pages change while borted's first read is under way is
+// kept by that read.
+func TestAChangeDuringTheFirstReadIsKept(t *testing.T) {
+	all := keyed(devicesAt("10.77.0.10", 4, "10.77.0.10", "10.77.0.11"))
+	held, gone, added := []netwire.PeerInfo{all[0], all[1], all[3]}, all[1], all[2]
+	var a adminDevices
+	end := begun(t, &a, held)
+	a.drop(gone.Addr, gone.Key)
+	a.add(added.Addr, added.Key)
+	if a.peers() != nil || a.has(gone.Addr) || a.enrolled(added.Addr, added.Key) {
+		t.Fatal("a list before the first read")
+	}
+	end()
+	if want := []netwire.PeerInfo{all[0], added, all[3]}; !slices.Equal(a.peers(), want) || a.has(gone.Addr) || !a.has(all[0].Addr) {
+		t.Fatalf("after the first read: %+v", a.peers())
+	}
+}
+
+// A device the admin pages enrolled is among the devices at once, in its
+// place by address and in no list already handed out, and never in the
+// admin-device set. A read that began before it was added keeps it, though
+// borte-netd did not give it; one that began after follows borte-netd.
+func TestAnAddedDeviceIsHeldAtOnceAndAnEarlierReadKeepsIt(t *testing.T) {
+	all := keyed(devicesAt("10.77.0.10", 6, "10.77.0.10"))
+	first, held, last := all[1], []netwire.PeerInfo{all[0], all[2], all[4]}, all[5]
+	var a adminDevices
+	are := func(when string, want ...netwire.PeerInfo) {
+		t.Helper()
+		if !slices.Equal(a.peers(), want) {
+			t.Fatalf("%s: %+v", when, a.peers())
+		}
+		if a.has(first.Addr) || a.has(all[3].Addr) || a.has(last.Addr) || !a.has(all[0].Addr) {
+			t.Fatalf("%s: a device the pages added is in the admin-device set, or its own left", when)
+		}
+	}
+	if _, _, err := a.read(context.Background(), paged(held, nil)); err != nil {
+		t.Fatal(err)
+	}
+	end, second := begun(t, &a, held), begun(t, &a, held)
+	handedOut := a.peers()
+	a.add(last.Addr, last.Key)
+	a.add(first.Addr, first.Key)
+	a.add(held[1].Addr, [32]byte{7}) // an address borte-netd has another device at
+	if !slices.Equal(handedOut, held) {
+		t.Fatal("adding a device changed a list already handed out")
+	}
+	want := []netwire.PeerInfo{all[0], first, all[2], all[4], last}
+	are("at once", want...)
+	end()
+	are("after a read that began before", want...)
+	// One of them is unlocked, and another revoked: the read that ends now
+	// began before all of it.
+	a.window(last.Addr, last.Key, 6000)
+	a.drop(first.Addr, first.Key)
+	second()
+	unlocked := last
+	unlocked.Unlocked = 6000
+	are("after the unlock, the revocation and an earlier read", all[0], all[2], all[4], unlocked)
+
+	// Revoked and enrolled again at the same address, it is held, locked.
+	end = begun(t, &a, held)
+	a.window(last.Addr, last.Key, 7000)
+	a.drop(last.Addr, last.Key)
+	a.add(last.Addr, last.Key)
+	are("enrolled again", all[0], all[2], all[4], last)
+	end()
+	are("enrolled again, after an earlier read", all[0], all[2], all[4], last)
+	if !a.enrolled(last.Addr, last.Key) {
+		t.Fatal("a device enrolled again is not enrolled")
+	}
+	// A read that began after them all follows borte-netd, and forgets them.
+	if _, _, err := a.read(context.Background(), paged(held, nil)); err != nil {
+		t.Fatal(err)
+	}
+	are("a later read", held...)
+	if len(a.added) != 0 || len(a.dropped) != 0 || len(a.noted) != 0 {
+		t.Fatalf("kept after a later read: %d added, %d dropped, %d windows", len(a.added), len(a.dropped), len(a.noted))
 	}
 }
 
