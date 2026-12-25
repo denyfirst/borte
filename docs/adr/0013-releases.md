@@ -52,7 +52,9 @@ from and what checks that none is missing.
 - **The machine's own Go settings have no say:** no `go.work`, no `go env -w`,
   no flags or processor level from the environment, and the toolchain
   `go.mod` names. CI builds twice, the second time with all of those set, and
-  once more on Windows, and compares.
+  once more on Windows, and compares. The settings that switch off the check of
+  what is fetched change no byte there and then, so another test looks at every
+  setting Go knows (`scripts/test-build-settings.sh`).
 
 ### One key, a namespace for each product
 
@@ -75,6 +77,15 @@ product's list, signed by the same key, is refused
   (`TestTheReleaseWorkflowsRunOnlyWhatTheyMust`).
 - **Nothing is built from a pushed tag while a pull request waits,** so a
   fix that was meant to be in a release is not forgotten.
+- **A release's tag is made only where every check on its commit is green.**
+  A pull request is merged on its own checks; `main` then runs them again, and
+  the scans run at night, and nobody waits for either. A tag stays for ever, so
+  the statement that makes one reads them first (`scripts/main-checks.sh`): CI,
+  CodeQL and the scan for known vulnerabilities, each on that commit. No answer
+  from GitHub is no tag. A check a release must not go out with therefore ends
+  red, and does not only open an issue
+  (`TestAKnownVulnerabilityIsRed`). The scan of the newest release is left out,
+  since the next one is its cure (`TestWhatAReleaseCuresIsNamedAsItIs`).
 
 ### The machine that signs
 

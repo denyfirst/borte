@@ -51,7 +51,7 @@ func repo() fstest.MapFS {
 		".github/workflows/ci.yml": {Data: []byte("          # `go install tool@version` reads the tool's go.mod\n" +
 			"          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2\n" +
 			"          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0\n")},
-		".github/workflows/freshness.yml": {Data: []byte("          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0\n")},
+		".github/workflows/security-watch.yml": {Data: []byte("          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0\n")},
 	}
 }
 
@@ -85,10 +85,13 @@ func TestPinsRefuseAFileWhoseFormatChanged(t *testing.T) {
 			f[".github/workflows/ci.yml"].Data = []byte("          # go install nothing@v1.0.0\n")
 		},
 		"a tool pinned twice differently": func(f fstest.MapFS) {
-			f[".github/workflows/freshness.yml"].Data = []byte("          go install golang.org/x/vuln/cmd/govulncheck@v1.8.0\n")
+			f[".github/workflows/security-watch.yml"].Data = []byte("          go install golang.org/x/vuln/cmd/govulncheck@v1.8.0\n")
 		},
 		"the release build's tool pinned differently": func(f fstest.MapFS) {
 			f[".github/workflows/build-release.yml"] = &fstest.MapFile{Data: []byte("          go install golang.org/x/vuln/cmd/govulncheck@v1.8.0\n")}
+		},
+		"a tool pinned differently in a workflow added later": func(f fstest.MapFS) {
+			f[".github/workflows/later.yml"] = &fstest.MapFile{Data: []byte("          go install golang.org/x/vuln/cmd/govulncheck@v1.8.0\n")}
 		},
 		"pre-release tool": func(f fstest.MapFS) {
 			f[".github/workflows/ci.yml"].Data = bytes.Replace(f[".github/workflows/ci.yml"].Data, []byte("@v0.8.2"), []byte("@v0.9.0-rc.1"), 1)

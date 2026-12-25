@@ -215,7 +215,8 @@ func TestTheSigningScriptReadsOnlyTheTag(t *testing.T) {
 		t.Error("it reads a file of main")
 	}
 	for want, times := range map[string]int{
-		"git status --porcelain --untracked-files=all --ignored=matching":                                      1,
+		"$env:GIT_INDEX_FILE = $index\n        try {\n            git read-tree HEAD\n":                        1,
+		"git -c core.fsmonitor=false status --porcelain --untracked-files=all --ignored=matching":              1,
 		`$itsOwn = '^!! (dist|dist-local)/$'`:                                                                  1,
 		"\n    Assert-TagCheckout '":                                                                           2,
 		"git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main'":                       1,
@@ -248,7 +249,8 @@ func TestTheReleaseBuildCommandIsWrittenOnce(t *testing.T) {
 	script := code(file(t, "scripts/build.sh"))
 	for _, need := range []string{
 		"\nexport GOWORK=off\n", "\nexport GOENV=off GOFLAGS='' GOEXPERIMENT='' GOFIPS140=off\n",
-		"\nexport GOAMD64=v1 GOARM64=v8.0\n", "\nunset GOOS GOARCH\n", "\nexport GOTOOLCHAIN\n", "CGO_ENABLED=0 GOOS=linux ",
+		"\nexport GOAMD64=v1 GOARM64=v8.0\n", "\nunset GOOS GOARCH GOROOT GODEBUG GO111MODULE GOCACHEPROG\n",
+		"\nexport GOSUMDB=sum.golang.org GONOSUMDB='' GOPRIVATE='' GONOPROXY='' GOINSECURE=''\n", "\nexport GOTOOLCHAIN\n", "CGO_ENABLED=0 GOOS=linux ",
 	} {
 		if !strings.Contains(script, need) {
 			t.Errorf("scripts/build.sh no longer holds %q", need)
@@ -294,7 +296,7 @@ func TestTheRequiredCheckWaitsForEveryPart(t *testing.T) {
 func TestCITriesEveryReleaseScript(t *testing.T) {
 	all := jobs(t, "ci.yml")
 	scripts, err := filepath.Glob(filepath.Join(root, "scripts/test-*.sh"))
-	if err != nil || len(scripts) < 7 {
+	if err != nil || len(scripts) < 9 {
 		t.Fatalf("%d scripts: %v", len(scripts), err)
 	}
 	page := file(t, "docs/RELEASING.md")
@@ -321,27 +323,132 @@ func TestCITriesEveryReleaseScript(t *testing.T) {
 	}
 }
 
-// Every scheduled job names a schedule it does not run on, and that one is on
-// the list above it: a time changed in one place alone would otherwise leave a
-// job that never runs.
-func TestEveryScheduledJobStillRuns(t *testing.T) {
-	text := code(file(t, ".github/workflows/freshness.yml"))
-	var crons []string
-	for _, m := range regexp.MustCompile(`(?m)^    - cron: '([^']+)'$`).FindAllStringSubmatch(text, -1) {
-		crons = append(crons, m[1])
-	}
-	if len(crons) != 2 || !regexp.MustCompile(`^\d+ \d+ \* \* \*$`).MatchString(crons[0]) || !regexp.MustCompile(`^\d+ \d+ \* \* \d$`).MatchString(crons[1]) {
-		t.Fatalf("the schedules are %q, not a nightly one and a weekly one", crons)
-	}
-	not := map[string]string{"vulnerabilities": crons[1], "release": crons[1], "versions": crons[0]}
-	all := jobs(t, "freshness.yml")
-	if len(all) != len(not) {
-		t.Errorf("there are %d jobs, not %d", len(all), len(not))
-	}
-	for job, cron := range not {
-		if want := "    if: github.event.schedule != '" + cron + "'\n"; !strings.Contains(all[job], want) || strings.Count(all[job], "\n    if: ") != 1 {
-			t.Errorf("job %s does not hold %q alone", job, want)
+// A workflow that runs by itself has one schedule, and every job of it runs on
+// it: with two of them a job names the one it does not run on, and a time
+// changed in one place alone would leave a job that never runs.
+func TestEveryScheduledJobRuns(t *testing.T) {
+	when := map[string]string{"security-watch.yml": `^\d+ \d+ \* \* \*$`, "freshness.yml": `^\d+ \d+ \* \* \d$`}
+	for _, name := range workflows(t) {
+		text := code(file(t, ".github/workflows/"+name))
+		scheduled := strings.Contains(text, "\n  schedule:\n")
+		if scheduled != (when[name] != "") {
+			t.Errorf("%s: has a schedule = %v", name, scheduled)
 		}
+		if !scheduled {
+			continue
+		}
+		crons := regexp.MustCompile(`(?m)^    - cron: '([^']+)'$`).FindAllStringSubmatch(text, -1)
+		if len(crons) != 1 || !regexp.MustCompile(when[name]).MatchString(crons[0][1]) {
+			t.Errorf("%s: the schedules are %q", name, crons)
+		}
+		if !strings.Contains(text, "\n  workflow_dispatch:\n") {
+			t.Errorf("%s cannot be started for a release's commit", name)
+		}
+		for job, body := range jobs(t, name) {
+			if strings.Contains(body, "\n    if: ") {
+				t.Errorf("%s: job %s does not always run", name, job)
+			}
+		}
+	}
+}
+
+// Nobody waits for what runs on main by itself, so main-checks.yml looks each
+// time one of those ends. GitHub takes their names from a list written by hand,
+// and a schedule added later has to be on it.
+func TestEveryCheckOnMainIsWatched(t *testing.T) {
+	watch := code(file(t, ".github/workflows/main-checks.yml"))
+	var want strings.Builder
+	want.WriteString("\non:\n  workflow_run:\n    workflows:\n")
+	for _, name := range workflows(t) {
+		text := file(t, ".github/workflows/"+name)
+		if name == "ci.yml" || strings.Contains(text, "\n  schedule:\n") {
+			title, _, _ := strings.Cut(strings.TrimPrefix(text, "name: "), "\n")
+			want.WriteString("      - " + title + "\n")
+		}
+	}
+	want.WriteString("    types: [completed]\n    branches: [main]\n  workflow_dispatch:\n")
+	if !strings.Contains(watch, want.String()) {
+		t.Errorf("main-checks.yml does not start with\n%s", want.String())
+	}
+
+	// The token that writes an issue has main's own two scripts beside it, and
+	// nothing from the run that ended.
+	all := jobs(t, "main-checks.yml")
+	if len(all) != 1 {
+		t.Errorf("main-checks.yml has %d jobs", len(all))
+	}
+	body := all["issue"]
+	for _, need := range []string{
+		"    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event != 'pull_request'\n",
+		"            fetch -q --depth 1 origin main\n",
+		"        run: sh scripts/main-checks.sh > \"${RUNNER_TEMP}/report\"\n",
+		"        run: sh scripts/main-checks-issue.sh \"${RUNNER_TEMP}/report\"\n",
+	} {
+		if !strings.Contains(body, need) {
+			t.Errorf("main-checks.yml no longer holds %q", need)
+		}
+	}
+	if strings.Count(body, "        run: ") != 3 || strings.Count(body, "workflow_run") != 1 || strings.Contains(body, "uses:") {
+		t.Error("main-checks.yml runs something besides main's two scripts, or takes something from the run that ended")
+	}
+	if !strings.Contains(file(t, "scripts/main-checks.sh"), "\nfiles=\"${files} codeql\"\n") {
+		t.Error("main-checks.sh does not ask about CodeQL, which has no file here")
+	}
+}
+
+// What makes a release's tag reads how a check ended and no issue, so a scan
+// that finds something, or cannot look, ends red. The weekly look at versions
+// is the one that opens an issue and passes.
+func TestAKnownVulnerabilityIsRed(t *testing.T) {
+	all := jobs(t, "security-watch.yml")
+	if len(all) != 2 {
+		t.Errorf("security-watch.yml has %d jobs, not 2", len(all))
+	}
+	for job, body := range all {
+		if !strings.Contains(body, "\n          status=0\n          \"${GOBIN}/govulncheck\" ./... || status=$?\n") ||
+			!strings.HasSuffix(strings.TrimRight(body, "\n"), "\n          esac\n          exit \"${status}\"") ||
+			strings.Count(body, "status=") != 2 {
+			t.Errorf("security-watch.yml: job %s does not end as its scan did", job)
+		}
+		if strings.Contains(body, "continue-on-error") {
+			t.Errorf("security-watch.yml: job %s may fail and pass", job)
+		}
+	}
+	for _, name := range workflows(t) {
+		writes := strings.Contains(code(file(t, ".github/workflows/"+name)), "issues: write")
+		if writes != (name == "main-checks.yml" || name == "freshness.yml") {
+			t.Errorf("%s: writes issues = %v", name, writes)
+		}
+	}
+}
+
+// What does not hold a release up is named as the workflows name it. Under an
+// old name it would stop the very release that cures it.
+func TestWhatAReleaseCuresIsNamedAsItIs(t *testing.T) {
+	script := file(t, "scripts/main-checks.sh")
+	for _, need := range []string{
+		"\ncured='Security watch: Known vulnerabilities in the newest release'\n", "\noutside='freshness.yml'\n",
+		"\nrepo=${GITHUB_REPOSITORY:-denyfirst/borte}\n",
+	} {
+		if strings.Count(script, need) != 1 {
+			t.Errorf("main-checks.sh does not hold %q once", need)
+		}
+	}
+	if !strings.HasPrefix(file(t, ".github/workflows/security-watch.yml"), "name: Security watch\n") ||
+		!strings.Contains(jobs(t, "security-watch.yml")["release"], "    name: Known vulnerabilities in the newest release\n") {
+		t.Error("security-watch.yml names its look at the newest release another way")
+	}
+	if !strings.HasPrefix(jobs(t, "freshness.yml")["versions"], "    name: Weekly version check\n") {
+		t.Error("freshness.yml is no longer the weekly look at versions")
+	}
+}
+
+// Each merge keeps its own run of CI: in a group by branch the next merge would
+// end it, and what it would have said would never be read.
+func TestEachMergeKeepsItsOwnRun(t *testing.T) {
+	want := "\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}\n  cancel-in-progress: true\n"
+	if !strings.Contains(code(file(t, ".github/workflows/ci.yml")), want) {
+		t.Errorf("ci.yml does not hold %q", want)
 	}
 }
 

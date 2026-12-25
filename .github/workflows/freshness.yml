@@ -1,164 +1,26 @@
 name: Freshness
 
-# Scheduled checks. Nightly, govulncheck scans the Go module on main and in the
-# newest release; weekly, every pinned version is compared with its newest
-# upstream release. Each job owns one issue: it is opened, or updated, while a
-# run finds something, and closed once a run finds nothing. No job changes code
-# or pushes.
+# Once a week, every pinned version is compared with its newest upstream
+# release. The job owns one issue: it is opened, or updated, while a pin is
+# behind, and closed once none is. It changes no code and pushes nothing.
 #
-# Each job names the schedule it does not run on. Were it to name its own, a
-# time changed in one place alone would leave a job that never runs.
+# It passes when a pin is behind, and no release waits for it
+# (scripts/main-checks.sh): a version that is only older is no fault of what is
+# released. A known vulnerability is, and security-watch.yml ends red on one.
 on:
   schedule:
-    - cron: '23 3 * * *'
     - cron: '41 4 * * 1'
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.schedule }}
+  group: ${{ github.workflow }}
   cancel-in-progress: false
 
 jobs:
-  vulnerabilities:
-    name: Nightly vulnerability scan
-    if: github.event.schedule != '41 4 * * 1'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - name: Check out the exact event commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          git init -q
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
-            fetch -q --depth 1 origin "${GITHUB_SHA}"
-          unset auth
-          git checkout -q FETCH_HEAD
-
-      - name: Scan with the pinned govulncheck
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -eu
-          export GOBIN="${RUNNER_TEMP}/borte-tools"
-          mkdir -p "${GOBIN}"
-          # Build the scanner with the pinned Go version: `go install tool@version`
-          # would take it from the tool's own go.mod.
-          GOTOOLCHAIN="$(awk '$1 == "go" {print "go" $2}' go.mod)"
-          export GOTOOLCHAIN
-          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
-          report="${RUNNER_TEMP}/borte-vulnerabilities.md"
-          status=0
-          "${GOBIN}/govulncheck" ./... > "${RUNNER_TEMP}/borte-govulncheck.txt" 2>&1 || status=$?
-          cat "${RUNNER_TEMP}/borte-govulncheck.txt"
-          {
-            printf '~~~~text\n'
-            head -c 50000 "${RUNNER_TEMP}/borte-govulncheck.txt"
-            printf '\n~~~~\n'
-          } > "${report}"
-          case "${status}" in
-            0) sh scripts/freshness-issue.sh close 'Nightly vulnerability scan found something' ;;
-            3) sh scripts/freshness-issue.sh open 'Nightly vulnerability scan found something' "${report}" ;;
-            *) exit "${status}" ;;
-          esac
-
-  # A server runs a release, not main. When a module is raised on main and no
-  # release follows, the scan above is green and every server still has the
-  # fault. So the newest release is scanned too, with the Go it was built with.
-  release:
-    name: Nightly vulnerability scan of the newest release
-    if: github.event.schedule != '41 4 * * 1'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - name: Check out the exact event commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          git init -q
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
-            fetch -q --depth 1 origin "${GITHUB_SHA}"
-          unset auth
-          git checkout -q FETCH_HEAD
-
-      - name: Check out the newest release beside it
-        id: newest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          tag="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 \
-            --json tagName --jq '.[0].tagName // ""')"
-          if [ -z "${tag}" ]; then
-            echo "No release is published yet: there is nothing to scan."
-            exit 0
-          fi
-          # A release's name, before a command takes it: its characters first,
-          # since grep matches a name with a line break in it on its first
-          # line alone.
-          case "${tag}" in
-          '' | *[!A-Za-z0-9.-]*)
-            echo "::error::A release tag holds only letters, digits, dots and hyphens." >&2
-            exit 1
-            ;;
-          esac
-          if ! printf '%s' "${tag}" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+'; then
-            echo "::error::'${tag}' is not vX.Y.Z." >&2
-            exit 1
-          fi
-          git fetch -q --depth 1 origin "+refs/tags/${tag}:refs/tags/${tag}"
-          git worktree add -q --detach "${RUNNER_TEMP}/release" "refs/tags/${tag}"
-          echo "scanning ${tag}, commit $(git -C "${RUNNER_TEMP}/release" rev-parse HEAD)"
-          echo "tag=${tag}" >>"${GITHUB_OUTPUT}"
-
-      - name: Scan it with the pinned govulncheck
-        if: steps.newest.outputs.tag != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ steps.newest.outputs.tag }}
-        run: |
-          set -eu
-          export GOBIN="${RUNNER_TEMP}/borte-tools"
-          mkdir -p "${GOBIN}"
-          GOTOOLCHAIN="$(awk '$1 == "go" {print "go" $2}' "${RUNNER_TEMP}/release/go.mod")"
-          export GOTOOLCHAIN
-          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
-          report="${RUNNER_TEMP}/borte-release-vulnerabilities.md"
-          status=0
-          (cd "${RUNNER_TEMP}/release" && "${GOBIN}/govulncheck" ./...) \
-            > "${RUNNER_TEMP}/borte-govulncheck.txt" 2>&1 || status=$?
-          cat "${RUNNER_TEMP}/borte-govulncheck.txt"
-          {
-            printf 'In %s.\n\n~~~~text\n' "${TAG}"
-            head -c 50000 "${RUNNER_TEMP}/borte-govulncheck.txt"
-            printf '\n~~~~\n'
-          } > "${report}"
-          case "${status}" in
-            0) sh scripts/freshness-issue.sh close 'The newest release has a known vulnerability' ;;
-            3) sh scripts/freshness-issue.sh open 'The newest release has a known vulnerability' "${report}" ;;
-            *) exit "${status}" ;;
-          esac
-
   versions:
     name: Weekly version check
-    if: github.event.schedule != '23 3 * * *'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

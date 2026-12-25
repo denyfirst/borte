@@ -63,6 +63,9 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Tag v0.1.0-r
 After a `STOP`, end the wait for a build with Ctrl+C: there will be none. The
 next dry run takes the next free number in every line above.
 
+This tag is made without the look at the checks on `main` that a release's tag
+begins with, since it releases nothing.
+
 It ends with a good signature for `borte-release@denyfirst.dev`. Stop there:
 upload and publish nothing. Delete the draft, without `--cleanup-tag`, and the
 folder. The tag stays for ever; that is the rule working.
@@ -89,9 +92,8 @@ git pull
 # Every line here has to say V=v0.1.0. Another number is a stop.
 Select-String -Path docs\INSTALL.md, docs\VERIFY.md -Pattern '^V=' | ForEach-Object { $_.Line }
 
-# What the scheduled checks say today. A known vulnerability is a stop.
-gh workflow run freshness.yml
-gh run list --event workflow_dispatch --limit 1
+# Asks today's question of this commit: does it hold a known vulnerability?
+gh workflow run security-watch.yml
 
 # Nothing may be waiting. Any output here is a stop.
 gh pr list --state open
@@ -100,13 +102,18 @@ gh pr list --state open
 git log --oneline -1
 ```
 
-Then the tag. It is pushed only from this repository, and only on the commit
-GitHub's `main` is on at that moment. The `main` here is not asked: a commit
-made on it by mistake is on no branch of GitHub, and `git pull` does not say
-so. A tag that is there already is a stop: cut the next number.
+Then the tag. It is made only where every check on this commit is green: CI and
+CodeQL after the merge, and the scan started above. The statement waits for the
+ones still running, up to forty minutes, and says which one is not green. It is
+pushed only from this repository, and only on the commit GitHub's `main` is on
+at that moment. The `main` here is not asked: a commit made on it by mistake is
+on no branch of GitHub, and `git pull` does not say so. A tag that is there
+already is a stop: cut the next number.
 
 ```powershell
+if ("$(git -c 'alias.checks=!sh scripts/main-checks.sh' checks HEAD)" -ceq 'green') {
 git tag -s v0.1.0 -m "borte v0.1.0"
+} else { Write-Host 'STOP: a check on main is not green, or gave no answer; no tag was made' }
 if ("$(git remote get-url --push --all origin)" -notmatch '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)denyfirst/borte(\.git)?$') {
 Write-Host "STOP: this is not borte's repository; nothing was pushed. Take the tag away here: git tag -d v0.1.0"
 } elseif ("$(git ls-remote origin refs/heads/main)" -cne "$(git rev-parse 'v0.1.0^{commit}')`trefs/heads/main") {
@@ -116,9 +123,16 @@ do { Start-Sleep 5; $id = gh run list --workflow=build-release.yml --limit 1 --b
 gh run watch $id
 ```
 
-After a `STOP`, end the wait with Ctrl+C. The run can wait in GitHub's queue
-for several minutes, with one job listed and no steps. That is no error: do
-not push the tag again, and do not cancel the run.
+After a `STOP`, end the wait with Ctrl+C. Where it says that a check is not
+green, open what it names. A fault is fixed first, in a pull request. A run that
+failed for a reason that is not this code, such as a download that never came,
+is run again, and the lines are pasted again: the newest answer counts. Two do
+not hold a release up: `Known vulnerabilities in the newest release`, since this
+release is its cure, and the weekly look at pinned versions.
+
+The run can wait in GitHub's queue for several minutes, with one job listed and
+no steps. That is no error: do not push the tag again, and do not cancel the
+run.
 
 The workflow builds the archives, runs `go vet`, the tests and `govulncheck`
 on the tagged source, writes `SHA256SUMS` and `BUILD`, and leaves a draft
@@ -227,6 +241,8 @@ wait for the day of a release:
 | Script | What it tries |
 |---|---|
 | `scripts/test-reproducible-build.sh` | Two builds of one commit are the same bytes, the second under other Go settings. Another job builds the same on Windows |
+| `scripts/test-build-settings.sh` | The build takes no Go setting of the machine's that says what is built, or whether what it fetches is checked |
+| `scripts/test-main-checks.sh` | The look at the checks on `main`, the issue it keeps, and the statement above that makes a release's tag |
 | `scripts/test-release-tag.sh` | The tag check, against every kind of tag it has to refuse |
 | `scripts/test-release-list.sh` | The list check, against every way a list or a draft can be wrong |
 | `scripts/test-release-script.sh` | `release.ps1` itself, with throwaway keys and a stand-in for GitHub, and the lines above that sign in a folder of their own |

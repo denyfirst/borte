@@ -1,0 +1,134 @@
+name: Security watch
+
+# Every night, govulncheck scans the Go module on main and in the newest
+# release. A pull request is scanned as well, but an advisory published a week
+# later says nothing to it.
+#
+# A job that finds something ends red, and that is all it does: what makes a
+# release's tag reads how the checks ended (scripts/main-checks.sh), and
+# main-checks.yml opens the issue. Until 25 December 2026 these jobs opened an
+# issue of their own and passed, so a tag would have been made all the same.
+# Neither job holds a token that can write.
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  vulnerabilities:
+    name: Known vulnerabilities
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the exact event commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth 1 origin "${GITHUB_SHA}"
+          unset auth
+          git checkout -q FETCH_HEAD
+
+      - name: Scan with the pinned govulncheck
+        run: |
+          set -eu
+          export GOBIN="${RUNNER_TEMP}/borte-tools"
+          mkdir -p "${GOBIN}"
+          # Build the scanner with the pinned Go version: `go install tool@version`
+          # would take it from the tool's own go.mod.
+          GOTOOLCHAIN="$(awk '$1 == "go" {print "go" $2}' go.mod)"
+          export GOTOOLCHAIN
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          status=0
+          "${GOBIN}/govulncheck" ./... || status=$?
+          case "${status}" in
+            0) ;;
+            3) echo "::error::main calls code with a known vulnerability, as said above. Raise what it names in a pull request." >&2 ;;
+            *) echo "::error::Nothing was scanned, for the reason above. Run it again." >&2 ;;
+          esac
+          exit "${status}"
+
+  # A server runs a release, not main. When a module is raised on main and no
+  # release follows, the scan above is green and every server still has the
+  # fault. So the newest release is scanned too, with the Go it was built with.
+  release:
+    name: Known vulnerabilities in the newest release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the exact event commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth 1 origin "${GITHUB_SHA}"
+          unset auth
+          git checkout -q FETCH_HEAD
+
+      - name: Check out the newest release beside it
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 \
+            --json tagName --jq '.[0].tagName // ""')"
+          if [ -z "${tag}" ]; then
+            echo "No release is published yet: there is nothing to scan."
+            exit 0
+          fi
+          # A release's name, before a command takes it: its characters first,
+          # since grep matches a name with a line break in it on its first
+          # line alone.
+          case "${tag}" in
+          '' | *[!A-Za-z0-9.-]*)
+            echo "::error::A release tag holds only letters, digits, dots and hyphens." >&2
+            exit 1
+            ;;
+          esac
+          if ! printf '%s' "${tag}" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "::error::'${tag}' is not vX.Y.Z." >&2
+            exit 1
+          fi
+          git fetch -q --depth 1 origin "+refs/tags/${tag}:refs/tags/${tag}"
+          git worktree add -q --detach "${RUNNER_TEMP}/release" "refs/tags/${tag}"
+          echo "scanning ${tag}, commit $(git -C "${RUNNER_TEMP}/release" rev-parse HEAD)"
+          echo "tag=${tag}" >>"${GITHUB_OUTPUT}"
+
+      - name: Scan it with the pinned govulncheck
+        if: steps.newest.outputs.tag != ''
+        run: |
+          set -eu
+          export GOBIN="${RUNNER_TEMP}/borte-tools"
+          mkdir -p "${GOBIN}"
+          GOTOOLCHAIN="$(awk '$1 == "go" {print "go" $2}' "${RUNNER_TEMP}/release/go.mod")"
+          export GOTOOLCHAIN
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          cd "${RUNNER_TEMP}/release"
+          status=0
+          "${GOBIN}/govulncheck" ./... || status=$?
+          case "${status}" in
+            0) ;;
+            3) echo "::error::The newest release has a known vulnerability, as said above, and servers run it. Fix main if the job above is red too, then release." >&2 ;;
+            *) echo "::error::The newest release was not scanned, for the reason above. Run it again." >&2 ;;
+          esac
+          exit "${status}"
