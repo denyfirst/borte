@@ -35,23 +35,28 @@ type asker interface {
 
 // adminDevices is the admin-device set as borte-netd last gave it whole,
 // each device by its address and public key, less the devices the admin
-// pages revoked since. The resolver reads it to answer the pages' name with
+// pages revoked since; with it are all devices, those the pages enrolled
+// since included. The resolver reads the set to answer the pages' name with
 // the admin address, the gate's page and root's socket to say which
 // admins' devices are in it. It decides nothing else: the firewall decides
 // who reaches the admin address.
 type adminDevices struct {
 	set atomic.Pointer[[]adminDevice] // in address order: read takes only pages that move on
-	// all is every device borte-netd held at the last whole read, for the
-	// admin pages' sentences about them.
+	// all is every device borte-netd held at the last whole read, and what
+	// the admin pages changed since: the unlock page finds whose device
+	// asks in it, and the admin pages say what it says of each.
 	all atomic.Pointer[[]netwire.PeerInfo]
-	// mu orders what changes the set. Each read and each drop takes the
+	// mu orders what changes the set. Each read, drop and add takes the
 	// next ticket. A read keeps what it read only if no read that began
-	// after it kept its own first, and leaves out the devices dropped after
-	// it began: borte-netd may have given it them before they went.
+	// after it kept its own first. It leaves out the devices dropped after
+	// it began, which borte-netd may have given it before they went, and
+	// puts in those added after it began, which it may have come too early
+	// for.
 	mu      sync.Mutex
 	tickets uint64
-	kept    uint64    // the ticket of the read the set came from
-	dropped []dropped // after the read the set came from began
+	kept    uint64   // the ticket of the read the set came from
+	dropped []change // after the read the set came from began
+	added   []change // and those enrolled after it began, not dropped since
 	// windows are the unlock windows borte-netd took after the read the
 	// devices came from began, which a read that began before them does
 	// not show.
@@ -77,8 +82,9 @@ func (a *adminDevices) has(addr netip.Addr) bool {
 	return ok
 }
 
-// dropped is a device the admin pages revoked, with the ticket it took.
-type dropped struct {
+// change is a device the admin pages revoked or enrolled, with the ticket
+// it took.
+type change struct {
 	ticket uint64
 	device adminDevice
 }
@@ -137,19 +143,23 @@ func (a *adminDevices) read(ctx context.Context, netd asker) (devices, admin int
 
 // take makes a whole read that began at ticket the set, unless a read that
 // began after it was taken first, and reports whether it did. It leaves out
-// the devices dropped after the read began, and forgets those dropped
-// before: borte-netd no longer held them when it began.
+// the devices dropped after the read began and puts in those added after
+// it, and forgets those from before: borte-netd's answer shows them.
 func (a *adminDevices) take(ticket uint64, set []adminDevice, all []netwire.PeerInfo) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if ticket < a.kept {
 		return false
 	}
-	set = slices.DeleteFunc(set, func(d adminDevice) bool {
-		return slices.ContainsFunc(a.dropped, func(x dropped) bool { return x.ticket > ticket && x.device == d })
-	})
-	a.dropped = slices.DeleteFunc(a.dropped, func(x dropped) bool { return x.ticket < ticket })
+	before := func(x change) bool { return x.ticket < ticket }
+	a.dropped, a.added = slices.DeleteFunc(a.dropped, before), slices.DeleteFunc(a.added, before)
 	a.noted = slices.DeleteFunc(a.noted, func(x noted) bool { return x.ticket < ticket })
+	for _, x := range a.dropped {
+		set, all = without(set, all, x.device)
+	}
+	for _, x := range a.added {
+		all = withDevice(all, x.device)
+	}
 	for _, x := range a.noted {
 		all = withWindow(all, x)
 	}
@@ -193,20 +203,60 @@ func withWindow(all []netwire.PeerInfo, x noted) []netwire.PeerInfo {
 	return all
 }
 
-// drop takes a device the admin pages revoked out of the set at once, not
-// at the next read: borte-netd no longer holds it. The gate's page and
-// root's socket stop counting it, and the resolver stops giving it the
-// admin address. A read that began before the drop leaves it out too.
+// drop takes a device the admin pages revoked out of the set and out of
+// all at once, not at the next read: borte-netd no longer holds it. The
+// gate's page and root's socket stop counting it, the resolver stops giving
+// it the admin address, and its key may be enrolled again. A read that
+// began before the drop leaves it out too.
 func (a *adminDevices) drop(addr netip.Addr, key [32]byte) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.tickets++
 	gone := adminDevice{addr: addr, key: key}
-	a.dropped = append(a.dropped, dropped{ticket: a.tickets, device: gone})
-	if set := a.set.Load(); set != nil {
-		left := slices.DeleteFunc(slices.Clone(*set), func(d adminDevice) bool { return d == gone })
-		a.set.Store(&left)
+	a.dropped = append(a.dropped, change{ticket: a.tickets, device: gone})
+	a.added = slices.DeleteFunc(a.added, func(x change) bool { return x.device == gone })
+	a.noted = slices.DeleteFunc(a.noted, func(x noted) bool { return x.device == gone })
+	set, all := a.set.Load(), a.all.Load()
+	if set == nil || all == nil {
+		return // before the first read, which leaves it out
 	}
+	left, others := without(slices.Clone(*set), slices.Clone(*all), gone)
+	a.set.Store(&left)
+	a.all.Store(&others)
+}
+
+// add puts a device the admin pages enrolled in all at once, not at the
+// next read: borte-netd holds it. Its person may open the gate's page, and
+// unlock it there, as soon as its tunnel is on. No device the pages enrol
+// is an admin device, so the set stays as it is. A read that began before
+// it was added keeps it too.
+func (a *adminDevices) add(addr netip.Addr, key [32]byte) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.tickets++
+	x := change{ticket: a.tickets, device: adminDevice{addr: addr, key: key}}
+	a.added = append(a.added, x)
+	if all := a.all.Load(); all != nil {
+		now := withDevice(slices.Clone(*all), x.device)
+		a.all.Store(&now)
+	}
+}
+
+// without takes d out of set and out of all, both of which it changes in
+// place: a device another key now holds at that address stays.
+func without(set []adminDevice, all []netwire.PeerInfo, d adminDevice) ([]adminDevice, []netwire.PeerInfo) {
+	return slices.DeleteFunc(set, func(x adminDevice) bool { return x == d }),
+		slices.DeleteFunc(all, func(p netwire.PeerInfo) bool { return p.Addr == d.addr && p.Key == d.key })
+}
+
+// withDevice puts d in all, in its place by address, unless borte-netd's
+// answer has a device there already. It may change all in place.
+func withDevice(all []netwire.PeerInfo, d adminDevice) []netwire.PeerInfo {
+	i, ok := slices.BinarySearchFunc(all, d.addr, func(p netwire.PeerInfo, addr netip.Addr) int { return p.Addr.Compare(addr) })
+	if ok {
+		return all
+	}
+	return slices.Insert(all, i, netwire.PeerInfo{Addr: d.addr, Key: d.key})
 }
 
 // keep reads the set at start and every interval until ctx ends. It says
@@ -262,19 +312,14 @@ func (a *adminDevices) holds(addr netip.Addr, key [32]byte) bool {
 // public key at the last whole read, and the admin pages have not revoked
 // it since.
 func (a *adminDevices) enrolled(addr netip.Addr, key [32]byte) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	d := adminDevice{addr: addr, key: key}
-	if slices.ContainsFunc(a.dropped, func(x dropped) bool { return x.device == d }) {
-		return false
-	}
 	all := a.peers()
 	i, ok := slices.BinarySearchFunc(all, addr, func(p netwire.PeerInfo, addr netip.Addr) int { return p.Addr.Compare(addr) })
 	return ok && all[i].Key == key
 }
 
-// peers returns every device borte-netd held at the last whole read, in
-// address order; nil before the first.
+// peers returns every device borte-netd held at the last whole read, less
+// those the admin pages revoked since and with those they enrolled, in
+// address order; nil before the first read.
 func (a *adminDevices) peers() []netwire.PeerInfo {
 	all := a.all.Load()
 	if all == nil {

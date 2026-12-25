@@ -55,6 +55,10 @@ type AdminConfig struct {
 	// admin-device set once the pages revoked it, so InSet says so at once
 	// rather than at the next read of borte-netd's devices.
 	Revoked func(addr netip.Addr, key [32]byte)
+	// Added puts the device at addr with that public key among Peers once
+	// the pages enrolled it, so its person can use the unlock page at once
+	// rather than after the next read of borte-netd's devices.
+	Added func(addr netip.Addr, key [32]byte)
 	// Ceiling is systemd's copy of the ceiling. The Places page shows it
 	// and refuses a place outside it; borte-netd checks every grant again.
 	Ceiling *ceiling.Ceiling
@@ -84,8 +88,9 @@ type AdminConfig struct {
 	// Windows opens and ends devices' unlock windows: an admin's sign-in
 	// opens the window of the device they signed in on (ADR 0010).
 	Windows *window.Windows
-	// Peers is borte-netd's devices as last read whole, for what the
-	// pages say about them; it returns nil until the first read.
+	// Peers is borte-netd's devices as last read whole, with what Revoked
+	// and Added said since, for what the pages say about them; it returns
+	// nil until the first read.
 	Peers func() []netwire.PeerInfo
 	Now   func() time.Time
 	Log   *slog.Logger
@@ -121,7 +126,7 @@ type adminPages struct {
 // listener serves them; the pages' listener never reads a session. They
 // do not start without the ceiling.
 func AdminRoutes(c AdminConfig) *http.ServeMux {
-	if c.Ceiling == nil || c.Grants == nil || c.Windows == nil || c.Peers == nil || c.Passkeys == nil || c.InSet == nil || c.Revoked == nil || c.Enrol.Addrs == nil ||
+	if c.Ceiling == nil || c.Grants == nil || c.Windows == nil || c.Peers == nil || c.Passkeys == nil || c.InSet == nil || c.Revoked == nil || c.Added == nil || c.Enrol.Addrs == nil ||
 		!c.Gate.Block.IsValid() || c.Gate.Installed.IsZero() {
 		panic("the admin pages need the ceiling, the grants' syncer, the windows, borte-netd's devices, the passkey challenges, the admin-device set and the settings")
 	}

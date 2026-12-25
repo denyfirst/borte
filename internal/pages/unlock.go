@@ -40,9 +40,10 @@ type DeviceConfig struct {
 	// the places borte-netd lets it through to.
 	Ceiling *ceiling.Ceiling
 	Windows *window.Windows
-	// Peers is borte-netd's devices as last read whole, with the windows
-	// borte-netd took since. A device is its person's only while
-	// borte-netd held it at its address under the key Borte keeps.
+	// Peers is borte-netd's devices as last read whole, with what the
+	// admin pages enrolled and revoked, and the windows borte-netd took,
+	// since. A device is its person's only while borte-netd held it at its
+	// address under the key Borte keeps.
 	Peers func() []netwire.PeerInfo
 	Now   func() time.Time
 	Log   *slog.Logger
