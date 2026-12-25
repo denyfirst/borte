@@ -428,6 +428,12 @@ pull request or more:
        Locked. Chrome still brings up a page left less than three minutes
        ago when "back" is pressed before anything else; after three minutes
        it showed Locked.
+     - On the owner's Android phone, 25 December 2026, it holds: after "Lock
+       now", three times "back" and a browser started again showed Locked or
+       the unlock page each time, and never Gitea. The iPhone is still to be
+       tried. The phone also showed the device's address broken onto two
+       lines: an address now stays on one, on a screen 360px wide too
+       (`TestBrowserALongNameKeepsTheTunnelWhole`).
      - The page left alone stays on purpose. What was typed before the lock,
        in Gitea's issue form and in a plain one, was still there to be sent
        after unlocking. A plain form also has it after Locked and "back".

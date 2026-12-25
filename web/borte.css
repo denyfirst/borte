@@ -1045,8 +1045,10 @@ button.remove-instead:hover { text-decoration: underline; }
    green with a check, and the gate in Borte blue, joined by the tunnel with
    its lock. Both ends are as wide as each other whatever they are called,
    and a long name or an IPv6 address breaks onto lines of its own, so the
-   lock stays between them and never less than 64px of tunnel. */
-.tunnel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(64px, 0.9fr) minmax(0, 1fr); align-items: start; gap: var(--s2); margin: var(--s4) 0 var(--s5); padding: var(--s4) var(--s3); background: var(--paper-sunk); border-radius: var(--radius); }
+   lock stays between them and never less than 64px of tunnel. An IPv4
+   address stays on one line, on a screen 360px wide too: on a phone the
+   ends take what the tunnel can spare, and the address is a little smaller. */
+.tunnel { display: grid; grid-template-columns: minmax(min(117px, 50% - 32px), 1fr) minmax(64px, 0.9fr) minmax(min(117px, 50% - 32px), 1fr); align-items: start; margin: var(--s4) 0 var(--s5); padding: var(--s4) var(--s2); background: var(--paper-sunk); border-radius: var(--radius); }
 .tunnel-end { display: grid; justify-items: center; gap: 2px; min-width: 0; text-align: center; overflow-wrap: anywhere; }
 .tunnel .kind { width: 44px; height: 44px; margin-bottom: var(--s2); background: var(--card); border-radius: 12px; box-shadow: 0 0 0 1px var(--rule), var(--shadow); }
 .tunnel .kind .icon { width: 22px; height: 22px; }
@@ -1056,19 +1058,20 @@ button.remove-instead:hover { text-decoration: underline; }
 .tunnel .kind.gate { color: var(--tool); }
 .tunnel-name { font-size: 0.88rem; font-weight: 620; }
 .tunnel-addr { font-size: 0.8rem; color: var(--ink-soft); }
-.tunnel-addr.mono { font-family: var(--mono); color: var(--ink); }
+.tunnel-addr.mono { font-family: var(--mono); font-size: clamp(0.72rem, 3.2vw, 0.8rem); color: var(--ink); }
 .tunnel-way { position: relative; display: grid; place-items: center; height: 44px; }
 /* The tunnel is two lines of dashes that hold still, one each side of the
    lock. Each is drawn from the lock outwards, so a whole dash meets it,
    after the same gap as between dashes, and the two sides mirror each
-   other. Dashes that ran towards the lock came and went at its edge. */
+   other. Dashes that ran towards the lock came and went at its edge. They
+   reach 8px over each end, towards its tile. */
 .tunnel-way::before, .tunnel-way::after {
   content: ""; position: absolute; top: calc(50% - 1px); height: 2px;
   --dash: var(--ok);
   background: repeating-linear-gradient(var(--away), var(--dash) 0 6px, transparent 6px 12px);
 }
-.tunnel-way::before { left: 0; right: calc(50% + 20px); --away: to left; }
-.tunnel-way::after { left: calc(50% + 20px); right: 0; --away: to right; }
+.tunnel-way::before { left: -8px; right: calc(50% + 20px); --away: to left; }
+.tunnel-way::after { left: calc(50% + 20px); right: -8px; --away: to right; }
 .tunnel-lock { position: relative; display: grid; place-items: center; width: 28px; height: 28px; color: var(--ok); background: var(--card); border: 1.5px solid var(--ok); border-radius: 50%; }
 .tunnel-lock .icon { width: 14px; height: 14px; }
 .code-label { display: block; margin-bottom: var(--s2); font-size: 0.84rem; font-weight: 620; color: var(--ink-soft); }
