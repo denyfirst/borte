@@ -518,6 +518,63 @@ func TestTheLogSaysOnceWhyNothingIsOrdered(t *testing.T) {
 	}
 }
 
+// A gate whose pages serve a certificate of root's own has nothing to be
+// warned of: root said yes to no agreement on purpose, and borte-certd's
+// sockets are off. The first dry run of a release found both warnings at
+// every start of borted. A certificate that cannot be read is none in use,
+// and a silent borte-certd is still told of once root has said yes, or when
+// what root said cannot be read.
+func TestRootsOwnCertificateIsNoWarning(t *testing.T) {
+	leaf := &tls.Certificate{Leaf: &x509.Certificate{}}
+	silent := `level=WARN msg="borte-certd did not say how its last order ended" error=EOF`
+	for _, c := range []struct {
+		what    string
+		which   issuer.Which
+		agreed  issuer.Yes
+		readErr error // of what root said yes to
+		current *tls.Certificate
+		useErr  error // of the certificate in use
+		want    []string
+	}{
+		{"the pages, root's own", issuer.Pages, issuer.Yes{}, nil, leaf, nil,
+			[]string{`level=INFO msg="no certificate is ordered for the pages: root gave the one in use, so root gives the next one too"`}},
+		{"the pages, none yet", issuer.Pages, issuer.Yes{}, nil, nil, nil,
+			[]string{`level=WARN msg="no certificate is ordered until root says yes`}},
+		{"the pages, one that cannot be read", issuer.Pages, issuer.Yes{}, nil, leaf, io.ErrUnexpectedEOF,
+			[]string{`level=WARN msg="no certificate is ordered until root says yes`}},
+		{"the web places, root's own", issuer.Places, issuer.Yes{}, nil, leaf, nil,
+			[]string{`level=INFO msg="no certificate is ordered for the web places`}},
+		{"a yes that cannot be read", issuer.Pages, issuer.Yes{}, ErrTerms, leaf, nil,
+			[]string{silent, `level=ERROR msg="the subscriber agreement root said yes to cannot be read"`}},
+		{"a yes, and borte-certd silent", issuer.Pages, yes, nil, leaf, nil,
+			[]string{silent, `level=WARN msg="borte-certd did not say when to renew"`}},
+	} {
+		w := newWorldOf(t, c.which)
+		var said bytes.Buffer
+		w.r.Log = slog.New(slog.NewTextHandler(&said, nil))
+		w.agreed, w.agreedErr, w.current = c.agreed, c.readErr, c.current
+		w.certd.stateErr, w.certd.whenErr = io.EOF, io.EOF
+		if c.useErr != nil {
+			w.r.Current = func(context.Context) (*x509.Certificate, error) { return c.current.Leaf, c.useErr }
+		}
+		w.r.resume(context.Background())
+		w.r.Step(context.Background())
+		lines := strings.Split(strings.TrimSpace(said.String()), "\n")
+		if len(lines) != len(c.want) {
+			t.Errorf("%s: borted said:\n%s\nwant %q", c.what, said.String(), c.want)
+			continue
+		}
+		for i, want := range c.want {
+			if !strings.Contains(lines[i], want) {
+				t.Errorf("%s: borted said:\n%s\nwant %s", c.what, lines[i], want)
+			}
+		}
+		if n := w.certd.orders(); n != 0 {
+			t.Errorf("%s: ordered %d", c.what, n)
+		}
+	}
+}
+
 func TestOneOrderAtATime(t *testing.T) {
 	w := newWorld(t)
 	w.certd.block, w.certd.started = make(chan struct{}), make(chan struct{}, 1)

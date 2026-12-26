@@ -47,21 +47,22 @@ to the release scripts or workflows:
 ```powershell
 git checkout main
 git pull
-git tag -s v0.1.0-rc1 -m "Dry run of the release procedure. Not a release."
+git tag -s v0.1.0-rc2 -m "Dry run of the release procedure. Not a release."
 if ("$(git remote get-url --push --all origin)" -notmatch '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)denyfirst/borte(\.git)?$') {
-Write-Host "STOP: this is not borte's repository; nothing was pushed. Take the tag away here: git tag -d v0.1.0-rc1"
-} elseif ("$(git ls-remote origin refs/heads/main)" -cne "$(git rev-parse 'v0.1.0-rc1^{commit}')`trefs/heads/main") {
-Write-Host "STOP: v0.1.0-rc1 is not on the commit GitHub's main is on; nothing was pushed. Take the tag away here: git tag -d v0.1.0-rc1"
-} else { git push origin v0.1.0-rc1 }
-do { Start-Sleep 5; $id = gh run list --workflow=build-release.yml --limit 1 --branch v0.1.0-rc1 --json databaseId --jq '.[].databaseId' } until ($id)
+Write-Host "STOP: this is not borte's repository; nothing was pushed. Take the tag away here: git tag -d v0.1.0-rc2"
+} elseif ("$(git ls-remote origin refs/heads/main)" -cne "$(git rev-parse 'v0.1.0-rc2^{commit}')`trefs/heads/main") {
+Write-Host "STOP: v0.1.0-rc2 is not on the commit GitHub's main is on; nothing was pushed. Take the tag away here: git tag -d v0.1.0-rc2"
+} else { git push origin v0.1.0-rc2 }
+do { Start-Sleep 5; $id = gh run list --workflow=build-release.yml --limit 1 --branch v0.1.0-rc2 --json databaseId --jq '.[].databaseId' } until ($id)
 gh run watch $id
-git worktree add --detach ..\borte-release v0.1.0-rc1
+git worktree add --detach ..\borte-release v0.1.0-rc2
 Set-Location ..\borte-release
-powershell.exe -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Tag v0.1.0-rc1
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Tag v0.1.0-rc2
 ```
 
-After a `STOP`, end the wait for a build with Ctrl+C: there will be none. The
-next dry run takes the next free number in every line above.
+After a `STOP`, end the wait for a build with Ctrl+C: there will be none. Each
+dry run takes a number that is still free, in every line above; `v0.1.0-rc1` was
+the first, on 27 December 2026. Once one is done, the lines above get the next.
 
 This tag is made without the look at the checks on `main` that a release's tag
 begins with, since it releases nothing.
@@ -72,7 +73,7 @@ folder. The tag stays for ever; that is the rule working.
 
 ```powershell
 Set-Location ..\borte
-gh release delete v0.1.0-rc1 --yes
+gh release delete v0.1.0-rc2 --yes
 git worktree remove ..\borte-release
 ```
 
