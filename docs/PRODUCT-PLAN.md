@@ -255,9 +255,9 @@ explain, never frighten.
   identifier. The docs say that this shows GitHub an address and a time.
 - Any supported version upgrades straight to the newest, with an automatic
   backup first.
-- One encrypted backup file. Devices' private keys are not on the server to
-  begin with; the server key and preshared keys are backed up by root
-  separately.
+- One encrypted backup file, made by root alone and opened with a recovery code
+  the server does not have ([ADR 0014](adr/0014-backup-and-restore.md)).
+  Devices' private keys are not on the server to begin with.
 - Integrity is checked from another machine: installed binaries are hashed
   there and compared with the reproduced release. A compromised box's own
   check proves nothing.

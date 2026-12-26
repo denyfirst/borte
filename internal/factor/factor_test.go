@@ -167,11 +167,11 @@ func TestRecoveryCodesAreRandomLettersReadBackAsTyped(t *testing.T) {
 		}
 	}
 	// 6,000 letters drawn: every one of the 32 shows, and no other.
-	if len(seen) != len(recoveryAlphabet) {
-		t.Fatalf("only %d letters of %d were drawn", len(seen), len(recoveryAlphabet))
+	if len(seen) != len(Alphabet) {
+		t.Fatalf("only %d letters of %d were drawn", len(seen), len(Alphabet))
 	}
 	for c := range seen {
-		if strings.IndexByte(recoveryAlphabet, c) < 0 {
+		if strings.IndexByte(Alphabet, c) < 0 {
 			t.Fatalf("%q is not in the alphabet", c)
 		}
 	}
@@ -202,7 +202,7 @@ func FuzzParseRecovery(f *testing.F) {
 			t.Fatalf("%q read as %q", typed, letters)
 		}
 		for i := range len(letters) {
-			if strings.IndexByte(recoveryAlphabet, letters[i]) < 0 {
+			if strings.IndexByte(Alphabet, letters[i]) < 0 {
 				t.Fatalf("%q read as %q", typed, letters)
 			}
 		}
@@ -263,11 +263,11 @@ func TestSetupCodesAreRandomLettersReadBackAsTyped(t *testing.T) {
 			t.Fatalf("%q read as a recovery code", c)
 		}
 	}
-	if len(seen) != len(recoveryAlphabet) {
-		t.Fatalf("only %d letters of %d were drawn", len(seen), len(recoveryAlphabet))
+	if len(seen) != len(Alphabet) {
+		t.Fatalf("only %d letters of %d were drawn", len(seen), len(Alphabet))
 	}
 	for c := range seen {
-		if strings.IndexByte(recoveryAlphabet, c) < 0 {
+		if strings.IndexByte(Alphabet, c) < 0 {
 			t.Fatalf("%q is not in the alphabet", c)
 		}
 	}
@@ -314,7 +314,7 @@ func FuzzParseSetup(f *testing.F) {
 			t.Fatalf("%q read as %q", typed, letters)
 		}
 		for i := range len(letters) {
-			if strings.IndexByte(recoveryAlphabet, letters[i]) < 0 {
+			if strings.IndexByte(Alphabet, letters[i]) < 0 {
 				t.Fatalf("%q read as %q", typed, letters)
 			}
 		}
