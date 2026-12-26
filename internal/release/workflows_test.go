@@ -126,7 +126,7 @@ func TestTheReleaseWorkflowsRunOnlyWhatTheyMust(t *testing.T) {
 	outside := map[string]map[string][]string{
 		"build-release.yml": {"build": append(slices.Clone(fetches),
 			`open="$(gh pr list --repo "${GITHUB_REPOSITORY}" --state open --base main \`,
-			"go install golang.org/x/vuln/cmd/govulncheck@v1.9.0",
+			"go install golang.org/x/vuln/cmd/govulncheck@v1.11.0",
 			`if gh release view "${TAG}" >/dev/null 2>&1; then`,
 			`if [ "$(gh release view "${TAG}" --json isDraft --jq .isDraft)" != "true" ]; then`,
 			`gh release delete "${TAG}" --yes`,
@@ -405,7 +405,7 @@ func TestAKnownVulnerabilityIsRed(t *testing.T) {
 		t.Errorf("security-watch.yml has %d jobs, not 2", len(all))
 	}
 	for job, body := range all {
-		if !strings.Contains(body, "\n          status=0\n          \"${GOBIN}/govulncheck\" ./... || status=$?\n") ||
+		if !strings.Contains(body, "\n          status=0\n          "+pinnedGoFirst+"\"${GOBIN}/govulncheck\" ./... || status=$?\n") ||
 			!strings.HasSuffix(strings.TrimRight(body, "\n"), "\n          esac\n          exit \"${status}\"") ||
 			strings.Count(body, "status=") != 2 {
 			t.Errorf("security-watch.yml: job %s does not end as its scan did", job)
@@ -419,6 +419,29 @@ func TestAKnownVulnerabilityIsRed(t *testing.T) {
 		if writes != (name == "main-checks.yml" || name == "freshness.yml") {
 			t.Errorf("%s: writes issues = %v", name, writes)
 		}
+	}
+}
+
+// pinnedGoFirst stands before every scan: govulncheck asks the go on the PATH
+// about the standard library, and a runner's own may be older than ours.
+const pinnedGoFirst = `PATH="$(go env GOROOT)/bin:${PATH}" `
+
+func TestEveryScanAsksThePinnedGo(t *testing.T) {
+	scans := 0
+	for _, name := range workflows(t) {
+		for line := range strings.SplitSeq(code(file(t, ".github/workflows/"+name)), "\n") {
+			line = strings.TrimSpace(line)
+			if !strings.Contains(line, "govulncheck") || strings.HasPrefix(line, "- name: ") || strings.HasPrefix(line, "go install ") {
+				continue
+			}
+			scans++
+			if !strings.HasPrefix(line, pinnedGoFirst+`"`) {
+				t.Errorf("%s: %q asks whichever Go the runner has", name, line)
+			}
+		}
+	}
+	if scans != 4 {
+		t.Errorf("%d scans, not the 4 there should be", scans)
 	}
 }
 

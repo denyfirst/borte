@@ -50,9 +50,10 @@ jobs:
           # would take it from the tool's own go.mod.
           GOTOOLCHAIN="$(awk '$1 == "go" {print "go" $2}' go.mod)"
           export GOTOOLCHAIN
-          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           status=0
-          "${GOBIN}/govulncheck" ./... || status=$?
+          # The pinned Go first on the PATH, for the reason in ci.yml.
+          PATH="$(go env GOROOT)/bin:${PATH}" "${GOBIN}/govulncheck" ./... || status=$?
           case "${status}" in
             0) ;;
             3) echo "::error::main calls code with a known vulnerability, as said above. Raise what it names in a pull request." >&2 ;;
@@ -122,10 +123,11 @@ jobs:
           mkdir -p "${GOBIN}"
           GOTOOLCHAIN="$(awk '$1 == "go" {print "go" $2}' "${RUNNER_TEMP}/release/go.mod")"
           export GOTOOLCHAIN
-          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           cd "${RUNNER_TEMP}/release"
           status=0
-          "${GOBIN}/govulncheck" ./... || status=$?
+          # The pinned Go first on the PATH, for the reason in ci.yml.
+          PATH="$(go env GOROOT)/bin:${PATH}" "${GOBIN}/govulncheck" ./... || status=$?
           case "${status}" in
             0) ;;
             3) echo "::error::The newest release has a known vulnerability, as said above, and servers run it. Fix main if the job above is red too, then release." >&2 ;;
