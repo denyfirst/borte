@@ -157,8 +157,9 @@ jobs:
       - name: Refuse to stage a build with a known vulnerability
         run: |
           set -euo pipefail
-          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
-          "$(go env GOPATH)/bin/govulncheck" ./...
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          # The pinned Go first on the PATH, for the reason in ci.yml.
+          PATH="$(go env GOROOT)/bin:${PATH}" "$(go env GOPATH)/bin/govulncheck" ./...
 
       - name: Stage a draft release
         env:

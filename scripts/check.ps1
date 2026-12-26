@@ -56,7 +56,10 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw "gosec for $platform failed" }
             } finally { Remove-Item Env:GOOS }
         }
-        govulncheck ./cmd/... ./internal/... ./web/...
+        # The pinned Go first on the PATH, for the reason in ci.yml.
+        $path = $env:PATH
+        $env:PATH = "$(go env GOROOT)\bin;$path"
+        try { govulncheck ./cmd/... ./internal/... ./web/... } finally { $env:PATH = $path }
         if ($LASTEXITCODE -ne 0) { throw 'govulncheck failed' }
     }
 }

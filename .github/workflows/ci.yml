@@ -349,8 +349,8 @@ jobs:
           GOTOOLCHAIN="go$(sed -n 's/^go //p' go.mod)"
           export GOTOOLCHAIN
           go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
-          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
-          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
       - name: Run static, security, vulnerability and workflow checks
@@ -363,7 +363,10 @@ jobs:
             GOOS="${platform}" "${tools}/staticcheck" ./cmd/... ./internal/... ./web/...
             GOOS="${platform}" "${tools}/gosec" -severity medium -confidence medium ./cmd/... ./internal/... ./web/...
           done
-          "${tools}/govulncheck" ./cmd/... ./internal/... ./web/...
+          # govulncheck asks the go on the PATH outside any module, where
+          # GOTOOLCHAIN does not help: the runner's own Go would answer, and
+          # cannot read a newer standard library. So the pinned one goes first.
+          PATH="$(go env GOROOT)/bin:${PATH}" "${tools}/govulncheck" ./cmd/... ./internal/... ./web/...
           "${tools}/actionlint"
 
   commit-signatures:

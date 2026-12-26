@@ -20,14 +20,14 @@ these tests fail until a person has read the new one and copied it.
 
 | Module | Version | Licence | Used by | Why | Reaches the network |
 |---|---|---|---|---|---|
-| `golang.org/x/sys` | v0.50.0 | BSD-3-Clause | `internal/netd`, `internal/activation`, `internal/firewall`, `internal/seqpacket` | `SO_PEERCRED`, socket type checks, `SCM_RIGHTS` parsing, netfilter constants | No |
+| `golang.org/x/sys` | v0.51.0 | BSD-3-Clause | `internal/netd`, `internal/activation`, `internal/firewall`, `internal/seqpacket` | `SO_PEERCRED`, socket type checks, `SCM_RIGHTS` parsing, netfilter constants | No |
 | `github.com/google/nftables` | v0.3.0 | Apache-2.0 | `internal/firewall` | Programs the `inet borte` table over netlink, so no `nft` command or rules file is ever written | No: netlink to the local kernel only |
 | `golang.zx2c4.com/wireguard/wgctrl` | v0.0.0-20241231184526-a9ab2273dd10 | MIT | `internal/wireguard`, `cmd/borte` | WireGuard's own control library, by WireGuard's author: the server key, listen port and peers over generic netlink; in root's CLI, `wgtypes` makes a new device's key pair as `wg genkey` does | No: netlink to the local kernel only |
 | `github.com/jsimonetti/rtnetlink/v2` | v2.3.0 | MIT | `internal/wireguard` | Creates the `wg0` link, sets its MTU, its addresses and brings it up | No |
 | `github.com/ti-mo/conntrack` | v0.6.0 | MIT | `internal/wireguard` | Deletes a revoked device's conntrack entries, the last step of revocation | No |
-| `go.etcd.io/bbolt` | v1.5.0 | MIT | `internal/store` | `borted`'s one database: a single file with transactions, so a change and its audit record land together or not at all. The family's other products keep their data in it too | No: a local file only |
-| `golang.org/x/net` | v0.64.0 | BSD-3-Clause | `internal/dnswire` | `dns/dnsmessage` only: reads devices' DNS queries and the answers that come back, and builds Borte's own. The Go team's parser, which the standard library's resolver uses too. `mdlayher/netlink` uses its `bpf` too | No: it only reads and builds messages |
-| `golang.org/x/crypto` | v0.60.0 | BSD-3-Clause | `internal/issuer`, `cmd/borte-certd` | `acme`, the Go team's client for certificates, and `cryptobyte`, which reads what a certificate's renewal is asked about by. `wgctrl` uses its `curve25519` too: a key's public half | Yes: in `borte-certd`, the certificate authority alone |
+| `go.etcd.io/bbolt` | v1.5.1 | MIT | `internal/store` | `borted`'s one database: a single file with transactions, so a change and its audit record land together or not at all. The family's other products keep their data in it too | No: a local file only |
+| `golang.org/x/net` | v0.65.0 | BSD-3-Clause | `internal/dnswire` | `dns/dnsmessage` only: reads devices' DNS queries and the answers that come back, and builds Borte's own. The Go team's parser, which the standard library's resolver uses too. `mdlayher/netlink` uses its `bpf` too | No: it only reads and builds messages |
+| `golang.org/x/crypto` | v0.62.0 | BSD-3-Clause | `internal/issuer`, `cmd/borte-certd` | `acme`, the Go team's client for certificates, and `cryptobyte`, which reads what a certificate's renewal is asked about by. `wgctrl` uses its `curve25519` too: a key's public half | Yes: in `borte-certd`, the certificate authority alone |
 
 ## Compiled in through them
 
