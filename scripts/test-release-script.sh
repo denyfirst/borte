@@ -454,7 +454,7 @@ else
 	# somebody works in: main, with a file git ignores where the build looks.
 	git checkout -q main
 	: >scripts/build.log
-	tr -d '\r' <"${here}/docs/RELEASING.md" | sed "s/v0\.1\.0\(-rc1\)\{0,1\}/${tag}/g" | awk -v out="${tmp}/lines" '
+	tr -d '\r' <"${here}/docs/RELEASING.md" | sed "s/v0\.1\.0\(-rc[0-9][0-9]*\)\{0,1\}/${tag}/g" | awk -v out="${tmp}/lines" '
 		/^```/ { on = 0 }
 		/^git worktree add / { on = 1; n++ }
 		/^Set-Location \.\.\\borte$/ { on = 2; m++ }

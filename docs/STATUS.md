@@ -29,13 +29,38 @@ Four gaps in it were closed later the same day:
   now says so while it is ([STAYING-CURRENT.md](STAYING-CURRENT.md)). Each merge
   keeps its own run of CI.
 
+*The first dry run, 27 December 2026,* on the tag `v0.1.0-rc1`, as
+[RELEASING.md](RELEASING.md#the-dry-run) has it. GitHub built the candidate, the
+maintainer's machine built the same bytes and signed the list, and the draft
+was deleted without ever being public. The tag stays.
+
+- The signature is good for Borte and refused under the names of two other
+  Denyfirst products, with OpenSSH 9.5, 9.6 and 10.3.
+- The lines of [INSTALL.md](INSTALL.md) and [VERIFY.md](VERIFY.md), with the
+  signed files in GitHub's place, took the candidate. They stopped at an archive
+  with one byte changed, at a list changed to match it, and at a missing
+  signature, and unpacked nothing.
+- The candidate was installed by INSTALL.md on the lab's server, once the Borte
+  there was gone with all it had made. An admin signed in, a phone locked and
+  unlocked a web place and a Direct one, `git` cloned by name, and all of it
+  held through a restart of the server. Of its 65,535 TCP ports, only its own
+  SSH answered from outside, and the UDP port said nothing to a packet without
+  a key.
+- It found one fault: with a certificate of root's own, `borted` wrote two
+  warnings at every start, one telling root to go to Let's Encrypt. Nothing was
+  wrong, and it no longer does (`TestRootsOwnCertificateIsNoWarning`).
+- Not tried: a newly made server, Debian, and the archive for ARM, which was
+  built and compared but never run. The certificates were the lab's own.
+
 Before the first release:
 
-- a dry run on a candidate's tag, and the candidate installed on a clean
-  machine; the repository settings RELEASING.md names were switched on and
-  read back on 25 December 2026;
+- phases 5 and 6. There is no backup, and no way to upgrade a gate in place;
+- a dry run of that release's own candidate, on newly made servers;
 - an independent security review;
 - Phase 7, and the owner's word.
+
+The repository settings RELEASING.md names were switched on and read back on
+25 December 2026.
 
 ## Phase 4 — begun 18 December 2026
 

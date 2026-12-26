@@ -249,6 +249,12 @@ func (r *Renewer) Wake() {
 func (r *Renewer) resume(ctx context.Context) {
 	st, err := r.Certd.State(ctx, r.Which)
 	if err != nil {
+		// While root has said yes to no CA's agreement, borte-certd's
+		// sockets are off: its silence is as it should be, and Step says
+		// why nothing is ordered.
+		if yes, unread := r.Agreed(); unread == nil && yes == (issuer.Yes{}) {
+			return
+		}
 		r.log().Warn("borte-certd did not say how its last order ended", "error", err.Error())
 		return
 	}
@@ -305,6 +311,21 @@ func wordsFor(which issuer.Which) (whose, holder string) {
 	return "the pages", "borted"
 }
 
+// sayIdle logs why nothing is ordered while root has said yes to no CA's
+// agreement. Only pages with no certificate are something root must see to:
+// one in use then is root's own.
+func (r *Renewer) sayIdle(ctx context.Context) {
+	if r.Which == issuer.Places {
+		r.log().Info("no certificate is ordered for the web places: there is none yet, root gave a wildcard of its own, or root has said yes to no CA's agreement")
+		return
+	}
+	if leaf, err := r.Current(ctx); err == nil && leaf != nil {
+		r.log().Info("no certificate is ordered for the pages: root gave the one in use, so root gives the next one too")
+		return
+	}
+	r.log().Warn("no certificate is ordered until root says yes to Let's Encrypt's subscriber agreement: sudo borte certificate --lets-encrypt")
+}
+
 // Step orders a certificate when one is due, and returns how long until
 // the next step. One is due when there is none, when the last order failed
 // or gave way, when the one in use came from another CA than the one root
@@ -321,12 +342,8 @@ func (r *Renewer) Step(ctx context.Context) time.Duration {
 		r.log().Error("the subscriber agreement root said yes to cannot be read", "error", err.Error())
 		return Every
 	case yes == (issuer.Yes{}):
-		switch {
-		case r.idle:
-		case r.Which == issuer.Places:
-			r.log().Info("no certificate is ordered for the web places: there is none yet, root gave a wildcard of its own, or root has said yes to no CA's agreement")
-		default:
-			r.log().Warn("no certificate is ordered until root says yes to Let's Encrypt's subscriber agreement: sudo borte certificate --lets-encrypt")
+		if !r.idle {
+			r.sayIdle(ctx)
 		}
 		r.idle = true
 		r.mu.Lock()
