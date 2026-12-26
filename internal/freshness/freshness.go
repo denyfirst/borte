@@ -127,13 +127,12 @@ func versionPart(parts []string, i int) int {
 	return n
 }
 
-// The files whose pins are watched. The CI workflow must exist and install at
-// least one tool; the freshness workflow's own installs are watched too.
+// The files whose pins are watched: go.mod and every workflow, so that one
+// added later is watched too. CI's must exist and install at least one tool.
 const (
 	goModFile     = "go.mod"
 	ciWorkflow    = ".github/workflows/ci.yml"
-	freshWorkflow = ".github/workflows/freshness.yml"
-	buildWorkflow = ".github/workflows/build-release.yml"
+	workflowFiles = ".github/workflows/*"
 )
 
 var (
@@ -201,12 +200,21 @@ func Pins(root fs.FS) ([]Pin, error) {
 		pins = append(pins, Pin{Name: m[1], File: goModFile, Version: v, Source: GoModule, Key: m[1]})
 	}
 
+	// CI's first: a tool pinned in a few files is listed under the first.
+	files := []string{ciWorkflow}
+	all, err := fs.Glob(root, workflowFiles)
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range all {
+		if file != ciWorkflow {
+			files = append(files, file)
+		}
+	}
 	tools := map[string]Pin{}
-	for _, file := range []string{ciWorkflow, freshWorkflow, buildWorkflow} {
+	for _, file := range files {
 		text, err := read(file)
-		if errors.Is(err, fs.ErrNotExist) && file != ciWorkflow {
-			continue
-		} else if err != nil {
+		if err != nil {
 			return nil, err
 		}
 		installs := goInstall.FindAllStringSubmatch(text, -1)

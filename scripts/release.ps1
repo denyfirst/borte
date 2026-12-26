@@ -85,24 +85,40 @@ try {
         throw "No signing key at $SigningKey."
     }
 
-    $tagged = (git rev-list -n 1 $Tag 2>$null)
-    if (-not $tagged) {
+    # for-each-ref says nothing where there is none. rev-list writes an error
+    # then, and under 'Stop' that ends the script before it can say what to do.
+    if (-not (git for-each-ref "refs/tags/$Tag")) {
         throw "There is no tag $Tag here. docs/RELEASING.md says how to make and push one."
     }
-    $tagged = "$tagged".Trim()
+    $tagged = "$(git rev-list -n 1 "refs/tags/$Tag")".Trim()
 
     # -- The checkout, bash and the tag, before anything is downloaded --------
     #
     # The checks and the rebuild below are read from this checkout, so it has
     # to hold the tag and nothing else. git diff is not enough: it does not
     # see a file somebody added, and the build compiles one all the same. Nor
-    # is git status alone: it says nothing of a file .gitignore hides. Only
-    # the two folders this script writes may lie here. It asks again just
-    # before the rebuild, after every check has run.
+    # is git status alone: it says nothing of a file .gitignore hides, or of a
+    # changed one that git update-index --assume-unchanged or --skip-worktree
+    # was used on. Those two marks are kept in git's index, so it asks with an
+    # index of its own, made from the tag, which has none and makes git read
+    # every file. Only the two folders this script writes may lie here. It asks
+    # again just before the rebuild, after every check has run.
     $itsOwn = '^!! (dist|dist-local)/$'
     function Assert-TagCheckout([string]$when) {
-        $changes = @(git status --porcelain --untracked-files=all --ignored=matching)
-        if ($LASTEXITCODE -ne 0) { throw "git status could not read the checkout $($when). Nothing was signed." }
+        $index = Join-Path ([System.IO.Path]::GetTempPath()) "borte-index-$([System.IO.Path]::GetRandomFileName())"
+        $env:GIT_INDEX_FILE = $index
+        try {
+            git read-tree HEAD
+            # With no index at all git would call every file new, and the count
+            # below would stop this too.
+            if ($LASTEXITCODE -ne 0) { throw "git could not list the files of $Tag $($when). Nothing was signed." }
+            $changes = @(git -c core.fsmonitor=false status --porcelain --untracked-files=all --ignored=matching)
+            if ($LASTEXITCODE -ne 0) { throw "git status could not read the checkout $($when). Nothing was signed." }
+        }
+        finally {
+            Remove-Item Env:GIT_INDEX_FILE
+            Remove-Item -Force $index -ErrorAction SilentlyContinue
+        }
         $changes = @($changes | Where-Object { $_ -cnotmatch $itsOwn })
         if ($changes.Count -gt 0) {
             throw "The checkout of $Tag has changes $($when):`n  $($changes -join "`n  ")`nThe checks and the build are read from it, so it has to hold the tag and nothing else. A line with !! is a file git ignores and the build may not. Sign in a folder of its own, as docs/RELEASING.md says. Nothing was signed."

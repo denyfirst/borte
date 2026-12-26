@@ -16,6 +16,19 @@ twice, and it is corrected: `ti-mo/netfilter` is under the MIT licence, not
 Apache-2.0, and `golang.org/x/crypto` was listed with an old version and
 without its main use, asking for certificates.
 
+Four gaps in it were closed later the same day:
+
+- `release.ps1` did not see a changed file that git had been told not to look
+  at, and ran it. It now asks git with an index of its own.
+- The Go settings that switch off the check of what is fetched were left to
+  the machine that builds.
+- A release's tag could be made while a check on `main` was red. The statement
+  that makes it now reads CI, CodeQL and the scan for known vulnerabilities on
+  that commit, and that scan ends red when it finds something.
+- Nobody was told when CI on `main`, or a check at night, was red. One issue
+  now says so while it is ([STAYING-CURRENT.md](STAYING-CURRENT.md)). Each merge
+  keeps its own run of CI.
+
 Before the first release:
 
 - a dry run on a candidate's tag, and the candidate installed on a clean
