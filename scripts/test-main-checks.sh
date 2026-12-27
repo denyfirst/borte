@@ -231,6 +231,16 @@ if [ "${shell}" != powershell.exe ]; then
 	job 'Build and test' failure
 	says "the next merge's green one ends it, and a pull request's red one is not main's" green
 
+	run ci.yml push completed cancelled
+	says 'a merge whose run was cut off before any job began' 'CI: the run itself|cancelled'
+	run codeql dynamic completed cancelled
+	says 'and so for CodeQL' "$(printf 'CI: the run itself|cancelled\nCodeQL: the run itself|cancelled')"
+	run ci.yml push completed success
+	job 'Build and test' success
+	run codeql dynamic completed success
+	job 'Analyze (go)' success
+	says 'until they run again' green
+
 	run codeql dynamic completed failure
 	job 'Analyze (go)' failure
 	job 'Analyze (actions)' success
@@ -282,6 +292,8 @@ if [ "${shell}" != powershell.exe ]; then
 	job 'The work' success
 	job 'Another part' success
 	says 'and is forgotten once it runs' green
+	run "${first}" schedule completed cancelled
+	says 'one cut off before any job began leaves the answer it had' green
 
 	run "${first}" workflow_dispatch in_progress null
 	says 'one that never ends is not green' "${name}|still running"

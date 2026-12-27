@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -251,8 +252,13 @@ func shows(t *testing.T, label, page string, want ...string) {
 	}
 }
 
+// digests are a page's own: its state, another one at each start, and the
+// versions of its files. By chance they hold any short number.
+var digests = regexp.MustCompile(`(name="borte-live" content="|\?v=)[0-9a-f]+`)
+
 func showsNot(t *testing.T, label, page string, unwanted ...string) {
 	t.Helper()
+	page = digests.ReplaceAllString(page, "$1")
 	for _, w := range unwanted {
 		if strings.Contains(page, w) {
 			t.Fatalf("%s has %q:\n%s", label, w, page)
