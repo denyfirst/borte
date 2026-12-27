@@ -209,7 +209,11 @@ func TestACopyNeverFillsTheDisk(t *testing.T) {
 			t.Errorf("%d bytes left: %v, %q", tt.left, reply.OK, reply.Why)
 		}
 		onlyTheStore(t, r)
-		r.waitBeside()
+		// Until the copy's turn is over it may still read free. serve alone
+		// may wait on the group: a Wait beside its Go is a data race.
+		for r.copyBusy.Load() {
+			time.Sleep(time.Millisecond)
+		}
 	}
 	free = was
 	if left, err := free(r.cfg.StateDir); err != nil || left <= 0 {
