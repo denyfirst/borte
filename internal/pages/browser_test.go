@@ -492,12 +492,19 @@ func quoted(s string) string {
 func (p *tab) visit(path string) {
 	p.t.Helper()
 	p.setClock()
-	var nav struct {
-		Error string `json:"errorText"`
-	}
-	p.do("Page.navigate", map[string]any{"url": p.base + path}, &nav)
-	if nav.Error != "" {
-		p.t.Fatalf("%s: %s", path, nav.Error)
+	// A page that loads anew after a click, as once a device is unlocked, may
+	// do so just now. Its own loading then ends this one, so ask again.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		var nav struct {
+			Error string `json:"errorText"`
+		}
+		p.do("Page.navigate", map[string]any{"url": p.base + path}, &nav)
+		if nav.Error == "" {
+			break
+		}
+		if nav.Error != "net::ERR_ABORTED" || time.Now().After(deadline) {
+			p.t.Fatalf("%s: %s", path, nav.Error)
+		}
 	}
 	p.waitFor(`document.readyState === "complete"`, path+" to load")
 }
