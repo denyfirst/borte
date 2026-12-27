@@ -44,8 +44,9 @@ const (
 const (
 	RecoveryCodes  = 10
 	RecoveryLength = 12
-	// recoveryAlphabet has 32 letters, so five random bits pick one evenly.
-	recoveryAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+	// Alphabet is what every code of Borte's is written in: no 0, 1, I or O,
+	// and 32 letters, so five random bits pick one evenly.
+	Alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 )
 
 // Issuer is the name an authenticator app shows above the code.
@@ -156,7 +157,7 @@ func NewRecovery() (Codes, error) {
 			if i > 0 && i%4 == 0 {
 				b.WriteByte('-')
 			}
-			b.WriteByte(recoveryAlphabet[r&31])
+			b.WriteByte(Alphabet[r&31])
 		}
 		code := b.String()
 		if !slices.Contains(codes, code) {
@@ -169,7 +170,7 @@ func NewRecovery() (Codes, error) {
 // ParseRecovery reads a typed recovery code: its 12 letters in any case,
 // with or without the dashes and spaces between groups. It returns the
 // letters alone, in capitals, which is what borted hashes.
-func ParseRecovery(typed string) (string, bool) { return parseLetters(typed, RecoveryLength) }
+func ParseRecovery(typed string) (string, bool) { return ParseLetters(typed, RecoveryLength) }
 
 // Setup is a person's setup code: SetupLength random letters from the
 // recovery codes' alphabet, 50 bits, written in two groups of five. An
@@ -200,7 +201,7 @@ func NewSetup() (Setup, error) {
 			if i == SetupLength/2 {
 				b.WriteByte(' ')
 			}
-			b.WriteByte(recoveryAlphabet[r&31])
+			b.WriteByte(Alphabet[r&31])
 		}
 		clear(raw[:])
 		if s := b.String(); strings.ContainsAny(s, "23456789") {
@@ -211,11 +212,11 @@ func NewSetup() (Setup, error) {
 
 // ParseSetup reads a typed setup code as ParseRecovery reads a recovery
 // code: its ten letters in any case, with or without a space or dash.
-func ParseSetup(typed string) (string, bool) { return parseLetters(typed, SetupLength) }
+func ParseSetup(typed string) (string, bool) { return ParseLetters(typed, SetupLength) }
 
-// parseLetters reads n letters of the alphabet, typed in any case, with
+// ParseLetters reads n letters of the alphabet, typed in any case, with
 // dashes and spaces anywhere, and nothing else.
-func parseLetters(typed string, n int) (string, bool) {
+func ParseLetters(typed string, n int) (string, bool) {
 	if len(typed) > 2*n {
 		return "", false
 	}
@@ -228,7 +229,7 @@ func parseLetters(typed string, n int) (string, bool) {
 		case c >= 'a' && c <= 'z':
 			c -= 'a' - 'A'
 		}
-		if strings.IndexByte(recoveryAlphabet, c) < 0 {
+		if strings.IndexByte(Alphabet, c) < 0 {
 			return "", false
 		}
 		b.WriteByte(c)

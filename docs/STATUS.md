@@ -1,5 +1,16 @@
 # Where Borte stands
 
+## Phase 5 — begun 27 December 2026
+
+Backup and restore come first, as
+[ADR 0014](adr/0014-backup-and-restore.md) decides: root's commands and never
+the pages, a backup the server itself cannot open, and a restore that asks which
+devices and admins were lost since.
+
+1. *Done 27 December 2026.* The file's form, `internal/backup`: the recovery
+   code, what the server keeps of it, the encryption and the mark. No command
+   makes a backup yet.
+
 ## The release path — built 24 December 2026
 
 How a release is built, checked, signed and published, from Rootwell's, which
@@ -54,7 +65,8 @@ was deleted without ever being public. The tag stays.
 
 Before the first release:
 
-- phases 5 and 6. There is no backup, and no way to upgrade a gate in place;
+- phases 5 and 6. No command makes a backup, and there is no way to upgrade a
+  gate in place;
 - a dry run of that release's own candidate, on newly made servers;
 - an independent security review;
 - Phase 7, and the owner's word.
