@@ -369,6 +369,18 @@ func TestBackupTakesOneFileOrSetupAlone(t *testing.T) {
 	}
 }
 
+// There is no flag that takes a gate off unasked.
+func TestRemoveTakesNothingElse(t *testing.T) {
+	if got, err := parse([]string{"remove"}); err != nil || !reflect.DeepEqual(got, command{name: cmdRemove}) {
+		t.Errorf("%+v, %v", got, err)
+	}
+	for _, args := range [][]string{{"remove", "gate.example.org"}, {"remove", "--yes"}, {"remove", ""}, {"Remove"}} {
+		if _, err := parse(args); !errors.Is(err, errUsage) {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+}
+
 func TestRestoreTakesOneFileAndPerhapsANewAddress(t *testing.T) {
 	plain := command{name: cmdRestore, file: "/root/gate.backup", netd: "/usr/local/bin/borte-netd", borted: "/usr/local/bin/borted",
 		lookup: "/usr/local/bin/borte-lookup", certd: "/usr/local/bin/borte-certd", proxy: "/usr/local/bin/borte-proxy"}

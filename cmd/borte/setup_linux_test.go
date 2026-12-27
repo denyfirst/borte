@@ -153,7 +153,7 @@ func (s *stand) empty(t *testing.T, when string, was map[string]string) {
 	}
 	if !maps.Equal(now, was) {
 		for p, b := range now {
-			if was[p] != b {
+			if w, there := was[p]; !there || w != b {
 				t.Errorf("%s: %s stays: %.60q", when, p, b)
 			}
 		}
@@ -367,16 +367,18 @@ func TestKernelWhatACutOffSetupLeftIsTakenAwayFirst(t *testing.T) {
 		if err := alreadyHere(after.top); (err != nil) != starting {
 			t.Errorf("at call %d: %v", n+1, err)
 		} else if starting { // the gate may run after a boot: root decides
-			if !strings.Contains(err.Error(), "its setup was cut off near the end") {
+			if !strings.Contains(err.Error(), "was cut off. To take it off, run: borte remove") {
 				t.Errorf("at call %d: %v", n+1, err)
 			}
-			if err := os.Remove(after.path(install.SettingsPath)); err != nil {
-				t.Fatal(err)
+			in, out := person(t, types(theGate))
+			if err := after.remove(out, in); err != nil {
+				t.Errorf("at call %d: %v\n%s", n+1, err, out.String())
 			}
-		}
-		var out bytes.Buffer
-		if err := after.clearCutOff(&out); err != nil || !strings.Contains(out.String(), "was cut off") {
-			t.Errorf("at call %d: %v, %q", n+1, err, out.String())
+		} else {
+			var out bytes.Buffer
+			if err := after.clearCutOff(&out); err != nil || !strings.Contains(out.String(), "was cut off") {
+				t.Errorf("at call %d: %v, %q", n+1, err, out.String())
+			}
 		}
 		after.empty(t, fmt.Sprintf("cut at call %d", n+1), was)
 		if !maps.Equal(after.people, map[string]bool{"borted": true}) {
@@ -567,11 +569,11 @@ func TestAHostWithAGateIsRefused(t *testing.T) {
 		t.Errorf("%v", left)
 	}
 	put(t, filepath.Join(top, install.SettingsPath), nil, 0o600)
-	if err := alreadyHere(top); err == nil || strings.Contains(err.Error(), "delete") {
+	if err := alreadyHere(top); err == nil || strings.Contains(err.Error(), "cut off") || !strings.Contains(err.Error(), "To take it off, run: borte remove") {
 		t.Errorf("a gate: %v", err)
 	}
 	put(t, filepath.Join(top, install.UnfinishedPath), nil, 0o600)
-	if err := alreadyHere(top); err == nil || !strings.Contains(err.Error(), "To drop that gate and set it up anew, delete ") {
+	if err := alreadyHere(top); err == nil || !strings.Contains(err.Error(), "was cut off. To take it off, run: borte remove") {
 		t.Errorf("a gate whose setup was cut off at its end: %v", err)
 	}
 }

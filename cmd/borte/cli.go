@@ -91,6 +91,10 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
       cannot reach it at the old one. It takes install's flags for the
       programs too.
 
+  borte remove
+      Takes the gate off this server with everything it holds, and Borte's
+      programs. It asks for the gate's name first. Backups stay.
+
   borte --version
       Shows which release this is. Every Borte program answers it.
 `
@@ -111,6 +115,7 @@ const (
 	cmdBackupCheck = "backup --check"
 	cmdBackupDaily = "backup --daily"
 	cmdRestore     = "restore"
+	cmdRemove      = "remove"
 )
 
 // command is one parsed command line.
@@ -188,6 +193,8 @@ func parse(args []string) (command, error) {
 		return parseBackup(args[1:])
 	case args[0] == "restore":
 		return parseRestore(args[1:])
+	case len(args) == 1 && args[0] == "remove":
+		return command{name: cmdRemove}, nil
 	}
 	return command{}, errUsage
 }

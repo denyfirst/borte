@@ -254,7 +254,8 @@ explain, never frighten.
   or a switch the admin turns on, asks GitHub's release list without any
   identifier. The docs say that this shows GitHub an address and a time.
 - Any supported version upgrades straight to the newest, with an automatic
-  backup first.
+  backup first, and one command takes Borte off a server again
+  ([ADR 0015](adr/0015-upgrade-and-remove.md)).
 - One encrypted backup file, made by root alone and opened with a recovery code
   the server does not have ([ADR 0014](adr/0014-backup-and-restore.md)).
   Devices' private keys are not on the server to begin with.

@@ -355,9 +355,15 @@ func SettingsFile(s Settings) (File, error) {
 	return File{SettingsPath, "root", "root", 0o644, string(b) + "\n"}, err
 }
 
-// UnfinishedPath is there while Borte is being set up, and says what the
-// server was like before: a setup cut off in the middle, as by a power cut,
-// is taken away again with it.
+// Programs are Borte's own, by name, and DocDir is where a release's archive
+// puts its licences. The archive goes into /usr/local.
+var Programs = []string{"borte", "borte-certd", "borte-lookup", "borte-netd", "borte-proxy", "borted"}
+
+const DocDir = "/usr/local/share/doc/borte"
+
+// UnfinishedPath is there while Borte is being set up or taken off, and says
+// what the server was like before: a command cut off in the middle, as by a
+// power cut, is gone on with from it.
 const UnfinishedPath = "/etc/borte/unfinished.json"
 
 // Brought are the paths of Borte's own on a server, but for its programs:

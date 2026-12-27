@@ -74,24 +74,13 @@ func lookAtHost(c command, stdout io.Writer) (*host, error) {
 	if err := errors.Join(install.RootOnly(exe), staysPut(exe)); err != nil {
 		return nil, fmt.Errorf("borte itself: %w. Install it with: install -m 0755 -o root -g root borte /usr/local/bin/, and run it from there", err)
 	}
-	h := &host{top: "/", borte: exe, tools: map[string]string{}, ids: makeUsers, has: hasUser}
-	for _, name := range []string{"systemd-sysusers", "systemctl", "sysctl", "kill", "systemd-creds", "userdel", "groupdel"} {
-		path, err := program(name)
-		if err != nil {
-			return nil, err
-		}
-		h.tools[name] = path
-	}
-	h.run = func(name string, args ...string) error { return run(h.tools[name], args...) }
-	h.seal = func(secret []byte) (string, error) {
-		return encrypt(h.tools["systemd-creds"], seal.Credential, secret, "borted's key")
-	}
-	h.kernel = func() error { return errors.Join(firewall.Remove(), wireguard.Remove(wireguard.Interface)) }
-	h.tpm = h.run("systemd-creds", "has-tpm2", "--quiet") == nil
-
-	if h.lock, err = takeLock(setupLock); err != nil {
+	h, err := thisHost()
+	if err != nil {
 		return nil, err
 	}
+	h.borte = exe
+	h.tpm = h.run("systemd-creds", "has-tpm2", "--quiet") == nil
+
 	// A restore that was killed left the gate's records there.
 	if err := os.RemoveAll(restoreDir); err != nil {
 		return nil, err
@@ -118,6 +107,27 @@ func lookAtHost(c command, stdout io.Writer) (*host, error) {
 	return h, err
 }
 
+// thisHost is the server borte runs on, with the system programs that set it
+// up. No other command that sets one up runs until this one ends.
+func thisHost() (*host, error) {
+	h := &host{top: "/", tools: map[string]string{}, ids: makeUsers, has: hasUser}
+	for _, name := range []string{"systemd-sysusers", "systemctl", "sysctl", "kill", "systemd-creds", "userdel", "groupdel"} {
+		path, err := program(name)
+		if err != nil {
+			return nil, err
+		}
+		h.tools[name] = path
+	}
+	h.run = func(name string, args ...string) error { return run(h.tools[name], args...) }
+	h.seal = func(secret []byte) (string, error) {
+		return encrypt(h.tools["systemd-creds"], seal.Credential, secret, "borted's key")
+	}
+	h.kernel = func() error { return errors.Join(firewall.Remove(), wireguard.Remove(wireguard.Interface)) }
+	var err error
+	h.lock, err = takeLock(setupLock)
+	return h, err
+}
+
 // staysPut refuses borte at a path only root's terminal can rely on: the
 // daily backup's unit runs it too, and sees no home and no temporary folder.
 func staysPut(exe string) error {
@@ -141,9 +151,9 @@ func alreadyHere(top string) error {
 	}
 	err := fmt.Errorf("this host already has Borte installed (%s)", settings)
 	if _, cut := os.Lstat(filepath.Join(top, install.UnfinishedPath)); cut == nil {
-		err = fmt.Errorf("%w, but its setup was cut off near the end. To drop that gate and set it up anew, delete %s and run the command again", err, settings)
+		return fmt.Errorf("%w, but its setup or removal was cut off. To take it off, run: borte remove", err)
 	}
-	return err
+	return fmt.Errorf("%w. To take it off, run: borte remove", err)
 }
 
 func hasUser(name string) (isUser, isGroup bool) {
@@ -161,7 +171,7 @@ func takeLock(path string) (*os.File, error) {
 	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil { // #nosec G115 -- a descriptor number is small.
 		_ = f.Close()
 		if errors.Is(err, unix.EWOULDBLOCK) {
-			err = errors.New("another borte is setting up this host now")
+			err = errors.New("another borte is changing this host now")
 		}
 		return nil, err
 	}
@@ -189,6 +199,8 @@ func (h *host) clashes(block netip.Prefix, port int) error {
 type before struct {
 	Forwarding string   `json:"forwarding"` // the kernel's setting to turn off again; "" when it was on
 	Users      []string `json:"users"`      // those of Borte's system users it had
+	// Programs are Borte's own, by their paths, when they go too: borte last.
+	Programs []string `json:"programs,omitempty"`
 }
 
 func (h *host) path(p string) string { return filepath.Join(h.top, p) }
@@ -204,22 +216,39 @@ func (h *host) leftovers() (left []string) {
 	return left
 }
 
-// clearCutOff takes away what an earlier setup left that was cut off in the
-// middle, as by a power cut. It wrote down first what the host was like.
+// clearCutOff takes away what an earlier setup or removal left that was cut
+// off in the middle, as by a power cut. The programs stay: they are the ones
+// this command is about to put to work.
 func (h *host) clearCutOff(stdout io.Writer) error {
+	was, cut, err := h.cutOff()
+	if err != nil || !cut {
+		return err
+	}
+	fmt.Fprintln(stdout, "An earlier setup or removal of Borte here was cut off. Taking away what it left…")
+	was.Programs = nil
+	return h.takeAway(was)
+}
+
+// cutOff reads the note of a setup or a removal that did not come to its end:
+// what the host was like before Borte.
+func (h *host) cutOff() (was before, cut bool, err error) {
 	text, err := rootFile(h.path(install.UnfinishedPath), 0, 4<<10)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return before{}, false, nil
 	}
-	var was before
 	if err == nil {
 		err = json.Unmarshal(text, &was)
 	}
 	if err != nil {
-		return fmt.Errorf("%s: %w", install.UnfinishedPath, err)
+		return before{}, false, fmt.Errorf("%s: %w", install.UnfinishedPath, err)
 	}
-	fmt.Fprintln(stdout, "An earlier setup of Borte here was cut off. Taking away what it left…")
-	return h.takeAway(was)
+	return was, true, nil
+}
+
+// noteCutOff writes the note.
+func noteCutOff(was before) install.File {
+	text, _ := json.Marshal(was) // of strings alone, it cannot fail
+	return install.File{Path: install.UnfinishedPath, Owner: "root", Group: "root", Mode: 0o600, Content: string(text) + "\n"}
 }
 
 // plan is what a setup puts on a host.
@@ -259,11 +288,7 @@ func (h *host) setUp(ctx context.Context, stdout io.Writer, p plan) (onlyTunnel 
 			err = fmt.Errorf("%w\n\nNothing of Borte is left on this host, so the command can be run again", err)
 		}
 	}()
-	text, err := json.Marshal(was)
-	if err != nil {
-		return false, err
-	}
-	ids := install.IDs{Users: map[string]uint32{"root": 0}, Groups: map[string]uint32{"root": 0}}
+	ids := rootIDs()
 	step := func(say string, do func() error) {
 		if err == nil && ctx.Err() != nil {
 			err = errStopped
@@ -278,7 +303,7 @@ func (h *host) setUp(ctx context.Context, stdout io.Writer, p plan) (onlyTunnel 
 	}
 	var files []install.File
 	step("Creating Borte's system users…", func() error {
-		if err := install.Write(h.top, []install.File{{Path: install.UnfinishedPath, Owner: "root", Group: "root", Mode: 0o600, Content: string(text) + "\n"}, install.SysusersFile()}, ids); err != nil {
+		if err := install.Write(h.top, []install.File{noteCutOff(was), install.SysusersFile()}, ids); err != nil {
 			return err
 		}
 		if err := h.run("systemd-sysusers", install.SysusersPath); err != nil {
@@ -399,10 +424,9 @@ func (h *host) takeAway(was before) error {
 	}
 	do(h.kernel())
 	for _, f := range files {
-		if err := os.Remove(h.path(f)); !errors.Is(err, fs.ErrNotExist) {
-			do(err)
-		}
+		do(h.gone(f))
 	}
+	_ = os.Remove(h.path(filepath.Dir(install.StagingDropIn))) // stays if root keeps a drop-in of their own there
 	// systemd leaves the folders its sockets were in.
 	for _, s := range []string{install.MainSocket, install.RootSocket, install.LookupSocket, install.CertdSocket, install.ProxySocket} {
 		dirs = append(dirs, filepath.Dir(s))
@@ -423,13 +447,43 @@ func (h *host) takeAway(was before) error {
 			do(h.run("groupdel", name))
 		}
 	}
+	do(h.gone(dailyStamp))
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
-	if err := os.Remove(h.path(install.UnfinishedPath)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	// The programs only now: with something left, borte is what takes it away.
+	var last string
+	for _, p := range was.Programs {
+		if filepath.Base(p) == "borte" {
+			last = p
+			continue
+		}
+		do(h.gone(p))
+	}
+	if last != "" {
+		do(os.RemoveAll(h.path(install.DocDir)))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	if err := h.gone(install.UnfinishedPath); err != nil {
 		return err
 	}
 	_ = os.Remove(h.path(filepath.Dir(install.UnfinishedPath))) // stays if root keeps something of its own there
+	if last != "" {
+		return h.gone(last)
+	}
+	return nil
+}
+
+// dailyStamp is where systemd keeps when the daily backup's timer last ran.
+const dailyStamp = "/var/lib/systemd/timers/stamp-" + install.BackupTimer
+
+// gone takes one file away, if it is there.
+func (h *host) gone(path string) error {
+	if err := os.Remove(h.path(path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	return nil
 }
 
@@ -474,9 +528,14 @@ func (h *host) stopUnits() error {
 	return err
 }
 
+// rootIDs are root's alone.
+func rootIDs() install.IDs {
+	return install.IDs{Users: map[string]uint32{"root": 0}, Groups: map[string]uint32{"root": 0}}
+}
+
 // makeUsers reads the IDs of Borte's system users, which systemd just made.
 func makeUsers() (install.IDs, error) {
-	ids := install.IDs{Users: map[string]uint32{"root": 0}, Groups: map[string]uint32{"root": 0}}
+	ids := rootIDs()
 	for _, name := range install.Users {
 		uid, _, err := lookupUser(name)
 		if err != nil {

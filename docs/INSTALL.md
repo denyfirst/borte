@@ -382,7 +382,8 @@ borte backup --check gate.backup
 
 ## Bringing a gate back
 
-On a new server, or on the old one emptied, get Borte as in [step 1](#1-get-it),
+On a new server, or on the old one after [taking Borte off](#removing-it), get
+Borte as in [step 1](#1-get-it),
 the same release or a later one. Do not run `borte install`. Copy the backup
 there. The old server must be off, and stay off: two gates with one key must
 never both run.
@@ -435,4 +436,27 @@ is the server's own and yours to keep from the internet.
 
 ## Removing it
 
-Borte has no command to remove it yet. On a test server, delete the server.
+**This ends the way in for every device, and only a backup brings it back.** Make
+one first, and copy it away from the server ([Backups](#8-backups)). Then, as
+root on a terminal:
+
+```sh
+sudo borte remove
+```
+
+It says what goes and asks for the gate's name. Until you have typed it, nothing
+changes. Then it takes away everything Borte put on the server: its services,
+the tunnel and the firewall, the database, the keys and certificates, the system
+users and the programs. If Borte turned forwarding on, it goes off again.
+
+- **Your backups stay** in `/var/backups/borte`. Delete them yourself when nobody
+  needs them.
+- Files you put beside Borte's stay too, and it names them.
+- It ends with what is left to do elsewhere: the UDP port at your provider's
+  firewall, the tunnel in each device's WireGuard app, and Borte's token at
+  deSEC.
+- If you reached the server through the gate, your connection ends. The removal
+  goes on without you.
+- If it could not take everything away, it says why. Run it again, and it goes on
+  with the rest. After a power cut in the middle do the same, or run
+  `borte install` or `borte restore`: they finish it first.

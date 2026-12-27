@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -376,6 +377,23 @@ func TestPeerIsTheEndpointADeviceTakes(t *testing.T) {
 }
 
 // What Brought leaves out, an undone installation leaves behind.
+// A program that is added is taken off with the others.
+func TestProgramsAreAllThereAre(t *testing.T) {
+	in, err := os.ReadDir("../../cmd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range in {
+		if e.Name() != "borte-freshness" { // CI's own: no release holds it
+			names = append(names, e.Name())
+		}
+	}
+	if !slices.Equal(names, Programs) {
+		t.Errorf("cmd holds %q", names)
+	}
+}
+
 func TestBroughtNamesEverythingAnInstallationWrites(t *testing.T) {
 	files, dirs := Brought()
 	plan, err := Plan(answers())
