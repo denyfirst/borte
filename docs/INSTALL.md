@@ -435,8 +435,22 @@ is the server's own and yours to keep from the internet.
 ## Upgrading
 
 The new release comes beside the one that runs, and its own `borte upgrade` puts
-it in place. Releases get lines of their own here before the first one. For a
-release [you built yourself](#build-it-yourself), copy the six programs to the
+it in place. Paste the lines on the server, **once there is a release.** But for
+the last they are those of [step 1](#1-get-it), and stop at the same things:
+
+<!-- scripts/test-install-lines.sh runs these lines as they are here. -->
+```sh
+V=vX.Y.Z
+F="borte_${V}_linux_$(dpkg --print-architecture).tar.gz"
+mkdir -p "borte-${V}" && cd "borte-${V}"
+for f in "${F}" SHA256SUMS SHA256SUMS.sig; do for try in 1 2 3; do curl -fsSLO "https://github.com/denyfirst/borte/releases/download/${V}/${f}" && break; sleep 2; done; done
+echo 'releases@denyfirst.dev ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDD7Ie9zRf76RynH052/Abkv5k2nzosQd2DihyQMixVR' > allowed_signers
+ssh-keygen -Y verify -f allowed_signers -I releases@denyfirst.dev -n borte-release@denyfirst.dev -s SHA256SUMS.sig < SHA256SUMS && awk -v f="${F}" 'length($1) == 64 && $1 !~ /[^0-9a-f]/ && $0 == $1 "  " $2 && $2 == f { n++ } END { exit n != 1 }' SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS && test -f "${F}" || { rm -f "${F}"; echo 'STOP: the download did not verify and was removed'; }
+rm -f allowed_signers SHA256SUMS SHA256SUMS.sig
+test -f "${F}" && sudo mkdir -p /root/borte-new && sudo tar -xzf "${F}" -C /root/borte-new && sudo /root/borte-new/bin/borte upgrade && sudo rm -r /root/borte-new
+```
+
+For one [you built yourself](#build-it-yourself), copy the six programs to the
 server, then:
 
 ```sh
@@ -461,8 +475,8 @@ everything as it was, and Borte says why.
   goes on without you.
 - **Have a way to the server that does not go through the gate,** such as your
   provider's console. If the power goes in the middle, the gate stays closed
-  until you run the upgrade once more. It puts the old release back first, then
-  begins again.
+  until you run `sudo /root/borte-new/bin/borte upgrade` once more. It puts the
+  old release back first, then begins again.
 - **There is no way down.** An older release is refused: it would bring back what
   the newer one closed. To go back all the same, [take Borte off](#removing-it),
   install the older release and restore a backup it made.

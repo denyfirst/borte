@@ -123,6 +123,30 @@ Then an upgrade in place, and with it a way to take Borte off a server:
 
    *Not tried:* Debian, a server with an ARM processor, and an upgrade between
    two published releases: there are none yet.
+3. *Done 27 December 2026.* CI upgrades a gate for every change
+   (`TestServerIsUpgraded`), on a machine that is thrown away. The gate is
+   `main`'s, installed and used by `main`'s own test. A release of the change is
+   unpacked beside it as [INSTALL.md](INSTALL.md) says, and:
+   - a release whose `borted` does not start is undone first: a phone with an
+     open connection and an open window notices nothing;
+   - the real one takes the gate's place though root's terminal goes away in the
+     middle. The same connection and the same window go on, with no new code;
+   - the settings, the daily backup, both phones and the admin are as before,
+     each try made its own backup first, and the audit log names one upgrade.
+
+   `borte upgrade` was broken in six ways, each on a gate `main` had set up. The
+   test first missed one, a daily backup that was not started again: it asked
+   systemd for several units at once, and one that runs is enough then. It asks
+   for each by itself now, and all six are caught.
+
+   The first server's test failed once in 24 runs, for no fault of the gate's:
+   `borted` hands `borte-proxy` its web places at most once a second, and the
+   phone opened a new one sooner. The test waits for it now, and asks that the
+   page then says "Locked", not only that it is not the wiki.
+
+   INSTALL.md has the lines for a published release. They check it as the ones
+   that install do, and `scripts/test-install-lines.sh` runs both against a good
+   release and every wrong one: with a wrong one root is asked for nothing.
 
 ## The release path — built 24 December 2026
 

@@ -80,7 +80,7 @@ git worktree remove ..\borte-release
 ## The release
 
 First a pull request that names the release on the pages people paste from:
-the `V=` line of [INSTALL.md](INSTALL.md) and of [VERIFY.md](VERIFY.md), and
+both `V=` lines of [INSTALL.md](INSTALL.md) and that of [VERIFY.md](VERIFY.md), and
 what they say about there being none. The tag check refuses a release whose
 own pages name another one, or none, and a refused tag exists for ever. A dry
 run's tag may stand on any. Between that merge and the publish, the lines on

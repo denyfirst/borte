@@ -7,6 +7,8 @@
 #
 #   sh scripts/test-install-lines.sh BUILD_DIR
 #
+# INSTALL.md has two such blocks, one that installs and one that upgrades.
+#
 # A good release reaches root as the one checked archive, also when a download
 # drops twice. Everything else makes the lines print STOP, and root is handed
 # nothing. A stand-in for sudo keeps what it is handed and runs nothing.
@@ -43,24 +45,28 @@ ssh-keygen -q -t ed25519 -N '' -C other -f "${tmp}/other"
 key=$(sed -n 's/^releases@denyfirst\.dev .*\(ssh-ed25519 [^ ]*\).*/\1/p' "${root}/.allowed_signers")
 [ -n "${key}" ] || fail '.allowed_signers holds no release key'
 
-# The lines after the marker, with this build's version, the release served
+# The lines after each marker, with this build's version, the release served
 # from here and the throwaway key. Nothing else in them changes.
 mkdir "${tmp}/served"
 here=$(cd "${tmp}/served" && { pwd -W 2>/dev/null || pwd; })
 case "${here}" in /*) ;; *) here="/${here}" ;; esac
-for page in INSTALL VERIFY; do
-	awk '/^<!-- scripts\/test-install-lines\.sh runs these lines/ { m = 1; next }
+[ "$(cat "${root}/docs/"*.md | grep -c '^<!-- scripts/test-install-lines\.sh runs these lines')" = 3 ] ||
+	fail 'docs has another number of blocks for this script than it runs'
+for page in INSTALL UPGRADE VERIFY; do
+	file="docs/${page}.md" nth=1
+	[ "${page}" != UPGRADE ] || { file=docs/INSTALL.md nth=2; }
+	awk -v nth="${nth}" '/^<!-- scripts\/test-install-lines\.sh runs these lines/ { if (++k == nth) m = 1; next }
 		m == 1 && /^```sh$/ { m = 2; next }
 		m == 2 && /^```$/ { exit }
-		m == 2 { print }' "${root}/docs/${page}.md" | tr -d '\r' >"${tmp}/${page}.as-written"
+		m == 2 { print }' "${root}/${file}" | tr -d '\r' >"${tmp}/${page}.as-written"
 	sed -e "s|^V=v.*\$|V=${version}|" \
 		-e "s|https://github\.com/denyfirst/borte/releases/download/|file://${here}/|" \
 		-e "s|${key}|$(cut -d' ' -f1,2 "${tmp}/key.pub")|" "${tmp}/${page}.as-written" >"${tmp}/${page}"
 	for changed in "V=${version}" "file://${here}/" "$(cut -d' ' -f1,2 "${tmp}/key.pub")"; do
 		[ "$(grep -cF -- "${changed}" "${tmp}/${page}")" = 1 ] ||
-			fail "docs/${page}.md no longer names its release, where it is and the key once each"
+			fail "${file}'s lines for ${page} no longer name the release, where it is and the key once each"
 	done
-	! grep -q 'github\.com' "${tmp}/${page}" || fail "docs/${page}.md's lines would still reach GitHub"
+	! grep -q 'github\.com' "${tmp}/${page}" || fail "${file}'s lines for ${page} would still reach GitHub"
 done
 
 rel="${tmp}/served/${version}"
@@ -74,13 +80,14 @@ sign() { # [$1 key, [$2 namespace]]
 	ssh-keygen -q -Y sign -f "${1:-${tmp}/key}" -n "${2:-${namespace}}" "${rel}/SHA256SUMS" 2>/dev/null
 }
 
-# Stand-ins: sudo keeps the command and the files it would act on, dpkg names
+# Stand-ins: sudo keeps each command and the files it would act on, dpkg names
 # the processor, and sleep does not wait.
 mkdir "${tmp}/bin"
 cat >"${tmp}/bin/sudo" <<'EOF'
 #!/bin/sh
-printf '%s\n' "$*" >"${STUB}/command"
-mkdir "${STUB}/files" && cp -R . "${STUB}/files/"
+printf '%s\n' "$*" >>"${STUB}/commands"
+mkdir -p "${STUB}/files" && cp -R . "${STUB}/files/"
+[ -z "${FAILS}" ] || case "$*" in *"${FAILS}"*) exit 1 ;; esac
 EOF
 cat >"${tmp}/bin/dpkg" <<'EOF'
 #!/bin/sh
@@ -104,12 +111,12 @@ exit 35
 EOF
 chmod 755 "${tmp}/bin/"* "${tmp}/flaky/curl"
 
-front='' processor=amd64
+front='' processor=amd64 fails=''
 paste() { # $1 the page, [$2 the shell, with its options]
-	rm -rf "${tmp:?}/home" "${tmp:?}/stub"
-	mkdir "${tmp}/home" "${tmp}/stub"
+	rm -rf "${tmp:?}/home" "${tmp:?}/stub" "${tmp:?}/tries"
+	mkdir "${tmp}/home" "${tmp}/stub" "${tmp}/tries"
 	# shellcheck disable=SC2086 # the shell's name and its options, split
-	(cd "${tmp}/home" && PATH="${front}${tmp}/bin:${PATH}" STUB="${tmp}/stub" PROCESSOR="${processor}" \
+	(cd "${tmp}/home" && PATH="${front}${tmp}/bin:${PATH}" STUB="${tmp}/stub" PROCESSOR="${processor}" FAILS="${fails}" \
 		${2:-sh} "${tmp}/$1") >"${tmp}/out" 2>&1 || true
 }
 # Kept in a file: a list comes through a pipe below, and what is wrong there is
@@ -123,26 +130,41 @@ verified() { # $1 the archive
 	grep -q "^Good \"${namespace}\" signature for releases@denyfirst.dev" "${tmp}/out" &&
 		grep -qx "$1: OK" "${tmp}/out" && ! grep -q '^STOP' "${tmp}/out"
 }
+new=/root/borte-new
+handed() { # $1 what, $2 the archive, then what root is to run, a line each
+	what=$1 file=$2
+	shift 2
+	if ! verified "${file}"; then
+		wrong "${what}: it did not verify"
+	elif [ "$(cat "${tmp}/stub/commands" 2>/dev/null)" != "$(printf '%s\n' "$@")" ]; then
+		wrong "${what}: root ran something else: $(cat "${tmp}/stub/commands" 2>/dev/null | tr '\n' ';')"
+	elif [ "$(ls -A "${tmp}/stub/files")" != "${file}" ] || ! cmp -s "${tmp}/stub/files/${file}" "${tmp}/good/${file}"; then
+		wrong "${what}: root was not handed the one checked archive: $(ls -A "${tmp}/stub/files" | tr '\n' ' ')"
+	else
+		return 0
+	fi
+	return 1
+}
 reaches() { # $1 what, $2 the archive, [$3 the shell]
 	paste INSTALL "${3:-sh}"
-	if ! verified "$2"; then
-		wrong "$1: it did not verify"
-	elif [ "$(cat "${tmp}/stub/command" 2>/dev/null)" != "tar -xzf $2 -C /usr/local" ] ||
-		[ "$(ls -A "${tmp}/stub/files")" != "$2" ] || ! cmp -s "${tmp}/stub/files/$2" "${tmp}/good/$2"; then
-		wrong "$1: root was not handed the one checked archive: $(ls -A "${tmp}/stub/files" 2>/dev/null | tr '\n' ' ')"
-	else
-		echo "ok    installs: $1"
-	fi
+	handed "$1" "$2" "tar -xzf $2 -C /usr/local" || return 0
+	paste UPGRADE "${3:-sh}"
+	handed "$1, for an upgrade" "$2" "mkdir -p ${new}" "tar -xzf $2 -C ${new}" "${new}/bin/borte upgrade" "rm -r ${new}" || return 0
+	echo "ok    installs and upgrades: $1"
 }
 stops() { # $1 what, [$2 the shell]
-	paste INSTALL "${2:-sh}"
-	if ! grep -qx 'STOP: the download did not verify and was removed' "${tmp}/out"; then
-		wrong "$1: the install lines did not stop"
-	elif [ -n "$(ls -A "${tmp}/stub/files" 2>/dev/null)" ]; then
-		wrong "$1: root was handed $(ls -A "${tmp}/stub/files" | tr '\n' ' ')"
-	else
-		echo "ok    stops: $1"
-	fi
+	for lines in INSTALL UPGRADE; do
+		paste "${lines}" "${2:-sh}"
+		if ! grep -qx 'STOP: the download did not verify and was removed' "${tmp}/out"; then
+			wrong "$1: the lines for ${lines} did not stop"
+		elif [ -n "$(ls -A "${tmp}/stub/files" 2>/dev/null)" ]; then
+			wrong "$1: root was handed $(ls -A "${tmp}/stub/files" | tr '\n' ' ')"
+		elif [ "${lines}" = UPGRADE ] && [ -e "${tmp}/stub/commands" ]; then
+			wrong "$1: root was asked for something all the same: $(tr '\n' ';' <"${tmp}/stub/commands")"
+		elif [ "${lines}" = UPGRADE ]; then
+			echo "ok    stops: $1"
+		fi
+	done
 	# The person who only checks has to see the same.
 	[ "${processor}" = amd64 ] || return 0
 	paste VERIFY "${2:-sh}"
@@ -160,13 +182,23 @@ if verified "${archive}" && grep -qx 'It is the release.' "${tmp}/out"; then
 else
 	wrong 'the lines that only check did not pass a good release'
 fi
+# When the upgrade fails, or the unpacking, the lines go no further: the new
+# release stays where it is, for the next try.
+for fails in 'borte upgrade' 'tar -xzf'; do
+	paste UPGRADE
+	if tail -n 1 "${tmp}/stub/commands" | grep -qF -- "${fails}"; then
+		echo "ok    goes no further: '${fails}' fails"
+	else
+		wrong "root ran more after '${fails}' had failed: $(tr '\n' ';' <"${tmp}/stub/commands")"
+	fi
+done
+fails=''
 processor=arm64
 reaches 'a good release on the other processor' "${arm}"
 processor=riscv64
 stops 'a processor Borte is not built for'
 processor=amd64
 
-mkdir "${tmp}/tries"
 export FLAKY="${tmp}/tries"
 front="${tmp}/flaky:"
 reaches 'a release whose every download drops twice' "${archive}"
@@ -267,4 +299,4 @@ for shell in 'bash -O failglob' zsh; do
 done
 
 [ ! -e "${tmp}/failed" ] || fail 'the lines did something wrong'
-echo 'The install lines did the right thing in every case.'
+echo 'The lines did the right thing in every case.'
