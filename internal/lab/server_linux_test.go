@@ -8,6 +8,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -26,6 +27,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -517,6 +519,18 @@ func (c *terminal) done() string {
 	return screen
 }
 
+// hangsUp takes the terminal away, and waits for the command to end well
+// without it.
+func (c *terminal) hangsUp() {
+	c.t.Helper()
+	_ = c.root.Close()
+	late := time.AfterFunc(3*time.Minute, func() { _ = c.cmd.Process.Kill() })
+	defer late.Stop()
+	if err := c.cmd.Wait(); err != nil {
+		c.t.Fatalf("%s: %v, after its terminal was gone", c.what, err)
+	}
+}
+
 func tail(s string) string { return s[max(0, len(s)-1500):] }
 
 // borte runs one of root's commands that asks nothing.
@@ -702,6 +716,7 @@ func TestServerTakesOver(t *testing.T) {
 	if err := os.WriteFile(backup, h.Backup, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	was := whatIsThere(t)
 	s := newSite(t, netip.MustParseAddr("203.0.113.1"))
 
 	// Root restores, and says that the old phone was lost since.
@@ -750,4 +765,68 @@ func TestServerTakesOver(t *testing.T) {
 	c.until("The backup's recovery code: ")
 	c.answer(h.Code)
 	c.done()
+
+	// Root takes the gate off, presses Ctrl+C too late, and their terminal is
+	// gone, as when they came in through this gate. The server is as it was
+	// before Borte all the same, but for the backup.
+	c = types(t, "remove")
+	c.until("Type " + gateName + " to take it off: ")
+	c.answer(gateName)
+	c.until("Taking Borte off this host…")
+	c.answer("\x03")
+	c.hangsUp()
+	is := whatIsThere(t)
+	for _, l := range is {
+		if !slices.Contains(was, l) {
+			t.Errorf("with Borte taken off there is, as there was not before: %s", l)
+		}
+	}
+	for _, l := range was {
+		if !slices.Contains(is, l) && !strings.HasPrefix(l, filepath.Dir(program)+"/") { // its programs were there already
+			t.Errorf("with Borte taken off this is gone: %s", l)
+		}
+	}
+	if left, err := filepath.Glob(program + "*"); err != nil || len(left) != 0 {
+		t.Errorf("programs stay: %v, %v", left, err)
+	}
+	if _, err := os.Lstat(made[0]); err != nil {
+		t.Errorf("the backup went with the gate: %v", err)
+	}
+	if err := own.ns.in(func() error {
+		_, err := net.DialTimeout("tcp4", netip.AddrPortFrom(own.dns, 443).String(), patience)
+		return err
+	}); err == nil {
+		t.Error("the phone still reaches the gate")
+	}
+}
+
+// whatIsThere is all of this server that Borte touches: its own files by their
+// names, the system's users, and what the kernel and systemd hold.
+func whatIsThere(t *testing.T) (out []string) {
+	t.Helper()
+	for _, top := range []string{"/etc", "/usr/local", "/var/lib", "/var/log", "/var/cache", "/var/tmp", "/run"} {
+		_ = filepath.WalkDir(top, func(path string, d fs.DirEntry, err error) error {
+			name := filepath.Base(path)
+			if err == nil && strings.Contains(name, "borte") && path != "/run/borte-setup.lock" {
+				out = append(out, path)
+			}
+			return nil // a file that went meanwhile is not Borte's
+		})
+	}
+	for _, path := range []string{"/etc/passwd", "/etc/group", "/etc/shadow", "/etc/gshadow", "/proc/sys/net/ipv4/ip_forward", "/proc/sys/net/ipv6/conf/all/forwarding"} {
+		text, err := os.ReadFile(path) // #nosec G304 -- one of six.
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, fmt.Sprintf("%s %x", path, sha256.Sum256(text)))
+	}
+	for _, args := range [][]string{
+		{"systemctl", "list-units", "--all", "--plain", "--no-legend", "borte*"},
+		{"systemctl", "list-unit-files", "--no-legend", "borte*"},
+		{"nft", "list", "tables"}, {"ip", "-o", "link", "show", "type", "wireguard"},
+	} {
+		said, err := exec.Command(args[0], args[1:]...).CombinedOutput() // #nosec G204 -- one of four.
+		out = append(out, fmt.Sprintf("%s: %s %v", strings.Join(args, " "), said, err))
+	}
+	return out
 }

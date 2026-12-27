@@ -77,6 +77,26 @@ devices and admins were lost since.
    *Not tried:* a phone in somebody's hand. The phones here are the kernel's
    WireGuard with the configuration read from the QR code.
 
+An upgrade in place comes next, and with it a way to take Borte off a server:
+[ADR 0015](adr/0015-upgrade-and-remove.md).
+
+1. *Done 27 December 2026.* `borte remove` asks for the gate's name, then takes
+   away everything Borte put on the server, its programs too. The backups stay,
+   and so do files root put beside Borte's. It is the undo of a failed
+   installation with a question in front, so there is one way out and not two.
+   [INSTALL.md](INSTALL.md#removing-it) says what is left to do elsewhere.
+
+   CI takes the restored gate off its server at the end of the exit test, with
+   Ctrl+C pressed and the terminal gone as soon as it begins. The system's
+   users, the units, the firewall's tables, the tunnel, forwarding and every
+   file with Borte in its name are then as they were before Borte. The removal
+   was stopped at each of its steps and went on from there. It was broken on
+   purpose in 22 ways. The tests missed three at first and catch all of them
+   now. On the lab's server a removal that was really cut off, by its terminal
+   going away in a version without the guard, was finished by the next one.
+
+   *Not tried:* Debian, and a power cut in the middle of one.
+
 ## The release path — built 24 December 2026
 
 How a release is built, checked, signed and published, from Rootwell's, which
@@ -131,7 +151,7 @@ was deleted without ever being public. The tag stays.
 
 Before the first release:
 
-- phases 5 and 6. There is no way to upgrade a gate in place;
+- phases 5 and 6. There is no way to upgrade a gate in place yet;
 - a dry run of that release's own candidate, on newly made servers;
 - an independent security review;
 - Phase 7, and the owner's word.

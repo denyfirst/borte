@@ -105,7 +105,7 @@ type screen struct {
 
 func (s *screen) Write(p []byte) (int, error) {
 	n, err := s.Buffer.Write(p)
-	for _, ask := range []string{"Type yes", "Enter: ", "right: ", "recovery code: ", "Not to come back: "} {
+	for _, ask := range []string{"Type yes", "Enter: ", "right: ", "recovery code: ", "Not to come back: ", " to take it off: "} {
 		if text := s.String(); strings.Contains(string(p), ask) {
 			go func() {
 				select {
