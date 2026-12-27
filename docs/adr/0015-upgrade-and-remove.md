@@ -48,7 +48,9 @@ it stays so.
 - **An older release is refused.** It would bring back holes that are closed,
   and it cannot read what a newer one wrote.
 - **A backup comes first,** when the gate has a recovery code: made by the
-  release that is still running, so that release can read it.
+  release that is still running, so that release can read it. When it fails,
+  nothing is upgraded. `--no-backup` goes on without one: else a gate whose
+  `borted` is broken could never take the release that mends it.
 - Then, with the services stopped: a copy of all that changes, the new programs
   and units, and a start. Open connections to "Direct" places go on, since the
   tunnel and the firewall are the kernel's.
@@ -58,8 +60,11 @@ it stays so.
 - **A power cut in the middle leaves the gate closed.** Its units are not
   enabled while it changes. The next `borte upgrade` puts the old release back
   first.
+- **Ctrl+C has the old release put back.** A lost terminal does not end the
+  upgrade: root may have come in through this gate.
 - What root decided stays: the settings, the ceiling, the block, the
   certificate's kind, the daily backup, and drop-ins. Root is asked nothing.
+- The audit log says which release runs the gate now, and which did before.
 
 ### There is no way back once an upgrade has held
 
@@ -88,11 +93,13 @@ is the one path back that is tried for every change.
   back. Root sees that the upgrade failed, and is told to look.
 - Changes made by hand to Borte's own units are lost at an upgrade. Drop-ins
   stay.
+- A release that no longer has some unit or program of an older one has to name
+  it, so that the upgrade takes it away. None does yet.
 - After a removal no device's configuration works any more, unless a backup
   brings the gate back.
 
 ## Steps
 
 1. `borte remove`. *Done 27 December 2026.*
-2. `borte upgrade`, with its undo.
+2. `borte upgrade`, with its undo. *Done 27 December 2026.*
 3. The lines in INSTALL.md, and CI upgrades a gate from `main` to every change.

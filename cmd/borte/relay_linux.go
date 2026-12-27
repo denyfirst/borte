@@ -39,6 +39,16 @@ var mainSocket = install.MainSocket
 
 // ask sends one request to borte-netd's main socket as borted.
 func ask(req netwire.Request) (netwire.Reply, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return netwire.Reply{}, err
+	}
+	return askWith(exe, req)
+}
+
+// askWith is ask with the borte at exe as the child. During an upgrade that is
+// the one on the gate: this one may be where borted cannot go.
+func askWith(exe string, req netwire.Request) (netwire.Reply, error) {
 	if req.Verb.Socket() != netwire.MainSocket {
 		return netwire.Reply{}, errors.New("not a request for the main socket")
 	}
@@ -47,10 +57,6 @@ func ask(req netwire.Request) (netwire.Reply, error) {
 		return netwire.Reply{}, err
 	}
 	uid, gid, err := lookupUser("borted")
-	if err != nil {
-		return netwire.Reply{}, err
-	}
-	exe, err := os.Executable()
 	if err != nil {
 		return netwire.Reply{}, err
 	}

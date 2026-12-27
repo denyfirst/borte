@@ -91,6 +91,12 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
       cannot reach it at the old one. It takes install's flags for the
       programs too.
 
+  borte upgrade [--no-backup]
+      Puts the release this borte is from in place of the one on the gate:
+      unpack the new release beside it, and run its own borte upgrade. It
+      makes a backup, keeps a copy and tries the new release; if anything
+      fails, the old one comes back. The pages are away for some seconds.
+
   borte remove
       Takes the gate off this server with everything it holds, and Borte's
       programs. It asks for the gate's name first. Backups stay.
@@ -116,6 +122,7 @@ const (
 	cmdBackupDaily = "backup --daily"
 	cmdRestore     = "restore"
 	cmdRemove      = "remove"
+	cmdUpgrade     = "upgrade"
 )
 
 // command is one parsed command line.
@@ -156,6 +163,9 @@ type command struct {
 
 	// backup --daily: on, off, or run, as its timer has it
 	daily string
+
+	// upgrade --no-backup
+	noBackup bool
 }
 
 var errUsage = errors.New("usage")
@@ -195,6 +205,8 @@ func parse(args []string) (command, error) {
 		return parseRestore(args[1:])
 	case len(args) == 1 && args[0] == "remove":
 		return command{name: cmdRemove}, nil
+	case args[0] == "upgrade" && (len(args) == 1 || len(args) == 2 && args[1] == "--no-backup"):
+		return command{name: cmdUpgrade, noBackup: len(args) == 2}, nil
 	}
 	return command{}, errUsage
 }

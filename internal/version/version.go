@@ -4,11 +4,15 @@ package version
 import (
 	"fmt"
 	"io"
+	"regexp"
+	"strconv"
 )
 
-// value is the release's tag, which scripts/build.sh links in. A program
-// built any other way says development.
-var value = "development"
+// Development is what a program says that was not built as a release.
+const Development = "development"
+
+// value is the release's tag, which scripts/build.sh links in.
+var value = Development
 
 // Release is the release's tag.
 func Release() string { return value }
@@ -21,4 +25,31 @@ func Print(out io.Writer, program string, args []string) bool {
 	}
 	fmt.Fprintln(out, program, value)
 	return true
+}
+
+// tag is what a release's tag looks like: vX.Y.Z, or vX.Y.Z-rcN for a
+// candidate of it.
+var tag = regexp.MustCompile(`^v([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9})(?:-rc([0-9]{1,9}))?$`)
+
+// Older says whether release a came before release b. Of a program built any
+// other way nobody can say, so it is not older than any.
+func Older(a, b string) bool {
+	x, y := tag.FindStringSubmatch(a), tag.FindStringSubmatch(b)
+	if x == nil || y == nil {
+		return false
+	}
+	for i := 1; i <= 4; i++ {
+		if x[i] == y[i] {
+			continue
+		}
+		if x[i] == "" || y[i] == "" {
+			return y[i] == "" // a candidate comes before its release
+		}
+		m, _ := strconv.Atoi(x[i]) // nine digits at most
+		n, _ := strconv.Atoi(y[i])
+		if m != n {
+			return m < n
+		}
+	}
+	return false
 }

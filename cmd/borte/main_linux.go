@@ -3,9 +3,9 @@
 // Command borte is root's command line on a Borte gate: it installs Borte,
 // puts the pages' certificate in place, enrols, lists and revokes devices,
 // adds, lists and removes admins, makes backups, brings a gate back from one,
-// and takes Borte off again. It talks to borte-netd as borted through a child
-// that holds borted's UID alone, because borte-netd refuses root, and to
-// borted on root's own socket.
+// upgrades it, and takes Borte off again. It talks to borte-netd as borted
+// through a child that holds borted's UID alone, because borte-netd refuses
+// root, and to borted on root's own socket.
 package main
 
 import (
@@ -67,6 +67,8 @@ func main() {
 		err = runRestore(c, os.Stdout)
 	case cmdRemove:
 		err = runRemove(os.Stdout)
+	case cmdUpgrade:
+		err = runUpgrade(c, os.Stdout)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "borte:", err)

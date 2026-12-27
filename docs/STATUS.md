@@ -77,7 +77,7 @@ devices and admins were lost since.
    *Not tried:* a phone in somebody's hand. The phones here are the kernel's
    WireGuard with the configuration read from the QR code.
 
-An upgrade in place comes next, and with it a way to take Borte off a server:
+Then an upgrade in place, and with it a way to take Borte off a server:
 [ADR 0015](adr/0015-upgrade-and-remove.md).
 
 1. *Done 27 December 2026.* `borte remove` asks for the gate's name, then takes
@@ -96,6 +96,33 @@ An upgrade in place comes next, and with it a way to take Borte off a server:
    going away in a version without the guard, was finished by the next one.
 
    *Not tried:* Debian, and a power cut in the middle of one.
+2. *Done 27 December 2026.* `borte upgrade`, the new release's own, puts it in
+   place of the one that runs: a backup first, the services stopped, a copy of
+   all that changes, the new programs and units, and a trial. Whatever fails
+   brings the old release back. The audit log says which release runs the gate
+   now, and which did before.
+
+   Tried on the lab's gate, an older one with no daily backup and no recovery
+   code:
+
+   - It was upgraded in 1.4 s. The pages and web places were silent for 0.9 s
+     at most. An open connection to a Direct place answered 1850 messages
+     meanwhile, the slowest in 4 ms.
+   - An older release, the same one, and the gate's own `borte` changed nothing.
+   - A release whose `borted` ends at once was undone in 2.5 s, with every
+     program, unit and setting as before.
+   - Ctrl+C in the middle put the old release back. A terminal that went away
+     did not stop it.
+   - The server's power was cut while the new release was tried. After the boot
+     no part of Borte ran, there was no tunnel, and forwarding was off. The next
+     `borte upgrade` put the old release back, then went on to the new one.
+
+   Of 47 deliberate breaks the tests first missed two, a copy called whole
+   before it was, and files put back under services that ran. Each has a test
+   now, and all 47 are caught.
+
+   *Not tried:* Debian, a server with an ARM processor, and an upgrade between
+   two published releases: there are none yet.
 
 ## The release path — built 24 December 2026
 
@@ -151,7 +178,7 @@ was deleted without ever being public. The tag stays.
 
 Before the first release:
 
-- phases 5 and 6. There is no way to upgrade a gate in place yet;
+- phases 5 and 6;
 - a dry run of that release's own candidate, on newly made servers;
 - an independent security review;
 - Phase 7, and the owner's word.
@@ -1937,8 +1964,8 @@ The steps, in order, each one pull request or more:
        settings of the earlier install, which had no time: `borted` did not
        start and said why, and `borte device list` said the settings were
        damaged. With the time added from when the installer had written the
-       file, `borted` started and Kamran's gate page said "192.168.83.10 ·
-       UDP 51820", "10.229.120.0/24", "gate.borte.test" and "4 Dec 2026, by
+       file, `borted` started and Kamran's gate page showed the gate's address
+       with "UDP 51820", its block, its name and "4 Dec 2026, by
        root". No secret reached the journal, `systemd-analyze security`
        still rates `borted` 0.2, SAFE, and the tests passed as `nobody`.
    - The gate's page still lacks the certificate, from its approved design;

@@ -366,6 +366,10 @@ const DocDir = "/usr/local/share/doc/borte"
 // power cut, is gone on with from it.
 const UnfinishedPath = "/etc/borte/unfinished.json"
 
+// UpgradeDir is there while the gate is upgraded, or after that was cut off:
+// root's alone, with a copy of all the upgrade changes.
+const UpgradeDir = "/var/lib/borte-upgrade"
+
 // Brought are the paths of Borte's own on a server, but for its programs:
 // Plan's files, what root's commands add to them, and the programs'
 // directories. A server without Borte has none of them.
@@ -375,7 +379,7 @@ func Brought() (files, dirs []string) {
 	for _, u := range Units {
 		files = append(files, UnitDir+"/"+u)
 	}
-	return files, []string{NetdStateDir, BortedDir, ProxyDir, CertdDir, BackupDir}
+	return files, []string{NetdStateDir, BortedDir, ProxyDir, CertdDir, BackupDir, UpgradeDir}
 }
 
 // forwardingUnit turns forwarding on at every boot only once borte-netd
