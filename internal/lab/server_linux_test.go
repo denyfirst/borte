@@ -56,6 +56,12 @@ import (
 // the first to the second.
 //
 // [ADR 0014]: https://github.com/denyfirst/borte/blob/main/docs/adr/0014-backup-and-restore.md
+//
+// A third server has the gate of the commit before this one: that commit's own
+// programs, installed and used by its own first test. This commit's borte
+// upgrades it ([ADR 0015]).
+//
+// [ADR 0015]: https://github.com/denyfirst/borte/blob/main/docs/adr/0015-upgrade-and-remove.md
 
 const (
 	program     = "/usr/local/bin/borte"
@@ -68,6 +74,7 @@ const (
 	oldPhone    = "Old phone"
 	serverBlock = "10.77.0.0/22"
 	backupsDir  = "/var/backups/borte"
+	newRelease  = "/root/borte-new" // unpacked there, as INSTALL.md says
 )
 
 // handover is what goes from the lost server to the new one: the backup, and
@@ -107,9 +114,8 @@ func (a *authenticator) read(t *testing.T) string {
 	return factor.Code(seed, now)
 }
 
-// emptyServer skips the test but on a server that may be thrown away, and
-// stops it on one that has Borte.
-func emptyServer(t *testing.T) (handoverFile string) {
+// throwaway skips the test but on a server that may be thrown away.
+func throwaway(t *testing.T) (handoverFile string) {
 	t.Helper()
 	if os.Getenv("BORTE_SERVER") != "throwaway" {
 		t.Skip("this installs Borte: it runs only on a server that is thrown away afterwards, with BORTE_SERVER=throwaway")
@@ -117,16 +123,36 @@ func emptyServer(t *testing.T) (handoverFile string) {
 	if os.Geteuid() != 0 {
 		t.Fatal("Borte is installed by root")
 	}
-	for _, p := range []string{"/etc/borte", "/var/lib/borted", "/var/lib/borte-netd"} {
-		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("%s is there: this server is not empty", p)
-		}
-	}
 	file := os.Getenv("BORTE_HANDOVER")
 	if !filepath.IsAbs(file) {
 		t.Fatal("BORTE_HANDOVER names no file, by its whole path")
 	}
 	return file
+}
+
+// emptyServer stops the test on a server that has Borte.
+func emptyServer(t *testing.T) (handoverFile string) {
+	t.Helper()
+	file := throwaway(t)
+	for _, p := range []string{"/etc/borte", "/var/lib/borted", "/var/lib/borte-netd"} {
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s is there: this server is not empty", p)
+		}
+	}
+	return file
+}
+
+// handedOver reads what the first server's test wrote.
+func handedOver(t *testing.T, file string) (h handover) {
+	t.Helper()
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &h); err != nil {
+		t.Fatal(err)
+	}
+	return h
 }
 
 // site is a server's surroundings: the office behind it, with a wiki and a
@@ -389,21 +415,34 @@ func (p *phone) signIn(t *testing.T, app *authenticator) {
 	p.csrf = p.find(t, "/people", `name="borte-csrf" content="([^"]+)"`)
 }
 
+// wiki opens the wiki. borted hands borte-proxy its web places at most once a
+// second, so a new one may not be there at first.
+func (p *phone) wiki(t *testing.T) (int, string) {
+	t.Helper()
+	for deadline := time.Now().Add(patience); ; time.Sleep(50 * time.Millisecond) {
+		status, text := p.open(t, wikiURL)
+		if !strings.Contains(text, "No place here") || time.Now().After(deadline) {
+			return status, text
+		}
+	}
+}
+
 // reachesPlaces says that the phone opens the wiki by its name, and the
 // office's machine straight through the tunnel.
 func (p *phone) reachesPlaces(t *testing.T, s *site) {
 	t.Helper()
-	if status, text := p.open(t, wikiURL); status != http.StatusOK || text != wikiText {
+	if status, text := p.wiki(t); status != http.StatusOK || text != wikiText {
 		t.Errorf("%s: the wiki answered %d: %.300s", p.name, status, text)
 	}
 	talk(t, p.device, s.world.svc["ssh"], netip.AddrPortFrom(host1, 22)).say(t, p.name+" at the office's machine")
 }
 
-// reachesNoPlace says that neither opens, while the gate itself answers.
+// reachesNoPlace says that neither opens, while the gate itself answers that
+// the wiki is locked.
 func (p *phone) reachesNoPlace(t *testing.T, when string) {
 	t.Helper()
-	if status, text := p.open(t, wikiURL); strings.Contains(text, wikiText) {
-		t.Errorf("%s: the wiki opened %s, with %d", p.name, when, status)
+	if status, text := p.wiki(t); status != http.StatusForbidden || !strings.Contains(text, "Locked") || strings.Contains(text, wikiText) {
+		t.Errorf("%s: the wiki answered %d %s, and is not locked: %.300s", p.name, status, when, text)
 	}
 	if err := p.ns.in(func() error {
 		c, err := net.DialTimeout("tcp4", netip.AddrPortFrom(host1, 22).String(), quiet)
@@ -428,8 +467,13 @@ type terminal struct {
 	over chan struct{}
 }
 
-// types starts borte on a terminal of its own.
+// types starts the gate's own borte on a terminal of its own.
 func types(t *testing.T, args ...string) *terminal {
+	t.Helper()
+	return typesAt(t, program, args...)
+}
+
+func typesAt(t *testing.T, borte string, args ...string) *terminal {
 	t.Helper()
 	fd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
 	if err != nil {
@@ -448,7 +492,7 @@ func types(t *testing.T, args ...string) *terminal {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.cmd = exec.Command(program, args...)
+	c.cmd = exec.Command(borte, args...) // #nosec G204 -- this gate's, or the new release's.
 	c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = screen, screen, screen
 	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	err = c.cmd.Start()
@@ -703,15 +747,7 @@ func TestServerIsBackedUpAndLost(t *testing.T) {
 
 // TestServerTakesOver is the second server: empty, and at another address.
 func TestServerTakesOver(t *testing.T) {
-	file := emptyServer(t)
-	data, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var h handover
-	if err := json.Unmarshal(data, &h); err != nil {
-		t.Fatal(err)
-	}
+	h := handedOver(t, emptyServer(t))
 	backup := filepath.Join(t.TempDir(), "gate.backup")
 	if err := os.WriteFile(backup, h.Backup, 0o600); err != nil {
 		t.Fatal(err)
@@ -797,6 +833,107 @@ func TestServerTakesOver(t *testing.T) {
 		return err
 	}); err == nil {
 		t.Error("the phone still reaches the gate")
+	}
+}
+
+// TestServerIsUpgraded is a server whose gate another release set up, with
+// people on it. The new release is beside it, in newRelease.
+func TestServerIsUpgraded(t *testing.T) {
+	h := handedOver(t, throwaway(t))
+	s := newSite(t, netip.MustParseAddr("198.51.100.1"))
+	release := func(program string) string {
+		t.Helper()
+		out, err := exec.Command(program, "--version").Output() // #nosec G204 -- one of Borte's, on a server of the test's own.
+		if err != nil {
+			t.Fatalf("%s: %v", program, err)
+		}
+		_, version, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
+		return version
+	}
+	backups := func() int {
+		t.Helper()
+		made, err := filepath.Glob(backupsDir + "/*.backup")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(made)
+	}
+	was, is, had := release(program), release(newRelease+"/bin/borte"), backups()
+	if was == is || had == 0 {
+		t.Fatalf("the gate's release is %s, the new one %s, and there are %d backups", was, is, had)
+	}
+	settings, err := os.ReadFile("/etc/borte/install.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	own := s.bring(t, "phone", h.Phone, h.Roots)
+	own.must(t, "/api/unlock", map[string]string{"code": h.Person.read(t)}, nil)
+	own.reachesPlaces(t, s)
+	open := talk(t, own.device, s.world.svc["ssh"], netip.AddrPortFrom(host1, 22))
+
+	// A release whose borted does not start: the old one comes back, and the
+	// phone notices nothing.
+	broken := "/root/borte-broken"
+	if out, err := exec.Command("cp", "-a", newRelease, broken).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(broken) })
+	script := "#!/bin/sh\n[ \"$1\" = --version ] && echo 'borted " + is + "' && exit 0\nexit 1\n"
+	if err := errors.Join(os.Remove(broken+"/bin/borted"), os.WriteFile(broken+"/bin/borted", []byte(script), 0o755)); err != nil { // #nosec G306 -- a program.
+		t.Fatal(err)
+	}
+	out, err := exec.Command(broken+"/bin/borte", "upgrade").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "Borte "+was+" is back and runs, as before") {
+		t.Fatalf("a release that does not start: %v\n%s", err, tail(string(out)))
+	}
+	open.say(t, "after an upgrade that was undone")
+	own.reachesPlaces(t, s)
+	if got := release(program); got != was || backups() != had+1 {
+		t.Errorf("the gate runs %s again, not %s, and has %d backups, not %d", got, was, backups(), had+1)
+	}
+
+	// And one that does, begun on a terminal that then goes away.
+	c := typesAt(t, newRelease+"/bin/borte", "upgrade")
+	c.until("Stopping Borte's services")
+	c.hangsUp()
+	open.say(t, "after the upgrade")
+	own.reachesPlaces(t, s) // still unlocked, with no new code
+	programs, err := filepath.Glob(program + "*")
+	if err != nil || len(programs) != 6 {
+		t.Fatalf("the gate's programs: %v, %v", programs, err)
+	}
+	for _, p := range programs {
+		if got := release(p); got != is {
+			t.Errorf("%s is of release %s, not %s", p, got, is)
+		}
+	}
+	// One unit at a time: for several, systemctl is content with one of them.
+	for _, unit := range []string{"borted.service", "borte-netd.service", "borte-proxy.service", "borte-lookup.socket", "borte-forwarding.service", "borte-backup.timer"} {
+		for _, is := range []string{"is-active", "is-enabled"} {
+			if said, err := exec.Command("systemctl", is, unit).Output(); err != nil { // #nosec G204 -- one of twelve.
+				t.Errorf("systemctl %s %s: %s, %v", is, unit, bytes.TrimSpace(said), err)
+			}
+		}
+	}
+	if now, err := os.ReadFile("/etc/borte/install.json"); err != nil || !bytes.Equal(now, settings) {
+		t.Errorf("the settings changed: %v, %s", err, now)
+	}
+	if _, err := os.Lstat("/var/lib/borte-upgrade"); !errors.Is(err, fs.ErrNotExist) || backups() != had+2 {
+		t.Errorf("the upgrade's copy: %v, and there are %d backups, not %d", err, backups(), had+2)
+	}
+
+	// The other phone and the admin find the gate as they left it. The audit
+	// log knows of one upgrade: the one undone never was.
+	if status, _ := s.bring(t, "old", h.OldPhone, h.Roots).open(t, "https://"+gateName+"/"); status != http.StatusOK {
+		t.Errorf("the other phone got %d from the gate", status)
+	}
+	laptop := s.bring(t, "laptop", h.Laptop, h.Roots)
+	laptop.signIn(t, &h.Admin)
+	laptop.find(t, "/people", `(data-person="[^"]+" data-name="`+regexp.QuoteMeta(personName)+`")`)
+	said := "<strong>Borte</strong> " + is + " runs this gate now. Before it, " + was + " did."
+	if _, log := laptop.open(t, "https://"+gateName+"/audit"); strings.Count(log, said) != 1 || strings.Count(log, " runs this gate now.") != 1 {
+		t.Errorf("the audit log says %d times: %s", strings.Count(log, said), said)
 	}
 }
 

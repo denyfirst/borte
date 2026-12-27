@@ -476,22 +476,33 @@ func TestEachMergeKeepsItsOwnRun(t *testing.T) {
 }
 
 // The pages write the release key out as main trusts it, and fetch none: a
-// key fetched from GitHub comes from where the release does. Each names one
-// release, or none yet, and never the latest.
+// key fetched from GitHub comes from where the release does. Each block of
+// lines names one release, or none yet, and never the latest; those of
+// INSTALL.md, which install and upgrade, are the same but for their last line.
 func TestThePagesWriteTheReleaseKeyOut(t *testing.T) {
 	fields := strings.Fields(trusted(t)[0])
 	line := "echo '" + signer + " " + fields[2] + " " + fields[3] + "' > allowed_signers"
 	release := regexp.MustCompile(`(?m)^V=(vX\.Y\.Z|v[0-9]+\.[0-9]+\.[0-9]+)$`)
-	for _, page := range []string{"docs/INSTALL.md", "docs/VERIFY.md"} {
+	block := regexp.MustCompile("(?ms)^```sh\n(V=.*?)^[^\n]*\n```$") // but for its last line
+	for page, blocks := range map[string]int{"docs/INSTALL.md": 2, "docs/VERIFY.md": 1} {
 		text := file(t, page)
-		if n := strings.Count(text, "\n"+line+"\n"); n != 1 || strings.Count(text, "> allowed_signers") != 1 {
-			t.Errorf("%s writes the key out %d times as a line of its own", page, n)
+		if n := strings.Count(text, "\n"+line+"\n"); n != blocks || strings.Count(text, "> allowed_signers") != blocks {
+			t.Errorf("%s writes the key out %d times as a line of its own, not %d", page, n, blocks)
 		}
-		if strings.Count(text, "\nV=") != 1 || !release.MatchString(text) {
-			t.Errorf("%s does not name one release", page)
+		if strings.Count(text, "\nV=") != blocks || len(release.FindAllString(text, -1)) != blocks {
+			t.Errorf("%s does not name one release in each block", page)
 		}
-		if n := strings.Count(text, "/releases/download/${V}/"); n != 1 || strings.Contains(text, "releases/latest") {
+		if n := strings.Count(text, "/releases/download/${V}/"); n != blocks || strings.Contains(text, "releases/latest") {
 			t.Errorf("%s does not download the release it names", page)
+		}
+		found := block.FindAllStringSubmatch(text, -1)
+		if len(found) != blocks {
+			t.Fatalf("%s has %d blocks, not %d", page, len(found), blocks)
+		}
+		for _, b := range found {
+			if b[1] != found[0][1] {
+				t.Errorf("%s: two blocks check a release in two ways:\n%s\n%s", page, found[0][1], b[1])
+			}
 		}
 		if !strings.Contains(text, fingerprint) {
 			t.Errorf("%s does not show the key's fingerprint", page)

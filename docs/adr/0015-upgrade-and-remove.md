@@ -103,3 +103,4 @@ is the one path back that is tried for every change.
 1. `borte remove`. *Done 27 December 2026.*
 2. `borte upgrade`, with its undo. *Done 27 December 2026.*
 3. The lines in INSTALL.md, and CI upgrades a gate from `main` to every change.
+   *Done 27 December 2026.*

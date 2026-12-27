@@ -273,6 +273,62 @@ jobs:
             "${RUNNER_TEMP}/lab.test" -test.v -test.count=1 -test.timeout=8m -test.run '^TestServerTakesOver$' | tee "${out}"
           grep -q '^--- PASS: TestServerTakesOver' "${out}"
 
+  # The gate somebody has already: that of the commit before this one, with its
+  # own programs, installed and used by its own test. This commit's release,
+  # unpacked beside it as docs/INSTALL.md says, takes its place (ADR 0015).
+  # The first parent is main for a pull request, and main's last commit on main.
+  # Should main's own test no longer pass, the change that mends it names an
+  # older commit here.
+  server-upgraded:
+    name: A gate of main's is upgraded
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the exact event commit, and the one before it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth 2 origin "${GITHUB_SHA}"
+          unset auth
+          git checkout -q FETCH_HEAD
+          git worktree add -q "${RUNNER_TEMP}/main" 'HEAD^1'
+
+      - name: Make the runner like a server that has main's gate, and use it
+        run: |
+          set -euo pipefail
+          mkdir "${RUNNER_TEMP}/old"
+          cd "${RUNNER_TEMP}/main"
+          git log -1 --format='The gate is of %H'
+          GOTOOLCHAIN="go$(sed -n 's/^go //p' go.mod)"
+          export GOTOOLCHAIN
+          RUNNER_TEMP="${RUNNER_TEMP}/old" bash scripts/lab-server.sh
+          out="${RUNNER_TEMP}/old.log"
+          sudo env BORTE_SERVER=throwaway BORTE_HANDOVER="${RUNNER_TEMP}/handover" \
+            "${RUNNER_TEMP}/old/lab.test" -test.v -test.count=1 -test.timeout=8m -test.run '^TestServerIsBackedUpAndLost$' | tee "${out}"
+          grep -q '^--- PASS: TestServerIsBackedUpAndLost' "${out}"
+
+      - name: Use the Go toolchain go.mod names
+        run: echo "GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod)" >> "${GITHUB_ENV}"
+
+      - name: Upgrade the gate, with a release of this commit
+        run: |
+          set -euo pipefail
+          bash scripts/build.sh v0.0.1 "${RUNNER_TEMP}/new"
+          CGO_ENABLED=0 go test -c -o "${RUNNER_TEMP}/lab.test" ./internal/lab
+          sudo mkdir -p /root/borte-new
+          sudo tar -xzf "${RUNNER_TEMP}/new/borte_v0.0.1_linux_amd64.tar.gz" -C /root/borte-new
+          out="${RUNNER_TEMP}/upgraded.log"
+          sudo env BORTE_SERVER=throwaway BORTE_HANDOVER="${RUNNER_TEMP}/handover" \
+            "${RUNNER_TEMP}/lab.test" -test.v -test.count=1 -test.timeout=8m -test.run '^TestServerIsUpgraded$' | tee "${out}"
+          grep -q '^--- PASS: TestServerIsUpgraded' "${out}"
+
   release:
     name: The release build and its checks
     runs-on: ubuntu-24.04
@@ -389,7 +445,7 @@ jobs:
   build:
     name: Build and test
     if: always()
-    needs: [tests, labs, fuzz, server-lost, server-back, release, release-windows]
+    needs: [tests, labs, fuzz, server-lost, server-back, server-upgraded, release, release-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -399,8 +455,8 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           set -eu
-          echo "tests, labs, fuzz, server-lost, server-back, release, release-windows: ${RESULTS}"
-          test "${RESULTS}" = 'success success success success success success success'
+          echo "tests, labs, fuzz, server-lost, server-back, server-upgraded, release, release-windows: ${RESULTS}"
+          test "${RESULTS}" = 'success success success success success success success success'
 
   analysis:
     name: Static and vulnerability analysis
