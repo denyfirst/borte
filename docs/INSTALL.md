@@ -12,6 +12,8 @@ sensitive behind it.
   Open nothing else for Borte at your provider's firewall. How you reach the
   server's shell is yours to keep narrow, for example your provider's
   console, or SSH allowed only from your own address.
+- **No Docker on that server.** Docker drops what a server forwards for others,
+  so "Direct" places would not open, while web places do.
 - **A computer with Go 1.27.5** to build Borte, until it has a release.
 - **A name for the pages,** in a domain you control, such as
   `gate.example.org`. Devices find it through Borte inside the tunnel, so it
@@ -399,8 +401,10 @@ sudo borte restore /root/gate.backup
    fails after it, Borte takes away again what it set up.
 
 Devices look for the gate where they always did, so that name must now lead to
-the new server. When it cannot, give the new name or address with
-`--endpoint NEW`, and Borte lists the devices whose WireGuard app needs it.
+the new server. The WireGuard app looks it up only when its tunnel goes on: on a
+device where the tunnel stayed on, turn it off and on once. When the name cannot
+lead there, give the new name or address with `--endpoint NEW`, and Borte lists
+the devices whose app needs it.
 
 Everyone begins locked, and each unlocks with their code as before. Some things
 are not in a backup, and Borte ends with a list of what is left to do:

@@ -190,6 +190,89 @@ jobs:
           done
           test "${n}" -gt 0
 
+  # A gate that is lost and comes back, on two machines (ADR 0014). The first
+  # gets Borte as docs/INSTALL.md says, a person's phone and a backup. The
+  # second is empty and has another address: the backup and its recovery code
+  # bring the gate back there, and the phone goes on with the configuration it
+  # scanned on the first.
+  server-lost:
+    name: A gate is backed up and lost
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      handover: ${{ steps.lost.outputs.handover }}
+    steps:
+      - name: Check out the exact event commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth 1 origin "${GITHUB_SHA}"
+          unset auth
+          git checkout -q FETCH_HEAD
+
+      - name: Use the Go toolchain go.mod names
+        run: echo "GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod)" >> "${GITHUB_ENV}"
+
+      - name: Make the runner like a new server, with Borte's programs on it
+        run: bash scripts/lab-server.sh
+
+      # The keys and the code that go on are of a gate that ends with this
+      # machine. They open nothing else, so a log may hold them.
+      - name: Install the gate, use it, and make its backup
+        id: lost
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/lost.log"
+          sudo env BORTE_SERVER=throwaway BORTE_HANDOVER="${RUNNER_TEMP}/handover" \
+            "${RUNNER_TEMP}/lab.test" -test.v -test.count=1 -test.timeout=8m -test.run '^TestServerIsBackedUpAndLost$' | tee "${out}"
+          grep -q '^--- PASS: TestServerIsBackedUpAndLost' "${out}"
+          echo "handover=$(sudo base64 -w0 "${RUNNER_TEMP}/handover")" >> "${GITHUB_OUTPUT}"
+
+  server-back:
+    name: The gate comes back on an empty server
+    needs: server-lost
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the exact event commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch -q --depth 1 origin "${GITHUB_SHA}"
+          unset auth
+          git checkout -q FETCH_HEAD
+
+      - name: Use the Go toolchain go.mod names
+        run: echo "GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod)" >> "${GITHUB_ENV}"
+
+      - name: Make the runner like a new server, with Borte's programs on it
+        run: bash scripts/lab-server.sh
+
+      - name: Restore the gate, and reach it from the phone it had
+        env:
+          HANDOVER: ${{ needs.server-lost.outputs.handover }}
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/back.log"
+          printf '%s' "${HANDOVER}" | base64 -d > "${RUNNER_TEMP}/handover"
+          sudo env BORTE_SERVER=throwaway BORTE_HANDOVER="${RUNNER_TEMP}/handover" \
+            "${RUNNER_TEMP}/lab.test" -test.v -test.count=1 -test.timeout=8m -test.run '^TestServerTakesOver$' | tee "${out}"
+          grep -q '^--- PASS: TestServerTakesOver' "${out}"
+
   release:
     name: The release build and its checks
     runs-on: ubuntu-24.04
@@ -306,7 +389,7 @@ jobs:
   build:
     name: Build and test
     if: always()
-    needs: [tests, labs, fuzz, release, release-windows]
+    needs: [tests, labs, fuzz, server-lost, server-back, release, release-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -316,8 +399,8 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           set -eu
-          echo "tests, labs, fuzz, release, release-windows: ${RESULTS}"
-          test "${RESULTS}" = 'success success success success success'
+          echo "tests, labs, fuzz, server-lost, server-back, release, release-windows: ${RESULTS}"
+          test "${RESULTS}" = 'success success success success success success success'
 
   analysis:
     name: Static and vulnerability analysis

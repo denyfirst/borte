@@ -10,4 +10,8 @@
 // CI runs the lab as root inside `unshare --net`, like every TestKernel
 // test. The namespaces are held by file descriptors only, so nothing is
 // left behind when the test process ends.
+//
+// The two TestServer tests are another matter: they install Borte itself on a
+// machine that is thrown away afterwards, lose it, and bring it back on a
+// second one.
 package lab

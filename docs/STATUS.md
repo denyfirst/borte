@@ -36,8 +36,8 @@ devices and admins were lost since.
    its service again while Borte was being taken away, and a UDP port in use was
    noticed only when the tunnel started.
 
-   *Not tried:* a second server, Debian, and restoring a backup from an earlier
-   release, of which there is none.
+   *Not tried:* Debian, and restoring a backup from an earlier release, of which
+   there is none. A second server came with step 5.
 4. *Done 27 December 2026.* A backup every day, which `borte backup --setup`
    offers and `--daily on` and `--daily off` turn on and off. It runs in a unit
    with no network that may write to `/var/backups/borte` alone, keeps the
@@ -55,6 +55,27 @@ devices and admins were lost since.
    else.
 
    *Not tried:* the timer over many nights, and on Debian.
+5. *Done 27 December 2026.* The exit: CI brings a gate back on an empty server,
+   for every change, on two machines that are both thrown away
+   (`TestServerIsBackedUpAndLost`, `TestServerTakesOver`). On the first, Borte is
+   installed with a certificate of root's own. An admin adds two places, a person
+   and two phones, the person sets up their code and reaches both places, and
+   root makes a backup. The second machine is empty and has another address. Root
+   types the recovery code there, leaves out the phone that was lost since, and:
+   - the other phone, with the configuration it scanned on the first, reaches no
+     place until the person types their code, and then both;
+   - the lost phone gets no answer to its handshake;
+   - the admin signs in, and finds the person and what was done;
+   - the gate has made its first own backup, and the same code opens it.
+
+   This is also the first time CI installs Borte: the real programs, under the
+   real systemd. On the lab's server, emptied between the two, backup and restore
+   were broken on purpose in six ways, and the tests caught each: a new server
+   key, no preshared keys, another sealing key, the lost phone let back in,
+   windows left open, and no daily backup.
+
+   *Not tried:* a phone in somebody's hand. The phones here are the kernel's
+   WireGuard with the configuration read from the QR code.
 
 ## The release path — built 24 December 2026
 
@@ -2772,8 +2793,10 @@ Left for Phase 2:
   3), `borte-proxy`'s output rule with real packets (Phase 4), user text kept
   out of configuration (Phase 2), and log scans (every phase).
 
-Open for real-user testing: Docker's `FORWARD` policy is `DROP`, which would
-drop devices' traffic on a host that also runs Docker.
+Docker's `FORWARD` policy is `DROP`, which drops devices' traffic on a host that
+also runs Docker. Tried on 27 December 2026 with that policy, though without
+Docker itself: "Direct" places do not open, web places do.
+[INSTALL.md](INSTALL.md) asks for a server without Docker.
 
 ## Phase 0 — done 30 November 2026
 
