@@ -279,7 +279,7 @@ func TestRootIsToldWhatIsLeftToDo(t *testing.T) {
 	}
 	got := say(false, "Nigar", "Aysel Q")
 	for _, want := range []string{"gate.example.org is back, as it was on 27 December 2026, 03:15 UTC. Everyone begins locked.", "Keep the old server off",
-		"vpn.example.org must lead to this server, and UDP port 51820", "borte admin codes Nigar\n", "borte admin codes 'Aysel Q'\n", "Passkeys are not in a backup", "borte backup FILE"} {
+		"vpn.example.org must lead to this server, and UDP port 51820", "Where the tunnel stayed on, turn it off and on once.\n", "borte admin codes Nigar\n", "borte admin codes 'Aysel Q'\n", "Passkeys are not in a backup", "borte backup FILE"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q is not in:\n%s", want, got)
 		}
@@ -289,8 +289,14 @@ func TestRootIsToldWhatIsLeftToDo(t *testing.T) {
 			t.Errorf("%q is in:\n%s", not, got)
 		}
 	}
+	// At an address there is no name to look up, and after a move the app
+	// takes the new one by itself.
+	r.settings.Endpoint = "203.0.113.7"
+	if got = say(false, "Nigar"); strings.Contains(got, "tunnel stayed on") || !strings.Contains(got, "203.0.113.7 must lead to this server") {
+		t.Errorf("at an address:\n%s", got)
+	}
 	r.settings.Endpoint = "new.example.org"
-	if got = say(true); !strings.Contains(got, "new.example.org:51820\n    10.77.0.10  Leyla, phone\n") || strings.Contains(got, "    invalid") || !strings.Contains(got, "No admin came back. Add one:\n      borte admin add\n") {
+	if got = say(true); strings.Contains(got, "tunnel stayed on") || !strings.Contains(got, "new.example.org:51820\n    10.77.0.10  Leyla, phone\n") || strings.Contains(got, "    invalid") || !strings.Contains(got, "No admin came back. Add one:\n      borte admin add\n") {
 		t.Errorf("after a move:\n%s", got)
 	}
 	for dir, want := range map[string]string{install.LetsEncrypt: "--lets-encrypt\n", install.LetsEncryptStaging: "--lets-encrypt --staging\n"} {

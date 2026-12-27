@@ -246,6 +246,9 @@ func (r *restored) next(w io.Writer, all []comer, moved bool, names []string) {
 	fmt.Fprintf(w, "\n%s is back, as it was on %s. Everyone begins locked.\n\n", s.Name, r.about.Made.UTC().Format("2 January 2006, 15:04 UTC"))
 	fmt.Fprint(w, "Keep the old server off from now on: two gates with one key must never both run.\n\nNext:\n")
 	fmt.Fprintf(w, "  %s must lead to this server, and UDP port %d must be open to the internet. No other port.\n", s.Endpoint, s.Port)
+	if _, err := netip.ParseAddr(s.Endpoint); err != nil && !moved {
+		fmt.Fprint(w, "  A device looks that name up only when its tunnel goes on. Where the tunnel stayed on, turn it off and on once.\n")
+	}
 	if moved && slices.ContainsFunc(all, func(c comer) bool { return c.addr.IsValid() }) {
 		fmt.Fprintf(w, "  The gate has a new address, so every device needs it. In its WireGuard app, set the peer's endpoint to\n      %s\n", s.Peer())
 		for _, c := range all {

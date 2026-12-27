@@ -203,13 +203,18 @@ func (n *ns) received(t *testing.T) uint64 {
 	return 0
 }
 
-// cable joins a and b with a veth pair and gives each end its addresses.
+// cable joins a and b with a veth pair and gives each end its addresses. a's
+// end is made with a hardware address: when a is the machine itself, its udev
+// changes one the kernel chose, a moment later, and what b learned is wrong.
 func cable(t *testing.T, a *ns, aName string, aAddrs []netip.Prefix, b *ns, bName string, bAddrs []netip.Prefix) {
 	t.Helper()
+	hardware := make(net.HardwareAddr, 6)
+	_, _ = rand.Read(hardware)
+	hardware[0] = hardware[0]&0xfc | 0x02 // one machine's, and chosen here
 	peer := &rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Attributes: &rtnetlink.LinkAttributes{
 		Name: bName, NetNS: rtnetlink.NetNSForFD(uint32(b.fd))}}
 	err := a.rt.Link.New(&rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Attributes: &rtnetlink.LinkAttributes{
-		Name: aName, Info: &rtnetlink.LinkInfo{Kind: "veth", Data: &driver.Veth{PeerInfo: peer}}}})
+		Name: aName, Address: hardware, Info: &rtnetlink.LinkInfo{Kind: "veth", Data: &driver.Veth{PeerInfo: peer}}}})
 	if err != nil {
 		t.Fatalf("a cable from %s to %s: %v", a.name, b.name, err)
 	}

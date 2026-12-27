@@ -205,128 +205,6 @@ func formatOf(t *testing.T, rows [][]bool) (Level, int) {
 	return 0, 0
 }
 
-func bch18(version int) int {
-	rem := version
-	for range 12 {
-		rem = rem<<1 ^ (rem>>11)*0x1F25
-	}
-	return rem
-}
-
-// readBack decodes a code as a reader would: format, version information,
-// unmasked codewords in placement order, blocks whose error correction
-// syndromes are zero, then the byte-mode segment.
-func readBack(t *testing.T, rows [][]bool) []byte {
-	t.Helper()
-	n := len(rows)
-	version := (n - 17) / 4
-	if n < 21 || n > 17+4*MaxVersion || (n-17)%4 != 0 {
-		t.Fatalf("%d modules is no version from 1 to %d", n, MaxVersion)
-	}
-	for _, row := range rows {
-		if len(row) != n {
-			t.Fatal("not square")
-		}
-	}
-	level, mask := formatOf(t, rows)
-	if version >= 7 {
-		for i := range 18 {
-			a, b := n-11+i%3, i/3
-			if rows[b][a] != ((version<<12|bch18(version))>>i&1 == 1) || rows[a][b] != rows[b][a] {
-				t.Fatal("version information is wrong")
-			}
-		}
-	}
-	l := layoutOf(version, level)
-	reserved := newSymbol(version, l).reserved
-	var bits []bool
-	for right := n - 1; right >= 1; right -= 2 {
-		if right == 6 {
-			right = 5
-		}
-		upward := (right+1)&2 == 0
-		for vert := range n {
-			y := vert
-			if upward {
-				y = n - 1 - vert
-			}
-			for x := right; x >= right-1; x-- {
-				if !reserved[y][x] {
-					bits = append(bits, rows[y][x] != masked(mask, x, y))
-				}
-			}
-		}
-	}
-	blocks := l.groups[0][0] + l.groups[1][0]
-	total := l.dataCodewords() + blocks*l.ecPerBlock
-	if slices.Contains(bits[8*total:], true) {
-		t.Fatal("remainder modules are not light")
-	}
-	codewords := make([]byte, total)
-	for i := range codewords {
-		for _, bit := range bits[8*i : 8*i+8] {
-			codewords[i] <<= 1
-			if bit {
-				codewords[i] |= 1
-			}
-		}
-	}
-	sized := make([][]byte, 0, blocks)
-	for _, group := range l.groups {
-		for range group[0] {
-			sized = append(sized, make([]byte, 0, group[1]+l.ecPerBlock))
-		}
-	}
-	next := 0
-	for i := range max(l.groups[0][1], l.groups[1][1]) {
-		for b, group := 0, 0; b < blocks; b++ {
-			if b == l.groups[0][0] {
-				group = 1
-			}
-			if i < l.groups[group][1] {
-				sized[b] = append(sized[b], codewords[next])
-				next++
-			}
-		}
-	}
-	for range l.ecPerBlock {
-		for b := range sized {
-			sized[b] = append(sized[b], codewords[next])
-			next++
-		}
-	}
-	var data []byte
-	for b, block := range sized {
-		for j := range l.ecPerBlock {
-			syndrome := byte(0)
-			for _, c := range block {
-				syndrome = mul(syndrome, exp[j]) ^ c
-			}
-			if syndrome != 0 {
-				t.Fatalf("block %d fails error correction", b)
-			}
-		}
-		data = append(data, block[:len(block)-l.ecPerBlock]...)
-	}
-	at := 0
-	take := func(width int) int {
-		v := 0
-		for range width {
-			v = v<<1 | int(data[at>>3]>>(7-at&7)&1)
-			at++
-		}
-		return v
-	}
-	if take(4) != 0b0100 {
-		t.Fatal("not byte mode")
-	}
-	out := make([]byte, take(countBits(version)))
-	for i := range out {
-		out[i] = byte(take(8))
-	}
-	return out
-}
-
 func TestEveryCodeReadsBack(t *testing.T) {
 	inputs := append(corpus(), "", "\x00\xff binary \x80")
 	for _, level := range []Level{L, M} {
@@ -347,9 +225,43 @@ func TestEveryCodeReadsBack(t *testing.T) {
 			if got, _ := formatOf(t, rows); got != level {
 				t.Fatalf("drawn at level %d, asked for %d", got, level)
 			}
-			if got := readBack(t, rows); string(got) != input {
-				t.Fatalf("level %d: read back %d bytes, want %d", level, len(got), len(input))
+			if got, err := Read(rows); err != nil || string(got) != input {
+				t.Fatalf("level %d: read back %d bytes, want %d: %v", level, len(got), len(input), err)
 			}
+		}
+	}
+}
+
+// TestADamagedCodeIsNotRead: Read gives back what was written or nothing. No
+// module, and no two, can be turned to make it say something else.
+func TestADamagedCodeIsNotRead(t *testing.T) {
+	for name, text := range map[string]string{"small": "Leyla", "with its version in it": string(bytes.Repeat([]byte("k"), 150))} {
+		rows, err := Encode([]byte(text), M)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range len(rows) * len(rows) {
+			x, y := i%len(rows), i/len(rows)
+			rows[y][x] = !rows[y][x]
+			if got, err := Read(rows); !errors.Is(err, ErrUnread) {
+				t.Fatalf("%s: with the module at %d, %d turned it reads %q, %v", name, x, y, got, err)
+			}
+			rows[y][x] = !rows[y][x]
+		}
+	}
+	square := func(n int) [][]bool {
+		out := make([][]bool, n)
+		for i := range out {
+			out[i] = make([]bool, n)
+		}
+		return out
+	}
+	crooked := square(21)
+	crooked[20] = crooked[20][:20]
+	for name, rows := range map[string][][]bool{"nothing": nil, "one module": square(1), "between two sizes": square(23),
+		"larger than any": square(17 + 4*(MaxVersion+1)), "all light": square(21), "a row too short": crooked} {
+		if got, err := Read(rows); !errors.Is(err, ErrUnread) {
+			t.Errorf("%s reads %q, %v", name, got, err)
 		}
 	}
 }

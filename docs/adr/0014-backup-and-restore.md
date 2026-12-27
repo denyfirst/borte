@@ -137,7 +137,9 @@ the same first. If the power went at the very end, the gate may run and be in
 use: then neither command touches it, and root decides.
 
 Devices need nothing new when they reach the gate by a name that now points at
-the new server, or when it has the old one's address. With
+the new server, or when it has the old one's address. The WireGuard app looks a
+name up only when its tunnel goes on, so one that stayed on is turned off and on
+once. With
 `--endpoint` root says otherwise, and Borte lists the devices whose
 configuration has to change.
 
@@ -168,4 +170,6 @@ needed.
 4. The daily backup, and what the gate's page says of the last ones. *Done
    27 December 2026.*
 5. The exit: a gate restored on an empty server, and a phone that reaches its
-   places with the configuration it had.
+   places with the configuration it had. *Done 27 December 2026.* CI does it for
+   every change, on two machines: `TestServerIsBackedUpAndLost` on the one,
+   `TestServerTakesOver` on the other.
