@@ -35,7 +35,7 @@ and `SHA256SUMS` over those three with its signature. Nothing else:
 `scripts/check-release-list.sh` refuses a draft with a file more or less, and
 the workflow, the maintainer and `reproduce.yml` run that same check.
 
-Each archive holds Borte's six programs, its licence, and one file with the
+Each archive holds Borte's programs, its licence, and one file with the
 licence texts of everything else the programs contain, laid out for
 `/usr/local`. A small program of Borte's own writes it
 (`internal/release/borte-archive`), because `tar` and `gzip` differ from one

@@ -13,17 +13,17 @@ import (
 )
 
 // TestTheInstallersUnitIsOneBorteNetdTakes: the command line the installer
-// writes is one borte-netd accepts as it is, with the three other users'
-// UIDs and the resolvers borte-certd may ask, so the output chain holds the
-// UID borte-certd really runs as.
+// writes is one borte-netd accepts as it is, with the four other users' UIDs
+// and the resolvers two of them may ask, so the output chain holds the UIDs
+// borte-certd and borte-notice really run as.
 func TestTheInstallersUnitIsOneBorteNetdTakes(t *testing.T) {
 	a := install.Answers{
 		Endpoint: "gate.example.com", Name: "borte.example.org", Port: 51820,
 		Ceiling: []ceiling.Rule{{Network: netip.MustParsePrefix("10.20.0.0/16"), Proto: ceiling.TCP,
 			Ports: []ceiling.PortRange{{First: 22, Last: 22}}}},
-		Block: netip.MustParsePrefix("10.77.0.0/24"), BortedUID: 981, ProxyUID: 982, CertdUID: 983,
+		Block: netip.MustParsePrefix("10.77.0.0/24"), BortedUID: 981, ProxyUID: 982, CertdUID: 983, NoticeUID: 984,
 		Binary: "/usr/local/bin/borte-netd", Borted: "/usr/local/bin/borted", Kill: "/usr/bin/kill", Sysctl: "/usr/sbin/sysctl",
-		Lookup: "/usr/local/bin/borte-lookup", Certd: "/usr/local/bin/borte-certd", Proxy: "/usr/local/bin/borte-proxy", Borte: "/usr/local/bin/borte", Directory: install.LetsEncrypt,
+		Lookup: "/usr/local/bin/borte-lookup", Certd: "/usr/local/bin/borte-certd", Notice: "/usr/local/bin/borte-notice", Proxy: "/usr/local/bin/borte-proxy", Borte: "/usr/local/bin/borte", Directory: install.LetsEncrypt,
 		Upstreams: []netip.AddrPort{netip.MustParseAddrPort("[2001:db8::53]:53"), netip.MustParseAddrPort("127.0.0.53:53")},
 		Installed: time.Date(2026, 12, 9, 9, 41, 7, 0, time.UTC), ForwardOnlyTunnel: true,
 	}
@@ -53,8 +53,8 @@ func TestTheInstallersUnitIsOneBorteNetdTakes(t *testing.T) {
 		t.Fatalf("borte-netd refuses the installer's command line: %v", err)
 	}
 	pages, admin, places := install.Gateway(a.Block)
-	if cfg.BortedUID != a.BortedUID || cfg.ProxyUID != a.ProxyUID || cfg.CertdUID != a.CertdUID ||
-		!slices.Equal(cfg.CertdResolvers, a.Upstreams) || cfg.Block != a.Block || cfg.Pages != pages || cfg.Admin != admin ||
+	if cfg.BortedUID != a.BortedUID || cfg.ProxyUID != a.ProxyUID || cfg.CertdUID != a.CertdUID || cfg.NoticeUID != a.NoticeUID ||
+		!slices.Equal(cfg.Resolvers, a.Upstreams) || cfg.Block != a.Block || cfg.Pages != pages || cfg.Admin != admin ||
 		cfg.Places != places || cfg.ListenPort != a.Port || cfg.StateDir != install.NetdStateDir || !cfg.ForwardOnlyTunnel {
 		t.Fatalf("borte-netd would run with %+v", cfg)
 	}

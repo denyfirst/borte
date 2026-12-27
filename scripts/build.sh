@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds what a release holds into a folder: one archive for each processor,
-# with Borte's six programs, its licence and the licence texts of everything
+# with Borte's seven programs, its licence and the licence texts of everything
 # else the programs contain.
 #
 #   bash scripts/build.sh v0.1.0 dist
@@ -52,7 +52,7 @@ for arch in amd64 arm64; do
         go build -trimpath -buildvcs=false \
             -ldflags "-s -w -X github.com/denyfirst/borte/internal/version.value=${tag}" \
             -o "${work}/${arch}/" ./cmd/borte ./cmd/borte-certd ./cmd/borte-lookup \
-            ./cmd/borte-netd ./cmd/borte-proxy ./cmd/borted
+            ./cmd/borte-netd ./cmd/borte-notice ./cmd/borte-proxy ./cmd/borted
     # Written by a program of Borte's own: tar and gzip differ from one
     # machine to the next, and so would the bytes.
     go run ./internal/release/borte-archive -programs "${work}/${arch}" \

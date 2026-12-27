@@ -25,11 +25,13 @@
 //	             borte-proxy's UID: any address of the gateway itself: drop;
 //	             a backend in @backends4 or @backends6: accept; an app
 //	             opened for a look in @looks4 or @looks6: accept; else: drop
-//	             borte-certd's UID: DNS to its resolvers: accept; any address
-//	             of the gateway itself, any network inside (package inside)
-//	             and the tunnel block (an IPv4 one in its NAT64 form too):
-//	             drop; TCP 443 and DNS on UDP or TCP 53: accept;
-//	             anything else: drop, with no rule for replies
+//	             borte-certd's UID and borte-notice's: DNS to the host's
+//	             resolvers: accept; any address of the gateway itself, any
+//	             network inside (package inside) and the tunnel block (an
+//	             IPv4 one in its NAT64 form too): drop; for borte-certd TCP
+//	             443 and DNS on UDP or TCP 53, for borte-notice TCP 443, 465
+//	             and 587: accept; anything else: drop, with no rule for
+//	             replies
 //	postrouting: from the tunnel to elsewhere: masquerade
 //	refused:     TCP: answer the sender with a reset, so both sides of a
 //	             connection whose access has ended learn it when they send.
@@ -62,9 +64,10 @@ type Config struct {
 	Places    netip.Addr   // borte-proxy's web places
 	ProxyUID  uint32       // borte-proxy's UID, held by the output chain
 	CertdUID  uint32       // borte-certd's UID, held by the output chain to the internet
-	// CertdResolvers are the host's resolvers, which borte-certd may ask
+	NoticeUID uint32       // borte-notice's UID, held to it too
+	// Resolvers are the host's, which borte-certd and borte-notice may ask
 	// even where they live on the gateway itself or inside.
-	CertdResolvers []netip.AddrPort
+	Resolvers []netip.AddrPort
 	// ForwardOnlyTunnel drops every forwarded packet that neither comes from
 	// nor goes to the tunnel. The installer sets it when the host forwarded
 	// nothing before Borte, so turning forwarding on for devices does not
@@ -92,12 +95,13 @@ var ErrConfig = errors.New("invalid firewall configuration")
 func (c Config) check() error {
 	b := c.Block
 	if c.Interface == "" || len(c.Interface) >= maxIfnameSize || c.ProxyUID == 0 ||
-		c.CertdUID == 0 || c.CertdUID == c.ProxyUID || len(c.CertdResolvers) > lookup.MaxUpstreams ||
+		c.CertdUID == 0 || c.CertdUID == c.ProxyUID || len(c.Resolvers) > lookup.MaxUpstreams ||
+		c.NoticeUID == 0 || c.NoticeUID == c.ProxyUID || c.NoticeUID == c.CertdUID ||
 		!b.IsValid() || b.Masked() != b || b.Addr().Is4In6() {
 		return ErrConfig
 	}
-	for i, r := range c.CertdResolvers {
-		if !lookup.ValidUpstream(r) || slices.Contains(c.CertdResolvers[:i], r) {
+	for i, r := range c.Resolvers {
+		if !lookup.ValidUpstream(r) || slices.Contains(c.Resolvers[:i], r) {
 			return ErrConfig
 		}
 	}

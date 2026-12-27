@@ -405,13 +405,85 @@ func TestKernelLetsBorteProxyReachItsAppsAndALookForAWhile(t *testing.T) {
 	}
 }
 
+// borte-notice's UID reaches the ports Telegram and mail servers take on the
+// internet, and asks the host's resolvers alone for names: not a name server
+// of its own choice, for a query can carry something out. Nothing inside takes
+// a word from it, but a resolver there.
+func TestKernelLetsBorteNoticeReachOnlyTheServicesItSendsBy(t *testing.T) {
+	kernel(t)
+	internet(t)
+	cfg := good
+	cfg.Block = netip.MustParsePrefix("198.51.100.0/24")
+	cfg.Pages, cfg.Admin, cfg.Places = netip.MustParseAddr("198.51.100.1"), netip.MustParseAddr("198.51.100.2"), netip.MustParseAddr("198.51.100.3")
+	cfg.Resolvers = []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53"), netip.MustParseAddrPort("10.0.0.2:5353"),
+		netip.MustParseAddrPort("203.0.113.53:53")}
+	f, err := New(cfg, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	sender, root := cfg.NoticeUID, uint32(0)
+	past := pastBortesChain(t, sender, root)
+	for _, c := range []struct {
+		to   string
+		tcp  bool
+		pass bool
+	}{
+		{"203.0.113.9:443", true, true},
+		{"203.0.113.9:465", true, true},
+		{"203.0.113.9:587", true, true},
+		{"[2606:4700::1111]:443", true, true},
+		{"[2606:4700::1111]:465", true, true},
+		{"[2606:4700::1111]:587", true, true},
+		{"127.0.0.53:53", false, true}, // the host's resolvers, wherever they live
+		{"127.0.0.53:53", true, true},
+		{"10.0.0.2:5353", false, true},
+		{"10.0.0.2:5353", true, true},
+		{"203.0.113.53:53", false, true},
+		{"203.0.113.9:53", false, false}, // any other name server
+		{"203.0.113.9:53", true, false},
+		{"203.0.113.53:5353", false, false},
+		{"[2606:4700::1111]:53", false, false},
+		{"203.0.113.9:25", true, false}, // mail without TLS
+		{"203.0.113.9:80", true, false},
+		{"203.0.113.9:22", true, false},
+		{"203.0.113.9:993", true, false},
+		{"203.0.113.9:443", false, false},
+		{"203.0.113.9:465", false, false},
+		{"203.0.113.9:587", false, false},
+		{"127.0.0.1:587", true, false}, // a mail server on the gateway itself
+		{"127.0.0.53:443", true, false},
+		{"192.0.2.1:465", true, false},
+		{"[::1]:587", true, false},
+		{"10.0.0.2:465", true, false}, // one inside
+		{"172.16.5.5:587", true, false},
+		{"169.254.169.254:443", true, false},
+		{"[fd00:ec2::254]:443", true, false},
+		{"198.51.100.7:443", true, false}, // a device
+		{"[64:ff9b::c633:6407]:443", true, false},
+		{"[64:ff9b::a00:1]:587", true, false}, // 10.0.0.1 through NAT64
+		{"[::ffff:10.0.0.1]:465", true, false},
+	} {
+		before := past(sender)
+		err := send(t, int(sender), c.to, c.tcp)
+		if gone := past(sender) > before; gone != c.pass {
+			t.Errorf("borte-notice to %s (TCP %v): it left: %v (%v), want %v", c.to, c.tcp, gone, err, c.pass)
+		}
+		before = past(root)
+		_ = send(t, int(root), c.to, c.tcp)
+		if past(root) == before {
+			t.Errorf("root to %s (TCP %v) was held; only borte-notice is", c.to, c.tcp)
+		}
+	}
+}
+
 func TestKernelLetsBorteCertdReachOnlyHTTPSAndDNSOnTheInternet(t *testing.T) {
 	kernel(t)
 	internet(t)
 	cfg := good
 	cfg.Block = netip.MustParsePrefix("198.51.100.0/24")
 	cfg.Pages, cfg.Admin, cfg.Places = netip.MustParseAddr("198.51.100.1"), netip.MustParseAddr("198.51.100.2"), netip.MustParseAddr("198.51.100.3")
-	cfg.CertdResolvers = []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53"), netip.MustParseAddrPort("10.0.0.2:5353"),
+	cfg.Resolvers = []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53"), netip.MustParseAddrPort("10.0.0.2:5353"),
 		netip.MustParseAddrPort("[fd00::53]:53")}
 	f, err := New(cfg, time.Now)
 	if err != nil {

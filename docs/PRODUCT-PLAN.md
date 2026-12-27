@@ -139,7 +139,8 @@ Telegram as in Rootwell. All off by default
 | `borte-lookup` | Passes devices' DNS questions that are not Borte's to the host's resolvers ([ADR 0008](adr/0008-dns-inside-the-tunnel.md)) | None; own user, no file or secret; reaches only the resolvers' addresses |
 | `borte-proxy` | Web places: names, HTTPS, access checked per request, the locked page | None; own user; may connect only to registered backends |
 | `borte-certd` | Obtains and renews the pages' certificate and the web places' wildcard from certificate requests; the only holder of the DNS token ([ADR 0009](adr/0009-borte-certd.md)) | None; own user; reaches only HTTPS and DNS on the internet, nothing inside |
-| systemd sockets | Bind 443 and 53 on tunnel addresses only and hand them to `borted`; 443 and 80 on the places address to `borte-proxy`; create `borte-netd`'s two Unix sockets, `borte-lookup`'s one and `borte-certd`'s two as root and hand them over by name | None of them binds a port or creates a socket file itself |
+| `borte-notice` | Tells admins what happened by Telegram or mail, once root turned that on, in sentences of its own; the only holder of the bot's token and the mail password ([ADR 0016](adr/0016-notices.md)) | None; own user; reaches only DNS and TCP 443, 465 and 587 on the internet, nothing inside |
+| systemd sockets | Bind 443 and 53 on tunnel addresses only and hand them to `borted`; 443 and 80 on the places address to `borte-proxy`; create `borte-netd`'s two Unix sockets, `borte-lookup`'s one, `borte-certd`'s two and `borte-notice`'s two as root and hand them over by name | None of them binds a port or creates a socket file itself |
 | Ceiling file | The outer limit of what devices may ever reach | Root-owned; the web process can neither read nor write it |
 | bbolt database | Public keys, people, places, rules, audit | `borted` only; no private key inside |
 

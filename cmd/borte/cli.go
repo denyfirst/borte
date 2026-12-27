@@ -22,7 +22,7 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
   borte install --endpoint HOST --name NAME --allow "NETWORK tcp|udp PORTS"
                 [--allow ...] [--port 51820] [--block NETWORK]
                 [--netd PATH] [--borted PATH] [--lookup PATH] [--certd PATH]
-                [--proxy PATH]
+                [--notice PATH] [--proxy PATH]
       Sets up the gate. HOST is the name or address devices reach it at
       from the internet. NAME is the pages' name inside the tunnel, such as
       gate.example.org. Each --allow is a network and ports devices may
@@ -139,6 +139,7 @@ type command struct {
 	borted    string
 	lookup    string
 	certd     string
+	notice    string
 	proxy     string
 
 	// certificate
@@ -295,37 +296,23 @@ func programFlags(fs *flag.FlagSet, c *command) {
 	fs.StringVar(&c.borted, "borted", "/usr/local/bin/borted", "where borted is installed")
 	fs.StringVar(&c.lookup, "lookup", "/usr/local/bin/borte-lookup", "where borte-lookup is installed")
 	fs.StringVar(&c.certd, "certd", "/usr/local/bin/borte-certd", "where borte-certd is installed")
+	fs.StringVar(&c.notice, "notice", "/usr/local/bin/borte-notice", "where borte-notice is installed")
 	fs.StringVar(&c.proxy, "proxy", "/usr/local/bin/borte-proxy", "where borte-proxy is installed")
 }
 
-// checkPrograms holds the five programs to being five files.
+// checkPrograms holds each program to a file of its own.
 func checkPrograms(c command) error {
-	if !install.PlainPath(c.netd) {
-		return fmt.Errorf("%w: --netd must be an absolute path of letters, digits and -._/", errUsage)
-	}
-	if !install.PlainPath(c.borted) {
-		return fmt.Errorf("%w: --borted must be an absolute path of letters, digits and -._/", errUsage)
-	}
-	if c.borted == c.netd {
-		return fmt.Errorf("%w: --borted and --netd are two programs: they cannot be one file", errUsage)
-	}
-	if !install.PlainPath(c.lookup) {
-		return fmt.Errorf("%w: --lookup must be an absolute path of letters, digits and -._/", errUsage)
-	}
-	if c.lookup == c.netd || c.lookup == c.borted {
-		return fmt.Errorf("%w: --lookup, --borted and --netd are three programs: no two can be one file", errUsage)
-	}
-	if !install.PlainPath(c.certd) {
-		return fmt.Errorf("%w: --certd must be an absolute path of letters, digits and -._/", errUsage)
-	}
-	if c.certd == c.netd || c.certd == c.borted || c.certd == c.lookup {
-		return fmt.Errorf("%w: --certd, --lookup, --borted and --netd are four programs: no two can be one file", errUsage)
-	}
-	if !install.PlainPath(c.proxy) {
-		return fmt.Errorf("%w: --proxy must be an absolute path of letters, digits and -._/", errUsage)
-	}
-	if c.proxy == c.netd || c.proxy == c.borted || c.proxy == c.lookup || c.proxy == c.certd {
-		return fmt.Errorf("%w: --proxy, --certd, --lookup, --borted and --netd are five programs: no two can be one file", errUsage)
+	programs := []struct{ flag, path string }{{"--netd", c.netd}, {"--borted", c.borted}, {"--lookup", c.lookup},
+		{"--certd", c.certd}, {"--notice", c.notice}, {"--proxy", c.proxy}}
+	for i, p := range programs {
+		if !install.PlainPath(p.path) {
+			return fmt.Errorf("%w: %s must be an absolute path of letters, digits and -._/", errUsage, p.flag)
+		}
+		for _, other := range programs[:i] {
+			if p.path == other.path {
+				return fmt.Errorf("%w: %s and %s are two programs: they cannot be one file", errUsage, p.flag, other.flag)
+			}
+		}
 	}
 	return nil
 }
@@ -398,8 +385,8 @@ func parseInstall(args []string) (command, error) {
 		}
 	}
 	if _, err := install.Plan(install.Answers{Endpoint: c.endpoint, Name: c.pagesName, Port: c.port, Ceiling: c.allow,
-		Block: dry, BortedUID: 1, ProxyUID: 2, CertdUID: 3, Binary: c.netd, Borted: c.borted, Kill: "/usr/bin/kill", Sysctl: "/usr/sbin/sysctl",
-		Lookup: c.lookup, Certd: c.certd, Proxy: c.proxy, Borte: "/usr/local/bin/borte", Directory: install.LetsEncrypt, Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")},
+		Block: dry, BortedUID: 1, ProxyUID: 2, CertdUID: 3, NoticeUID: 4, Binary: c.netd, Borted: c.borted, Kill: "/usr/bin/kill", Sysctl: "/usr/sbin/sysctl",
+		Lookup: c.lookup, Certd: c.certd, Notice: c.notice, Proxy: c.proxy, Borte: "/usr/local/bin/borte", Directory: install.LetsEncrypt, Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")},
 		Installed: time.Now()}); err != nil {
 		return command{}, fmt.Errorf("%w: %v", errUsage, strings.TrimPrefix(err.Error(), "install: "))
 	}

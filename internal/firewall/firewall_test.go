@@ -11,14 +11,15 @@ import (
 )
 
 var good = Config{
-	Interface:      "wg0",
-	Block:          netip.MustParsePrefix("10.77.0.0/24"),
-	Pages:          netip.MustParseAddr("10.77.0.1"),
-	Admin:          netip.MustParseAddr("10.77.0.2"),
-	Places:         netip.MustParseAddr("10.77.0.3"),
-	ProxyUID:       981,
-	CertdUID:       983,
-	CertdResolvers: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53"), netip.MustParseAddrPort("[2001:db8::53]:53")},
+	Interface: "wg0",
+	Block:     netip.MustParsePrefix("10.77.0.0/24"),
+	Pages:     netip.MustParseAddr("10.77.0.1"),
+	Admin:     netip.MustParseAddr("10.77.0.2"),
+	Places:    netip.MustParseAddr("10.77.0.3"),
+	ProxyUID:  981,
+	CertdUID:  983,
+	NoticeUID: 984,
+	Resolvers: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53"), netip.MustParseAddrPort("[2001:db8::53]:53")},
 }
 
 func TestFirewallConfigRefusesWhatCouldMisdirectARule(t *testing.T) {
@@ -40,15 +41,18 @@ func TestFirewallConfigRefusesWhatCouldMisdirectARule(t *testing.T) {
 		"no admin address":         func(c *Config) { c.Admin = netip.Addr{} },
 		"root as borte-certd":      func(c *Config) { c.CertdUID = 0 },
 		"borte-certd as the proxy": func(c *Config) { c.CertdUID = c.ProxyUID },
+		"no borte-notice":          func(c *Config) { c.NoticeUID = 0 },
+		"the proxy as a sender":    func(c *Config) { c.NoticeUID = c.ProxyUID },
+		"borte-certd as a sender":  func(c *Config) { c.NoticeUID = c.CertdUID },
 		"four resolvers": func(c *Config) {
-			c.CertdResolvers = append(slices.Clone(c.CertdResolvers), netip.MustParseAddrPort("192.0.2.1:53"), netip.MustParseAddrPort("192.0.2.2:53"))
+			c.Resolvers = append(slices.Clone(c.Resolvers), netip.MustParseAddrPort("192.0.2.1:53"), netip.MustParseAddrPort("192.0.2.2:53"))
 		},
-		"a resolver twice":       func(c *Config) { c.CertdResolvers = []netip.AddrPort{c.CertdResolvers[0], c.CertdResolvers[0]} },
-		"a resolver on port 0":   func(c *Config) { c.CertdResolvers = []netip.AddrPort{netip.MustParseAddrPort("192.0.2.1:0")} },
-		"every address resolves": func(c *Config) { c.CertdResolvers = []netip.AddrPort{netip.MustParseAddrPort("0.0.0.0:53")} },
-		"a mapped resolver":      func(c *Config) { c.CertdResolvers = []netip.AddrPort{netip.MustParseAddrPort("[::ffff:192.0.2.1]:53")} },
-		"a multicast resolver":   func(c *Config) { c.CertdResolvers = []netip.AddrPort{netip.MustParseAddrPort("224.0.0.251:5353")} },
-		"no resolver address":    func(c *Config) { c.CertdResolvers = []netip.AddrPort{{}} },
+		"a resolver twice":       func(c *Config) { c.Resolvers = []netip.AddrPort{c.Resolvers[0], c.Resolvers[0]} },
+		"a resolver on port 0":   func(c *Config) { c.Resolvers = []netip.AddrPort{netip.MustParseAddrPort("192.0.2.1:0")} },
+		"every address resolves": func(c *Config) { c.Resolvers = []netip.AddrPort{netip.MustParseAddrPort("0.0.0.0:53")} },
+		"a mapped resolver":      func(c *Config) { c.Resolvers = []netip.AddrPort{netip.MustParseAddrPort("[::ffff:192.0.2.1]:53")} },
+		"a multicast resolver":   func(c *Config) { c.Resolvers = []netip.AddrPort{netip.MustParseAddrPort("224.0.0.251:5353")} },
+		"no resolver address":    func(c *Config) { c.Resolvers = []netip.AddrPort{{}} },
 	} {
 		c := good
 		mutate(&c)

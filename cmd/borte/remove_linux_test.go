@@ -62,9 +62,15 @@ func TestKernelRemoveLeavesNothingOfBorte(t *testing.T) {
 	for _, forwards := range []string{"0", "1"} {
 		s := newStand(t, forwards)
 		was := gateOn(t, s)
-		token := forwards == "0" // and a certificate from the staging service
+		token := forwards == "0" // and a certificate from the staging service, and notices
 		if token {
-			put(t, s.path(install.TokenPath), []byte("sealed"), 0o600)
+			for _, p := range []string{install.TokenPath, install.TelegramPath, install.MailPath} {
+				put(t, s.path(p), []byte("sealed"), 0o600)
+			}
+			if err := errors.Join(s.run("systemctl", append([]string{"enable"}, install.NoticeSockets...)...),
+				s.run("systemctl", append([]string{"start", install.NoticeUnit}, install.NoticeSockets...)...)); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.Mkdir(filepath.Dir(s.path(install.StagingDropIn)), 0o755); err != nil { // #nosec G301 -- as Borte makes it.
 				t.Fatal(err)
 			}
@@ -85,8 +91,13 @@ func TestKernelRemoveLeavesNothingOfBorte(t *testing.T) {
 				t.Errorf("%q is not in:\n%s", want, said)
 			}
 		}
-		if strings.Contains(said, "still works at deSEC") != token {
-			t.Errorf("a gate with a token: %t, in:\n%s", token, said)
+		for _, left := range []string{"still works at deSEC", "delete it with @BotFather", "change its password at the mail server"} {
+			if strings.Contains(said, left) != token {
+				t.Errorf("a gate with secrets: %t, and %q in:\n%s", token, left, said)
+			}
+		}
+		if len(s.enabled) != 0 {
+			t.Errorf("a boot starts %v", s.enabled)
 		}
 		if off := slices.Contains(s.ran, "sysctl -q -w net.ipv4.ip_forward=0"); off != (forwards == "0") || off != strings.Contains(said, "sysctl -w net.ipv4.ip_forward=1") {
 			t.Errorf("a host that had forwarding at %s: %q\n%s", forwards, s.ran, said)
@@ -279,7 +290,7 @@ func TestKernelOnlyBortesProgramsGo(t *testing.T) {
 	got := s.programs()
 	slices.Sort(got)
 	// borte itself is found beside borted: no unit names it here.
-	if want := []string{"/opt/borte/borte-certd", "/usr/local/bin/borte", "/usr/local/bin/borte-netd", "/usr/local/bin/borted"}; !slices.Equal(got, want) {
+	if want := []string{"/opt/borte/borte-certd", "/usr/local/bin/borte", "/usr/local/bin/borte-netd", "/usr/local/bin/borte-notice", "/usr/local/bin/borted"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }

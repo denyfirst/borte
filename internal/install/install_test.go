@@ -35,9 +35,11 @@ func answers() Answers {
 		Sysctl:    "/usr/sbin/sysctl",
 		Lookup:    "/usr/local/bin/borte-lookup",
 		Certd:     "/usr/local/bin/borte-certd",
+		Notice:    "/usr/local/bin/borte-notice",
 		Proxy:     "/usr/local/bin/borte-proxy",
 		Borte:     "/usr/local/bin/borte",
 		CertdUID:  983,
+		NoticeUID: 984,
 		Directory: LetsEncrypt,
 		Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")},
 		// Not in UTC, and past the second: the settings keep it in UTC, to the second.
@@ -86,6 +88,9 @@ func TestPlanWritesExactlyTheseFiles(t *testing.T) {
 		UnitDir + "/borte-proxy-borted.socket":  {"root", "root", 0o644},
 		UnitDir + "/borte-proxy.service":        {"root", "root", 0o644},
 		UnitDir + "/borted.service":             {"root", "root", 0o644},
+		UnitDir + "/borte-notice.socket":        {"root", "root", 0o644},
+		UnitDir + "/borte-notice-root.socket":   {"root", "root", 0o644},
+		UnitDir + "/borte-notice.service":       {"root", "root", 0o644},
 		UnitDir + "/borte-backup.service":       {"root", "root", 0o644},
 		UnitDir + "/borte-backup.timer":         {"root", "root", 0o644},
 	}
@@ -184,7 +189,7 @@ func TestBorteNetdRunsWithOneCapabilityInASandbox(t *testing.T) {
 		"ProtectKernelModules=yes", "RestrictSUIDSGID=yes", "MemoryDenyWriteExecute=yes",
 		"RestrictAddressFamilies=AF_UNIX AF_NETLINK", "IPAddressDeny=any", "SystemCallFilter=@system-service", "SystemCallFilter=~@privileged @resources",
 		"ProtectProc=invisible", "ProcSubset=pid", "PrivateIPC=yes",
-		"ExecStart=/usr/local/bin/borte-netd -port 51820 -block 10.77.0.0/24 -pages 10.77.0.1 -admin 10.77.0.2 -places 10.77.0.3 -borted-uid 981 -proxy-uid 982 -certd-uid 983 -certd-resolver 127.0.0.53:53 -state-dir /var/lib/borte-netd",
+		"ExecStart=/usr/local/bin/borte-netd -port 51820 -block 10.77.0.0/24 -pages 10.77.0.1 -admin 10.77.0.2 -places 10.77.0.3 -borted-uid 981 -proxy-uid 982 -certd-uid 983 -notice-uid 984 -resolver 127.0.0.53:53 -state-dir /var/lib/borte-netd",
 	} {
 		if !strings.Contains(u, "\n"+line+"\n") {
 			t.Errorf("the service lacks %q", line)

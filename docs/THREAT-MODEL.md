@@ -16,6 +16,8 @@ held by code and tests, and grows as code lands.
 - The DNS provider token and the ACME account key held by `borte-certd`.
 - The web places' wildcard key held by `borte-proxy`, and the traffic of the
   web places it opens.
+- The Telegram bot's token and the mail password held by `borte-notice`, when
+  root turned notices on.
 
 ## Who attacks, and from where
 
@@ -36,7 +38,8 @@ held by code and tests, and grows as code lands.
 | A compromised `borte-certd` | The DNS token and ACME account key | More than that token's scope allows; read the pages' key, which `borted` makes and never sends ([ADR 0009](adr/0009-borte-certd.md)); reach any address inside, or any port on the internet but HTTPS and DNS |
 | A compromised `borte-lookup` | Devices' questions for names that are not Borte's, and the resolvers' addresses | Reach any address but the resolvers'; read anything of `borted`'s; take a query from any user but `borted`'s |
 | A compromised `borte-proxy` | The plaintext of the web places it opens, and the wildcard key; it can also close any web place, as by telling `borted` that its app showed another certificate, which the audit log then says | Connect anywhere but registered backends, or an app `borted` opened for an admin's look, for ten seconds; widen a grant; read the pages' key, the DNS token or the server key; stand in for the admin pages, get a certificate for their name or hold up its renewal ([ADR 0009](adr/0009-borte-certd.md#the-web-places-wildcard)); keep `borted` busy with its answers |
-| A stolen disk or backup | Files at rest | Use the DNS token, open an admin's sign-in key or test a guess at a recovery code (TPM-bound credentials); find any device private key |
+| A compromised `borte-notice` | The bot's token and the mail password; what is told, which names nobody; and the notices themselves, which it can hold back or make up | Reach any address inside, or any port on the internet but HTTPS, mail's two with TLS and the resolvers' DNS; read a key, the DNS token or the database; learn who did what, or from where; answer `borted` with more than one of sixteen results |
+| A stolen disk or backup | Files at rest | Use the DNS token, the bot's token or the mail password, open an admin's sign-in key or test a guess at a recovery code (TPM-bound credentials); find any device private key |
 | A stolen backup made by Borte ([ADR 0014](adr/0014-backup-and-restore.md)) | The closed file, its size and which keys closed it | Open it without the recovery code, which the server does not have either; change it, or make one of their own, so that a restore takes it, without the keys only root on that gate can read |
 | A malicious update or dependency | The build | Ship unnoticed: builds are reproducible, signed by a key GitHub does not hold, and rebuilt by a second party |
 

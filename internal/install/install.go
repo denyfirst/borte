@@ -48,6 +48,8 @@ type Answers struct {
 	Lookup    string         // where borte-lookup is installed
 	Certd     string         // where borte-certd is installed
 	CertdUID  uint32         // from the system users Plan creates
+	Notice    string         // where borte-notice is installed
+	NoticeUID uint32         // from the system users Plan creates
 	Proxy     string         // where borte-proxy is installed
 	Borte     string         // where borte, root's own program, is installed
 	Directory string         // the CA's ACME directory, LetsEncrypt in every installation
@@ -136,6 +138,40 @@ const (
 	CertdUnit             = "borte-certd.service"
 )
 
+// borte-notice's two listeners: systemd makes each at its path and passes it
+// by its name. borted tells what happened on the first. On the second root's
+// command asks alone, for only root turns notices on.
+const (
+	NoticeListener     = "notice"
+	NoticeSocket       = "/run/borte-notice/notice.sock"
+	NoticeRootListener = "root"
+	NoticeRootSocket   = "/run/borte-notice/root.sock"
+)
+
+// borte-notice's units. An installation writes them, and none runs until
+// root's command turns a channel on: a gate without notices has no such
+// process and no such socket.
+const (
+	NoticeSocketUnit     = "borte-notice.socket"
+	NoticeRootSocketUnit = "borte-notice-root.socket"
+	NoticeUnit           = "borte-notice.service"
+)
+
+// NoticeSockets are borte-notice's socket units, on and off together:
+// borte-notice takes no start with one of them missing.
+var NoticeSockets = []string{NoticeSocketUnit, NoticeRootSocketUnit}
+
+// TelegramCredential and MailCredential are the names under which systemd
+// hands borte-notice each channel's settings, the bot's token and the mail
+// password among them, decrypted for it alone. A channel that is off has no
+// such file.
+const (
+	TelegramCredential = "borte-notice.telegram"
+	MailCredential     = "borte-notice.mail"
+	TelegramPath       = "/etc/credstore.encrypted/" + TelegramCredential
+	MailPath           = "/etc/credstore.encrypted/" + MailCredential
+)
+
 // CertdSockets are borte-certd's socket units. Root's commands turn both on
 // and off together: borte-certd takes no start with one of them missing.
 var CertdSockets = []string{CertdSocketUnit, CertdPlacesSocketUnit}
@@ -184,6 +220,14 @@ var Units = []string{"borte-netd-main.socket", "borte-netd-question.socket", "bo
 const (
 	BackupUnit  = "borte-backup.service"
 	BackupTimer = "borte-backup.timer"
+)
+
+// Optional are the units an installation writes and leaves off: root's
+// commands enable them. Started are the services no command ever enables:
+// their sockets start two of them, and a timer the third.
+var (
+	Optional = append([]string{BackupTimer}, NoticeSockets...)
+	Started  = []string{CertdUnit, NoticeUnit, BackupUnit}
 )
 
 // LookupUnit is borte-lookup's service.
@@ -284,9 +328,10 @@ func (s Settings) Peer() string { return net.JoinHostPort(s.Endpoint, strconv.It
 func Plan(a Answers) ([]File, error) {
 	if a.Port < 1 || a.Port > 65535 || a.BortedUID == 0 || a.ProxyUID == 0 || a.BortedUID == a.ProxyUID ||
 		!a.Block.IsValid() || a.Block.Masked() != a.Block || a.Block.Bits() > a.Block.Addr().BitLen()-3 || ceiling.Refused(a.Block) ||
-		!plainPrograms(a.Binary, a.Borted, a.Lookup, a.Certd, a.Proxy, a.Borte) || !plainPath(a.Sysctl) || !plainPath(a.Kill) ||
+		!plainPrograms(a.Binary, a.Borted, a.Lookup, a.Certd, a.Notice, a.Proxy, a.Borte) || !plainPath(a.Sysctl) || !plainPath(a.Kill) ||
 		!plainEndpointHost(a.Endpoint) || len(a.Ceiling) == 0 || !pages.ValidName(a.Name) || !validUpstreams(a.Upstreams, a.Block) ||
 		a.CertdUID == 0 || a.CertdUID == a.BortedUID || a.CertdUID == a.ProxyUID || !plainDirectory(a.Directory) ||
+		a.NoticeUID == 0 || a.NoticeUID == a.BortedUID || a.NoticeUID == a.ProxyUID || a.NoticeUID == a.CertdUID ||
 		a.Installed.IsZero() {
 		return nil, ErrAnswers
 	}
@@ -332,8 +377,10 @@ func Plan(a Answers) ([]File, error) {
 		{UnitDir + "/" + Units[8], "root", "root", 0o644, rootSocketUnit()},
 		{UnitDir + "/" + Units[9], "root", "root", 0o644, lookupSocketUnit()},
 		{UnitDir + "/" + Units[10], "root", "root", 0o644, lookupUnit(a)},
-		{UnitDir + "/" + Units[11], "root", "root", 0o644, certdSocketUnit("borted's socket", CertdSocket, CertdListener, "borted")},
-		{UnitDir + "/" + Units[12], "root", "root", 0o644, certdSocketUnit("borte-proxy's socket", CertdPlacesSocket, CertdPlacesListener, "borte-proxy")},
+		{UnitDir + "/" + Units[11], "root", "root", 0o644,
+			askSocketUnit("Borte certificates: borted's socket", CertdSocket, CertdListener, "borted", CertdUnit)},
+		{UnitDir + "/" + Units[12], "root", "root", 0o644,
+			askSocketUnit("Borte certificates: borte-proxy's socket", CertdPlacesSocket, CertdPlacesListener, "borte-proxy", CertdUnit)},
 		{UnitDir + "/" + CertdUnit, "root", "root", 0o644, certdUnit(a)},
 		{UnitDir + "/" + ProxyHTTPSUnit, "root", "root", 0o644,
 			listenerUnit("Borte web places: the listener over HTTPS", "ListenStream", ProxyHTTPSListener, netip.AddrPortFrom(places, HTTPSPort), a.Block, ProxyUnit)},
@@ -342,6 +389,11 @@ func Plan(a Answers) ([]File, error) {
 		{UnitDir + "/" + ProxyBortedUnit, "root", "root", 0o644, proxySocketUnit()},
 		{UnitDir + "/" + ProxyUnit, "root", "root", 0o644, proxyUnit(a, places)},
 		{UnitDir + "/" + BortedUnit, "root", "root", 0o644, bortedUnit(a, pagesAddr, admin, places)},
+		{UnitDir + "/" + NoticeSocketUnit, "root", "root", 0o644,
+			askSocketUnit("Borte notices: borted's socket", NoticeSocket, NoticeListener, "borted", NoticeUnit)},
+		{UnitDir + "/" + NoticeRootSocketUnit, "root", "root", 0o644,
+			askSocketUnit("Borte notices: root's socket", NoticeRootSocket, NoticeRootListener, "root", NoticeUnit)},
+		{UnitDir + "/" + NoticeUnit, "root", "root", 0o644, noticeUnit(a)},
 		{UnitDir + "/" + BackupUnit, "root", "root", 0o644, backupUnit(a)},
 		{UnitDir + "/" + BackupTimer, "root", "root", 0o644, backupTimer},
 		// Last: the settings file marks a finished installation.
@@ -357,7 +409,7 @@ func SettingsFile(s Settings) (File, error) {
 
 // Programs are Borte's own, by name, and DocDir is where a release's archive
 // puts its licences. The archive goes into /usr/local.
-var Programs = []string{"borte", "borte-certd", "borte-lookup", "borte-netd", "borte-proxy", "borted"}
+var Programs = []string{"borte", "borte-certd", "borte-lookup", "borte-netd", "borte-notice", "borte-proxy", "borted"}
 
 const DocDir = "/usr/local/share/doc/borte"
 
@@ -374,9 +426,8 @@ const UpgradeDir = "/var/lib/borte-upgrade"
 // Plan's files, what root's commands add to them, and the programs'
 // directories. A server without Borte has none of them.
 func Brought() (files, dirs []string) {
-	files = []string{SysusersPath, CeilingPath, ModulesPath, UnitDir + "/" + CertdUnit, StagingDropIn,
-		UnitDir + "/" + BackupUnit, UnitDir + "/" + BackupTimer, SealCredential, TokenPath, SettingsPath}
-	for _, u := range Units {
+	files = []string{SysusersPath, CeilingPath, ModulesPath, StagingDropIn, SealCredential, TokenPath, TelegramPath, MailPath, SettingsPath}
+	for _, u := range slices.Concat(Units, Optional, Started) {
 		files = append(files, UnitDir+"/"+u)
 	}
 	return files, []string{NetdStateDir, BortedDir, ProxyDir, CertdDir, BackupDir, UpgradeDir}
@@ -425,13 +476,14 @@ WantedBy=multi-user.target
 `
 }
 
-// sysusers creates Borte's four users: none has a shell, a password or a
-// home outside its state directory.
+// sysusers creates Borte's five users: none has a shell, a password or a
+// home outside its state directory. borte-notice keeps nothing and has none.
 const sysusers = `# Borte's system users. None has a shell or a password.
 u borte-netd - "Borte network helper" /var/lib/borte-netd /usr/sbin/nologin
 u borted - "Borte pages" /var/lib/borted /usr/sbin/nologin
 u borte-proxy - "Borte web places" /var/lib/borte-proxy /usr/sbin/nologin
 u borte-certd - "Borte certificates" /var/lib/borte-certd /usr/sbin/nologin
+u borte-notice - "Borte notices" - /usr/sbin/nologin
 `
 
 func ceilingText(rules []ceiling.Rule) (string, error) {
@@ -494,9 +546,10 @@ func serviceUnit(a Answers, pagesAddr, admin, places netip.Addr) string {
 		"-borted-uid", strconv.FormatUint(uint64(a.BortedUID), 10),
 		"-proxy-uid", strconv.FormatUint(uint64(a.ProxyUID), 10),
 		"-certd-uid", strconv.FormatUint(uint64(a.CertdUID), 10),
+		"-notice-uid", strconv.FormatUint(uint64(a.NoticeUID), 10),
 	}
 	for _, u := range a.Upstreams {
-		args = append(args, "-certd-resolver", u.String())
+		args = append(args, "-resolver", u.String())
 	}
 	args = append(args, "-state-dir", NetdStateDir)
 	if a.ForwardOnlyTunnel {
@@ -623,14 +676,10 @@ WantedBy=sockets.target
 // reads from a connection is borted's real one.
 func lookupUnit(a Answers) string {
 	args := []string{a.Lookup, "-borted-uid", strconv.FormatUint(uint64(a.BortedUID), 10)}
-	var allow []string
 	var addrs []netip.Addr
 	for _, u := range a.Upstreams {
 		args = append(args, "-upstream", u.String())
 		addrs = append(addrs, u.Addr())
-		if s := u.Addr().String(); !slices.Contains(allow, s) {
-			allow = append(allow, s)
-		}
 	}
 	return `[Unit]
 Description=Borte lookup: passes devices' DNS queries to the host's resolvers
@@ -666,7 +715,7 @@ PrivateIPC=yes
 ProtectProc=invisible
 ProcSubset=pid
 RestrictAddressFamilies=` + families(addrs) + `
-IPAddressAllow=` + strings.Join(allow, " ") + `
+IPAddressAllow=` + strings.Join(resolvers(a), " ") + `
 IPAddressDeny=any
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
@@ -711,21 +760,26 @@ func validUpstreams(ups []netip.AddrPort, block netip.Prefix) bool {
 	return true
 }
 
-// certdSocketUnit makes one of borte-certd's two sockets: root's, and only
-// group may connect to it. borte-certd admits that user's UID alone on it.
-func certdSocketUnit(what, path, name, group string) string {
+// askSocketUnit makes one of the sockets borte-certd and borte-notice answer
+// on: root's, and only group may connect to it. The service admits that
+// user's UID alone on it.
+func askSocketUnit(what, path, name, group, service string) string {
+	mode := "0660"
+	if group == "root" {
+		mode = "0600"
+	}
 	return `[Unit]
-Description=Borte certificates: ` + what + `
+Description=` + what + `
 
 [Socket]
 ListenSequentialPacket=` + path + `
 FileDescriptorName=` + name + `
 SocketUser=root
 SocketGroup=` + group + `
-SocketMode=0660
+SocketMode=` + mode + `
 DirectoryMode=0755
 RemoveOnStop=yes
-Service=` + CertdUnit + `
+Service=` + service + `
 
 [Install]
 WantedBy=sockets.target
@@ -736,12 +790,12 @@ WantedBy=sockets.target
 // starts when borted or root first asks, and only once borte-netd is ready,
 // so the output chain that holds its UID is in the kernel first. It has no
 // user namespace of its own, so the UID it reads from a connection is
-// borted's or borte-proxy's real one. It is the one Borte process that
-// reaches the internet, and systemd fences it apart from borte-netd: it may
-// reach no network inside, no address of the tunnel and none of the
-// ceiling's, but the host's resolvers. The DNS token is loaded by name, so
-// a gate with none yet starts it all the same. The CA's directory is a
-// variable of the unit, so the staging drop-in can set it again.
+// borted's or borte-proxy's real one. It reaches the internet, as
+// borte-notice does and no other of Borte's, and systemd fences it apart from
+// borte-netd: it may reach no network inside, no address of the tunnel and
+// none of the ceiling's, but the host's resolvers. The DNS token is loaded by
+// name, so a gate with none yet starts it all the same. The CA's directory is
+// a variable of the unit, so the staging drop-in can set it again.
 func certdUnit(a Answers) string {
 	args := []string{a.Certd,
 		"-borted-uid", strconv.FormatUint(uint64(a.BortedUID), 10),
@@ -749,12 +803,8 @@ func certdUnit(a Answers) string {
 		"-name", a.Name,
 		"-directory", "${" + DirectoryVariable + "}",
 	}
-	var allow []string
 	for _, u := range a.Upstreams {
 		args = append(args, "-resolver", u.String())
-		if s := u.Addr().String(); !slices.Contains(allow, s) {
-			allow = append(allow, s)
-		}
 	}
 	args = append(args, "-state-dir", CertdDir)
 	return `[Unit]
@@ -797,8 +847,8 @@ PrivateIPC=yes
 ProtectProc=invisible
 ProcSubset=pid
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-IPAddressAllow=` + strings.Join(allow, " ") + `
-IPAddressDeny=` + strings.Join(certdDenied(a), " ") + `
+IPAddressAllow=` + strings.Join(resolvers(a), " ") + `
+IPAddressDeny=` + strings.Join(deniedNetworks(a), " ") + `
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
@@ -821,12 +871,77 @@ Environment=` + DirectoryVariable + `=` + LetsEncryptStaging + `
 `
 }
 
-// certdDenied is every network borte-certd may not reach: the networks
-// inside, the tunnel's block, and the ceiling's networks, each IPv4 one in
-// its NAT64 form too, each named once. systemd lets an allowed address
-// through even when a denied network holds it, so the resolvers stay
+// noticeUnit runs borte-notice, which sends Borte's notices, as its own user
+// with no capability, in borte-certd's sandbox and behind its fence. It starts
+// when borted or root first asks, and only once borte-netd holds its UID. It
+// keeps nothing, so it may write nowhere. Each channel's settings are loaded
+// by name, and one that is off has none.
+func noticeUnit(a Answers) string {
+	return `[Unit]
+Description=Borte notices: sends them by Telegram or mail
+Requires=` + strings.Join(NoticeSockets, " ") + ` borte-netd.service
+After=` + strings.Join(NoticeSockets, " ") + ` borte-netd.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=borte-notice
+Group=borte-notice
+ExecStart=` + a.Notice + ` -borted-uid ` + strconv.FormatUint(uint64(a.BortedUID), 10) + ` -name ` + a.Name + `
+LoadCredentialEncrypted=` + TelegramCredential + `
+LoadCredentialEncrypted=` + MailCredential + `
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+PrivateIPC=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressAllow=` + strings.Join(resolvers(a), " ") + `
+IPAddressDeny=` + strings.Join(deniedNetworks(a), " ") + `
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+Restart=on-failure
+RestartSec=2
+`
+}
+
+// resolvers are the addresses of the host's resolvers, each once.
+func resolvers(a Answers) (out []string) {
+	for _, u := range a.Upstreams {
+		if s := u.Addr().String(); !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// deniedNetworks is every network borte-certd and borte-notice may not reach:
+// the networks inside, the tunnel's block, and the ceiling's networks, each
+// IPv4 one in its NAT64 form too, each named once. systemd lets an allowed
+// address through even when a denied network holds it, so the resolvers stay
 // reachable.
-func certdDenied(a Answers) []string {
+func deniedNetworks(a Answers) []string {
 	nets := inside.Networks()
 	for _, p := range append([]netip.Prefix{a.Block}, ceilingNetworks(a.Ceiling)...) {
 		nets = append(nets, p, inside.NAT64(p))

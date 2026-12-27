@@ -25,13 +25,32 @@ const oldRelease, newRelease = "v0.1.0", "v0.2.0"
 const theDB = install.BortedDir + "/borted.db"
 
 // oldGate puts a gate of an older release on the stand, that people use and
-// root changed: another unit's text, one unit fewer, a certificate of root's
-// own, a daily backup, a drop-in and a comment in the ceiling.
+// root changed: another unit's text, one unit fewer, no borte-notice, neither
+// its program nor its units nor its user, a certificate of root's own, a daily
+// backup, a drop-in and a comment in the ceiling.
 func oldGate(t *testing.T) *stand {
 	t.Helper()
 	s := newStand(t, "0")
 	gateOn(t, s)
-	ids, _ := s.ids()
+	ids, err := s.ids(install.Users)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(s.people, "borte-notice")
+	delete(s.groups, "borte-notice")
+	for _, p := range append([]string{"/usr/local/bin/borte-notice", install.UnitDir + "/" + install.NoticeUnit},
+		install.UnitDir+"/"+install.NoticeSocketUnit, install.UnitDir+"/"+install.NoticeRootSocketUnit) {
+		if err := os.Remove(s.path(p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, new := range map[string]string{install.SysusersPath: "u borte-notice - \"Borte notices\" - /usr/sbin/nologin\n", install.UnitDir + "/borte-netd.service": " -notice-uid 4104"} {
+		b, err := os.ReadFile(s.path(path))
+		if err != nil || strings.Count(string(b), new) != 1 {
+			t.Fatalf("%s: %v\n%s", path, err, b)
+		}
+		put(t, s.path(path), []byte(strings.Replace(string(b), new, "", 1)), 0o644)
+	}
 	for dir, user := range map[string]string{install.NetdStateDir: "borte-netd", install.BortedDir: "borted", install.CertdDir: "borte-certd", install.BackupDir: "root"} {
 		if err := errors.Join(os.Mkdir(s.path(dir), 0o700), os.Chown(s.path(dir), int(ids.Users[user]), int(ids.Groups[user]))); err != nil {
 			t.Fatal(err)
@@ -98,10 +117,18 @@ func unpacked(t *testing.T, s *stand, look func() error) newer {
 func works() error { return nil }
 
 // asItWas is all below the stand's top, with each one's owner and mode, but
-// the new release beside the gate.
+// the new release beside the gate, and the host's users and groups.
 func (s *stand) asItWas(t *testing.T) map[string]string {
 	t.Helper()
 	out := s.everything(t)
+	defer func() {
+		for u := range s.people {
+			out["the user "+u] = "there"
+		}
+		for g := range s.groups {
+			out["the group "+g] = "there"
+		}
+	}()
 	for p := range out {
 		if strings.HasPrefix(p, "/root/") || p == "/root/" {
 			delete(out, p)
@@ -137,6 +164,7 @@ func upgraded(t *testing.T, was map[string]string) map[string]string {
 	for _, p := range install.Programs {
 		out["/usr/local/bin/"+p+"/"] = "new " + p + " 0:0 100755"
 	}
+	out["the user borte-notice"], out["the group borte-notice"] = "there", "there"
 	out[install.DocDir+"/LICENSE/"] = "AGPL, and more 0:0 100644"
 	unit := install.UnitDir + "/" + install.BortedUnit + "/"
 	out[unit] = strings.TrimPrefix(out[unit], "# as the older release wrote it\n")
@@ -144,10 +172,23 @@ func upgraded(t *testing.T, was map[string]string) map[string]string {
 	return out
 }
 
-// newUnit fills in the unit the old release did not have, and the two that go
-// by the ceiling, which root changed since.
+// newUnit fills in the units the old release did not have, those that name the
+// new user, and the two that go by the ceiling, which root changed since.
 func newUnit(t *testing.T, want, got map[string]string) {
 	t.Helper()
+	for _, c := range []struct{ path, holds string }{
+		{install.SysusersPath, "\nu borte-notice "},
+		{install.UnitDir + "/borte-netd.service", " -notice-uid 4104 "}, // the number it really has
+		{install.UnitDir + "/" + install.NoticeUnit, "ExecStart=/usr/local/bin/borte-notice -borted-uid 4101 -name " + theGate + "\n"},
+		{install.UnitDir + "/" + install.NoticeSocketUnit, "SocketGroup=borted\n"},
+		{install.UnitDir + "/" + install.NoticeRootSocketUnit, "SocketMode=0600\n"},
+	} {
+		p := c.path + "/"
+		if !strings.Contains(got[p], c.holds) || !strings.HasSuffix(got[p], " 0:0 100644") {
+			t.Errorf("%s holds no %q: %q", p, c.holds, got[p])
+		}
+		want[p] = got[p]
+	}
 	for _, u := range []string{install.CertdUnit, install.ProxyUnit} {
 		u = install.UnitDir + "/" + u + "/"
 		if strings.Contains(want[u], "10.21.0.0/16") || !strings.Contains(got[u], "10.21.0.0/16") {
@@ -214,19 +255,26 @@ func TestKernelAnUpgradeKeepsTheGate(t *testing.T) {
 	}
 }
 
-// A certificate from Let's Encrypt has borte-certd tried too: nothing starts it
-// before a certificate is due.
-func TestKernelAnUpgradeTriesTheCertificates(t *testing.T) {
-	s := oldGate(t)
-	if err := s.run("systemctl", append([]string{"enable"}, install.CertdSockets...)...); err != nil {
-		t.Fatal(err)
-	}
-	s.ran = nil
-	if err := s.upgrade(context.Background(), &bytes.Buffer{}, unpacked(t, s, works)); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(s.ran, "systemctl start "+install.CertdUnit) || !s.enabled[install.CertdSocketUnit] || !s.enabled[install.CertdPlacesSocketUnit] {
-		t.Errorf("%v\n%q", s.enabled, s.ran)
+// What only its sockets start is tried too when root turned them on, for else
+// nothing starts it before a certificate is due or something is to be told.
+// Where they are off, they stay off.
+func TestKernelAnUpgradeTriesWhatItsSocketsStart(t *testing.T) {
+	for service, sockets := range map[string][]string{install.CertdUnit: install.CertdSockets, install.NoticeUnit: install.NoticeSockets} {
+		for _, on := range []bool{true, false} {
+			s := oldGate(t)
+			if on {
+				if err := s.run("systemctl", append([]string{"enable"}, sockets...)...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.ran = nil
+			if err := s.upgrade(context.Background(), &bytes.Buffer{}, unpacked(t, s, works)); err != nil {
+				t.Fatal(err)
+			}
+			if slices.Contains(s.ran, "systemctl start "+service) != on || s.enabled[sockets[0]] != on || s.enabled[sockets[1]] != on {
+				t.Errorf("%s, with its sockets on: %t: %v\n%q", service, on, s.enabled, s.ran)
+			}
+		}
 	}
 }
 
@@ -255,7 +303,7 @@ func TestKernelAnUpgradeThatFailsPutsTheOldReleaseBack(t *testing.T) {
 		delete(s.running, install.CertdUnit)
 		when := fmt.Sprintf("call %d, %s", at, failed)
 		switch {
-		case failed == "ids":
+		case at == 1: // the users' numbers, asked before anything begins
 			if !errors.Is(err, no) || len(s.ran) != 1 {
 				t.Errorf("%s: %v, %q", when, err, s.ran)
 			}
@@ -416,7 +464,7 @@ func TestKernelAnUpgradeThatIsCutOffIsGoneOnWith(t *testing.T) {
 			if own && !held {
 				differs(t, when, s.asItWas(t), was)
 				delete(s.running, install.CertdUnit)
-				if !maps.Equal(s.enabled, enabled) || during != "ids" && !maps.Equal(s.running, enabled) {
+				if !maps.Equal(s.enabled, enabled) || at != 1 && !maps.Equal(s.running, enabled) {
 					t.Errorf("%s: enabled %v\nrun %v", when, s.enabled, s.running)
 				}
 				continue
@@ -525,7 +573,13 @@ func TestKernelAnUpgradeThatCannotBeIsRefusedBeforeItBegins(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "there is no gate on this host"},
-		"settings that are damaged":    {func(s *stand, _ *newer) { put(t, s.path(install.SettingsPath), []byte("{}\n"), 0o644) }, "the settings file is damaged"},
+		"settings that are damaged":      {func(s *stand, _ *newer) { put(t, s.path(install.SettingsPath), []byte("{}\n"), 0o644) }, "the settings file is damaged"},
+		"a user of Borte's that is gone": {func(s *stand, _ *newer) { delete(s.people, "borted") }, "unknown user borted"},
+		"no list of Borte's users": {func(s *stand, _ *newer) {
+			if err := os.Remove(s.path(install.SysusersPath)); err != nil {
+				t.Fatal(err)
+			}
+		}, "borte.conf: no such file"},
 		"a ceiling others could write": {func(s *stand, _ *newer) { put(t, s.path(install.CeilingPath), []byte("borte-ceiling v1\n"), 0o666) }, "is not root's alone to write"},
 		"a removal that was cut off": {func(s *stand, _ *newer) {
 			put(t, s.path(install.UnfinishedPath), []byte(`{"forwarding":"","users":[]}`+"\n"), 0o600)

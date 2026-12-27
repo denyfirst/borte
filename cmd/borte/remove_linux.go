@@ -64,7 +64,17 @@ func (h *host) remove(stdout io.Writer, in *console) error {
 	if len(was.Programs) == 0 {
 		was.Programs = h.programs()
 	}
-	_, noToken := os.Lstat(h.path(install.TokenPath))
+	// Secrets that still work somewhere else once the gate is gone.
+	left := ""
+	for _, s := range []struct{ path, say string }{
+		{install.TokenPath, "The token Borte had still works at deSEC: delete it there."},
+		{install.TelegramPath, "The Telegram bot Borte wrote with is still there: delete it with @BotFather."},
+		{install.MailPath, "The mail account Borte wrote with still works: change its password at the mail server."},
+	} {
+		if _, err := os.Lstat(h.path(s.path)); err == nil {
+			left += "  " + s.say + "\n"
+		}
+	}
 
 	pipe := make(chan os.Signal, 1)
 	signal.Notify(pipe, syscall.SIGPIPE)
@@ -81,9 +91,7 @@ func (h *host) remove(stdout io.Writer, in *console) error {
 	if settings != nil {
 		fmt.Fprintf(stdout, "  Close UDP port %d at your provider's firewall, and delete the tunnel in each device's WireGuard app.\n", settings.Port)
 	}
-	if noToken == nil {
-		fmt.Fprint(stdout, "  The token Borte had still works at deSEC: delete it there.\n")
-	}
+	fmt.Fprint(stdout, left)
 	if was.Forwarding != "" {
 		fmt.Fprintf(stdout, "  This host forwards no packets any more, as before Borte. Does something else here need that? Then: sysctl -w %s=1\n", was.Forwarding)
 	}

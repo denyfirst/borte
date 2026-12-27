@@ -1,9 +1,9 @@
 //go:build linux
 
 // Command borte-certd gets the gate's two certificates from Let's Encrypt
-// by DNS-01 ([ADR 0009]): the pages' and the web places'. It is the one
-// Borte process that talks to the internet beyond the resolvers: to the CA,
-// to deSEC and to the name servers of the zone it writes in. It runs as its
+// by DNS-01 ([ADR 0009]): the pages' and the web places'. It talks to the
+// internet, as only borte-notice does besides: to the CA, to deSEC and to the
+// name servers of the zone it writes in. It runs as its
 // own user with no capability, holds the ACME account key and the DNS
 // token, and never a certificate's key: borted sends it only a request for
 // the pages', and borte-proxy one for the web places', each on a socket of

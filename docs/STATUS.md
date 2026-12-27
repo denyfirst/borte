@@ -152,7 +152,7 @@ Then notices by Telegram or mail, as [ADR 0016](adr/0016-notices.md) decides:
 off until root turns them on, no name or address in one, and a process of its
 own that holds the bot's token and the mail password.
 
-1. *Done 28 December 2026.* The parts, which no program uses yet:
+1. *Done 28 December 2026.* The parts:
    `internal/notice` has the fifteen things that are told and every sentence,
    `internal/noticewire` what `borted` and root may ask of `borte-notice`, and
    `internal/noticed` the two senders. The tests run them against a Telegram and
@@ -166,6 +166,25 @@ own that holds the bot's token and the mail password.
    Reading the code once more found what no test had: a stranger who wrote the
    bot very long messages could have kept root's chat from being found. Such
    messages fit now, twice over, and a test sends them.
+
+   *Not tried:* a real bot and a real mail server.
+2. *Done 28 December 2026.* `borte-notice` on a server, off until root turns it
+   on. Nothing does yet: that is step 3. It has a user of its own, no
+   capability, no place to write, and two sockets, one for `borted` and one that
+   opens for root alone. The firewall lets it reach three ports of the internet
+   and the host's resolvers. `borte install`, `upgrade`, `restore` and `remove`
+   know it, and a removal says that the bot and the mail account still work.
+
+   It is the first system user a new release brings to a gate that stands. The
+   upgrade makes it, and an upgrade that fails or is cut off takes it away
+   again.
+
+   Of 55 deliberate breaks every one was noticed. In the lab a gate of the last
+   commit was upgraded to this one, then sent notices to a Telegram and a mail
+   server of the lab's own, was upgraded again with notices on, and was removed;
+   an installation and a restore ran as before. `borted`'s user could not ask
+   what is root's, another service could ask nothing, and the journal held no
+   secret.
 
    *Not tried:* a real bot and a real mail server.
 

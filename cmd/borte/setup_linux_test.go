@@ -81,13 +81,16 @@ func newStand(t *testing.T, forwards string) *stand {
 		}
 		return do(call, func() {
 			switch {
-			case name == "systemd-sysusers":
-				for _, u := range install.Users {
-					s.people[u], s.groups[u] = true, true
+			case name == "systemd-sysusers": // reads the file it is given
+				b, _ := os.ReadFile(filepath.Join(top, args[0]))
+				for line := range strings.Lines(string(b)) {
+					if f := strings.Fields(line); len(f) > 1 && f[0] == "u" {
+						s.people[f[1]], s.groups[f[1]] = true, true
+					}
 				}
 			case name == "userdel":
 				delete(s.people, args[0])
-				if args[0] != "borte-certd" { // as where USERGROUPS_ENAB is no
+				if args[0] != "borte-certd" && args[0] != "borte-notice" { // as where USERGROUPS_ENAB is no
 					delete(s.groups, args[0])
 				}
 			case name == "groupdel":
@@ -105,8 +108,12 @@ func newStand(t *testing.T, forwards string) *stand {
 					s.running[u] = true
 				}
 				s.running[install.CertdUnit] = true // its sockets start it
-				for _, d := range []string{"netd", "borted", "lookup", "certd", "proxy"} {
-					_ = os.MkdirAll(filepath.Join(top, "run", map[bool]string{true: "borted", false: "borte-" + d}[d == "borted"]), 0o755) // #nosec G301 -- as systemd makes them.
+				dirs := []string{"borte-netd", "borted", "borte-lookup", "borte-certd", "borte-proxy"}
+				if s.running[install.NoticeSocketUnit] {
+					dirs = append(dirs, "borte-notice")
+				}
+				for _, d := range dirs {
+					_ = os.MkdirAll(filepath.Join(top, "run", d), 0o755) // #nosec G301 -- as systemd makes them.
 				}
 				s.inKernel = true
 				_ = os.WriteFile(filepath.Join(top, "proc/sys/net/ipv4/ip_forward"), []byte("1\n"), 0o644) // #nosec G306 -- as the kernel shows it.
@@ -124,10 +131,14 @@ func newStand(t *testing.T, forwards string) *stand {
 	}
 	s.kernel = func() error { return do("kernel", func() { s.inKernel = false }) }
 	s.has = func(name string) (bool, bool) { return s.people[name], s.groups[name] }
-	s.ids = func() (install.IDs, error) {
+	s.ids = func(users []string) (install.IDs, error) {
 		out := install.IDs{Users: map[string]uint32{"root": 0}, Groups: map[string]uint32{"root": 0}}
-		for i, u := range install.Users {
-			out.Users[u], out.Groups[u] = 4100+uint32(i), 4100+uint32(i) // #nosec G115 -- four users.
+		for _, u := range users {
+			if !s.people[u] {
+				return out, fmt.Errorf("unknown user %s", u)
+			}
+			i := slices.Index(install.Users, u)
+			out.Users[u], out.Groups[u] = 4100+uint32(i), 4100+uint32(i) // #nosec G115 -- a few users.
 		}
 		return out, do("ids", nil)
 	}
@@ -187,7 +198,7 @@ func setupPlan() plan {
 	return plan{sealing: []byte{0xab, 0xcd}, answers: install.Answers{Endpoint: "vpn.example.org", Name: "gate.example.org", Port: 51820,
 		Ceiling: []ceiling.Rule{{Network: netip.MustParsePrefix("10.20.0.0/16"), Proto: ceiling.TCP, Ports: []ceiling.PortRange{{First: 22, Last: 22}}}},
 		Block:   netip.MustParsePrefix("10.77.0.0/24"), Installed: time.Date(2026, 12, 27, 3, 15, 0, 0, time.UTC),
-		Binary: "/usr/local/bin/borte-netd", Borted: "/usr/local/bin/borted", Lookup: "/usr/local/bin/borte-lookup", Certd: "/usr/local/bin/borte-certd", Proxy: "/usr/local/bin/borte-proxy"}}
+		Binary: "/usr/local/bin/borte-netd", Borted: "/usr/local/bin/borted", Lookup: "/usr/local/bin/borte-lookup", Certd: "/usr/local/bin/borte-certd", Notice: "/usr/local/bin/borte-notice", Proxy: "/usr/local/bin/borte-proxy"}}
 }
 
 func TestKernelASetupPutsAWholeGateOnAHost(t *testing.T) {
@@ -224,8 +235,15 @@ func TestKernelASetupPutsAWholeGateOnAHost(t *testing.T) {
 	have := s.everything(t)
 	files, _ := install.Brought()
 	for _, f := range files {
-		if _, there := have[f+"/"]; !there && f != install.StagingDropIn && f != install.TokenPath {
-			t.Errorf("%s is missing", f)
+		later := f == install.StagingDropIn || f == install.TokenPath || f == install.TelegramPath || f == install.MailPath // root's commands put them there
+		if _, there := have[f+"/"]; there == later {
+			t.Errorf("%s is there: %t", f, there)
+		}
+	}
+	// What is root's to turn on stays off, and borte-notice does not run.
+	for _, u := range slices.Concat(install.Optional, []string{install.NoticeUnit, install.BackupUnit}) {
+		if s.enabled[u] || s.running[u] {
+			t.Errorf("%s is on after an installation", u)
 		}
 	}
 	if have[install.SettingsPath+"/"] != "{}\n" || have[install.SealCredential+"/"] != "c2VhbGVk\n" {
@@ -475,7 +493,7 @@ func TestKernelAnUndoThatFailsIsGoneOnWith(t *testing.T) {
 	if _, err := s.setUp(context.Background(), &out, setupPlan()); err == nil || !strings.Contains(err.Error(), "Not everything could be taken away") {
 		t.Errorf("%v", err)
 	}
-	if len(s.people) != 4 || len(s.leftovers()) == 0 || slices.Contains(s.ran, "kernel") {
+	if len(s.people) != len(install.Users) || len(s.leftovers()) == 0 || slices.Contains(s.ran, "kernel") {
 		t.Error("something went from under a unit that runs")
 	}
 	if err := alreadyHere(s.top); err != nil {
