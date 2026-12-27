@@ -39,6 +39,8 @@ func secrets(src io.Reader) map[string]string {
 		"a six-digit code":     "407291",
 		"a PEM private key":    "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIG\n-----END PRIVATE KEY-----",
 		"a 16-byte hex token":  hex.EncodeToString(random(16)),
+		"a bot's token":        "12345:" + base64.RawURLEncoding.EncodeToString(random(26)),
+		"a bot's address":      "/bot9876543210:" + base64.RawURLEncoding.EncodeToString(random(26)) + "/sendMessage",
 	}
 }
 

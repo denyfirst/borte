@@ -316,6 +316,16 @@ The card tells and never does: a backup is made, and fetched, by root alone.
 | [backup.html](backup.html) | The gate's page with the Backups card: when the last one was made, a mark for each of the last 14 days, where they are kept, and what opens them |
 | [backup-states.html](backup-states.html) | The card in its other states: none yet, the last one failed, nothing heard for days, made by hand only; and what root's terminal says as `--setup` offers one every day |
 
+## Notices
+
+Drawn before they are built ([ADR 0016](../docs/adr/0016-notices.md)). This
+card tells and never does either: root turns notices on, off and elsewhere.
+
+| File | What it shows |
+|---|---|
+| [notices.html](notices.html) | The gate's page with the Notices card: the last notice as it was sent, where notices go, what is told, and what one never holds |
+| [notices-states.html](notices-states.html) | The card in its other states: off, nothing told yet, one of two channels failing, none arriving; a notice on the phone and by mail; and root's terminal, which connects Telegram with a QR code |
+
 ## Rules the mockups keep
 
 - One colour for Borte (blue), and green, amber and red only for how
