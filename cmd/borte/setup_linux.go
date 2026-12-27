@@ -289,18 +289,7 @@ func (h *host) setUp(ctx context.Context, stdout io.Writer, p plan) (onlyTunnel 
 		}
 	}()
 	ids := rootIDs()
-	step := func(say string, do func() error) {
-		if err == nil && ctx.Err() != nil {
-			err = errStopped
-		}
-		if err != nil {
-			return
-		}
-		if say != "" {
-			fmt.Fprintln(stdout, say)
-		}
-		err = do()
-	}
+	step := oneByOne(ctx, stdout, &err)
 	var files []install.File
 	step("Creating Borte's system users…", func() error {
 		if err := install.Write(h.top, []install.File{noteCutOff(was), install.SysusersFile()}, ids); err != nil {
@@ -346,13 +335,8 @@ func (h *host) setUp(ctx context.Context, stdout io.Writer, p plan) (onlyTunnel 
 		step("Putting back what the gate held…", func() error { return p.fill(ids) })
 	}
 	step("Starting Borte's services…", func() error {
-		if err := h.run("systemctl", "daemon-reload"); err != nil {
+		if err := h.readUnits(); err != nil {
 			return err
-		}
-		// The kernel's WireGuard module, from the file just written, as at
-		// every boot.
-		if err := h.run("systemctl", "restart", "systemd-modules-load.service"); err != nil {
-			return fmt.Errorf("loading the kernel's WireGuard module: %w", err)
 		}
 		// Enabled, then started apart: systemd 255's "enable --now" reports
 		// success even when a unit fails to start. borte-netd is ready only
@@ -364,20 +348,52 @@ func (h *host) setUp(ctx context.Context, stdout io.Writer, p plan) (onlyTunnel 
 		// borted takes its copy of the settings at each start.
 		return install.Write(h.top, files[len(files)-1:], ids)
 	})
-	step("", func() error {
-		startErr := h.run("systemctl", append([]string{"start"}, install.Units...)...)
-		for _, unit := range install.Units {
-			if h.run("systemctl", "is-active", "--quiet", unit) != nil {
-				return fmt.Errorf("%s did not start. See why: journalctl -u %s -b", unit, strings.TrimSuffix(unit, ".service"))
-			}
-		}
-		return startErr
-	})
+	step("", func() error { return h.start(install.Units) })
 	if p.look != nil {
 		step("", p.look)
 	}
 	step("", func() error { return os.Remove(h.path(install.UnfinishedPath)) })
 	return was.Forwarding != "", err
+}
+
+// oneByOne returns what does one step after another, and says each, until one
+// fails or ctx ends: err holds why.
+func oneByOne(ctx context.Context, stdout io.Writer, err *error) func(say string, do func() error) {
+	return func(say string, do func() error) {
+		if *err == nil && ctx.Err() != nil {
+			*err = errStopped
+		}
+		if *err != nil {
+			return
+		}
+		if say != "" {
+			fmt.Fprintln(stdout, say)
+		}
+		*err = do()
+	}
+}
+
+// readUnits has systemd read the units just written, and load the kernel's
+// modules from the file just written, WireGuard's, as at every boot.
+func (h *host) readUnits() error {
+	if err := h.run("systemctl", "daemon-reload"); err != nil {
+		return err
+	}
+	if err := h.run("systemctl", "restart", "systemd-modules-load.service"); err != nil {
+		return fmt.Errorf("loading the kernel's WireGuard module: %w", err)
+	}
+	return nil
+}
+
+// start starts units, and says which of them does not run then.
+func (h *host) start(units []string) error {
+	startErr := h.run("systemctl", append([]string{"start"}, units...)...)
+	for _, unit := range units {
+		if h.run("systemctl", "is-active", "--quiet", unit) != nil {
+			return fmt.Errorf("%s did not start. See why: journalctl -u %s -b", unit, strings.TrimSuffix(unit, ".service"))
+		}
+	}
+	return startErr
 }
 
 // now is what the host is like. Whether it forwarded packets decides whether

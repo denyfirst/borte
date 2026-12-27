@@ -30,6 +30,7 @@ type stand struct {
 	ran      []string
 	fail     func(call string) error
 	running  map[string]bool // units
+	enabled  map[string]bool // those that start at every boot
 	people   map[string]bool // users
 	groups   map[string]bool
 	inKernel bool
@@ -52,7 +53,7 @@ func newStand(t *testing.T, forwards string) *stand {
 	for _, f := range []string{"ipv4/ip_forward", "ipv6/conf/all/forwarding"} {
 		put(t, filepath.Join(top, "proc/sys/net", f), []byte(forwards+"\n"), 0o644)
 	}
-	s := &stand{running: map[string]bool{}, people: map[string]bool{}, groups: map[string]bool{}, fail: func(string) error { return nil }}
+	s := &stand{running: map[string]bool{}, enabled: map[string]bool{}, people: map[string]bool{}, groups: map[string]bool{}, fail: func(string) error { return nil }}
 	s.host = &host{top: top, borte: "/usr/local/bin/borte", tools: map[string]string{"kill": "/usr/bin/kill", "sysctl": "/usr/sbin/sysctl"}, upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")}}
 	do := func(call string, then func()) error {
 		s.ran = append(s.ran, call)
@@ -72,6 +73,12 @@ func newStand(t *testing.T, forwards string) *stand {
 			}
 			return errors.New("inactive")
 		}
+		if name == "systemctl" && args[0] == "is-enabled" {
+			if s.enabled[args[2]] {
+				return nil
+			}
+			return errors.New("disabled")
+		}
 		return do(call, func() {
 			switch {
 			case name == "systemd-sysusers":
@@ -85,6 +92,14 @@ func newStand(t *testing.T, forwards string) *stand {
 				}
 			case name == "groupdel":
 				delete(s.groups, args[0])
+			case name == "systemctl" && args[0] == "enable":
+				for _, u := range args[1:] {
+					s.enabled[u] = true
+				}
+			case name == "systemctl" && args[0] == "disable":
+				for _, u := range args[1:] {
+					delete(s.enabled, u)
+				}
 			case name == "systemctl" && args[0] == "start":
 				for _, u := range args[1:] {
 					s.running[u] = true

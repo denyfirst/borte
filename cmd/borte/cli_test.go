@@ -381,6 +381,19 @@ func TestRemoveTakesNothingElse(t *testing.T) {
 	}
 }
 
+func TestUpgradeTakesOneFlag(t *testing.T) {
+	for args, want := range map[string]command{"upgrade": {name: cmdUpgrade}, "upgrade --no-backup": {name: cmdUpgrade, noBackup: true}} {
+		if got, err := parse(strings.Fields(args)); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, %v", args, got, err)
+		}
+	}
+	for _, args := range [][]string{{"upgrade", "v0.2.0"}, {"upgrade", "--no-backup", "--no-backup"}, {"upgrade", "--yes"}, {"upgrade", ""}, {"Upgrade"}} {
+		if _, err := parse(args); !errors.Is(err, errUsage) {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+}
+
 func TestRestoreTakesOneFileAndPerhapsANewAddress(t *testing.T) {
 	plain := command{name: cmdRestore, file: "/root/gate.backup", netd: "/usr/local/bin/borte-netd", borted: "/usr/local/bin/borted",
 		lookup: "/usr/local/bin/borte-lookup", certd: "/usr/local/bin/borte-certd", proxy: "/usr/local/bin/borte-proxy"}

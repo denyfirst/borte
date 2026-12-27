@@ -125,6 +125,9 @@ func run(cfg config, log *slog.Logger) error {
 		log.Info("the store was converted, and an earlier borted cannot open it now", "from_version", from, "to_version", store.SchemaVersion)
 	}
 	checkAudit(db, log)
+	if err := noteRelease(db, time.Now(), version.Release()); err != nil {
+		log.Error("the audit log does not say which release runs", "why", err.Error())
+	}
 	// What runs beside the listeners ends before the store closes.
 	var bg sync.WaitGroup
 	defer bg.Wait()

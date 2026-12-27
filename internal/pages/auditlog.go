@@ -59,6 +59,7 @@ var kinds = map[string]kind{
 	"backup":            {"i-backup", "Backup"},
 	"backup-code":       {"i-key", "Backup"},
 	"restore":           {"i-backup", "Restore"},
+	"upgrade":           {"i-download", "Upgrade"},
 	"certificate":       {"i-lock", "Certificate"},
 	"certificate-renew": {"i-lock", "Certificate"},
 	"unlock":            {"i-lock", "Unlock"},

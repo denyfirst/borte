@@ -47,3 +47,22 @@ func TestEveryProgramAnswersItsVersionFirst(t *testing.T) {
 		t.Errorf("%d main files were read, not two for each of the six programs", asked)
 	}
 }
+
+func TestWhichReleaseIsOlder(t *testing.T) {
+	order := []string{"v0.1.0-rc1", "v0.1.0-rc2", "v0.1.0-rc10", "v0.1.0", "v0.1.1-rc1", "v0.1.1", "v0.2.0", "v0.10.0", "v1.0.0", "v2.0.0", "v10.0.0"}
+	for i, a := range order {
+		for j, b := range order {
+			if got := Older(a, b); got != (i < j) {
+				t.Errorf("%s older than %s: %t", a, b, got)
+			}
+		}
+	}
+	for _, odd := range []string{"development", "", "0.0.1", "v0.0", "v0.0.1.0", "v0.0.1-beta", "v0.0.1-rc", " v0.0.1", "v0.0.1\n", "v0.0.1234567890", "v0.0.-1"} {
+		if Older(odd, "v1.0.0") || Older("v0.0.0", odd) {
+			t.Errorf("%q was taken for a release", odd)
+		}
+	}
+	if Older("v0.01.0", "v0.1.0") || Older("v0.1.0", "v0.01.0") {
+		t.Error("one number written two ways is two releases")
+	}
+}

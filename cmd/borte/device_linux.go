@@ -34,6 +34,9 @@ const clearScreen = "\x1b[H\x1b[2J\x1b[3J"
 
 // loadSettings reads what the installer kept.
 func loadSettings() (install.Settings, error) {
+	if _, err := os.Lstat(install.UpgradeDir); err == nil {
+		return install.Settings{}, errors.New("an upgrade of this gate did not come to its end. If none runs now, run: borte upgrade")
+	}
 	f, err := os.OpenFile(install.SettingsPath, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return install.Settings{}, errors.New("not installed here yet. Run: borte install")

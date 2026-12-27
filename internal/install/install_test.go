@@ -376,7 +376,6 @@ func TestPeerIsTheEndpointADeviceTakes(t *testing.T) {
 	}
 }
 
-// What Brought leaves out, an undone installation leaves behind.
 // A program that is added is taken off with the others.
 func TestProgramsAreAllThereAre(t *testing.T) {
 	in, err := os.ReadDir("../../cmd")
@@ -394,6 +393,7 @@ func TestProgramsAreAllThereAre(t *testing.T) {
 	}
 }
 
+// What Brought leaves out, an undone installation leaves behind.
 func TestBroughtNamesEverythingAnInstallationWrites(t *testing.T) {
 	files, dirs := Brought()
 	plan, err := Plan(answers())
@@ -410,7 +410,7 @@ func TestBroughtNamesEverythingAnInstallationWrites(t *testing.T) {
 			}
 		}
 	}
-	if len(plan) == 0 || !slices.Contains(files, TokenPath) || !slices.Contains(files, SealCredential) || !slices.Contains(files, StagingDropIn) || !slices.Contains(dirs, BackupDir) {
+	if len(plan) == 0 || !slices.Contains(files, TokenPath) || !slices.Contains(files, SealCredential) || !slices.Contains(files, StagingDropIn) || !slices.Contains(dirs, BackupDir) || !slices.Contains(dirs, UpgradeDir) {
 		t.Error("a secret or root's change would stay behind")
 	}
 	all := append(slices.Clone(files), dirs...)

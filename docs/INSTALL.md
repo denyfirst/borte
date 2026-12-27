@@ -304,8 +304,6 @@ RDP and files stay "Direct". Then let a group open it, on the People page.
   gate. If the app's server lets in only the gate, no one on its network can
   go around it.
 
-A gate installed before Borte had web places does not offer them, and Borte
-has no command to upgrade it yet: install on a new server.
 
 ## 8. Backups
 
@@ -433,6 +431,43 @@ The UDP port is the kernel's WireGuard, listed with no program. `borted`
 listens on the tunnel's addresses alone, for the pages and for names, and so
 does `borte-proxy`, for the web places. Anything else listed, such as `sshd`,
 is the server's own and yours to keep from the internet.
+
+## Upgrading
+
+The new release comes beside the one that runs, and its own `borte upgrade` puts
+it in place. Releases get lines of their own here before the first one. For a
+release [you built yourself](#build-it-yourself), copy the six programs to the
+server, then:
+
+```sh
+sudo mkdir -p /root/borte-new/bin
+sudo install -m 0755 -o root -g root borte borte-netd borted borte-lookup borte-certd borte-proxy /root/borte-new/bin/
+sudo /root/borte-new/bin/borte upgrade && sudo rm -r /root/borte-new
+```
+
+It asks nothing. It makes a backup, keeps a copy of all it changes, starts the new
+release and tries it. **If anything fails, the old release comes back,** with
+everything as it was, and Borte says why.
+
+- **The pages and web places are away for some seconds.** Open connections to
+  Direct places go on.
+- **Your settings stay:** the ceiling, the certificate, the daily backup and your
+  drop-ins for Borte's units. What you changed in the units themselves is written
+  anew.
+- **It needs a [recovery code](#8-backups) for the backup.** A gate without one is
+  upgraded all the same, and Borte says so. When the backup fails, nothing is
+  upgraded; `borte upgrade --no-backup` goes on without one.
+- **Ctrl+C puts the old release back.** A lost connection does not: the upgrade
+  goes on without you.
+- **Have a way to the server that does not go through the gate,** such as your
+  provider's console. If the power goes in the middle, the gate stays closed
+  until you run the upgrade once more. It puts the old release back first, then
+  begins again.
+- **There is no way down.** An older release is refused: it would bring back what
+  the newer one closed. To go back all the same, [take Borte off](#removing-it),
+  install the older release and restore a backup it made.
+
+The audit log says which release runs the gate now, and which did before.
 
 ## Removing it
 
