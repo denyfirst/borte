@@ -49,28 +49,38 @@ func askRootAt(path string, req rootwire.Request) (rootwire.Reply, error) {
 	return askRootFor(path, req, askRootWait, nil, nil)
 }
 
+// dialRoot connects to borted's root socket at path. The socket's maker must
+// be root: systemd made it, so no other user's program stands in for borted.
+func dialRoot(path string) (*net.UnixConn, error) {
+	c, err := net.DialUnix("unixpacket", nil, &net.UnixAddr{Name: path, Net: "unixpacket"})
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+		return nil, errors.New("borted is not running. See: systemctl status borted")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reaching borted: %w", err)
+	}
+	if uid, ok := seqpacket.PeerUID(c); !ok || uid != rootSocketUID {
+		_ = c.Close()
+		return nil, fmt.Errorf("%s was not made by root, so it is not borted's socket", path)
+	}
+	return c, nil
+}
+
 // askRootFor asks on the socket at path and waits up to wait for the
 // final reply. An order's stages come before it, each told to stage as it
 // begins, in order. A signal on stop closes the connection, which stops
-// borted's work, and returns errStopped. The socket's maker must be root:
-// systemd made it, so no other user's program stands in for borted.
+// borted's work, and returns errStopped.
 func askRootFor(path string, req rootwire.Request, wait time.Duration, stop <-chan os.Signal, stage func(issuer.Stage)) (rootwire.Reply, error) {
 	msg, err := rootwire.EncodeRequest(req)
 	if err != nil {
 		return rootwire.Reply{}, err
 	}
 	defer clear(msg)
-	c, err := net.DialUnix("unixpacket", nil, &net.UnixAddr{Name: path, Net: "unixpacket"})
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
-		return rootwire.Reply{}, errors.New("borted is not running. See: systemctl status borted")
-	}
+	c, err := dialRoot(path)
 	if err != nil {
-		return rootwire.Reply{}, fmt.Errorf("reaching borted: %w", err)
+		return rootwire.Reply{}, err
 	}
 	defer c.Close()
-	if uid, ok := seqpacket.PeerUID(c); !ok || uid != rootSocketUID {
-		return rootwire.Reply{}, fmt.Errorf("%s was not made by root, so it is not borted's socket", path)
-	}
 	deadline := time.Now().Add(wait)
 	if err := seqpacket.Write(c, msg, deadline); err != nil {
 		return rootwire.Reply{}, fmt.Errorf("asking borted: %w", err)

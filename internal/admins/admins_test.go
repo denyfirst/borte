@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -298,5 +299,45 @@ func TestADamagedRecordIsRefusedWhole(t *testing.T) {
 	// The good record still reads.
 	if err := s.View(func(tx *bolt.Tx) error { _, err := List(tx); return err }); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A backup's record of an admin signs them in with their app, and with no
+// recovery code: one used since the backup would work again.
+func TestABackupHoldsNoRecoveryCode(t *testing.T) {
+	s, k := open(t)
+	n := admin(t, 1, "Leyla")
+	a, codes, err := add(s, k, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := raw(t, s, a.ID)
+	if err := s.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(store.Admins)
+		v, err := WithoutRecovery([]byte(a.ID), b.Get([]byte(a.ID)))
+		if err != nil {
+			return err
+		}
+		return b.Put([]byte(a.ID), v)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	after := raw(t, s, a.ID)
+	if len(before.Recovery) != factor.RecoveryCodes || after.Recovery == nil || len(after.Recovery) != 0 {
+		t.Fatalf("%d codes became %d", len(before.Recovery), len(after.Recovery))
+	}
+	before.Recovery = after.Recovery
+	if !reflect.DeepEqual(before, after) {
+		t.Error("something else of the record changed")
+	}
+	if _, err := WithoutRecovery([]byte(a.ID), []byte("{}")); !errors.Is(err, ErrRecord) {
+		t.Errorf("a damaged record: %v", err)
+	}
+	if got, err := prove(s, k, a.ID, SignIn, Proof{Recovery: codes[0]}, now); err != nil || got.OK {
+		t.Errorf("a recovery code from before: %+v, %v", got, err)
+	}
+	later := now.Add(factor.Step * time.Second)
+	if got, err := prove(s, k, a.ID, SignIn, Proof{Code: factor.Code(n.Seed, later)}, later); err != nil || !got.OK {
+		t.Errorf("their app's code: %+v, %v", got, err)
 	}
 }

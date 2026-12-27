@@ -8,8 +8,16 @@ the pages, a backup the server itself cannot open, and a restore that asks which
 devices and admins were lost since.
 
 1. *Done 27 December 2026.* The file's form, `internal/backup`: the recovery
-   code, what the server keeps of it, the encryption and the mark. No command
-   makes a backup yet.
+   code, what the server keeps of it, the encryption and the mark.
+2. *Done 27 December 2026.* Root's commands: `borte backup --setup` makes the
+   recovery code and has it typed back, `borte backup FILE` makes a backup while
+   the gate runs, and `borte backup --check FILE` opens one with its code on any
+   Linux machine and says what it holds. `borted` gives root a copy of its
+   records on root's socket, without passkeys and without admins' recovery
+   codes, and the audit log says what became of each backup. On the lab's gate,
+   157 backups made one after the other held up nothing: a device opened the
+   pages through the tunnel 280 times meanwhile, the slowest in 27 ms. Nothing
+   restores a backup yet.
 
 ## The release path — built 24 December 2026
 
@@ -65,7 +73,7 @@ was deleted without ever being public. The tag stays.
 
 Before the first release:
 
-- phases 5 and 6. No command makes a backup, and there is no way to upgrade a
+- phases 5 and 6. No command restores a backup, and there is no way to upgrade a
   gate in place;
 - a dry run of that release's own candidate, on newly made servers;
 - an independent security review;

@@ -206,38 +206,43 @@ type File struct {
 	keys    *Keys
 }
 
-// Open checks the whole file's mark and reads what the backup says of itself.
-func Open(f io.ReaderAt, size int64, code Code) (*File, error) {
+// Whole checks that a file is a backup made with k, and whole. It is all the
+// server can tell of its own backups: k opens none.
+func Whole(f io.ReaderAt, size int64, k *Keys) error {
 	head := make([]byte, headSize)
-	if size < int64(len(magic)) {
-		return nil, ErrNotBackup
-	}
 	if n, err := f.ReadAt(head, 0); err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+		return err
 	} else if !bytes.HasPrefix(head[:n], []byte(magic)) {
 		if bytes.HasPrefix(head[:n], []byte(family)) {
-			return nil, ErrVersion
+			return ErrVersion
 		}
-		return nil, ErrNotBackup
+		return ErrNotBackup
 	}
 	if size < int64(minSize) {
-		return nil, ErrChanged
+		return ErrChanged
 	}
+	if id := k.id(); !bytes.Equal(head[len(magic):len(magic)+idSize], id[:]) {
+		return ErrOtherCode
+	}
+	b := &File{f: f, size: size, keys: k}
+	mark := b.mark()
+	if _, err := io.Copy(mark, io.NewSectionReader(f, 0, size-markSize)); err != nil {
+		return err
+	}
+	return b.marked(mark)
+}
+
+// Open checks that the file is whole and reads what the backup says of
+// itself.
+func Open(f io.ReaderAt, size int64, code Code) (*File, error) {
 	private, keys, err := code.derive()
 	if err != nil {
 		return nil, err
 	}
-	if id := keys.id(); !bytes.Equal(head[len(magic):len(magic)+idSize], id[:]) {
-		return nil, ErrOtherCode
+	if err := Whole(f, size, keys); err != nil {
+		return nil, err
 	}
 	b := &File{f: f, size: size, private: private, keys: keys}
-	mark := b.mark()
-	if _, err := io.Copy(mark, io.NewSectionReader(f, 0, size-markSize)); err != nil {
-		return nil, err
-	}
-	if err := b.marked(mark); err != nil {
-		return nil, err
-	}
 	o, err := b.open(io.Discard)
 	if err != nil {
 		return nil, err

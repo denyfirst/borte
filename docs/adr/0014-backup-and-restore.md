@@ -138,7 +138,7 @@ needed.
 
 1. The file: the code, the encryption, the mark, and every way a file can be
    wrong, with fuzz tests. *Done 27 December 2026.*
-2. `borte backup` and `--check`.
+2. `borte backup`, its recovery code and `--check`. *Done 27 December 2026.*
 3. `borte restore`, on a server without Borte, and new recovery codes for an
    admin.
 4. The daily backup, and what the gate's page says of the last one. The page is

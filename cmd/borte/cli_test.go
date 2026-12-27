@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -318,5 +319,37 @@ func TestAdminRemoveSaysWhatBecameOfTheDevice(t *testing.T) {
 	var b strings.Builder
 	if err := sayRemoved(&b, "Aysel", rootwire.Reply{OK: true, Device: dev, Fate: "lost"}); err == nil || b.Len() != 0 {
 		t.Errorf("an unknown fate: %q, %v", b.String(), err)
+	}
+}
+
+func TestBackupTakesOneFileOrSetupAlone(t *testing.T) {
+	for name, tt := range map[string]struct {
+		args []string
+		want command
+	}{
+		"setup":              {[]string{"--setup"}, command{name: cmdBackupCode}},
+		"a file":             {[]string{"/root/gate.backup"}, command{name: cmdBackup, file: "/root/gate.backup"}},
+		"a file with a dash": {[]string{"--", "-x"}, command{name: cmdBackup, file: "-x"}},
+		"check":              {[]string{"--check", "x"}, command{name: cmdBackupCheck, file: "x"}},
+	} {
+		got, err := parse(append([]string{"backup"}, tt.args...))
+		if err != nil || !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+	for name, args := range map[string][]string{
+		"nothing":               {},
+		"an empty file":         {""},
+		"two files":             {"a", "b"},
+		"check of nothing":      {"--check"},
+		"check of two":          {"--check", "a", "b"},
+		"setup with a file":     {"--setup", "a"},
+		"setup and check":       {"--setup", "--check"},
+		"a flag after a file":   {"a", "--check"},
+		"the code as an answer": {"--code", "x", "a"},
+	} {
+		if _, err := parse(append([]string{"backup"}, args...)); !errors.Is(err, errUsage) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

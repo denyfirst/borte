@@ -33,13 +33,15 @@ const MaxMessage = 16 << 10
 
 // Bounds on what a message holds.
 const (
-	MaxName   = 64
-	MaxWhy    = 400
-	MaxAdmins = 64
-	keySize   = 32
-	seedText  = 32 // a 20-byte key in base32
-	codeSize  = 6
-	recovery  = 10
+	MaxName = 64
+	MaxWhy  = 400
+	// MaxNoteWhy leaves the audit log's sentence room around the reason.
+	MaxNoteWhy = 300
+	MaxAdmins  = 64
+	keySize    = 32
+	seedText   = 32 // a 20-byte key in base32
+	codeSize   = 6
+	recovery   = 10
 )
 
 // Verb is what root asks.
@@ -69,6 +71,29 @@ const (
 	// its own, once no order for theirs runs, so borted orders none for them
 	// until root says yes again; the pages' certificate is renewed as before.
 	CertPlacesOwn Verb = "certificate-places-own"
+	// StoreCopy asks for a copy of borted's store, for root's backup
+	// ([ADR 0014]). The reply says how many bytes follow it on the same
+	// connection, in packets of at most MaxPacket.
+	//
+	// [ADR 0014]: https://github.com/denyfirst/borte/blob/main/docs/adr/0014-backup-and-restore.md
+	StoreCopy Verb = "store-copy"
+	// BackupNote has the audit log say what became of root's backup.
+	BackupNote Verb = "backup-note"
+)
+
+// MaxPacket bounds each packet of a copy.
+const MaxPacket = 64 << 10
+
+// Note is what BackupNote says.
+type Note string
+
+const (
+	// NoteCode: root made a recovery code for the backups made from now on.
+	NoteCode Note = "code"
+	// NoteMade: root made a backup.
+	NoteMade Note = "made"
+	// NoteFailed: a backup was begun and not made, for the reason in Why.
+	NoteFailed Note = "failed"
 )
 
 // ErrMessage is returned for a message that is not one this package writes.
@@ -87,6 +112,8 @@ type Request struct {
 	Terms  string     `json:"terms,omitempty"` // the subscriber agreement root said yes to
 	// Directory is the CA whose agreement root read and said yes to.
 	Directory string `json:"directory,omitempty"`
+	Note      Note   `json:"note,omitempty"`
+	Why       string `json:"why,omitempty"` // why a backup was not made, in plain words
 }
 
 // Format keeps a request's secrets out of every log and error text.
@@ -113,6 +140,8 @@ type Reply struct {
 	// its fingerprint (CertOrder).
 	Until  int64  `json:"until,omitempty"`
 	SHA256 []byte `json:"sha256,omitempty"`
+	// Size is how many bytes of the store's copy follow (StoreCopy).
+	Size int64 `json:"size,omitempty"`
 }
 
 // Staged reports whether r tells a stage of an order, so more follow.
@@ -179,6 +208,8 @@ const (
 	fRevoke
 	fTerms
 	fCA
+	fNote
+	fNoteWhy
 )
 
 // A reply's fields, besides OK and Why.
@@ -194,6 +225,7 @@ const (
 	fStage
 	fUntil
 	fSHA256
+	fSize
 )
 
 func (r Request) fields() fields {
@@ -202,7 +234,8 @@ func (r Request) fields() fields {
 		on bool
 		f  fields
 	}{{r.Name != "", fName}, {r.Device.IsValid(), fDevice}, {r.Key != nil, fKey}, {r.PSK, fPSK}, {r.Seed != "", fSeed},
-		{r.Code != "", fCode}, {r.Revoke, fRevoke}, {r.Terms != "", fTerms}, {r.Directory != "", fCA}} {
+		{r.Code != "", fCode}, {r.Revoke, fRevoke}, {r.Terms != "", fTerms}, {r.Directory != "", fCA},
+		{r.Note != "", fNote}, {r.Why != "", fNoteWhy}} {
 		if set.on {
 			f |= set.f
 		}
@@ -217,7 +250,7 @@ func (r Reply) fields() fields {
 		f  fields
 	}{{r.ServerKey != nil, fServerKey}, {r.PSK != nil, fReplyPSK}, {r.Recovery != nil, fRecovery}, {r.Device.IsValid(), fReplyDevice},
 		{r.Fate != "", fFate}, {r.Admins != nil, fAdmins}, {r.Terms != "", fReplyTerms}, {r.Directory != "", fDirectory},
-		{r.Stage != 0, fStage}, {r.Until != 0, fUntil}, {r.SHA256 != nil, fSHA256}} {
+		{r.Stage != 0, fStage}, {r.Until != 0, fUntil}, {r.SHA256 != nil, fSHA256}, {r.Size != 0, fSize}} {
 		if set.on {
 			f |= set.f
 		}
@@ -233,8 +266,13 @@ func (r Request) valid() bool {
 	case AdminAdd:
 		return has&^fPSK == fName|fDevice|fKey|fSeed|fCode &&
 			line(r.Name, MaxName) && device(r.Device) && len(r.Key) == keySize && len(r.Seed) == seedText && len(r.Code) == codeSize
-	case AdminList, CertTerms, CertForget, CertPlacesOwn:
+	case AdminList, CertTerms, CertForget, CertPlacesOwn, StoreCopy:
 		return has == 0
+	case BackupNote:
+		if r.Note == NoteFailed {
+			return has == fNote|fNoteWhy && line(r.Why, MaxNoteWhy)
+		}
+		return has == fNote && (r.Note == NoteCode || r.Note == NoteMade)
 	case AdminRemove:
 		return has&^fRevoke == fName && line(r.Name, MaxName)
 	case CertOrder:
@@ -287,7 +325,9 @@ func (r Reply) valid(req Request) bool {
 		return has == fReplyTerms|fDirectory && issuer.ValidTerms(r.Terms) && issuer.ValidAddress(r.Directory)
 	case CertOrder:
 		return has == fUntil|fSHA256 && r.Until > 0 && len(r.SHA256) == sha256.Size
-	case CertForget, CertPlacesOwn:
+	case StoreCopy:
+		return has == fSize && r.Size > 0
+	case CertForget, CertPlacesOwn, BackupNote:
 		return has == 0
 	}
 	return false

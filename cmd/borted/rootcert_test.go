@@ -505,14 +505,20 @@ func TestRootsCertificateRequestsRunOneAtATime(t *testing.T) {
 	r, _ := newRoot(t)
 	release, ran := make(chan struct{}), make(chan struct{})
 	untold := func() {}
-	if !r.beside(func() { close(ran); <-release }, untold) {
+	if !r.beside(&r.certBusy, func() { close(ran); <-release }, untold) {
 		t.Fatal("the first request did not start")
 	}
 	<-ran
 	never := func() { t.Error("a second request ran beside the first") }
-	if r.beside(never, never) {
+	if r.beside(&r.certBusy, never, never) {
 		t.Fatal("a second request started")
 	}
+	// A backup's copy is of another kind: neither waits for the other.
+	copied := make(chan struct{})
+	if !r.beside(&r.copyBusy, untold, func() { close(copied) }) {
+		t.Fatal("a copy of the store waits for the certificate")
+	}
+	<-copied
 	waited := make(chan struct{})
 	go func() { r.waitBeside(); close(waited) }()
 	select {
@@ -523,7 +529,7 @@ func TestRootsCertificateRequestsRunOneAtATime(t *testing.T) {
 	close(release)
 	<-waited
 	next := make(chan bool, 1)
-	if !r.beside(untold, func() { next <- r.beside(untold, untold) }) {
+	if !r.beside(&r.certBusy, untold, func() { next <- r.beside(&r.certBusy, untold, untold) }) {
 		t.Fatal("no request starts after the first ended")
 	}
 	if !<-next {

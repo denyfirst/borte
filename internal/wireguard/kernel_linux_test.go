@@ -92,7 +92,7 @@ func TestKernelOpensTheTunnelAndKeepsItsKey(t *testing.T) {
 	if err != nil || link.Attributes.MTU != uint32(cfg.MTU) || link.Flags&unix.IFF_UP == 0 { // #nosec G115 -- 1420.
 		t.Fatalf("link: %+v, %v", link.Attributes, err)
 	}
-	info, err := os.Stat(filepath.Join(cfg.KeyDir, keyFile))
+	info, err := os.Stat(filepath.Join(cfg.KeyDir, KeyFile))
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("key file: %v, %v", info, err)
 	}
@@ -203,7 +203,7 @@ func TestKernelRotatesTheServerKey(t *testing.T) {
 	cfg := kernel(t)
 	d := open(t, cfg)
 	old := d.PublicKey()
-	oldFile, _ := os.ReadFile(filepath.Join(cfg.KeyDir, keyFile)) // #nosec G304 -- the test's own directory.
+	oldFile, _ := os.ReadFile(filepath.Join(cfg.KeyDir, KeyFile)) // #nosec G304 -- the test's own directory.
 	pub, err := d.RotateServerKey()
 	if err != nil || pub == old || pub != d.PublicKey() {
 		t.Fatalf("rotate: %v", err)
@@ -211,11 +211,11 @@ func TestKernelRotatesTheServerKey(t *testing.T) {
 	if device(t, cfg.Interface).PublicKey != wgtypes.Key(pub) {
 		t.Fatal("the kernel still holds the old key")
 	}
-	newFile, _ := os.ReadFile(filepath.Join(cfg.KeyDir, keyFile)) // #nosec G304 -- the test's own directory.
+	newFile, _ := os.ReadFile(filepath.Join(cfg.KeyDir, KeyFile)) // #nosec G304 -- the test's own directory.
 	if bytes.Equal(oldFile, newFile) {
 		t.Fatal("the key file was not replaced")
 	}
-	if _, err := os.Stat(filepath.Join(cfg.KeyDir, keyFile+".new")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(cfg.KeyDir, KeyFile+".new")); !os.IsNotExist(err) {
 		t.Fatal("a temporary key file was left behind")
 	}
 	d.Close()
