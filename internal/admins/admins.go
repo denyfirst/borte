@@ -231,6 +231,18 @@ func (r record) admin(id string) Admin {
 	return a
 }
 
+// WithoutRecovery returns the record v of the admin id with no recovery
+// code left in it, for a backup: a code used since would work again once
+// the backup is restored.
+func WithoutRecovery(id, v []byte) ([]byte, error) {
+	r, err := decode(id, v)
+	if err != nil {
+		return nil, err
+	}
+	r.Recovery = [][]byte{}
+	return json.Marshal(r)
+}
+
 // decode reads a record exactly as Add writes one.
 func decode(id, v []byte) (record, error) {
 	if !store.ValidID(id) || len(v) > 4096 {

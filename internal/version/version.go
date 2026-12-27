@@ -10,6 +10,9 @@ import (
 // built any other way says development.
 var value = "development"
 
+// Release is the release's tag.
+func Release() string { return value }
+
 // Print answers a program asked for its version and nothing else, and says
 // whether it was asked. It needs no rights and touches nothing.
 func Print(out io.Writer, program string, args []string) bool {

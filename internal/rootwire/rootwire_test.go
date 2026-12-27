@@ -32,6 +32,10 @@ func requests() map[string]Request {
 		"order":      {Verb: CertOrder, Terms: terms, Directory: dir},
 		"forget":     {Verb: CertForget},
 		"places own": {Verb: CertPlacesOwn},
+		"store copy": {Verb: StoreCopy},
+		"new code":   {Verb: BackupNote, Note: NoteCode},
+		"made":       {Verb: BackupNote, Note: NoteMade},
+		"not made":   {Verb: BackupNote, Note: NoteFailed, Why: "the disk is full"},
 	}
 }
 
@@ -61,6 +65,17 @@ func TestRequestsTravelInTheirOneForm(t *testing.T) {
 func TestARequestOutOfShapeIsRefused(t *testing.T) {
 	add := requests()["add here"]
 	bad := map[string]Request{
+		"copy with a name":       {Verb: StoreCopy, Name: "Leyla"},
+		"copy with a note":       {Verb: StoreCopy, Note: NoteMade},
+		"list with a note":       {Verb: AdminList, Note: NoteMade},
+		"note of nothing":        {Verb: BackupNote},
+		"note of its own":        {Verb: BackupNote, Note: "restored"},
+		"note with a name":       {Verb: BackupNote, Note: NoteMade, Name: "Leyla"},
+		"made with a why":        {Verb: BackupNote, Note: NoteMade, Why: "the disk is full"},
+		"code with a why":        {Verb: BackupNote, Note: NoteCode, Why: "the disk is full"},
+		"not made, no why":       {Verb: BackupNote, Note: NoteFailed},
+		"not made, two lines":    {Verb: BackupNote, Note: NoteFailed, Why: "the disk\nis full"},
+		"not made, a long why":   {Verb: BackupNote, Note: NoteFailed, Why: strings.Repeat("a", MaxNoteWhy+1)},
 		"no verb":                {Name: "Leyla"},
 		"an unknown verb":        {Verb: "admin-promote", Name: "Leyla"},
 		"list with a name":       {Verb: AdminList, Name: "Leyla"},
@@ -160,6 +175,9 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		"not ordered":   {reqs["order"], Reply{Why: "at the step \"Checking the DNS token\": no deSEC token was given yet"}},
 		"forgotten":     {reqs["forget"], Reply{OK: true}},
 		"own noted":     {reqs["places own"], Reply{OK: true}},
+		"a copy comes":  {reqs["store copy"], Reply{OK: true, Size: 1 << 40}},
+		"no copy":       {reqs["store copy"], Reply{Why: "too little room on the gate's disk"}},
+		"noted":         {reqs["not made"], Reply{OK: true}},
 	}
 	for name, pair := range good {
 		req, r := pair[0].(Request), pair[1].(Reply)
@@ -173,6 +191,11 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		}
 	}
 	bad := map[string][2]any{
+		"a copy of no size":              {reqs["store copy"], Reply{OK: true}},
+		"a copy of a size below zero":    {reqs["store copy"], Reply{OK: true, Size: -1}},
+		"a size in a list":               {reqs["list"], Reply{OK: true, Size: 1}},
+		"a size in a note":               {reqs["made"], Reply{OK: true, Size: 1}},
+		"a refused copy with a size":     {reqs["store copy"], Reply{Why: "no", Size: 1}},
 		"a preshared key not asked for":  {reqs["add remote"], Reply{OK: true, ServerKey: key, PSK: key, Recovery: codes(10)}},
 		"no preshared key when asked":    {reqs["add here"], Reply{OK: true, ServerKey: key, Recovery: codes(10)}},
 		"no server key":                  {reqs["add here"], Reply{OK: true, PSK: key, Recovery: codes(10)}},

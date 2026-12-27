@@ -76,6 +76,7 @@ const (
 	NetdStateDir = "/var/lib/borte-netd"
 	BortedDir    = "/var/lib/borted"
 	CertdDir     = "/var/lib/borte-certd"
+	BackupDir    = "/var/lib/borte-backup" // root's alone: what its backups are made with
 	ModulesPath  = "/etc/modules-load.d/borte.conf"
 	UnitDir      = "/etc/systemd/system"
 	MainSocket   = "/run/borte-netd/main.sock"

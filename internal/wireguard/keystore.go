@@ -7,6 +7,9 @@ import (
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
+// KeyFile is the server key's name inside borte-netd's own directory.
+const KeyFile = "server.key"
+
 // The key file holds one key in WireGuard's own base64 form and a newline,
 // as `wg genkey` writes it, so root can read it with the usual tools.
 const keyFileSize = 44 + 1

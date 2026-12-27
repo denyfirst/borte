@@ -66,6 +66,16 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
       Removes an admin. Their device leaves the admin-device set and stays
       enrolled; with --revoke it is revoked too.
 
+  borte backup --setup
+      Makes the recovery code that opens this gate's backups. It is shown
+      once, here, and you type it back; the gate does not keep it.
+  borte backup FILE
+      Makes a backup now, in a new file. For a folder, Borte names the file.
+      Copy it to another machine: this gate cannot open its own backups.
+  borte backup --check FILE
+      Opens a backup with its recovery code and says what it holds. It
+      changes nothing, needs no root, and works on any Linux machine.
+
   borte --version
       Shows which release this is. Every Borte program answers it.
 `
@@ -80,6 +90,9 @@ const (
 	cmdAdminAdd    = "admin add"
 	cmdAdminList   = "admin list"
 	cmdAdminRemove = "admin remove"
+	cmdBackup      = "backup"
+	cmdBackupCode  = "backup --setup"
+	cmdBackupCheck = "backup --check"
 )
 
 // command is one parsed command line.
@@ -114,6 +127,9 @@ type command struct {
 	// admin add and admin remove
 	adminName string
 	revoke    bool
+
+	// backup, and backup --check
+	file string
 }
 
 var errUsage = errors.New("usage")
@@ -145,8 +161,38 @@ func parse(args []string) (command, error) {
 		return command{name: cmdAdminList}, nil
 	case args[0] == "admin" && len(args) > 1 && args[1] == "remove":
 		return parseAdminRemove(args[2:])
+	case args[0] == "backup":
+		return parseBackup(args[1:])
 	}
 	return command{}, errUsage
+}
+
+// parseBackup reads --setup alone, or one file with or without --check.
+func parseBackup(args []string) (command, error) {
+	c := command{name: cmdBackup}
+	var setup, check bool
+	fs := flag.NewFlagSet("borte backup", flag.ContinueOnError)
+	fs.SetOutput(io.Discard) // the usage text above is ours
+	fs.BoolVar(&setup, "setup", false, "make the recovery code that opens this gate's backups")
+	fs.BoolVar(&check, "check", false, "open a backup with its recovery code and say what it holds")
+	if err := fs.Parse(args); err != nil {
+		return command{}, flagError(err)
+	}
+	switch {
+	case setup && (check || fs.NArg() != 0):
+		return command{}, fmt.Errorf("%w: --setup goes alone: it makes the recovery code, and no backup", errUsage)
+	case setup:
+		c.name = cmdBackupCode
+		return c, nil
+	case fs.NArg() == 0 || fs.Arg(0) == "":
+		return command{}, fmt.Errorf("%w: give the backup's file, such as /root/gate.backup", errUsage)
+	case fs.NArg() > 1:
+		return command{}, fmt.Errorf("%w: one file at a time: unexpected argument %q", errUsage, fs.Arg(1))
+	case check:
+		c.name = cmdBackupCheck
+	}
+	c.file = fs.Arg(0)
+	return c, nil
 }
 
 func parseInstall(args []string) (command, error) {

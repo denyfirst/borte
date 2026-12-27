@@ -25,8 +25,9 @@ var rootUID uint32
 // connection. Requests that change admins are answered one at a time, so
 // two of root's commands never change them at once. Reading the CA's
 // agreement and ordering the certificate run beside them, one at a time,
-// and serve returns only after they end. systemd made the socket root's
-// alone; a peer of any other UID is refused all the same.
+// and so does the copy of the store; serve returns only after they end.
+// systemd made the socket root's alone; a peer of any other UID is refused
+// all the same.
 func (r *root) serve(ctx context.Context, ln *net.UnixListener) error {
 	defer r.waitBeside()
 	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
@@ -65,13 +66,20 @@ func (r *root) conn(ctx context.Context, c *net.UnixConn) {
 	case err != nil:
 		reply = refuse("borted did not understand the request: is borte the same version as borted?")
 	case req.Verb == rootwire.CertTerms || req.Verb == rootwire.CertOrder:
-		if handed = r.beside(func() { reply = r.certificate(ctx, c, req) }, func() {
+		if handed = r.beside(&r.certBusy, func() { reply = r.certificate(ctx, c, req) }, func() {
 			r.send(c, req, reply)
 			_ = c.Close()
 		}); handed {
 			return
 		}
 		reply = refuse("another of root's certificate commands is running; wait for it to end")
+	case req.Verb == rootwire.StoreCopy:
+		// The copy follows its reply, so its turn is over once root has all
+		// of it, or none.
+		if handed = r.beside(&r.copyBusy, func() { r.storeCopy(ctx, c, req) }, func() { _ = c.Close() }); handed {
+			return
+		}
+		reply = refuse("another backup is being made; wait for it to end")
 	default:
 		ctx, cancel := context.WithTimeout(ctx, rootWait)
 		reply = r.handle(ctx, req)

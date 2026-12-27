@@ -11,13 +11,10 @@ import (
 	"github.com/denyfirst/borte/internal/privfile"
 )
 
-// keyFile is the server key's name inside KeyDir.
-const keyFile = "server.key"
-
 // loadOrCreateKey reads the server key from dir, or makes one if there is
 // none yet. dir and the file must belong to owner alone (privfile).
 func loadOrCreateKey(dir string, owner uint32) (wgtypes.Key, error) {
-	data, err := privfile.Read(dir, keyFile, owner, keyFileSize+1)
+	data, err := privfile.Read(dir, KeyFile, owner, keyFileSize+1)
 	if errors.Is(err, fs.ErrNotExist) {
 		return rotateKey(dir, owner)
 	}
@@ -34,5 +31,5 @@ func rotateKey(dir string, owner uint32) (wgtypes.Key, error) {
 	if err != nil {
 		return wgtypes.Key{}, err
 	}
-	return k, privfile.Write(dir, keyFile, owner, encodeKey(k))
+	return k, privfile.Write(dir, KeyFile, owner, encodeKey(k))
 }

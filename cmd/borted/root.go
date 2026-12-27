@@ -26,10 +26,11 @@ import (
 )
 
 // root answers root's requests on its socket ([ADR 0007]): adding, listing
-// and removing admins, and the pages' certificate from Let's Encrypt
-// ([ADR 0009]). Root's terminal is the only way to add the first admin,
-// and the way back in when every admin is lost. It is also the only place
-// root says yes to the CA's subscriber agreement, or takes the yes back.
+// and removing admins, the pages' certificate from Let's Encrypt
+// ([ADR 0009]), and the store's copy for a backup ([ADR 0014]). Root's
+// terminal is the only way to add the first admin, and the way back in when
+// every admin is lost. It is also the only place root says yes to the CA's
+// subscriber agreement, or takes the yes back.
 //
 // An admin is added only with a code from their app that proves it scanned
 // the sign-in key. Everything that can be checked is checked before
@@ -39,6 +40,7 @@ import (
 //
 // [ADR 0007]: https://github.com/denyfirst/borte/blob/main/docs/adr/0007-admin-pages-and-sign-in.md
 // [ADR 0009]: https://github.com/denyfirst/borte/blob/main/docs/adr/0009-borte-certd.md
+// [ADR 0014]: https://github.com/denyfirst/borte/blob/main/docs/adr/0014-backup-and-restore.md
 type root struct {
 	cfg  config
 	db   *store.Store
@@ -61,24 +63,25 @@ type root struct {
 	now           func() time.Time
 
 	// certBusy is held while root's terms or order runs beside root's
-	// other requests; long holds those requests, so serve ends after them.
-	certBusy atomic.Bool
-	long     sync.WaitGroup
+	// other requests, and copyBusy while a copy of the store does; long
+	// holds those requests, so serve ends after them.
+	certBusy, copyBusy atomic.Bool
+	long               sync.WaitGroup
 }
 
 func refuse(why string) rootwire.Reply { return rootwire.Reply{Why: why} }
 
 // beside starts f, and tell after it, beside root's other requests, when
-// no other of root's certificate requests runs. It reports whether f was
+// no other of its kind runs, which busy says. It reports whether f was
 // started. f's turn is over before tell gives root the answer, so what
 // root asks next, as soon as it has it, is not refused for f.
-func (r *root) beside(f, tell func()) bool {
-	if !r.certBusy.CompareAndSwap(false, true) {
+func (r *root) beside(busy *atomic.Bool, f, tell func()) bool {
+	if !busy.CompareAndSwap(false, true) {
 		return false
 	}
 	r.long.Go(func() {
 		f()
-		r.certBusy.Store(false)
+		busy.Store(false)
 		tell()
 	})
 	return true
@@ -100,6 +103,8 @@ func (r *root) handle(ctx context.Context, req rootwire.Request) rootwire.Reply 
 		return r.forget(ctx)
 	case rootwire.CertPlacesOwn:
 		return r.placesOwn(ctx)
+	case rootwire.BackupNote:
+		return r.backupNote(req)
 	}
 	return refuse("borted does not know that request")
 }

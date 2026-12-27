@@ -134,6 +134,10 @@ func TestABackupShowsNothingOfWhatItHolds(t *testing.T) {
 func TestABackupChangedAnywhereIsRefused(t *testing.T) {
 	c := fixed(0x5c)
 	file := written(t, keysOf(t, c), part("server-key", []byte("a server key")))
+	k := keysOf(t, c)
+	if err := Whole(bytes.NewReader(file), int64(len(file)), k); err != nil {
+		t.Fatalf("the server finds its own backup bad: %v", err)
+	}
 	for i := range file {
 		bad := slices.Clone(file)
 		bad[i] ^= 1
@@ -148,6 +152,9 @@ func TestABackupChangedAnywhereIsRefused(t *testing.T) {
 		}
 		if _, _, err := read(bad, c); !errors.Is(err, want) {
 			t.Fatalf("byte %d changed: %v, not %v", i, err, want)
+		}
+		if err := Whole(bytes.NewReader(bad), int64(len(bad)), k); !errors.Is(err, want) {
+			t.Fatalf("byte %d changed, to the server: %v, not %v", i, err, want)
 		}
 	}
 	for n := range file {
