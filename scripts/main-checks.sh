@@ -130,8 +130,15 @@ for file in ${files}; do
 		ask --paginate "repos/${repo}/actions/runs/${id}/jobs?per_page=100" \
 			--jq '.jobs[] | [.name, (.conclusion // "none"), .html_url] | @tsv' </dev/null >"${tmp}/of-run"
 		cat "${tmp}/of-run" >>"${tmp}/jobs"
-		# A run whose file GitHub could not read has no jobs to be red.
-		if [ -s "${tmp}/of-run" ]; then conclusion=success; elif [ "${conclusion}" = cancelled ]; then conclusion=skipped; fi
+		# A run whose file GitHub could not read has no jobs to be red, and nor
+		# has one cancelled before any began. On a schedule that one has said
+		# nothing, and the run before it still counts. After a push it is all
+		# there is of that merge, so it is not green.
+		if [ -s "${tmp}/of-run" ]; then
+			conclusion=success
+		elif [ "${conclusion}" = cancelled ] && ! pushed "${file}"; then
+			conclusion=skipped
+		fi
 		printf 'the run itself\t%s\t%s\n' "${conclusion}" "${url}" >>"${tmp}/jobs"
 	done <"${tmp}/done"
 	whole=no
