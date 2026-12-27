@@ -160,6 +160,25 @@ type cdpAnswer struct {
 	} `json:"error"`
 }
 
+// journal is what the browser wrote.
+type journal struct {
+	mu   sync.Mutex
+	text []byte
+}
+
+func (j *journal) Write(p []byte) (int, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.text = append(j.text, p...)
+	return len(p), nil
+}
+
+func (j *journal) String() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return string(j.text)
+}
+
 // startBrowser starts the browser BORTE_BROWSER names, headless, with a
 // profile of its own, or skips the test when it names none.
 // With flags, it gets those too.
@@ -169,12 +188,7 @@ func startBrowser(t *testing.T, flags ...string) *browser {
 	if program == "" {
 		t.Skip("BORTE_BROWSER names no browser to drive")
 	}
-	profile, logs := t.TempDir(), t.TempDir()
-	out, err := os.Create(filepath.Join(logs, "browser.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = out.Close() }()
+	profile, out := t.TempDir(), &journal{}
 	// The browser reaches only these pages: no first-run, sync, updates or
 	// other calls of its own.
 	cmd := exec.Command(program, "--headless=new", "--remote-debugging-port=0", "--remote-allow-origins=http://127.0.0.1",
@@ -182,7 +196,11 @@ func startBrowser(t *testing.T, flags ...string) *browser {
 		"--disable-component-update", "--disable-default-apps", "--disable-extensions", "--disable-sync",
 		"--password-store=basic", "--use-mock-keychain")
 	cmd.Args = append(append(cmd.Args, flags...), "about:blank")
-	cmd.Stdout, cmd.Stderr = out, out
+	// The browser's own processes may outlive it for a moment, longer on a
+	// busy computer, and Windows removes no file one of them holds open. They
+	// write to a pipe, so Wait ends when the last of them has: they hold no
+	// file of the test's then.
+	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = out, out, time.Minute
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -199,17 +217,7 @@ func startBrowser(t *testing.T, flags ...string) *browser {
 			_ = cmd.Process.Kill()
 			<-b.exited
 		}
-		// The browser's own processes may outlive it for a moment, and on
-		// Windows the log they hold open cannot be removed until they end. On
-		// a busy computer that takes longer than the test's own cleanup waits.
-		for deadline := time.Now().Add(20 * time.Second); os.Remove(out.Name()) != nil && time.Now().Before(deadline); {
-			time.Sleep(50 * time.Millisecond)
-		}
 	})
-	said := func() string {
-		got, _ := os.ReadFile(out.Name())
-		return string(got)
-	}
 	// The browser writes the port it chose, and its own address, once it
 	// listens.
 	var port []string
@@ -222,17 +230,19 @@ func startBrowser(t *testing.T, flags ...string) *browser {
 		select {
 		case err := <-b.exited:
 			b.exited <- err
-			t.Fatalf("the browser ended: %v\n%s", err, said())
+			t.Fatalf("the browser ended: %v\n%s", err, out)
 		default:
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the browser did not listen\n%s", said())
+			t.Fatalf("the browser did not listen\n%s", out)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if b.ws, err = websocket.Dial("ws://127.0.0.1:"+port[0]+port[1], "", "http://127.0.0.1"); err != nil {
-		t.Fatalf("the browser's DevTools: %v\n%s", err, said())
+	ws, err := websocket.Dial("ws://127.0.0.1:"+port[0]+port[1], "", "http://127.0.0.1")
+	if err != nil {
+		t.Fatalf("the browser's DevTools: %v\n%s", err, out)
 	}
+	b.ws = ws
 	go b.read()
 	return b
 }
