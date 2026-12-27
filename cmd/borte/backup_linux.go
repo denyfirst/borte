@@ -23,6 +23,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/denyfirst/borte/internal/backup"
+	"github.com/denyfirst/borte/internal/credential"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/keypair"
 	"github.com/denyfirst/borte/internal/netd"
@@ -52,12 +53,19 @@ func runBackupCode(stdout io.Writer) error {
 	if _, err := loadSettings(); err != nil {
 		return err
 	}
+	d, err := theDaily()
+	if err != nil {
+		return err
+	}
 	in := newConsole()
 	defer in.close()
-	return newBackupCode(stdout, in, install.BackupDir, 0, func() error {
+	if err := newBackupCode(stdout, in, install.BackupDir, 0, func() error {
 		_, err := askRoot(rootwire.Request{Verb: rootwire.BackupNote, Note: rootwire.NoteCode})
 		return err
-	})
+	}); err != nil {
+		return err
+	}
+	return d.offer(stdout, in)
 }
 
 // newBackupCode shows a new code once, has it typed back, and only then
@@ -97,8 +105,7 @@ func newBackupCode(stdout io.Writer, in *console, dir string, owner uint32, note
 	if err := privfile.Write(dir, backupKeys, owner, text); err != nil {
 		return err
 	}
-	fmt.Fprint(stdout, "The recovery code is right, and Borte did not keep it: it opens the backups made from now on.\n\n"+
-		"Make the first backup, in a file of your choice:\n    borte backup FILE\n")
+	fmt.Fprint(stdout, "The recovery code is right, and Borte did not keep it: it opens the backups made from now on.\n\n")
 	if err := note(); err != nil {
 		return fmt.Errorf("the code is in use, but the audit log does not say so: %w", err)
 	}
@@ -142,45 +149,94 @@ func typedBack(stdout io.Writer, in *console, code backup.Code) error {
 
 // runBackup makes a backup now.
 func runBackup(c command, stdout io.Writer) error {
-	settings, err := loadSettings()
+	ctx, cancel := stopContext()
+	defer cancel()
+	ready, err := getReady(install.BackupDir, 0, c.file)
 	if err != nil {
 		return err
 	}
-	text, err := privfile.Read(install.BackupDir, backupKeys, 0, 4<<10)
+	size, err := ready.make(ctx, askRoot, false)
+	if size != 0 {
+		fmt.Fprintf(stdout, "The backup is made, and whole:\n    %s (%s)\n\n", ready.path, bytesText(size))
+		fmt.Fprint(stdout, "Copy it to another machine: here it does not help when this server is lost. Try it there, with the recovery code:\n"+
+			"    borte backup --check FILE\n")
+	}
+	return err
+}
+
+// readied is a backup about to be made: where it goes, what closes it, and
+// what it says of itself.
+type readied struct {
+	path  string
+	keys  *backup.Keys
+	about backup.About
+	write func(ctx context.Context, path string, keys *backup.Keys, about backup.About) (int64, error)
+}
+
+// getReady looks at everything a backup in file needs before one is begun.
+// dir holds what the gate's backups are made with, and is owner's.
+func getReady(dir string, owner uint32, file string) (*readied, error) {
+	settings, err := loadSettings()
+	if err != nil {
+		return nil, err
+	}
+	keys, err := readKeys(dir, owner)
+	if err != nil {
+		return nil, err
+	}
+	path, made, err := named(file)
+	if err != nil {
+		return nil, err
+	}
+	return &readied{path, keys, backup.About{Made: made, Release: version.Release(), Gate: settings.Name}, makeBackup}, nil
+}
+
+// readKeys reads what this gate's backups are made with.
+func readKeys(dir string, owner uint32) (*backup.Keys, error) {
+	text, err := privfile.Read(dir, backupKeys, owner, 4<<10)
 	if errors.Is(err, fs.ErrNotExist) {
-		return errors.New("this gate has no recovery code for backups yet. Make one first: borte backup --setup")
+		return nil, errors.New("this gate has no recovery code for backups yet. Make one first: borte backup --setup")
 	}
 	if err != nil {
-		return fmt.Errorf("%s: %w", filepath.Join(install.BackupDir, backupKeys), err)
+		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, backupKeys), err)
 	}
 	defer clear(text)
 	keys, err := backup.ParseKeys(text)
 	if err != nil {
-		return fmt.Errorf("%s is damaged. Make a new recovery code: borte backup --setup", filepath.Join(install.BackupDir, backupKeys))
+		return nil, fmt.Errorf("%s is damaged. Make a new recovery code: borte backup --setup", filepath.Join(dir, backupKeys))
 	}
-	made := time.Now().UTC().Truncate(time.Second)
-	path, err := backupPath(c.file, made)
+	return keys, nil
+}
+
+// make makes the backup, and has borted note what became of it; day says it
+// is the day's own. It returns the size of a backup that was made, also when
+// borted did not take the note.
+func (r *readied) make(ctx context.Context, ask asker, day bool) (int64, error) {
+	size, err := r.write(ctx, r.path, r.keys, r.about)
 	if err != nil {
-		return err
+		return 0, notMade(ctx, ask, day, err)
 	}
-	ctx, cancel := stopContext()
-	defer cancel()
-	size, err := makeBackup(ctx, path, keys, backup.About{Made: made, Release: version.Release(), Gate: settings.Name})
-	if err != nil {
-		note := rootwire.Request{Verb: rootwire.BackupNote, Note: rootwire.NoteFailed, Why: oneLine(err.Error(), rootwire.MaxNoteWhy)}
-		if ctx.Err() != nil {
-			err, note.Why = errStopped, "root stopped it"
+	if _, err := ask(rootwire.Request{Verb: rootwire.BackupNote, Note: rootwire.NoteMade, Bytes: size, Daily: day}); err != nil {
+		return size, fmt.Errorf("the backup is good, but the gate did not note that it was made: %w", err)
+	}
+	return size, nil
+}
+
+// asker asks borted on root's socket.
+type asker func(rootwire.Request) (rootwire.Reply, error)
+
+// notMade has borted note that a backup was not made, for the reason err, and
+// returns what root reads of it.
+func notMade(ctx context.Context, ask asker, day bool, err error) error {
+	note := rootwire.Request{Verb: rootwire.BackupNote, Note: rootwire.NoteFailed, Daily: day, Why: oneLine(err.Error(), rootwire.MaxNoteWhy)}
+	if ctx.Err() != nil {
+		err, note.Why = errStopped, "root stopped it"
+		if day {
+			note.Why = "it was stopped before its end" // by root, or as the server went off
 		}
-		_, _ = askRoot(note) // borted may be why it failed
-		return fmt.Errorf("no backup was made: %w", err)
 	}
-	fmt.Fprintf(stdout, "The backup is made, and whole:\n    %s (%s)\n\n", path, bytesText(size))
-	fmt.Fprint(stdout, "Copy it to another machine: here it does not help when this server is lost. Try it there, with the recovery code:\n"+
-		"    borte backup --check FILE\n")
-	if _, err := askRoot(rootwire.Request{Verb: rootwire.BackupNote, Note: rootwire.NoteMade}); err != nil {
-		return fmt.Errorf("the backup is good, but the audit log does not say it was made: %w", err)
-	}
-	return nil
+	_, _ = ask(note) // borted may be why it failed
+	return fmt.Errorf("no backup was made: %w", err)
 }
 
 // stopContext ends when root presses Ctrl+C, hangs up or stops the command.
@@ -208,6 +264,23 @@ func backupPath(file string, made time.Time) (string, error) {
 		return "", fmt.Errorf("there is no folder %s", filepath.Dir(path))
 	}
 	return path, nil
+}
+
+// named is where a backup in file goes, and the moment it is dated. Two made
+// in one second would have one name in a folder: the later one waits for the
+// next second.
+func named(file string) (string, time.Time, error) {
+	for {
+		made := time.Now().UTC().Truncate(time.Second)
+		path, err := backupPath(file, made)
+		if err != nil {
+			return "", made, err
+		}
+		if _, err := os.Lstat(path); err != nil {
+			return path, made, nil // free, or for the writing to refuse
+		}
+		time.Sleep(time.Until(made.Add(time.Second)))
+	}
 }
 
 // makeBackup writes this gate's backup to path. The store is copied first and
@@ -247,7 +320,7 @@ func writeBackup(path string, keys *backup.Keys, about backup.About, parts []bac
 	if _, err := rand.Read(random[:]); err != nil {
 		return 0, err
 	}
-	tmp := filepath.Join(dir, ".borte-"+hex.EncodeToString(random[:])+".partial")
+	tmp := filepath.Join(dir, partialHead+hex.EncodeToString(random[:])+partialTail)
 	f, err := os.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0o600) // #nosec G304 -- a new file where root said.
 	if err != nil {
 		return 0, err
@@ -471,8 +544,15 @@ func rootFile(path string, root uint32, max int64) ([]byte, error) {
 }
 
 // unsealKey has systemd open the key that seals admins' sign-in keys. It
-// opens on this host alone, so a backup holds the key itself.
+// opens on this host alone, so a backup holds the key itself. For the daily
+// backup's unit systemd has opened it already.
 func unsealKey() ([]byte, error) {
+	if dir := os.Getenv("CREDENTIALS_DIRECTORY"); dir != "" {
+		b, err := credential.Read(dir, seal.Credential, seal.KeySize)
+		if err == nil || !errors.Is(err, fs.ErrNotExist) {
+			return b, err
+		}
+	}
 	creds, err := program("systemd-creds")
 	if err != nil {
 		return nil, err

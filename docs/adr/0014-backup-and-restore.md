@@ -82,11 +82,14 @@ one of this form for ever.
 ### Making one
 
 - `sudo borte backup FILE` writes one now. `--setup` also offers a daily one,
-  into `/var/backups/borte`, of which the newest 14 stay.
+  into `/var/backups/borte`, of which the newest 14 stay. `--daily on` and
+  `--daily off` turn it on and off later. It is on only once one was made.
 - The gate keeps running. `borted` copies its store in one read transaction and
   root reads the other files, each of which is only ever replaced whole.
 - The daily one runs in a unit that has no network and may write to that
-  folder alone.
+  folder alone. Of root's power it keeps the reading of every file, since the
+  gate's belong to four other users. A timer starts it between three and four
+  at night; one missed while the server was off is made when it is on again.
 - A backup takes its name only once it is written, synced and read back. One
   that would leave too little room on the disk is not made. An old one goes
   only after a new one is there.
@@ -94,6 +97,10 @@ one of this form for ever.
   mistake and not against a lost server, and Borte says so whenever it makes
   one. Another machine fetches them.
 - The audit log says when a backup was made and when one failed.
+- The gate's page says when the last one was made, how the last 14 days went,
+  and why a daily one failed. It turns red after three days with none, also when
+  nothing was heard of them at all. It makes no backup and gives none to
+  download.
 
 ### Restoring
 
@@ -119,7 +126,8 @@ go by the clock, and one where the gate's addresses or port are taken.
 
 The restored gate goes on making backups with the same recovery code: the code
 was just typed, so the server gets the two things it kept before. Without them
-the gate would have no backups until somebody thought of `--setup`.
+the gate would have no backups until somebody thought of `--setup`. If the old
+server made one every day, the new one makes its first and goes on so.
 
 *When the server is as it was.* Install and restore share one setup. It writes
 down first what the server was like, and when a step fails or root presses
@@ -157,7 +165,7 @@ needed.
 2. `borte backup`, its recovery code and `--check`. *Done 27 December 2026.*
 3. `borte restore`, on a server without Borte, and new recovery codes for an
    admin. *Done 27 December 2026.*
-4. The daily backup, and what the gate's page says of the last one. The page is
-   drawn and approved first.
+4. The daily backup, and what the gate's page says of the last ones. *Done
+   27 December 2026.*
 5. The exit: a gate restored on an empty server, and a phone that reaches its
    places with the configuration it had.

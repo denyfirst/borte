@@ -176,7 +176,7 @@ func TestTheWebPlacesCardFollowsThePagesCard(t *testing.T) {
 		}
 		l.placesCert = places
 		l.serve()
-		gate := l.page(token, "/gate")
+		gate, _, _ := strings.Cut(l.page(token, "/gate"), `id="backups"`)
 		if !strings.Contains(gate, "<h2>Certificate</h2>") || strings.Contains(gate, "Certificates</h2>") || strings.Contains(gate, `class="eyebrow">These pages`) ||
 			strings.Count(gate, `<div class="card cert"`) != 1 || !strings.Contains(gate, "The last try, ") || strings.Contains(gate, "Waits for these pages") {
 			t.Errorf("%s: the page:\n%s", what, gate)
@@ -186,7 +186,7 @@ func TestTheWebPlacesCardFollowsThePagesCard(t *testing.T) {
 	l.cert = func(*bolt.Tx) Cert { return Cert{} }
 	l.placesCert = func(*bolt.Tx) (Cert, bool) { return Cert{Orders: "Let's Encrypt"}, true }
 	l.serve()
-	if gate := l.page(token, "/gate"); !strings.Contains(gate, "<h2>Certificate</h2>") || strings.Count(gate, `<div class="card cert"`) != 1 ||
+	if gate, _, _ := strings.Cut(l.page(token, "/gate"), `id="backups"`); !strings.Contains(gate, "<h2>Certificate</h2>") || strings.Count(gate, `<div class="card cert"`) != 1 ||
 		strings.Contains(gate, `<p class="eyebrow">Web places</p>`) || !strings.Contains(gate, "No certificate yet") {
 		t.Errorf("the web places' card alone:\n%s", gate)
 	}

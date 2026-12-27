@@ -11,3 +11,5 @@
 .term { margin: 0; padding: var(--s4); overflow-x: auto; white-space: pre; font: 13px/1.55 var(--mono); color: var(--ink-soft); background: var(--paper-sunk); border-radius: var(--radius-lg); }
 .term-prompt { color: var(--ink); }
 .state-shot.wide { grid-column: 1 / -1; }
+/* backup-states.html: what root does between two answers. */
+.term-dim { color: var(--ink-faint); }

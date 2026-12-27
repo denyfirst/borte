@@ -11,6 +11,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/daily"
 	"github.com/denyfirst/borte/internal/devices"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/pages"
@@ -71,10 +72,14 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
 
   borte backup --setup
       Makes the recovery code that opens this gate's backups. It is shown
-      once, here, and you type it back; the gate does not keep it.
+      once, here, and you type it back; the gate does not keep it. Then it
+      offers to make a backup every day.
   borte backup FILE
       Makes a backup now, in a new file. For a folder, Borte names the file.
       Copy it to another machine: this gate cannot open its own backups.
+  borte backup --daily on|off
+      Has Borte make a backup every day, into ` + daily.Dir + `, and
+      keep the newest 14, or no longer.
   borte backup --check FILE
       Opens a backup with its recovery code and says what it holds. It
       changes nothing, needs no root, and works on any Linux machine.
@@ -104,6 +109,7 @@ const (
 	cmdBackup      = "backup"
 	cmdBackupCode  = "backup --setup"
 	cmdBackupCheck = "backup --check"
+	cmdBackupDaily = "backup --daily"
 	cmdRestore     = "restore"
 )
 
@@ -142,6 +148,9 @@ type command struct {
 
 	// backup, and backup --check
 	file string
+
+	// backup --daily: on, off, or run, as its timer has it
+	daily string
 }
 
 var errUsage = errors.New("usage")
@@ -183,18 +192,36 @@ func parse(args []string) (command, error) {
 	return command{}, errUsage
 }
 
-// parseBackup reads --setup alone, or one file with or without --check.
+// What --daily takes. dailyRun is for the daily backup's own unit.
+const (
+	dailyOn  = "on"
+	dailyOff = "off"
+	dailyRun = "run"
+)
+
+// parseBackup reads --setup alone, --daily alone, or one file with or
+// without --check.
 func parseBackup(args []string) (command, error) {
 	c := command{name: cmdBackup}
+	daily := false
 	var setup, check bool
 	fs := flag.NewFlagSet("borte backup", flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // the usage text above is ours
 	fs.BoolVar(&setup, "setup", false, "make the recovery code that opens this gate's backups")
 	fs.BoolVar(&check, "check", false, "open a backup with its recovery code and say what it holds")
+	fs.Func("daily", "make a backup every day: on or off", func(s string) error { c.daily, daily = s, true; return nil })
 	if err := fs.Parse(args); err != nil {
 		return command{}, flagError(err)
 	}
 	switch {
+	case daily && (setup || check || fs.NArg() != 0):
+		return command{}, fmt.Errorf("%w: --daily goes alone: Borte names each day's file itself", errUsage)
+	case daily:
+		if c.daily != dailyOn && c.daily != dailyOff && c.daily != dailyRun {
+			return command{}, fmt.Errorf("%w: --daily takes on or off", errUsage)
+		}
+		c.name = cmdBackupDaily
+		return c, nil
 	case setup && (check || fs.NArg() != 0):
 		return command{}, fmt.Errorf("%w: --setup goes alone: it makes the recovery code, and no backup", errUsage)
 	case setup:
@@ -353,7 +380,7 @@ func parseInstall(args []string) (command, error) {
 	}
 	if _, err := install.Plan(install.Answers{Endpoint: c.endpoint, Name: c.pagesName, Port: c.port, Ceiling: c.allow,
 		Block: dry, BortedUID: 1, ProxyUID: 2, CertdUID: 3, Binary: c.netd, Borted: c.borted, Kill: "/usr/bin/kill", Sysctl: "/usr/sbin/sysctl",
-		Lookup: c.lookup, Certd: c.certd, Proxy: c.proxy, Directory: install.LetsEncrypt, Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")},
+		Lookup: c.lookup, Certd: c.certd, Proxy: c.proxy, Borte: "/usr/local/bin/borte", Directory: install.LetsEncrypt, Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")},
 		Installed: time.Now()}); err != nil {
 		return command{}, fmt.Errorf("%w: %v", errUsage, strings.TrimPrefix(err.Error(), "install: "))
 	}

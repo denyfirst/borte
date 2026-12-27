@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/daily"
 )
 
 func answers() Answers {
@@ -34,6 +35,7 @@ func answers() Answers {
 		Lookup:    "/usr/local/bin/borte-lookup",
 		Certd:     "/usr/local/bin/borte-certd",
 		Proxy:     "/usr/local/bin/borte-proxy",
+		Borte:     "/usr/local/bin/borte",
 		CertdUID:  983,
 		Directory: LetsEncrypt,
 		Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")},
@@ -83,6 +85,8 @@ func TestPlanWritesExactlyTheseFiles(t *testing.T) {
 		UnitDir + "/borte-proxy-borted.socket":  {"root", "root", 0o644},
 		UnitDir + "/borte-proxy.service":        {"root", "root", 0o644},
 		UnitDir + "/borted.service":             {"root", "root", 0o644},
+		UnitDir + "/borte-backup.service":       {"root", "root", 0o644},
+		UnitDir + "/borte-backup.timer":         {"root", "root", 0o644},
 	}
 	if len(files) != len(want) {
 		t.Fatalf("%d files, want %d", len(files), len(want))
@@ -204,6 +208,47 @@ func TestBorteNetdRunsWithOneCapabilityInASandbox(t *testing.T) {
 	}
 }
 
+// TestTheDailyBackupHoldsNoMoreThanItNeeds: its unit has no network, may
+// write to one folder alone, and keeps of root's power the reading. Nothing
+// starts it, nor its timer, until root's command does.
+func TestTheDailyBackupHoldsNoMoreThanItNeeds(t *testing.T) {
+	files, err := Plan(answers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := file(t, files, UnitDir+"/"+BackupUnit).Content
+	for _, line := range []string{
+		"Type=oneshot", "ExecStart=/usr/local/bin/borte backup --daily run", "CapabilityBoundingSet=CAP_DAC_READ_SEARCH", "AmbientCapabilities=",
+		"LoadCredentialEncrypted=seal:/etc/credstore.encrypted/borted.seal", "NoNewPrivileges=yes", "UMask=0077", "TimeoutStartSec=1h",
+		"PrivateNetwork=yes", "RestrictAddressFamilies=AF_UNIX", "IPAddressDeny=any",
+		"ProtectSystem=strict", "ReadWritePaths=-/var/backups/borte", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes",
+		"ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes", "ProtectControlGroups=yes",
+		"RestrictNamespaces=yes", "RestrictSUIDSGID=yes", "MemoryDenyWriteExecute=yes", "ProtectProc=invisible", "ProcSubset=pid", "PrivateIPC=yes",
+		"SystemCallFilter=@system-service", "SystemCallFilter=~@privileged @resources",
+	} {
+		if !strings.Contains(u, "\n"+line+"\n") {
+			t.Errorf("the service lacks %q", line)
+		}
+	}
+	for _, never := range []string{"[Install]", "CAP_DAC_OVERRIDE", "CAP_SYS_ADMIN", "AF_INET", "StateDirectory", "ExecStartPre", "ExecStartPost", "StandardOutput"} {
+		if strings.Contains(u, never) {
+			t.Errorf("the service holds %q", never)
+		}
+	}
+	if strings.Count(u, "ExecStart") != 1 || strings.Count(u, "ReadWritePaths") != 1 || strings.Count(u, "CAP_") != 1 || BackupDir == daily.Dir {
+		t.Errorf("the service has more than one command, folder or capability:\n%s", u)
+	}
+	timer := file(t, files, UnitDir+"/"+BackupTimer).Content
+	for _, line := range []string{"OnCalendar=*-*-* 03:00:00", "RandomizedDelaySec=1h", "FixedRandomDelay=yes", "Persistent=yes", "WantedBy=timers.target"} {
+		if !strings.Contains(timer, "\n"+line+"\n") {
+			t.Errorf("the timer lacks %q", line)
+		}
+	}
+	if slices.Contains(Units, BackupUnit) || slices.Contains(Units, BackupTimer) {
+		t.Error("an installation turns the daily backup on by itself")
+	}
+}
+
 func TestPlanRefusesAnswersThatCouldMisdirect(t *testing.T) {
 	for name, mutate := range map[string]func(*Answers){
 		"port zero":             func(a *Answers) { a.Port = 0 },
@@ -229,6 +274,9 @@ func TestPlanRefusesAnswersThatCouldMisdirect(t *testing.T) {
 		"a binary with a newline":  func(a *Answers) { a.Binary = "/usr/local/bin/borte-netd\nExecStartPre=/bin/sh -c id" },
 		"a binary with a quote":    func(a *Answers) { a.Binary = "/usr/local/bin/'x'" },
 		"a binary going up":        func(a *Answers) { a.Binary = "/usr/local/../../tmp/borte-netd" },
+		"no borte":                 func(a *Answers) { a.Borte = "" },
+		"a borte with a word":      func(a *Answers) { a.Borte = "/usr/local/bin/borte install" },
+		"a borte that is borted":   func(a *Answers) { a.Borte = a.Borted },
 		"an endpoint with a port":  func(a *Answers) { a.Endpoint = "gate.example.com:51820" },
 		"an endpoint with a line":  func(a *Answers) { a.Endpoint = "gate.example.com\nPostUp = id" },
 		"a loopback endpoint":      func(a *Answers) { a.Endpoint = "127.0.0.1" },
@@ -349,6 +397,11 @@ func TestBroughtNamesEverythingAnInstallationWrites(t *testing.T) {
 	}
 	all := append(slices.Clone(files), dirs...)
 	slices.Sort(all)
+	// The daily backups are not Borte's to take away: they are why root can
+	// bring the gate back.
+	if slices.ContainsFunc(all, func(p string) bool { return strings.HasPrefix(p, daily.Dir) || strings.HasPrefix(daily.Dir, p) }) {
+		t.Error("the backups would go with the gate")
+	}
 	if len(slices.Compact(all)) != len(files)+len(dirs) || slices.Contains(files, UnfinishedPath) {
 		t.Error("a path is named twice, or the note of an unfinished setup goes with the rest")
 	}

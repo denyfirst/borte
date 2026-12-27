@@ -96,6 +96,16 @@ func runRestore(c command, stdout io.Writer) error {
 		return err
 	}
 	r.next(stdout, back, moved, names)
+	if !r.daily {
+		return nil
+	}
+	d, err := theDaily()
+	if err != nil {
+		return err
+	}
+	if err := d.turnOn(stdout); err != nil {
+		return fmt.Errorf("the gate is back, and all of the above holds. Only its daily backup is off: %w", err)
+	}
 	return nil
 }
 

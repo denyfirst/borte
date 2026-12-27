@@ -58,6 +58,8 @@ func main() {
 		err = runBackupCode(os.Stdout)
 	case cmdBackup:
 		err = runBackup(c, os.Stdout)
+	case cmdBackupDaily:
+		err = runBackupDaily(c, os.Stdout)
 	case cmdBackupCheck:
 		err = runBackupCheck(c, os.Stdout)
 	case cmdRestore:

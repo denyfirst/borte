@@ -17,6 +17,7 @@ import (
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/backup"
+	"github.com/denyfirst/borte/internal/daily"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/issuer"
 	"github.com/denyfirst/borte/internal/netd"
@@ -33,6 +34,7 @@ type restored struct {
 	about backup.About
 	db    *store.Store
 	yes   issuer.Yes // what root had said yes to: the zero Yes for no CA
+	daily bool       // the old gate made a backup every day
 }
 
 // openStore makes the backup's store a database in dir, and reads all of it
@@ -169,6 +171,10 @@ func (r *restored) leaveOut(out []comer, now time.Time) error {
 		if err := say("Root restored this gate from its backup of " + r.about.Made.UTC().Format("2 January 2006, 15:04 UTC") + ". Everyone begins locked."); err != nil {
 			return err
 		}
+		var err error
+		if r.daily, err = daily.Restored(tx); err != nil {
+			return err
+		}
 		for _, c := range out {
 			if c.device != "" {
 				if _, err := people.Forget(tx, c.device); err != nil {
@@ -265,5 +271,10 @@ func (r *restored) next(w io.Writer, all []comer, moved bool, names []string) {
 	}
 	fmt.Fprint(w, "  Passkeys are not in a backup either: people and admins add theirs again.\n")
 	fmt.Fprint(w, "  Look over People and Places: what was changed after the backup is as it was before.\n")
-	fmt.Fprint(w, "  The same recovery code opens this gate's next backups. Make one now:\n      borte backup FILE\n")
+	if r.daily {
+		fmt.Fprint(w, "  The old server made a backup every day, and the same recovery code opens this one's.\n\n")
+		return // runRestore turns that on here, and says how it went
+	}
+	fmt.Fprint(w, "  The same recovery code opens this gate's next backups. Make one now:\n      borte backup FILE\n"+
+		"    or have one made every day:\n      borte backup --daily on\n")
 }

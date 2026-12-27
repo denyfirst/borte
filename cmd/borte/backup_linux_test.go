@@ -363,6 +363,27 @@ func TestABackupGoesToANewFileInAFolderThatIsThere(t *testing.T) {
 	}
 }
 
+func TestTwoBackupsInOneSecondHaveTwoNames(t *testing.T) {
+	dir := private(t)
+	first, made, err := named(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, first, []byte("a backup"), 0o600)
+	put(t, filepath.Join(dir, backupName(made.Add(time.Second))), []byte("a backup"), 0o600)
+	path, later, err := named(dir)
+	if err != nil || filepath.Dir(path) != dir || filepath.Base(path) != backupName(later) || later.Before(made.Add(2*time.Second)) {
+		t.Errorf("%s, %s after %s: %v", path, later, made, err)
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("%s: %v", path, err)
+	}
+	// A name root gave is taken, or refused, and never waited for.
+	if _, _, err := named(first); err == nil || !strings.Contains(err.Error(), "never replaces a file") {
+		t.Error(err)
+	}
+}
+
 // onDisk puts a gate's files where its programs keep them, all this user's.
 func onDisk(t *testing.T, g *gate) gateFiles {
 	t.Helper()

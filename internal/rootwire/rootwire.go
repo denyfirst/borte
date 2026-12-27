@@ -97,6 +97,10 @@ const (
 	NoteMade Note = "made"
 	// NoteFailed: a backup was begun and not made, for the reason in Why.
 	NoteFailed Note = "failed"
+	// NoteDailyOn: a backup is made every day from now on.
+	NoteDailyOn Note = "daily-on"
+	// NoteDailyOff: none is made every day any more.
+	NoteDailyOff Note = "daily-off"
 )
 
 // ErrMessage is returned for a message that is not one this package writes.
@@ -116,7 +120,9 @@ type Request struct {
 	// Directory is the CA whose agreement root read and said yes to.
 	Directory string `json:"directory,omitempty"`
 	Note      Note   `json:"note,omitempty"`
-	Why       string `json:"why,omitempty"` // why a backup was not made, in plain words
+	Why       string `json:"why,omitempty"`   // why a backup was not made, in plain words
+	Bytes     int64  `json:"bytes,omitempty"` // how large the backup is that was made
+	Daily     bool   `json:"daily,omitempty"` // it was the day's own, which Borte makes
 }
 
 // Format keeps a request's secrets out of every log and error text.
@@ -218,6 +224,8 @@ const (
 	fCA
 	fNote
 	fNoteWhy
+	fBytes
+	fDaily
 )
 
 // A reply's fields, besides OK and Why.
@@ -243,7 +251,7 @@ func (r Request) fields() fields {
 		f  fields
 	}{{r.Name != "", fName}, {r.Device.IsValid(), fDevice}, {r.Key != nil, fKey}, {r.PSK, fPSK}, {r.Seed != "", fSeed},
 		{r.Code != "", fCode}, {r.Revoke, fRevoke}, {r.Terms != "", fTerms}, {r.Directory != "", fCA},
-		{r.Note != "", fNote}, {r.Why != "", fNoteWhy}} {
+		{r.Note != "", fNote}, {r.Why != "", fNoteWhy}, {r.Bytes != 0, fBytes}, {r.Daily, fDaily}} {
 		if set.on {
 			f |= set.f
 		}
@@ -277,10 +285,13 @@ func (r Request) valid() bool {
 	case AdminList, CertTerms, CertForget, CertPlacesOwn, StoreCopy:
 		return has == 0
 	case BackupNote:
-		if r.Note == NoteFailed {
-			return has == fNote|fNoteWhy && line(r.Why, MaxNoteWhy)
+		switch r.Note {
+		case NoteFailed:
+			return has&^fDaily == fNote|fNoteWhy && line(r.Why, MaxNoteWhy)
+		case NoteMade:
+			return has&^fDaily == fNote|fBytes && r.Bytes > 0
 		}
-		return has == fNote && (r.Note == NoteCode || r.Note == NoteMade)
+		return has == fNote && (r.Note == NoteCode || r.Note == NoteDailyOn || r.Note == NoteDailyOff)
 	case AdminRemove:
 		return has&^fRevoke == fName && line(r.Name, MaxName)
 	case AdminCodes:

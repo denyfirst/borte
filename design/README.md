@@ -306,6 +306,16 @@ looks.
 | [web-locked.html](web-locked.html) | A web place's address on a locked device: "Locked", the address asked for, and "Unlock" |
 | [web-pages.html](web-pages.html) | The proxy's other pages side by side: no place at this name for this device; an app that did not answer; a place stopped because its certificate changed |
 
+## Backups
+
+Drawn before they were built ([ADR 0014](../docs/adr/0014-backup-and-restore.md)).
+The card tells and never does: a backup is made, and fetched, by root alone.
+
+| File | What it shows |
+|---|---|
+| [backup.html](backup.html) | The gate's page with the Backups card: when the last one was made, a mark for each of the last 14 days, where they are kept, and what opens them |
+| [backup-states.html](backup-states.html) | The card in its other states: none yet, the last one failed, nothing heard for days, made by hand only; and what root's terminal says as `--setup` offers one every day |
+
 ## Rules the mockups keep
 
 - One colour for Borte (blue), and green, amber and red only for how

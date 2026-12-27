@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/daily"
 	"github.com/denyfirst/borte/internal/inside"
 	"github.com/denyfirst/borte/internal/issuer"
 	"github.com/denyfirst/borte/internal/lookup"
@@ -48,6 +49,7 @@ type Answers struct {
 	Certd     string         // where borte-certd is installed
 	CertdUID  uint32         // from the system users Plan creates
 	Proxy     string         // where borte-proxy is installed
+	Borte     string         // where borte, root's own program, is installed
 	Directory string         // the CA's ACME directory, LetsEncrypt in every installation
 	Installed time.Time      // now: the settings keep it for the gate's page
 	// Upstreams are the host's resolvers, from /etc/resolv.conf, which
@@ -177,6 +179,13 @@ var Units = []string{"borte-netd-main.socket", "borte-netd-question.socket", "bo
 	"borted-root.socket", "borte-lookup.socket", LookupUnit, CertdSocketUnit, CertdPlacesSocketUnit,
 	ProxyHTTPSUnit, ProxyHTTPUnit, ProxyBortedUnit, ProxyUnit, BortedUnit}
 
+// The daily backup's units. An installation writes them, and neither runs
+// until root's command enables the timer.
+const (
+	BackupUnit  = "borte-backup.service"
+	BackupTimer = "borte-backup.timer"
+)
+
 // LookupUnit is borte-lookup's service.
 const LookupUnit = "borte-lookup.service"
 
@@ -275,7 +284,7 @@ func (s Settings) Peer() string { return net.JoinHostPort(s.Endpoint, strconv.It
 func Plan(a Answers) ([]File, error) {
 	if a.Port < 1 || a.Port > 65535 || a.BortedUID == 0 || a.ProxyUID == 0 || a.BortedUID == a.ProxyUID ||
 		!a.Block.IsValid() || a.Block.Masked() != a.Block || a.Block.Bits() > a.Block.Addr().BitLen()-3 || ceiling.Refused(a.Block) ||
-		!plainPrograms(a.Binary, a.Borted, a.Lookup, a.Certd, a.Proxy) || !plainPath(a.Sysctl) || !plainPath(a.Kill) ||
+		!plainPrograms(a.Binary, a.Borted, a.Lookup, a.Certd, a.Proxy, a.Borte) || !plainPath(a.Sysctl) || !plainPath(a.Kill) ||
 		!plainEndpointHost(a.Endpoint) || len(a.Ceiling) == 0 || !pages.ValidName(a.Name) || !validUpstreams(a.Upstreams, a.Block) ||
 		a.CertdUID == 0 || a.CertdUID == a.BortedUID || a.CertdUID == a.ProxyUID || !plainDirectory(a.Directory) ||
 		a.Installed.IsZero() {
@@ -333,6 +342,8 @@ func Plan(a Answers) ([]File, error) {
 		{UnitDir + "/" + ProxyBortedUnit, "root", "root", 0o644, proxySocketUnit()},
 		{UnitDir + "/" + ProxyUnit, "root", "root", 0o644, proxyUnit(a, places)},
 		{UnitDir + "/" + BortedUnit, "root", "root", 0o644, bortedUnit(a, pagesAddr, admin, places)},
+		{UnitDir + "/" + BackupUnit, "root", "root", 0o644, backupUnit(a)},
+		{UnitDir + "/" + BackupTimer, "root", "root", 0o644, backupTimer},
 		// Last: the settings file marks a finished installation.
 		settings,
 	}, nil
@@ -353,7 +364,8 @@ const UnfinishedPath = "/etc/borte/unfinished.json"
 // Plan's files, what root's commands add to them, and the programs'
 // directories. A server without Borte has none of them.
 func Brought() (files, dirs []string) {
-	files = []string{SysusersPath, CeilingPath, ModulesPath, UnitDir + "/" + CertdUnit, StagingDropIn, SealCredential, TokenPath, SettingsPath}
+	files = []string{SysusersPath, CeilingPath, ModulesPath, UnitDir + "/" + CertdUnit, StagingDropIn,
+		UnitDir + "/" + BackupUnit, UnitDir + "/" + BackupTimer, SealCredential, TokenPath, SettingsPath}
 	for _, u := range Units {
 		files = append(files, UnitDir+"/"+u)
 	}
@@ -1026,6 +1038,71 @@ RestartSec=2
 WantedBy=multi-user.target
 `
 }
+
+// backupUnit makes the day's backup. It runs as root, since what a backup
+// holds belongs to four other users, and keeps of root's power the reading
+// alone: it has no network, sees the whole system read-only but daily.Dir,
+// and asks borted for its store on root's socket, by the UID it has.
+// systemd opens the key that seals sign-in keys for it, as for borted, so it
+// needs neither the TPM2 nor the host's own key.
+func backupUnit(a Answers) string {
+	return `[Unit]
+Description=Borte backup: the day's own, closed with root's recovery code
+After=` + BortedUnit + `
+
+[Service]
+Type=oneshot
+ExecStart=` + a.Borte + ` backup --daily run
+LoadCredentialEncrypted=` + seal.Credential + ":" + SealCredential + `
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+AmbientCapabilities=
+NoNewPrivileges=yes
+UMask=0077
+TimeoutStartSec=1h
+PrivateNetwork=yes
+ProtectSystem=strict
+ReadWritePaths=-` + daily.Dir + `
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+PrivateIPC=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+`
+}
+
+// backupTimer starts backupUnit once a day, between three and four at night
+// by the server's clock, each server at a time of its own. One missed while
+// the server was off is made when it is on again.
+const backupTimer = `[Unit]
+Description=Borte backup: once a day
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+RandomizedDelaySec=1h
+FixedRandomDelay=yes
+Persistent=yes
+
+[Install]
+WantedBy=timers.target
+`
 
 // plainPrograms holds Borte's programs to plain paths, no two to one file:
 // each runs as a user of its own.
