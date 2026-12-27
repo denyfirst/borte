@@ -570,3 +570,36 @@ func send(t *testing.T, uid int, to string, tcp bool) error {
 	}()
 	return <-errc
 }
+
+func TestKernelLosesOnlyBortesTable(t *testing.T) {
+	kernel(t)
+	if err := Remove(); err != nil {
+		t.Fatalf("with no table to remove: %v", err)
+	}
+	f, err := New(good, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	other := f.conn.AddTable(&nftables.Table{Name: "borte-not", Family: nftables.TableFamilyINet})
+	same := f.conn.AddTable(&nftables.Table{Name: TableName, Family: nftables.TableFamilyIPv4})
+	if err := f.conn.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { f.conn.DelTable(other); f.conn.DelTable(same); _ = f.conn.Flush() }()
+	if err := Remove(); err != nil {
+		t.Fatal(err)
+	}
+	left, err := f.conn.ListTables()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, l := range left {
+		names = append(names, fmt.Sprint(l.Family, l.Name))
+	}
+	slices.Sort(names)
+	if want := []string{fmt.Sprint(nftables.TableFamilyINet, "borte-not"), fmt.Sprint(nftables.TableFamilyIPv4, TableName)}; !slices.Equal(names, slices.Sorted(slices.Values(want))) {
+		t.Errorf("left: %v", names)
+	}
+}

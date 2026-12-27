@@ -14,9 +14,9 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/denyfirst/borte/internal/ceiling"
@@ -29,182 +29,43 @@ import (
 var programDirs = []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin"}
 
 func runInstall(c command, stdout io.Writer) error {
-	if _, err := os.Lstat(install.SettingsPath); err == nil {
-		return fmt.Errorf("this host already has Borte installed (%s)", install.SettingsPath)
-	}
-	if info, err := os.Stat("/run/systemd/system"); err != nil || !info.IsDir() {
-		return errors.New("systemd must be the init system: Borte needs it")
-	}
-	if err := install.RootOnly(c.netd); err != nil {
-		return fmt.Errorf("borte-netd at %s: %w. Install it with: install -m 0755 -o root -g root borte-netd /usr/local/bin/", c.netd, err)
-	}
-	if err := install.RootOnly(c.borted); err != nil {
-		return fmt.Errorf("borted at %s: %w. Install it with: install -m 0755 -o root -g root borted /usr/local/bin/", c.borted, err)
-	}
-	if err := install.RootOnly(c.lookup); err != nil {
-		return fmt.Errorf("borte-lookup at %s: %w. Install it with: install -m 0755 -o root -g root borte-lookup /usr/local/bin/", c.lookup, err)
-	}
-	if err := install.RootOnly(c.certd); err != nil {
-		return fmt.Errorf("borte-certd at %s: %w. Install it with: install -m 0755 -o root -g root borte-certd /usr/local/bin/", c.certd, err)
-	}
-	if err := install.RootOnly(c.proxy); err != nil {
-		return fmt.Errorf("borte-proxy at %s: %w. Install it with: install -m 0755 -o root -g root borte-proxy /usr/local/bin/", c.proxy, err)
-	}
-	if exe, err := os.Executable(); err != nil {
-		return err
-	} else if err := install.RootOnly(exe); err != nil {
-		return fmt.Errorf("borte itself: %w. Install it with: install -m 0755 -o root -g root borte /usr/local/bin/", err)
-	}
-	sysusers, err := program("systemd-sysusers")
+	h, err := lookAtHost(c, stdout)
 	if err != nil {
 		return err
 	}
-	systemctl, err := program("systemctl")
-	if err != nil {
-		return err
-	}
-	sysctl, err := program("sysctl")
-	if err != nil {
-		return err
-	}
-	kill, err := program("kill")
-	if err != nil {
-		return err
-	}
-	creds, err := program("systemd-creds")
-	if err != nil {
-		return err
-	}
-
-	// The resolvers borte-lookup passes devices' queries to: the host's
-	// own. On a host with systemd-resolved, its stub, which follows the
-	// host's network changes.
-	upstreams, err := hostResolvers()
-	if err != nil {
-		return err
-	}
-
 	// The tunnel block: clear of every network this host is on, of the
 	// ceiling and of its resolvers, so no device address hides a real one.
-	hostNets, err := hostNetworks()
-	if err != nil {
-		return err
-	}
 	block := c.block
-	avoid := slices.Clone(hostNets)
-	for _, r := range c.allow {
-		avoid = append(avoid, r.Network)
-	}
-	for _, u := range upstreams {
-		avoid = append(avoid, netip.PrefixFrom(u.Addr(), u.Addr().BitLen()))
-	}
 	if !block.IsValid() {
+		avoid := slices.Clone(h.networks)
+		for _, r := range c.allow {
+			avoid = append(avoid, r.Network)
+		}
+		for _, u := range h.upstreams {
+			avoid = append(avoid, netip.PrefixFrom(u.Addr(), u.Addr().BitLen()))
+		}
 		if block, err = install.RandomBlock(avoid); err != nil {
 			return err
 		}
-	} else if slices.ContainsFunc(hostNets, block.Overlaps) {
-		return fmt.Errorf("--block %s overlaps a network this host is on", block)
-	} else if i := slices.IndexFunc(upstreams, func(u netip.AddrPort) bool { return block.Contains(u.Addr()) }); i >= 0 {
-		return fmt.Errorf("--block %s holds this host's resolver %s", block, upstreams[i].Addr())
 	}
-
-	// Whether the host forwarded packets before Borte: if not, borte-netd
-	// keeps forwarding to the tunnel's own traffic.
-	forwarding := "/proc/sys/net/ipv4/ip_forward"
-	if block.Addr().Is6() {
-		forwarding = "/proc/sys/net/ipv6/conf/all/forwarding"
-	}
-	before, err := os.ReadFile(forwarding) // #nosec G304 -- one of two fixed kernel paths.
-	if err != nil {
+	if err := h.clashes(block, c.port); err != nil {
 		return err
 	}
-	onlyTunnel := strings.TrimSpace(string(before)) == "0"
-
-	fmt.Fprintln(stdout, "Creating Borte's system users…")
-	ids := install.IDs{Users: map[string]uint32{"root": 0}, Groups: map[string]uint32{"root": 0}}
-	if err := install.Write("/", []install.File{install.SysusersFile()}, ids); err != nil {
+	// The key borted seals admins' sign-in keys with. It never touches the
+	// disk as it is.
+	sealing := make([]byte, seal.KeySize)
+	defer clear(sealing)
+	if _, err := rand.Read(sealing); err != nil {
 		return err
 	}
-	if err := run(sysusers, install.SysusersPath); err != nil {
-		return err
-	}
-	for _, name := range install.Users {
-		uid, _, err := lookupUser(name)
-		if err != nil {
-			return err
-		}
-		gid, err := lookupGroup(name)
-		if err != nil {
-			return err
-		}
-		ids.Users[name], ids.Groups[name] = uid, gid
-	}
-
-	files, err := install.Plan(install.Answers{
+	ctx, cancel := stopContext()
+	defer cancel()
+	onlyTunnel, err := h.setUp(ctx, stdout, plan{sealing: sealing, answers: install.Answers{
 		Endpoint: c.endpoint, Name: c.pagesName, Port: c.port, Ceiling: c.allow, Block: block,
-		BortedUID: ids.Users["borted"], ProxyUID: ids.Users["borte-proxy"], CertdUID: ids.Users["borte-certd"],
-		Binary: c.netd, Borted: c.borted, Kill: kill, Sysctl: sysctl, ForwardOnlyTunnel: onlyTunnel,
-		Lookup: c.lookup, Certd: c.certd, Proxy: c.proxy, Directory: install.LetsEncrypt, Upstreams: upstreams, Installed: time.Now(),
-	})
+		Binary: c.netd, Borted: c.borted, Lookup: c.lookup, Certd: c.certd, Proxy: c.proxy, Installed: time.Now(),
+	}})
 	if err != nil {
 		return err
-	}
-	// Everything but the settings, which mark a finished installation: they
-	// go in just before the services start, and go again if one does not.
-	settings := files[len(files)-1]
-	if settings.Path != install.SettingsPath {
-		return errors.New("the plan does not end with its settings")
-	}
-	fmt.Fprintln(stdout, "Writing the ceiling and the services' units…")
-	if err := install.Write("/", files[:len(files)-1], ids); err != nil {
-		return err
-	}
-	fmt.Fprintln(stdout, "Sealing the key that keeps admins' sign-in keys…")
-	tpm := run(creds, "has-tpm2", "--quiet") == nil
-	sealed, err := sealKey(creds)
-	if err != nil {
-		return err
-	}
-	if err := credentialDir(); err != nil {
-		return err
-	}
-	if err := install.Write("/", []install.File{{Path: install.SealCredential, Owner: "root", Group: "root", Mode: 0o600, Content: sealed}}, ids); err != nil {
-		return err
-	}
-	fmt.Fprintln(stdout, "Starting Borte's services…")
-	if err := run(systemctl, "daemon-reload"); err != nil {
-		return err
-	}
-	// The kernel's WireGuard module, from the file just written, as at every boot.
-	if err := run(systemctl, "restart", "systemd-modules-load.service"); err != nil {
-		return fmt.Errorf("loading the kernel's WireGuard module: %w", err)
-	}
-	// Enabled, then started apart: systemd 255's "enable --now" reports
-	// success even when a unit fails to start. borte-netd is ready only once
-	// its firewall is in the kernel, and the forwarding unit is ordered
-	// after it.
-	if err := run(systemctl, append([]string{"enable"}, install.Units...)...); err != nil {
-		return err
-	}
-	// borted takes its copy of the settings at each start, so they go in
-	// first.
-	if err := install.Write("/", []install.File{settings}, ids); err != nil {
-		return err
-	}
-	notStarted := func(err error) error {
-		if gone := os.Remove(install.SettingsPath); gone != nil {
-			return errors.Join(err, gone)
-		}
-		return err
-	}
-	startErr := run(systemctl, append([]string{"start"}, install.Units...)...)
-	for _, unit := range install.Units {
-		if run(systemctl, "is-active", "--quiet", unit) != nil {
-			return notStarted(fmt.Errorf("%s did not start. See why: journalctl -u %s -b", unit, strings.TrimSuffix(unit, ".service")))
-		}
-	}
-	if startErr != nil {
-		return notStarted(startErr)
 	}
 
 	pagesAddr, admin, places := install.Gateway(block)
@@ -224,12 +85,12 @@ func runInstall(c command, stdout io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "  The pages' name             %s (the pages at %s, the admin page at %s)\n", c.pagesName, pagesAddr, admin)
 	fmt.Fprintf(stdout, "  Web places' names           under it, such as wiki.%s (at %s)\n", c.pagesName, places)
-	names := make([]string, len(upstreams))
-	for i, u := range upstreams {
+	names := make([]string, len(h.upstreams))
+	for i, u := range h.upstreams {
 		names[i] = u.Addr().String()
 	}
 	fmt.Fprintf(stdout, "  Devices ask for names at    %s, which passes other names to %s\n", pagesAddr, strings.Join(names, ", "))
-	if tpm {
+	if h.tpm {
 		fmt.Fprintf(stdout, "  Admins' sign-in keys        sealed with a key systemd keeps, bound to this host's TPM2\n")
 	} else {
 		fmt.Fprintf(stdout, "  Admins' sign-in keys        sealed with a key systemd keeps; this host has no TPM2, so a copy of its whole disk can open them\n")
@@ -240,19 +101,6 @@ func runInstall(c command, stdout io.Writer) error {
 	fmt.Fprintf(stdout, "  Add the first admin, with the device they sign in from:\n      borte admin add\n")
 	fmt.Fprintf(stdout, "  Enrol a device in front of you:\n      borte device add\n")
 	return nil
-}
-
-// sealKey makes borted's sealing key and has systemd encrypt it, bound to
-// the TPM2 when the host has one. It binds to no PCR, so a firmware or boot
-// update does not lock the admins out. The key itself never touches the
-// disk: it goes to systemd-creds on its standard input.
-func sealKey(creds string) (string, error) {
-	secret := make([]byte, seal.KeySize)
-	defer clear(secret)
-	if _, err := rand.Read(secret); err != nil {
-		return "", err
-	}
-	return encrypt(creds, seal.Credential, secret, "borted's key")
 }
 
 // encrypt has systemd encrypt secret as the credential name, bound to the
@@ -278,16 +126,6 @@ func encrypt(creds, name string, secret []byte, what string) (string, error) {
 		return "", fmt.Errorf("systemd-creds gave nothing for %s", what)
 	}
 	return text, nil
-}
-
-// credentialDir makes systemd's directory of encrypted credentials if the
-// host has none yet: root's alone, as systemd makes it.
-func credentialDir() error {
-	dir := filepath.Dir(install.SealCredential)
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return err
-	}
-	return nil
 }
 
 func portsText(r ceiling.Rule) string {
@@ -323,6 +161,7 @@ func run(name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- a root-owned system program found in fixed directories, with arguments from the plan.
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "SYSTEMD_PAGER=", "SYSTEMD_COLORS=0"}
 	cmd.Dir = "/"
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // Ctrl+C is borte's to answer, between two steps
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Run(); err != nil {
 		text := strings.TrimSpace(out.String())

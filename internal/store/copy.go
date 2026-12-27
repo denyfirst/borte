@@ -7,6 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
 
 	bolt "go.etcd.io/bbolt"
 )
@@ -156,4 +160,63 @@ func take(r io.Reader, n int) ([]byte, error) {
 		return nil, err
 	}
 	return b, nil
+}
+
+// FromCopy makes a new database in dir from a copy, and opens it: a copy an
+// earlier version wrote is converted, as Open converts a file of its. dir is
+// the user's own and holds no database yet. A copy that is damaged, or of a
+// later version, leaves a file nobody should use.
+func FromCopy(dir string, r io.Reader) (*Store, error) {
+	if err := checkPlace(dir); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, File)
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		if err == nil {
+			err = fs.ErrExist
+		}
+		return nil, err
+	}
+	// Synced once, whole, at the end: until then nobody uses it.
+	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: time.Second, NoSync: true})
+	if err != nil {
+		return nil, err
+	}
+	if err := errors.Join(fill(db, r), db.Sync(), db.Close()); err != nil {
+		return nil, err
+	}
+	return Open(dir)
+}
+
+// batch is how many bytes of records go into one transaction, which holds
+// them in memory until it ends.
+const batch = 8 << 20
+
+// fill writes a copy's buckets and records into an empty database.
+func fill(db *bolt.DB, r io.Reader) error {
+	tx, err := db.Begin(true)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }() // after a commit it does nothing
+	n := 0
+	if err := ReadCopy(r, func(name []byte) error {
+		_, err := tx.CreateBucket(name)
+		return err
+	}, func(name, key, value []byte) error {
+		if n += len(key) + len(value); n > batch {
+			if err := tx.Commit(); err != nil {
+				return err
+			}
+			next, err := db.Begin(true)
+			if err != nil {
+				return err
+			}
+			tx, n = next, 0
+		}
+		return tx.Bucket(name).Put(key, value)
+	}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

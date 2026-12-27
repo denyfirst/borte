@@ -437,3 +437,27 @@ func runAdminRemove(c command, stdout io.Writer) error {
 	}
 	return sayRemoved(stdout, c.adminName, reply)
 }
+
+// runAdminCodes gives an admin ten new recovery codes and shows them once.
+func runAdminCodes(c command, stdout io.Writer) error {
+	if !isTerminal(os.Stdin) || !isTerminal(os.Stdout) {
+		return errors.New("recovery codes are shown on a terminal, never into a file or a pipe")
+	}
+	if _, err := loadSettings(); err != nil {
+		return err
+	}
+	in := newConsole()
+	defer in.close()
+	return newAdminCodes(stdout, in, c.adminName, askRoot)
+}
+
+func newAdminCodes(stdout io.Writer, in *console, name string, ask func(rootwire.Request) (rootwire.Reply, error)) error {
+	reply, err := ask(rootwire.Request{Verb: rootwire.AdminCodes, Name: name})
+	if err != nil {
+		return err
+	}
+	showRecovery(stdout, in, name, reply.Recovery)
+	fmt.Fprintf(stdout, "%s has these ten recovery codes now, and none of the earlier ones works.\n"+
+		"If they were not written down, make others: borte admin codes %s\n", name, quoteName(name))
+	return nil
+}

@@ -3,6 +3,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -58,5 +60,40 @@ func TestRootsCLISpeaksOnlyToASocketRootMade(t *testing.T) {
 	// A request out of its verb's form is never sent.
 	if _, err := askRootAt(path, rootwire.Request{Verb: rootwire.AdminList, Name: "Aysel"}); err == nil {
 		t.Fatal("a malformed request was sent")
+	}
+}
+
+func TestNewRecoveryCodesAreShownOnceAndTakenOffTheScreen(t *testing.T) {
+	codes := make([]string, 10)
+	for i := range codes {
+		codes[i] = fmt.Sprintf("7KQ4-M2XD-P9T%c", 'A'+i)
+	}
+	ask := func(req rootwire.Request) (rootwire.Reply, error) {
+		if req.Verb != rootwire.AdminCodes || req.Name != "Aysel Q" {
+			t.Errorf("asked %v", req.Verb)
+		}
+		return rootwire.Reply{OK: true, Recovery: codes}, nil
+	}
+	in, out := person(t, func(shown string) string {
+		for _, c := range codes {
+			if strings.Count(shown, c) != 1 {
+				t.Errorf("%s is shown %d times", c, strings.Count(shown, c))
+			}
+		}
+		return ""
+	})
+	if err := newAdminCodes(out, in, "Aysel Q", ask); err != nil {
+		t.Fatal(err)
+	}
+	if left := out.now(); strings.Contains(left, codes[0]) || !strings.Contains(left, "make others: borte admin codes 'Aysel Q'") {
+		t.Errorf("the screen ends as:\n%s", left)
+	}
+	in, out = person(t)
+	no := errors.New("no admin has that name")
+	if err := newAdminCodes(out, in, "Farid", func(rootwire.Request) (rootwire.Reply, error) { return rootwire.Reply{}, no }); !errors.Is(err, no) || out.Len() != 0 {
+		t.Errorf("%v, %q", err, out.String())
+	}
+	if err := runAdminCodes(command{adminName: "Aysel"}, out); err == nil || !strings.Contains(err.Error(), "shown on a terminal") {
+		t.Errorf("with no terminal: %v", err)
 	}
 }

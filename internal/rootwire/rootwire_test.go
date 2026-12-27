@@ -28,6 +28,7 @@ func requests() map[string]Request {
 		"list":       {Verb: AdminList},
 		"remove":     {Verb: AdminRemove, Name: "Leyla"},
 		"undo":       {Verb: AdminRemove, Name: "Leyla", Revoke: true},
+		"codes":      {Verb: AdminCodes, Name: "Leyla"},
 		"terms":      {Verb: CertTerms},
 		"order":      {Verb: CertOrder, Terms: terms, Directory: dir},
 		"forget":     {Verb: CertForget},
@@ -84,6 +85,9 @@ func TestARequestOutOfShapeIsRefused(t *testing.T) {
 		"remove with a key":      {Verb: AdminRemove, Name: "Leyla", Key: key},
 		"remove with a code":     {Verb: AdminRemove, Name: "Leyla", Code: "123456"},
 		"remove with no name":    {Verb: AdminRemove},
+		"codes with no name":     {Verb: AdminCodes},
+		"codes and revoke":       {Verb: AdminCodes, Name: "Leyla", Revoke: true},
+		"codes on two lines":     {Verb: AdminCodes, Name: "Leyla\nroot"},
 		"list with terms":        {Verb: AdminList, Terms: terms},
 		"remove with terms":      {Verb: AdminRemove, Name: "Leyla", Terms: terms},
 		"terms with terms":       {Verb: CertTerms, Terms: terms},
@@ -178,6 +182,7 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		"a copy comes":  {reqs["store copy"], Reply{OK: true, Size: 1 << 40}},
 		"no copy":       {reqs["store copy"], Reply{Why: "too little room on the gate's disk"}},
 		"noted":         {reqs["not made"], Reply{OK: true}},
+		"new codes":     {reqs["codes"], Reply{OK: true, Recovery: codes(10)}},
 	}
 	for name, pair := range good {
 		req, r := pair[0].(Request), pair[1].(Reply)
@@ -201,6 +206,12 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		"no server key":                  {reqs["add here"], Reply{OK: true, PSK: key, Recovery: codes(10)}},
 		"nine recovery codes":            {reqs["add here"], Reply{OK: true, ServerKey: key, PSK: key, Recovery: codes(9)}},
 		"a recovery code on two lines":   {reqs["add here"], Reply{OK: true, ServerKey: key, PSK: key, Recovery: append(codes(9), "a\nb")}},
+		"nine new codes":                 {reqs["codes"], Reply{OK: true, Recovery: codes(9)}},
+		"new codes, one on two lines":    {reqs["codes"], Reply{OK: true, Recovery: append(codes(9), "a\nb")}},
+		"new codes, one too long":        {reqs["codes"], Reply{OK: true, Recovery: append(codes(9), strings.Repeat("a", 33))}},
+		"new codes and a key":            {reqs["codes"], Reply{OK: true, Recovery: codes(10), ServerKey: key}},
+		"no new codes":                   {reqs["codes"], Reply{OK: true}},
+		"codes in a removal":             {reqs["remove"], Reply{OK: true, Device: dev, Fate: LeftSet, Recovery: codes(10)}},
 		"admins in an add":               {reqs["add here"], Reply{OK: true, ServerKey: key, PSK: key, Recovery: codes(10), Admins: []Admin{}}},
 		"keys in a list":                 {reqs["list"], Reply{OK: true, ServerKey: key}},
 		"an admin with no device":        {reqs["list"], Reply{OK: true, Admins: []Admin{{Name: "Leyla", Added: 1}}}},

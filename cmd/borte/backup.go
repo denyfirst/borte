@@ -59,6 +59,7 @@ const (
 // would read it.
 type gate struct {
 	settings install.Settings
+	limit    *ceiling.Ceiling
 	network  netd.Snapshot
 	small    map[string][]byte // every part but the store
 	schema   uint32            // the version of the store's records
@@ -79,8 +80,8 @@ var small = []smallPart{
 		g.settings, err = install.DecodeSettings(b)
 		return err
 	}},
-	{partCeiling, ceiling.MaxSize, true, func(_ *gate, b []byte) error {
-		_, err := ceiling.Parse(b)
+	{partCeiling, ceiling.MaxSize, true, func(g *gate, b []byte) (err error) {
+		g.limit, err = ceiling.Parse(b)
 		return err
 	}},
 	{partServerKey, 45, true, func(_ *gate, b []byte) error {

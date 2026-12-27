@@ -65,6 +65,9 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
   borte admin remove NAME [--revoke]
       Removes an admin. Their device leaves the admin-device set and stays
       enrolled; with --revoke it is revoked too.
+  borte admin codes NAME
+      Gives an admin ten new recovery codes, shown once, here. None of
+      their earlier ones works any more.
 
   borte backup --setup
       Makes the recovery code that opens this gate's backups. It is shown
@@ -75,6 +78,13 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
   borte backup --check FILE
       Opens a backup with its recovery code and says what it holds. It
       changes nothing, needs no root, and works on any Linux machine.
+
+  borte restore FILE [--endpoint HOST]
+      Brings a gate back from its backup, on a server without Borte. It asks
+      for the recovery code, and which devices and admins were lost since and
+      must not come back. HOST is the gate's new name or address, if devices
+      cannot reach it at the old one. It takes install's flags for the
+      programs too.
 
   borte --version
       Shows which release this is. Every Borte program answers it.
@@ -90,9 +100,11 @@ const (
 	cmdAdminAdd    = "admin add"
 	cmdAdminList   = "admin list"
 	cmdAdminRemove = "admin remove"
+	cmdAdminCodes  = "admin codes"
 	cmdBackup      = "backup"
 	cmdBackupCode  = "backup --setup"
 	cmdBackupCheck = "backup --check"
+	cmdRestore     = "restore"
 )
 
 // command is one parsed command line.
@@ -161,8 +173,12 @@ func parse(args []string) (command, error) {
 		return command{name: cmdAdminList}, nil
 	case args[0] == "admin" && len(args) > 1 && args[1] == "remove":
 		return parseAdminRemove(args[2:])
+	case args[0] == "admin" && len(args) > 1 && args[1] == "codes":
+		return parseAdminName(cmdAdminCodes, args[2:], func(*command, string) bool { return false })
 	case args[0] == "backup":
 		return parseBackup(args[1:])
+	case args[0] == "restore":
+		return parseRestore(args[1:])
 	}
 	return command{}, errUsage
 }
@@ -195,6 +211,79 @@ func parseBackup(args []string) (command, error) {
 	return c, nil
 }
 
+// parseRestore reads a backup's file, a new name or address for the gate, and
+// where the programs are, in any order.
+func parseRestore(args []string) (command, error) {
+	c := command{name: cmdRestore}
+	fs := flag.NewFlagSet("borte restore", flag.ContinueOnError)
+	fs.SetOutput(io.Discard) // the usage text above is ours
+	fs.StringVar(&c.endpoint, "endpoint", "", "the new name or address devices reach the gate at")
+	programFlags(fs, &c)
+	for {
+		if err := fs.Parse(args); err != nil {
+			return command{}, flagError(err)
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		if c.file != "" {
+			return command{}, fmt.Errorf("%w: one file at a time: unexpected argument %q", errUsage, fs.Arg(0))
+		}
+		c.file, args = fs.Arg(0), fs.Args()[1:]
+	}
+	if c.file == "" {
+		return command{}, fmt.Errorf("%w: give the backup's file, such as /root/gate.backup", errUsage)
+	}
+	if c.endpoint != "" && !install.PlainEndpoint(c.endpoint) {
+		return command{}, fmt.Errorf("%w: --endpoint must be a DNS name or a public IP address, without a port", errUsage)
+	}
+	if err := checkPrograms(c); err != nil {
+		return command{}, err
+	}
+	return c, nil
+}
+
+// programFlags are where Borte's own programs are.
+func programFlags(fs *flag.FlagSet, c *command) {
+	fs.StringVar(&c.netd, "netd", "/usr/local/bin/borte-netd", "where borte-netd is installed")
+	fs.StringVar(&c.borted, "borted", "/usr/local/bin/borted", "where borted is installed")
+	fs.StringVar(&c.lookup, "lookup", "/usr/local/bin/borte-lookup", "where borte-lookup is installed")
+	fs.StringVar(&c.certd, "certd", "/usr/local/bin/borte-certd", "where borte-certd is installed")
+	fs.StringVar(&c.proxy, "proxy", "/usr/local/bin/borte-proxy", "where borte-proxy is installed")
+}
+
+// checkPrograms holds the five programs to being five files.
+func checkPrograms(c command) error {
+	if !install.PlainPath(c.netd) {
+		return fmt.Errorf("%w: --netd must be an absolute path of letters, digits and -._/", errUsage)
+	}
+	if !install.PlainPath(c.borted) {
+		return fmt.Errorf("%w: --borted must be an absolute path of letters, digits and -._/", errUsage)
+	}
+	if c.borted == c.netd {
+		return fmt.Errorf("%w: --borted and --netd are two programs: they cannot be one file", errUsage)
+	}
+	if !install.PlainPath(c.lookup) {
+		return fmt.Errorf("%w: --lookup must be an absolute path of letters, digits and -._/", errUsage)
+	}
+	if c.lookup == c.netd || c.lookup == c.borted {
+		return fmt.Errorf("%w: --lookup, --borted and --netd are three programs: no two can be one file", errUsage)
+	}
+	if !install.PlainPath(c.certd) {
+		return fmt.Errorf("%w: --certd must be an absolute path of letters, digits and -._/", errUsage)
+	}
+	if c.certd == c.netd || c.certd == c.borted || c.certd == c.lookup {
+		return fmt.Errorf("%w: --certd, --lookup, --borted and --netd are four programs: no two can be one file", errUsage)
+	}
+	if !install.PlainPath(c.proxy) {
+		return fmt.Errorf("%w: --proxy must be an absolute path of letters, digits and -._/", errUsage)
+	}
+	if c.proxy == c.netd || c.proxy == c.borted || c.proxy == c.lookup || c.proxy == c.certd {
+		return fmt.Errorf("%w: --proxy, --certd, --lookup, --borted and --netd are five programs: no two can be one file", errUsage)
+	}
+	return nil
+}
+
 func parseInstall(args []string) (command, error) {
 	c := command{name: cmdInstall}
 	fs := flag.NewFlagSet("borte install", flag.ContinueOnError)
@@ -212,11 +301,7 @@ func parseInstall(args []string) (command, error) {
 		return nil
 	})
 	fs.StringVar(&block, "block", "", "devices' addresses, a /24 or larger (default: a random free /24)")
-	fs.StringVar(&c.netd, "netd", "/usr/local/bin/borte-netd", "where borte-netd is installed")
-	fs.StringVar(&c.borted, "borted", "/usr/local/bin/borted", "where borted is installed")
-	fs.StringVar(&c.lookup, "lookup", "/usr/local/bin/borte-lookup", "where borte-lookup is installed")
-	fs.StringVar(&c.certd, "certd", "/usr/local/bin/borte-certd", "where borte-certd is installed")
-	fs.StringVar(&c.proxy, "proxy", "/usr/local/bin/borte-proxy", "where borte-proxy is installed")
+	programFlags(fs, &c)
 	if err := fs.Parse(args); err != nil {
 		return command{}, flagError(err)
 	}
@@ -241,32 +326,8 @@ func parseInstall(args []string) (command, error) {
 	if c.port < 1 || c.port > 65535 {
 		return command{}, fmt.Errorf("%w: --port must be 1 to 65535", errUsage)
 	}
-	if !install.PlainPath(c.netd) {
-		return command{}, fmt.Errorf("%w: --netd must be an absolute path of letters, digits and -._/", errUsage)
-	}
-	if !install.PlainPath(c.borted) {
-		return command{}, fmt.Errorf("%w: --borted must be an absolute path of letters, digits and -._/", errUsage)
-	}
-	if c.borted == c.netd {
-		return command{}, fmt.Errorf("%w: --borted and --netd are two programs: they cannot be one file", errUsage)
-	}
-	if !install.PlainPath(c.lookup) {
-		return command{}, fmt.Errorf("%w: --lookup must be an absolute path of letters, digits and -._/", errUsage)
-	}
-	if c.lookup == c.netd || c.lookup == c.borted {
-		return command{}, fmt.Errorf("%w: --lookup, --borted and --netd are three programs: no two can be one file", errUsage)
-	}
-	if !install.PlainPath(c.certd) {
-		return command{}, fmt.Errorf("%w: --certd must be an absolute path of letters, digits and -._/", errUsage)
-	}
-	if c.certd == c.netd || c.certd == c.borted || c.certd == c.lookup {
-		return command{}, fmt.Errorf("%w: --certd, --lookup, --borted and --netd are four programs: no two can be one file", errUsage)
-	}
-	if !install.PlainPath(c.proxy) {
-		return command{}, fmt.Errorf("%w: --proxy must be an absolute path of letters, digits and -._/", errUsage)
-	}
-	if c.proxy == c.netd || c.proxy == c.borted || c.proxy == c.lookup || c.proxy == c.certd {
-		return command{}, fmt.Errorf("%w: --proxy, --certd, --lookup, --borted and --netd are five programs: no two can be one file", errUsage)
+	if err := checkPrograms(c); err != nil {
+		return command{}, err
 	}
 	if block != "" {
 		p, err := netip.ParsePrefix(block)
@@ -396,14 +457,22 @@ func parseAdminAdd(args []string) (command, error) {
 // parseAdminRemove reads one name and --revoke, in either order. A name
 // that starts with a dash comes after --.
 func parseAdminRemove(args []string) (command, error) {
-	c := command{name: cmdAdminRemove}
+	return parseAdminName(cmdAdminRemove, args, func(c *command, flag string) bool {
+		c.revoke = c.revoke || flag == "--revoke" || flag == "-revoke"
+		return flag == "--revoke" || flag == "-revoke"
+	})
+}
+
+// parseAdminName reads one admin's name for the command name, and the flags
+// that take reports it took.
+func parseAdminName(name string, args []string, take func(c *command, flag string) bool) (command, error) {
+	c := command{name: name}
 	named, flags := false, true
 	for _, a := range args {
 		switch {
 		case flags && a == "--":
 			flags = false
-		case flags && (a == "--revoke" || a == "-revoke"):
-			c.revoke = true
+		case flags && take(&c, a):
 		case flags && strings.HasPrefix(a, "-"):
 			return command{}, fmt.Errorf("%w: unknown flag %q", errUsage, a)
 		case named:

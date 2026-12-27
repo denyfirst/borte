@@ -98,6 +98,11 @@ sudo borte install --endpoint SERVER --name gate.example.org \
 
 It ends with what it set up and the next steps. Keep that text.
 
+If a step fails, or you press Ctrl+C, Borte takes away again what it set up and
+says why, and you can run the command again. If the server stopped in the
+middle, as in a power cut, the next `borte install` first takes away what was
+left.
+
 ## 3. The pages' certificate
 
 ### From Let's Encrypt
@@ -299,6 +304,77 @@ RDP and files stay "Direct". Then let a group open it, on the People page.
 
 A gate installed before Borte had web places does not offer them, and Borte
 has no command to upgrade it yet: install on a new server.
+
+## 8. Backups
+
+A backup is one closed file with everything the gate knows. With it, a lost
+server is brought back on a new one, and no phone needs a new QR code. Only root
+makes one. It opens with a recovery code, which the server does not keep.
+
+**Once, make the code:**
+
+```sh
+sudo borte backup --setup
+```
+
+Write it down on paper as it is shown, and type it back. Keep the paper away
+from the server and from the backups: the code and a backup together are the
+gate. Nobody can bring back a lost code. Run the same command again to make a
+new one, for the backups made from then on.
+
+**Then make a backup** whenever something worth keeping changed:
+
+```sh
+sudo borte backup /root/gate.backup
+```
+
+A backup never replaces a file, so give each its own name, or name a folder and
+Borte names the file. **Copy it to another machine.** One that is only on the
+gate's own disk is lost with that disk.
+
+**Try one before the day you need it,** on any Linux machine with the `borte`
+program. It asks for the code, says what the backup holds and changes nothing:
+
+```sh
+borte backup --check gate.backup
+```
+
+## Bringing a gate back
+
+On a new server, or on the old one emptied, get Borte as in [step 1](#1-get-it),
+the same release or a later one. Do not run `borte install`. Copy the backup
+there. The old server must be off, and stay off: two gates with one key must
+never both run.
+
+```sh
+sudo borte restore /root/gate.backup
+```
+
+1. It asks for the recovery code, reads the whole backup and says which gate it
+   is and of what day.
+2. It lists the devices and admins that come back, each with a number. The
+   backup knows nothing of a phone lost, or a person who left, after that day.
+   **Type the numbers of those that must not come back.** Leaving out an admin's
+   device leaves out the admin.
+3. It asks for a last yes. Until then nothing on the server changes. If a step
+   fails after it, Borte takes away again what it set up.
+
+Devices look for the gate where they always did, so that name must now lead to
+the new server. When it cannot, give the new name or address with
+`--endpoint NEW`, and Borte lists the devices whose WireGuard app needs it.
+
+Everyone begins locked, and each unlocks with their code as before. Some things
+are not in a backup, and Borte ends with a list of what is left to do:
+
+- **An admin's recovery codes.** Make ten new ones with
+  `sudo borte admin codes NAME`.
+- **The deSEC token.** Run `sudo borte certificate --lets-encrypt` and give a new
+  one. Until then the pages work with the certificate they had, for as long as
+  that lasts.
+- **Passkeys.** People and admins add theirs again.
+- **What was changed after the backup was made.** Look over People and Places.
+
+The same recovery code opens the restored gate's next backups.
 
 ## What the internet sees
 

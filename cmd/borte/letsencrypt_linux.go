@@ -359,7 +359,7 @@ func keepToken(creds string, token []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := credentialDir(); err != nil {
+	if err := credentialDir(filepath.Dir(install.TokenPath)); err != nil {
 		return err
 	}
 	ids := install.IDs{Users: map[string]uint32{"root": 0}, Groups: map[string]uint32{"root": 0}}

@@ -480,3 +480,24 @@ func (f *Firewall) timeout(until int64) time.Duration {
 func (f *Firewall) RotateServerKey() ([32]byte, error) {
 	return [32]byte{}, errors.New("firewall: the server key belongs to the WireGuard layer")
 }
+
+// Remove takes the `inet borte` table out of the kernel, as a server without
+// Borte has none. The server's other tables stay. With no such table it does
+// nothing.
+func Remove() error {
+	conn, err := nftables.New()
+	if err != nil {
+		return err
+	}
+	tables, err := conn.ListTablesOfFamily(nftables.TableFamilyINet)
+	if err != nil {
+		return err
+	}
+	for _, t := range tables {
+		if t.Name == TableName {
+			conn.DelTable(t)
+			return conn.Flush()
+		}
+	}
+	return nil
+}

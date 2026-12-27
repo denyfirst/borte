@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/denyfirst/borte/internal/lookup"
+	"github.com/denyfirst/borte/internal/wireguard"
 )
 
 // config is borte-netd's whole configuration. It comes from the command
@@ -60,7 +61,7 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	fs.SetOutput(stderr)
 	c := config{}
 	var block, pages, admin, places, borted, proxy, certd string
-	fs.StringVar(&c.Interface, "interface", "wg0", "the WireGuard interface")
+	fs.StringVar(&c.Interface, "interface", wireguard.Interface, "the WireGuard interface")
 	fs.IntVar(&c.ListenPort, "port", 0, "the one UDP port the internet sees")
 	fs.IntVar(&c.MTU, "mtu", 1420, "the tunnel's MTU")
 	fs.StringVar(&block, "block", "", "devices' addresses, such as 10.77.0.0/24")

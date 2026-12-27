@@ -239,6 +239,8 @@ func TestAdminCommandsTakeOneCheckedName(t *testing.T) {
 		"remove":                        {[]string{"admin", "remove", "Aysel"}, cmdAdminRemove, "Aysel", false, false},
 		"remove and revoke":             {[]string{"admin", "remove", "--revoke", "Aysel"}, cmdAdminRemove, "Aysel", false, true},
 		"remove and revoke, flag after": {[]string{"admin", "remove", "Aysel", "--revoke"}, cmdAdminRemove, "Aysel", false, true},
+		"codes":                         {[]string{"admin", "codes", "Aysel Q"}, cmdAdminCodes, "Aysel Q", false, false},
+		"codes, a name with a dash":     {[]string{"admin", "codes", "--", "-ops"}, cmdAdminCodes, "-ops", false, false},
 		"remove a name with a dash":     {[]string{"admin", "remove", "--revoke", "--", "-ops"}, cmdAdminRemove, "-ops", false, true},
 	} {
 		c, err := parse(want.args)
@@ -258,6 +260,10 @@ func TestAdminCommandsTakeOneCheckedName(t *testing.T) {
 		"a name that is a key":        {"admin", "add", "--name", key},
 		"a bad sent key":              {"admin", "add", "--public-key", "not-a-key"},
 		"list with an argument":       {"admin", "list", "all"},
+		"codes with no name":          {"admin", "codes"},
+		"codes for two":               {"admin", "codes", "Aysel", "Kamal"},
+		"codes and revoke":            {"admin", "codes", "Aysel", "--revoke"},
+		"codes of a name not one's":   {"admin", "codes", "Aysel\nroot"},
 		"remove with no name":         {"admin", "remove"},
 		"remove with only --revoke":   {"admin", "remove", "--revoke"},
 		"remove two admins":           {"admin", "remove", "Aysel", "Kamal"},
@@ -349,6 +355,42 @@ func TestBackupTakesOneFileOrSetupAlone(t *testing.T) {
 		"the code as an answer": {"--code", "x", "a"},
 	} {
 		if _, err := parse(append([]string{"backup"}, args...)); !errors.Is(err, errUsage) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestRestoreTakesOneFileAndPerhapsANewAddress(t *testing.T) {
+	plain := command{name: cmdRestore, file: "/root/gate.backup", netd: "/usr/local/bin/borte-netd", borted: "/usr/local/bin/borted",
+		lookup: "/usr/local/bin/borte-lookup", certd: "/usr/local/bin/borte-certd", proxy: "/usr/local/bin/borte-proxy"}
+	moved, other := plain, plain
+	moved.endpoint, other.netd = "new.example.org", "/opt/borte-netd"
+	for name, tt := range map[string]struct {
+		args []string
+		want command
+	}{
+		"a file":              {[]string{plain.file}, plain},
+		"a new address":       {[]string{"--endpoint", "new.example.org", plain.file}, moved},
+		"a new address after": {[]string{plain.file, "--endpoint", "new.example.org"}, moved},
+		"another program":     {[]string{"--netd", "/opt/borte-netd", plain.file}, other},
+	} {
+		if got, err := parse(append([]string{"restore"}, tt.args...)); err != nil || !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+	for name, args := range map[string][]string{
+		"nothing":               {},
+		"an empty file":         {""},
+		"two files":             {"a", "b"},
+		"an address alone":      {"--endpoint", "new.example.org"},
+		"an address and a port": {"a", "--endpoint", "new.example.org:51820"},
+		"an address of lines":   {"a", "--endpoint", "new.example.org\nPostUp = id"},
+		"the code as an answer": {"a", "--code", "x"},
+		"another name":          {"a", "--name", "other.example.org"},
+		"one program twice":     {"a", "--netd", "/usr/local/bin/borted"},
+		"a program by its name": {"a", "--proxy", "borte-proxy"},
+	} {
+		if _, err := parse(append([]string{"restore"}, args...)); !errors.Is(err, errUsage) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

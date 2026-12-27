@@ -341,3 +341,67 @@ func TestABackupHoldsNoRecoveryCode(t *testing.T) {
 		t.Errorf("their app's code: %+v, %v", got, err)
 	}
 }
+
+func TestNewRecoveryCodesTakeThePlaceOfTheOldOnes(t *testing.T) {
+	s, k := open(t)
+	n := admin(t, 1, "Leyla")
+	a, old, err := add(s, k, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _, err := add(s, k, admin(t, 2, "Farid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, others := raw(t, s, a.ID), raw(t, s, other.ID)
+	// As after a restore, when none is left, and as while some are.
+	for _, left := range [][][]byte{{}, before.Recovery} {
+		var codes factor.Codes
+		if err := s.Update(func(tx *bolt.Tx) (err error) {
+			r := before
+			r.Recovery, r.Failures, r.Wait = left, 7, now.Unix()+60
+			v, _ := json.Marshal(r)
+			if err := tx.Bucket(store.Admins).Put([]byte(a.ID), v); err != nil {
+				return err
+			}
+			codes, err = RenewRecovery(tx, k, a.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		r := raw(t, s, a.ID)
+		if len(codes) != factor.RecoveryCodes || len(r.Recovery) != factor.RecoveryCodes {
+			t.Fatalf("%d codes, %d kept", len(codes), len(r.Recovery))
+		}
+		use := func(code string) (at Attempt) {
+			_ = s.Update(func(tx *bolt.Tx) error {
+				at, _ = Prove(tx, k, a.ID, SignIn, Proof{Recovery: code}, now.Add(time.Hour))
+				return errors.New("only a look: nothing is kept")
+			})
+			return at
+		}
+		for _, c := range old {
+			if use(c).OK {
+				t.Error("an earlier code still signs in")
+			}
+		}
+		for _, c := range codes {
+			if !use(c).OK {
+				t.Error("a new code does not sign in")
+			}
+		}
+		r.Recovery, before.Failures, before.Wait = before.Recovery, 7, now.Unix()+60
+		if !reflect.DeepEqual(r, before) {
+			t.Errorf("more than the codes changed: %+v", r)
+		}
+	}
+	if got := raw(t, s, other.ID); !reflect.DeepEqual(got, others) {
+		t.Error("another admin's codes changed")
+	}
+	if err := s.Update(func(tx *bolt.Tx) error { _, err := RenewRecovery(tx, k, strings.Repeat("0", 32)); return err }); !errors.Is(err, ErrNotFound) {
+		t.Errorf("no such admin: %v", err)
+	}
+	if err := s.Update(func(tx *bolt.Tx) error { _, err := RenewRecovery(tx, nil, a.ID); return err }); !errors.Is(err, ErrInput) {
+		t.Errorf("no keys: %v", err)
+	}
+}
