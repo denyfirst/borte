@@ -11,6 +11,7 @@
 //   - a TOTP secret in base32, and an otpauth:// address that carries one;
 //   - a six-digit code, a recovery code such as 7KQ4-M2XD-P9TA, and a setup
 //     code such as K7QFM 2XR9P;
+//   - a Telegram bot's token, also inside an address;
 //   - a PEM private key.
 //
 // It errs towards withholding: a run of base64 letters long enough to hold
@@ -44,7 +45,9 @@ var (
 	// that does is withheld, so a name such as TURAL ASLAN passes.
 	setup     = regexp.MustCompile(`\b[2-9A-HJ-NP-Z]{5}[ -][2-9A-HJ-NP-Z]{5}\b`)
 	sixDigits = regexp.MustCompile(`(^|[^0-9])[0-9]{6}([^0-9]|$)`)
-	pem       = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(-----END [A-Z0-9 ]*PRIVATE KEY-----|$)`)
+	// A Telegram bot's token: the bot's number, a colon, and 35 letters.
+	botToken = regexp.MustCompile(`[0-9]{5,16}:[A-Za-z0-9_-]{30,}`)
+	pem      = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(-----END [A-Z0-9 ]*PRIVATE KEY-----|$)`)
 )
 
 // keyLike reports whether a long base64 run may be a secret: it is padded,
@@ -82,6 +85,7 @@ func Clean(s string) string {
 func cleanOnce(s string) string {
 	s = pem.ReplaceAllString(s, Withheld)
 	s = otpauth.ReplaceAllString(s, Withheld)
+	s = botToken.ReplaceAllString(s, Withheld)
 	s = base64Run.ReplaceAllStringFunc(s, func(m string) string {
 		if keyLike(m) {
 			return Withheld

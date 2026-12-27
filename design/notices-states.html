@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Notices, their other states · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <link rel="stylesheet" href="states.css">
+  <link rel="stylesheet" href="notices.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="states cards">
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Off, as every gate begins</figcaption>
+      <div class="card cert" data-tone="wait">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-bell"/></svg></span>
+        <div class="cert-body">
+          <h3>Off</h3>
+          <p class="notice-off">Nothing tells you when a device joins at night, or when a certificate cannot be renewed. You see it when you look here.</p>
+          <dl class="cert-facts notice-facts">
+            <dt>Was it you?</dt><dd class="chips">
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg>New admin or admin device</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg>New device</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Wrong codes closed a way in</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg>Recovery code used</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg>Outside the ceiling</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg>Everyone out</span>
+            </dd>
+            <dt>The gate needs you</dt><dd class="chips">
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Certificate ends soon</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-backup"/></svg>No backup for 3 days</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Web place stopped</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg>Audit log broken</span>
+            </dd>
+            <dt class="notice-plain">Never holds</dt><dd>A name, an address, a place or a link, and it never asks for a code. One that does is not from Borte</dd>
+          </dl>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>Root turns them on with <code class="nobr">sudo borte notices --telegram</code> or <code class="nobr">--mail</code> on the server. The bot's token or the mail password stays there, and these pages never see it.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">On, and nothing to tell yet</figcaption>
+      <div class="card cert" data-tone="ok">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-bell"/></svg></span>
+        <div class="cert-body">
+          <h3>Nothing to tell yet<span class="cert-left">on since 19 December 2026</span></h3>
+          <p class="chips cert-chips">
+            <span class="chip ok"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-send"/></svg>Telegram: IT on call</span>
+          </p>
+          <dl class="cert-facts notice-facts">
+            <dt>Was it you?</dt><dd class="chips">
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg>New admin or admin device</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-devices"/></svg>New device</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Wrong codes closed a way in</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-key"/></svg>Recovery code used</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg>Outside the ceiling</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-signout"/></svg>Everyone out</span>
+            </dd>
+            <dt>The gate needs you</dt><dd class="chips">
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>Certificate ends soon</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-backup"/></svg>No backup for 3 days</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-places"/></svg>Web place stopped</span>
+              <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-audit"/></svg>Audit log broken</span>
+            </dd>
+            <dt class="notice-plain">Never holds</dt><dd>A name, an address, a place or a link, and it never asks for a code. One that does is not from Borte</dd>
+          </dl>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>Root changes where they go with <code class="nobr">sudo borte notices</code> on the server, and tries them with <code class="nobr">sudo borte notices --test</code>.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">One of the two does not arrive</figcaption>
+      <div class="card cert" data-tone="warn">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
+        <div class="cert-body">
+          <h3>Last notice <time datetime="2026-12-19T14:02:00Z" data-local>today at 14:02</time><span class="cert-left" data-ticks>3 hours ago</span></h3>
+          <blockquote class="notice-last">
+            <p class="notice-from">borte · gate.example.org</p>
+            <p class="notice-what">Wrong codes closed someone's unlocking, twice.</p>
+            <p class="notice-ask">Was it one of you? The audit log says who, and from which device.</p>
+          </blockquote>
+          <p class="chips cert-chips">
+            <span class="chip warn"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg>Telegram: IT on call</span>
+            <span class="chip ok"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-mail"/></svg>it@example.org</span>
+          </p>
+          <div class="banner warn" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>Telegram has refused the bot's token since <time datetime="2026-12-19T14:02:00Z" data-local>today at 14:02</time>. Mail still arrives. Root gives a new token with <code>sudo borte notices --telegram</code>.</p></div>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>Root changes where they go with <code class="nobr">sudo borte notices</code> on the server, and tries them with <code class="nobr">sudo borte notices --test</code>.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">None arrives</figcaption>
+      <div class="card cert" data-tone="bad">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
+        <div class="cert-body">
+          <h3>The last notice did not arrive<span class="cert-left" data-ticks>2 hours ago</span></h3>
+          <blockquote class="notice-last">
+            <p class="notice-from">borte · gate.example.org</p>
+            <p class="notice-what">The certificate of the gate's pages ends in 7 days, and Borte could not renew it.</p>
+            <p class="notice-ask">The gate's page says why.</p>
+          </blockquote>
+          <p class="chips cert-chips">
+            <span class="chip warn"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg>it@example.org</span>
+          </p>
+          <div class="banner bad" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>The mail server does not answer. Borte tries again every hour until <time datetime="2026-12-20T15:00:00Z" data-local>tomorrow at 15:00</time>.</p></div>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>Root changes where they go with <code class="nobr">sudo borte notices</code> on the server, and tries them with <code class="nobr">sudo borte notices --test</code>.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">On the phone, in Telegram</figcaption>
+      <div class="chat">
+        <blockquote class="notice-last">
+          <p class="notice-from">borte · gate.example.org</p>
+          <p class="notice-what">Notices from this gate come here.</p>
+          <p class="notice-ask">They hold no link and never ask for a code. One that does is not from Borte.</p>
+          <p class="notice-time">09:15</p>
+        </blockquote>
+        <blockquote class="notice-last">
+          <p class="notice-from">borte · gate.example.org</p>
+          <p class="notice-what">A new admin was added.</p>
+          <p class="notice-ask">Was it one of you? The audit log says who, and from which device.</p>
+          <p class="notice-time">02:41</p>
+        </blockquote>
+        <blockquote class="notice-last">
+          <p class="notice-from">borte · gate.example.org</p>
+          <p class="notice-what">Three new devices joined.</p>
+          <p class="notice-ask">Was it one of you? The audit log says who, and from which device.</p>
+          <p class="notice-time">11:20</p>
+        </blockquote>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">By mail</figcaption>
+      <div class="letter">
+        <dl>
+          <dt>From</dt><dd class="mono">gate@example.org</dd>
+          <dt>To</dt><dd class="mono">it@example.org</dd>
+          <dt>Subject</dt><dd>The gate needs you: no backup for 3 days</dd>
+        </dl>
+        <p>borte · gate.example.org</p>
+        <p>The gate made no backup for 3 days.</p>
+        <p>The gate's page says why.</p>
+        <p class="letter-foot">Borte writes no link in a notice and never asks for a code. One that does is not from Borte. Root turns notices off on the server: sudo borte notices --off</p>
+      </div>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">Root's terminal</figcaption>
+      <pre class="term"><span class="term-prompt">$ sudo borte notices --telegram</span>
+
+Notices tell you on Telegram when somebody joins or is closed out, and when this gate needs you.
+They hold no name, no address and no place. Telegram can read them, and sees that this gate is
+gate.example.org.
+
+In Telegram, write /newbot to @BotFather and answer its two questions. It gives you a token.
+Bot token (not shown as you type): <span class="term-prompt">⏎</span>
+<span class="term-dim">   Telegram knows it: @example_gate_bot</span>
+
+Scan this with your phone, and press Start in Telegram. It is good once, for ten minutes:
+
+<span class="term-qr">                                     
+  █▀▀▀▀▀█  ▄  █ ▀▄  ▀▀█  ▀  █▀▀▀▀▀█  
+  █ ███ █ █▄ ▀  ▀█▀ ▀█▀█▄█  █ ███ █  
+  █ ▀▀▀ █ █▄▀▄███▀▀▄ ▀▀██   █ ▀▀▀ █  
+  ▀▀▀▀▀▀▀ █▄▀ █ █ █ ▀▄▀▄█▄▀ ▀▀▀▀▀▀▀  
+  ▀▄▀███▀▄▄█▄▀ ██ ██▄ █▄███ ██▀██▄▄  
+  ▀ ▄█ ▄▀ ██▀█▀█▀▀█ █ █▄▄  ▄▀ █▄██   
+  ▀ █▄ ▄▀█▀ ▀ █▄▀▄▀ ▄▄█ ▄▄▀█▄▄▀▀▄▄▄  
+   ▀▄▄▀▄▀█▀ ▀▀ ▀▀█▀ ▀▄▄█ ▄███ ▄▄▄▀   
+  ▀▄▀▄██▀▄▄▄█▀ █▀▀▄▀ █▄▄▀▄▀█▄█▀█▄ █  
+  ▄▄  ▄ ▀▀▄▄▀▀▀▀ ▀  ▀ ▄█▄  ▄▀██▄█▀   
+  ▄ ▄   ▀▀  █▀▄▀▄█▄ █▀▄▄█▀ ▀ ▀▀█▄▀▄  
+  █ ▀▄██▀ █▀█▄█▄▀ ▄ ▄▄ █▄ █▀ ██ ██▄  
+  ▀  ▀▀ ▀▀██▄▄▀ █ ▄█▄▄▄▄▀▀█▀▀▀█▀▄█▄  
+  █▀▀▀▀▀█ ▄▄▄█▀██▀██▄  █▀██ ▀ █▄██▄  
+  █ ███ █ █▀▀███ ▄▀ ▄▄▀ ▀ ▀▀▀▀██ ▄▄  
+  █ ▀▀▀ █ ▀█▀▄█▄██▀  ▄ ███▄▄█▀▄██    
+  ▀▀▀▀▀▀▀ ▀ ▀▀  ▀▀▀   ▀ ▀▀▀  ▀ ▀▀▀   </span>
+
+For a group instead, open this link and choose the group:
+    https&#58;//t.me/example_gate_bot?startgroup=Zm9yLXRoZS1tb2NrdXA
+
+<span class="term-dim">   waiting for Start</span>
+Leyla Aliyeva pressed it. Send the notices there? Type yes: <span class="term-prompt">yes⏎</span>
+
+The first one is there: "Notices from this gate come here."
+Notices are on. Try them with:  sudo borte notices --test
+Turn them off with:             sudo borte notices --off</pre>
+    </figure>
+  </main>
+</body>
+</html>

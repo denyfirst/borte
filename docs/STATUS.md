@@ -148,6 +148,27 @@ Then an upgrade in place, and with it a way to take Borte off a server:
    that install do, and `scripts/test-install-lines.sh` runs both against a good
    release and every wrong one: with a wrong one root is asked for nothing.
 
+Then notices by Telegram or mail, as [ADR 0016](adr/0016-notices.md) decides:
+off until root turns them on, no name or address in one, and a process of its
+own that holds the bot's token and the mail password.
+
+1. *Done 28 December 2026.* The parts, which no program uses yet:
+   `internal/notice` has the fifteen things that are told and every sentence,
+   `internal/noticewire` what `borted` and root may ask of `borte-notice`, and
+   `internal/noticed` the two senders. The tests run them against a Telegram and
+   a mail server of their own. The real Telegram was reached once, with a token
+   that is nobody's, and refused it as it should.
+
+   Of 65 deliberate breaks the tests first missed seven. Three have a test now.
+   Three were checks that did nothing, and are gone. The last is a second check
+   that no password goes out without TLS, and says so.
+
+   Reading the code once more found what no test had: a stranger who wrote the
+   bot very long messages could have kept root's chat from being found. Such
+   messages fit now, twice over, and a test sends them.
+
+   *Not tried:* a real bot and a real mail server.
+
 ## The release path — built 24 December 2026
 
 How a release is built, checked, signed and published, from Rootwell's, which

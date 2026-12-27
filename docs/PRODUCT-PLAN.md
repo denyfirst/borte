@@ -126,7 +126,8 @@ app", "File server", "Servers"), not raw address ranges.
 
 New device, failed unlocks, a request outside the ceiling, a certificate
 renewal problem. Channels are the organisation's own: its mail server, or
-Telegram as in Rootwell. All off by default.
+Telegram as in Rootwell. All off by default
+([ADR 0016](adr/0016-notices.md)).
 
 ## 4. Architecture
 
