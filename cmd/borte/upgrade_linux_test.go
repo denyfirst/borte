@@ -589,6 +589,9 @@ func TestKernelAnUpgradesNoteIsRootsOwn(t *testing.T) {
 }
 
 func TestKernelACopyKeepsOwnersAndFollowsNoLink(t *testing.T) {
+	if os.Getenv("BORTE_KERNEL_TESTS") != "1" || os.Geteuid() != 0 {
+		t.Skip("root-only tests run in CI's privileged step (BORTE_KERNEL_TESTS=1)")
+	}
 	top := t.TempDir()
 	if err := os.MkdirAll(top+"/a/b", 0o750); err != nil {
 		t.Fatal(err)
@@ -637,6 +640,9 @@ func TestKernelACopyKeepsOwnersAndFollowsNoLink(t *testing.T) {
 
 // Root runs what it asks for its release, so only root may have written it.
 func TestKernelAProgramIsAskedForItsReleaseOnlyWhenRoots(t *testing.T) {
+	if os.Getenv("BORTE_KERNEL_TESTS") != "1" || os.Geteuid() != 0 {
+		t.Skip("root-only tests run in CI's privileged step (BORTE_KERNEL_TESTS=1)")
+	}
 	dir, err := os.MkdirTemp("/root", "borte-test-") // below folders that are root's alone
 	if err != nil {
 		t.Fatal(err)
