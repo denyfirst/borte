@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The backups' card, its other states · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <link rel="stylesheet" href="states.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="states cards">
+    <figure class="state-shot">
+      <figcaption class="eyebrow">None yet</figcaption>
+      <div class="card cert" data-tone="warn">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
+        <div class="cert-body">
+          <h3>No backup yet</h3>
+          <div class="banner warn" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>If this server is lost, so is everything the gate knows: people, places and groups are made again, and every device needs a new QR code.</p></div>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>Root turns them on with <code class="nobr">sudo borte backup --setup</code> on the server. It makes the recovery code that opens them, and from then on Borte makes one every day.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">The last one failed</figcaption>
+      <div class="card cert" data-tone="warn">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
+        <div class="cert-body">
+          <h3>Last backup <time datetime="2026-12-18T03:09:00Z" data-local>yesterday at 03:09</time><span class="cert-left" data-ticks>30 hours ago</span></h3>
+          <p class="days"><span class="day-marks" aria-hidden="true"><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="failed"></i></span>13 of the last 14 days</p>
+          <p class="chips cert-chips">
+            <span class="chip warn"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg>The last one failed</span>
+            <span class="chip">190 KB</span>
+          </p>
+          <div class="banner warn" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>The try <time datetime="2026-12-19T03:11:00Z" data-local>today at 03:11</time> failed: the disk has too little room left. Borte tries again tomorrow, and takes no earlier one away until it has a new one.</p></div>
+          <dl class="cert-facts">
+            <dt>Holds</dt><dd>Everything a new server needs: the keys, people, devices, places and the audit log</dd>
+            <dt>Kept</dt><dd>The newest 14, in <span class="mono">/var/backups/borte</span>. That is on this server alone, and Borte sends none anywhere: copy them to another machine</dd>
+            <dt>Opens with</dt><dd>The recovery code root wrote down on <time datetime="2026-11-30T09:52:00Z" data-local="date">30 November 2026</time>. This server does not have it</dd>
+          </dl>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>Root makes one at once with <code class="nobr">sudo borte backup FILE</code>, and any Linux machine tries one with <code class="nobr">borte backup --check FILE</code> and the code.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Four days without one</figcaption>
+      <div class="card cert" data-tone="bad">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
+        <div class="cert-body">
+          <h3>Last backup <time datetime="2026-12-15T03:12:00Z" data-local>15 December 2026</time><span class="cert-left" data-ticks>4 days ago</span></h3>
+          <p class="days"><span class="day-marks" aria-hidden="true"><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i class="made"></i><i></i><i></i><i></i><i></i></span>10 of the last 14 days</p>
+          <p class="chips cert-chips">
+            <span class="chip warn"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg>None for 4 days</span>
+            <span class="chip">190 KB</span>
+          </p>
+          <div class="banner bad" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>Borte makes one every day, and nothing was heard of it for four days. Root sees why on the server: <code class="nobr">journalctl -u borte-backup</code>.</p></div>
+          <dl class="cert-facts">
+            <dt>Holds</dt><dd>Everything a new server needs: the keys, people, devices, places and the audit log</dd>
+            <dt>Kept</dt><dd>The newest 14, in <span class="mono">/var/backups/borte</span>. That is on this server alone, and Borte sends none anywhere: copy them to another machine</dd>
+            <dt>Opens with</dt><dd>The recovery code root wrote down on <time datetime="2026-11-30T09:52:00Z" data-local="date">30 November 2026</time>. This server does not have it</dd>
+          </dl>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>Root makes one at once with <code class="nobr">sudo borte backup FILE</code>, and any Linux machine tries one with <code class="nobr">borte backup --check FILE</code> and the code.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Made by hand only</figcaption>
+      <div class="card cert" data-tone="warn">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
+        <div class="cert-body">
+          <h3>Last backup <time datetime="2026-11-10T14:20:00Z" data-local>10 November 2026</time><span class="cert-left" data-ticks>39 days ago</span></h3>
+          <p class="chips cert-chips">
+            <span class="chip none">Not every day</span>
+            <span class="chip">176 KB</span>
+          </p>
+          <div class="banner warn" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>What changed since then is in no backup.</p></div>
+          <dl class="cert-facts">
+            <dt>Holds</dt><dd>Everything a new server needs: the keys, people, devices, places and the audit log</dd>
+            <dt>Opens with</dt><dd>The recovery code root wrote down on <time datetime="2026-11-10T14:16:00Z" data-local="date">10 November 2026</time>. This server does not have it</dd>
+          </dl>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>To have one made every day, root runs <code class="nobr">sudo borte backup --daily on</code> on the server. Root makes one at once with <code class="nobr">sudo borte backup FILE</code>, and any Linux machine tries one with <code class="nobr">borte backup --check FILE</code> and the code.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">Root's terminal</figcaption>
+      <pre class="term"><span class="term-prompt">$ sudo borte backup --setup</span>
+<span class="term-dim">   the recovery code is shown once, and typed back</span>
+
+The recovery code is right, and Borte did not keep it: it opens the backups made from now on.
+
+From now on Borte makes a backup every day, into /var/backups/borte, and keeps the newest 14.
+Enter: yes.   Type no to make them by hand only: <span class="term-prompt">⏎</span>
+
+The first one is made, and whole:
+    /var/backups/borte/borte-20261219T091502Z.backup (190 KB)
+
+Copy them to another machine: on this one they are lost with it.
+Try one there, with the recovery code:
+    borte backup --check FILE</pre>
+    </figure>
+  </main>
+</body>
+</html>

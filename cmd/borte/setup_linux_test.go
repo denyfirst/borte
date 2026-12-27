@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/daily"
 	"github.com/denyfirst/borte/internal/install"
 )
 
@@ -52,7 +53,7 @@ func newStand(t *testing.T, forwards string) *stand {
 		put(t, filepath.Join(top, "proc/sys/net", f), []byte(forwards+"\n"), 0o644)
 	}
 	s := &stand{running: map[string]bool{}, people: map[string]bool{}, groups: map[string]bool{}, fail: func(string) error { return nil }}
-	s.host = &host{top: top, tools: map[string]string{"kill": "/usr/bin/kill", "sysctl": "/usr/sbin/sysctl"}, upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")}}
+	s.host = &host{top: top, borte: "/usr/local/bin/borte", tools: map[string]string{"kill": "/usr/bin/kill", "sysctl": "/usr/sbin/sysctl"}, upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")}}
 	do := func(call string, then func()) error {
 		s.ran = append(s.ran, call)
 		if err := s.fail(call); err != nil {
@@ -383,6 +384,33 @@ func TestKernelWhatACutOffSetupLeftIsTakenAwayFirst(t *testing.T) {
 		}
 	}
 	t.Error("the setup never came to its end")
+}
+
+// A daily backup that root turned on ends with the gate, and what it made
+// stays: it is what brings the gate back.
+func TestKernelTheBackupsStayWhenAGateIsTakenAway(t *testing.T) {
+	s := newStand(t, "0")
+	if err := os.MkdirAll(s.path(daily.Dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, s.path(daily.Dir+"/"+dayName(1)), []byte("a backup"), 0o600)
+	was := s.everything(t)
+	if _, err := s.setUp(context.Background(), &bytes.Buffer{}, setupPlan()); err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(s.ran, func(c string) bool { return strings.Contains(c, "borte-backup") }) {
+		t.Errorf("an installation touched the daily backup: %q", s.ran)
+	}
+	s.running[install.BackupTimer], s.running[install.BackupUnit], s.ran = true, true, nil
+	if err := s.takeAway(before{Forwarding: "net.ipv4.ip_forward"}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(s.ran, func(c string) bool {
+		return strings.HasPrefix(c, "systemctl disable") && strings.Contains(c, install.BackupTimer) && !strings.Contains(c, install.BackupUnit)
+	}) {
+		t.Errorf("the timer stays enabled: %q", s.ran)
+	}
+	s.empty(t, "taken away", was)
 }
 
 func TestKernelAnUndoThatFailsIsGoneOnWith(t *testing.T) {

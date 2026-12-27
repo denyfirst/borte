@@ -139,6 +139,65 @@
 {{- end}}
         </section>
 {{- end}}
+{{- with .Backups}}
+        <section class="section" id="backups">
+          <div class="section-head"><h2>Backups</h2></div>
+          <div class="card cert" data-tone="{{.Tone}}">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-{{if or (eq .Tone "ok") (eq .Tone "wait")}}backup{{else}}alert{{end}}"/></svg></span>
+            <div class="cert-body">
+{{- if .Made.IsZero}}
+              <h3>No backup yet</h3>
+{{- else}}
+              <h3>Last backup <time datetime="{{iso .Made}}" data-local>{{when .Made}}</time><span class="cert-left" data-ticks>{{.Ago}}</span></h3>
+{{- end}}
+{{- if .Days}}
+              <p class="days"><span class="day-marks" aria-hidden="true">{{range .Days}}<i{{with .}} class="{{.}}"{{end}}></i>{{end}}</span>{{.Of}}</p>
+{{- end}}
+{{- if or .Daily .Size}}
+              <p class="chips cert-chips">
+{{- if not .Daily}}
+                <span class="chip none">Not every day</span>
+{{- else if .Why}}
+                <span class="chip warn"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg>The last one failed</span>
+{{- else if .Missing}}
+                <span class="chip warn"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg>None for {{.Missing}}</span>
+{{- else}}
+                <span class="chip ok"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>Every day on its own</span>
+{{- end}}
+{{- with .Size}}
+                <span class="chip">{{.}}</span>
+{{- end}}
+              </p>
+{{- end}}
+{{- if .Why}}
+              <div class="banner {{.Tone}}" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>The try <time datetime="{{iso .FailedAt}}" data-local>{{when .FailedAt}}</time> failed: {{.Why}}. Borte tries again every day{{if not .Made.IsZero}}, and takes no earlier one away until it has a new one{{end}}.</p></div>
+{{- else if .Missing}}
+              <div class="banner {{.Tone}}" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>Borte makes one every day, and nothing was heard of it for {{.Missing}}. Root sees why on the server: <code class="nobr">journalctl -u borte-backup</code>.</p></div>
+{{- else if .Old}}
+              <div class="banner warn" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>What changed since then is in no backup.</p></div>
+{{- else if and .Made.IsZero (not .Daily)}}
+              <div class="banner warn" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>If this server is lost, so is everything the gate knows: people, places and groups are made again, and every device needs a new QR code.</p></div>
+{{- end}}
+{{- if or .Daily (not .Made.IsZero)}}
+              <dl class="cert-facts">
+                <dt>Holds</dt><dd>Everything a new server needs: the keys, people, devices, places and the audit log</dd>
+{{- if .Daily}}
+                <dt>Kept</dt><dd>The newest {{.Keep}}, in <span class="mono">{{.Dir}}</span>. That is on this server alone, and Borte sends none anywhere: copy them to another machine</dd>
+{{- end}}
+                <dt>Opens with</dt><dd>
+{{- if .NewCode}}The recovery code from before the one root wrote down on <time datetime="{{iso .Code}}" data-local="date">{{date .Code}}</time>, which opens the next ones. This server has neither
+{{- else}}The recovery code root wrote down{{if not .Code.IsZero}} on <time datetime="{{iso .Code}}" data-local="date">{{date .Code}}</time>{{end}}. This server does not have it{{end}}</dd>
+              </dl>
+{{- end}}
+            </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span>
+{{- if or .Daily (not .Made.IsZero)}}
+{{- if not .Daily}}To have one made every day, root runs <code class="nobr">sudo borte backup --daily on</code> on the server. {{end}}Root makes one at once with <code class="nobr">sudo borte backup FILE</code>, and any Linux machine tries one with <code class="nobr">borte backup --check FILE</code> and the code.
+{{- else if .Code.IsZero}}Root turns them on with <code class="nobr">sudo borte backup --setup</code> on the server. It makes the recovery code that opens them, and from then on Borte makes one every day.
+{{- else}}To have one made every day, root runs <code class="nobr">sudo borte backup --daily on</code> on the server. The recovery code root wrote down opens them.{{end}}</span></p>
+          </div>
+        </section>
+{{- end}}
         <section class="section">
           <div class="card worst-day">
             <span class="tile bad"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg></span>

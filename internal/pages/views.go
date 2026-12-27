@@ -197,8 +197,9 @@ type shell struct {
 	Ends   int64  // the session ends then, Unix seconds
 	Left   int    // and that many minutes from now
 	Counts counts // how many people and places the menu shows
-	// Gate is "warn" or "bad" when a certificate needs a look, which the
-	// menu marks beside the gate; "" otherwise. GateSay names it.
+	// Gate is "warn" or "bad" when a certificate or the daily backup needs a
+	// look, which the menu marks beside the gate; "" otherwise. GateSay names
+	// it.
 	Gate, GateSay string
 	// Own is "open" or "locked" while the session's device reaches a place
 	// that needs its person's code, and "" otherwise. OwnUntil is when an
@@ -221,7 +222,7 @@ func (a *adminPages) shellFor(r *http.Request, tx *bolt.Tx, in signedIn, page, t
 	s := shell{frame: frame{Title: title, Theme: theme(r), Folded: folded(r), CSRF: in.CSRF()}, Name: a.Name, Page: page,
 		Me:   adminRow{Name: in.admin.Name, Initials: initials(in.admin.Name), Tint: tint(in.admin.ID), Device: in.admin.Device.String()},
 		Ends: ends.Unix(), Left: int((ends.Sub(a.Now()) + time.Minute - 1) / time.Minute), Counts: counts{People: tx.Bucket(store.People).Stats().KeyN, Devices: tx.Bucket(store.Devices).Stats().KeyN, Places: tx.Bucket(store.Places).Stats().KeyN}}
-	s.Gate, s.GateSay = marked(a.certificates(tx))
+	s.Gate, s.GateSay = marked(a.certificates(tx), a.backups(tx))
 	if kept, err := passkey.List(tx, passkey.Admin(in.admin.ID)); err == nil {
 		s.Passkeys = len(kept) > 0
 	}
@@ -280,9 +281,10 @@ func (a *adminPages) certificates(tx *bolt.Tx) []*certView {
 }
 
 // marked is how the menu marks the gate for cards: the worst tone that
-// needs a look, and which certificate it is; "" when none does. A web
-// places' card that waits for its first certificate needs none.
-func marked(cards []*certView) (tone, say string) {
+// needs a look, and which card it is; "" when none does. A web places' card
+// that waits for its first certificate needs none, and neither does a gate
+// where root has turned no daily backup on: its own page says that.
+func marked(cards []*certView, b *backupView) (tone, say string) {
 	rank := map[string]int{"warn": 1, "bad": 2}
 	for _, v := range cards {
 		if rank[v.Tone] > rank[tone] {
@@ -291,6 +293,9 @@ func marked(cards []*certView) (tone, say string) {
 				say = "The web places' certificate needs a look"
 			}
 		}
+	}
+	if b != nil && b.Daily && rank[b.Tone] > rank[tone] {
+		tone, say = b.Tone, "The daily backup needs a look"
 	}
 	return tone, say
 }
@@ -303,6 +308,7 @@ type gateView struct {
 	FreshUntil int64       // when the session's last code stops counting; 0 for never
 	Out        outView
 	Certs      []*certView
+	Backups    *backupView // nil when borted cannot say
 }
 
 // gateFacts are the gate's page's first row, beside the pages' name.
@@ -335,6 +341,7 @@ func (a *adminPages) gate(w http.ResponseWriter, r *http.Request, in signedIn) {
 		}
 		v.shell = a.shellFor(r, tx, in, "gate", "The gate")
 		v.Certs = a.certificates(tx)
+		v.Backups = a.backups(tx)
 		v.Out = outSays(v.Counts.Devices)
 		return nil
 	}); err != nil {

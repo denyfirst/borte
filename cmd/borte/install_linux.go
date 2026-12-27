@@ -154,8 +154,11 @@ func program(name string) (string, error) {
 
 // run runs a system program with fixed arguments and an empty environment,
 // and on failure returns what it printed.
-func run(name string, args ...string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+func run(name string, args ...string) error { return runWithin(2*time.Minute, name, args...) }
+
+// runWithin is run with a limit of its own.
+func runWithin(limit time.Duration, name string, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- a root-owned system program found in fixed directories, with arguments from the plan.

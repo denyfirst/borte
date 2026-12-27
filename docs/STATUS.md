@@ -38,6 +38,23 @@ devices and admins were lost since.
 
    *Not tried:* a second server, Debian, and restoring a backup from an earlier
    release, of which there is none.
+4. *Done 27 December 2026.* A backup every day, which `borte backup --setup`
+   offers and `--daily on` and `--daily off` turn on and off. It runs in a unit
+   with no network that may write to `/var/backups/borte` alone, keeps the
+   newest 14, and is on only once it made one. The gate's page has a Backups
+   card: the last one, a mark for each of the last 14 days, why one failed, and
+   that they are to be copied to another machine. It makes none and gives none
+   to download.
+
+   On the lab's gate root's command and the timer both made backups, one of them
+   was opened with its code, and one brought the gate back, which made its own
+   first one before the command ended. With the folder open to others, no
+   folder, no recovery code or no `borted`, none was made, no older one was
+   taken away, and the page or the journal said why. A key that may only fetch
+   the backups, as INSTALL.md sets it up, fetched them and could run nothing
+   else.
+
+   *Not tried:* the timer over many nights, and on Debian.
 
 ## The release path — built 24 December 2026
 

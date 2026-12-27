@@ -322,15 +322,54 @@ from the server and from the backups: the code and a backup together are the
 gate. Nobody can bring back a lost code. Run the same command again to make a
 new one, for the backups made from then on.
 
-**Then make a backup** whenever something worth keeping changed:
+Then Borte offers to **make a backup every day**. Enter is yes: it makes the
+first one at once, and from then on one each night into `/var/backups/borte`, of
+which the newest 14 stay. The gate's page says how the last ones went. To turn
+it off or on later:
+
+```sh
+sudo borte backup --daily off
+```
+
+```sh
+sudo borte backup --daily on
+```
+
+**Copy the backups to another machine.** Those that are only on the gate's own
+disk are lost with that disk, and Borte sends none anywhere. Have the other
+machine fetch them, so that the gate holds no key to it. With SSH, that machine
+can have a key that fetches the closed backups and does nothing else. Make the
+key there:
+
+```sh
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/borte-backup
+```
+
+On the gate, add one line to `/root/.ssh/authorized_keys`, with what
+`~/.ssh/borte-backup.pub` says in place of `ssh-ed25519 AAAA…`:
+
+```text
+restrict,command="tar -C /var/backups/borte -cf - ." ssh-ed25519 AAAA…
+```
+
+If the gate's SSH lets no root in, `PermitRootLogin forced-commands-only` in
+`/etc/ssh/sshd_config` lets in keys such as this one alone.
+
+Then the other machine fetches all of them with one command, by hand or each
+morning from its own timer:
+
+```sh
+ssh -i ~/.ssh/borte-backup root@GATE > gate-backups.tar
+```
+
+**Make one yourself** before a large change:
 
 ```sh
 sudo borte backup /root/gate.backup
 ```
 
 A backup never replaces a file, so give each its own name, or name a folder and
-Borte names the file. **Copy it to another machine.** One that is only on the
-gate's own disk is lost with that disk.
+Borte names the file.
 
 **Try one before the day you need it,** on any Linux machine with the `borte`
 program. It asks for the code, says what the backup holds and changes nothing:
@@ -374,7 +413,8 @@ are not in a backup, and Borte ends with a list of what is left to do:
 - **Passkeys.** People and admins add theirs again.
 - **What was changed after the backup was made.** Look over People and Places.
 
-The same recovery code opens the restored gate's next backups.
+The same recovery code opens the restored gate's next backups. If the old server
+made one every day, the new one does too, and makes its first at the end.
 
 ## What the internet sees
 

@@ -31,6 +31,7 @@ import (
 // what Borte has to keep clear of there.
 type host struct {
 	top       string            // "/", but in tests
+	borte     string            // where this program is, for the daily backup's unit
 	tools     map[string]string // each program's path, by its name
 	upstreams []netip.AddrPort  // the resolvers borte-lookup passes devices' queries to
 	networks  []netip.Prefix
@@ -66,12 +67,14 @@ func lookAtHost(c command, stdout io.Writer) (*host, error) {
 			return nil, fmt.Errorf("%s at %s: %w. Install it with: install -m 0755 -o root -g root %s /usr/local/bin/", p.name, p.path, err, p.name)
 		}
 	}
-	if exe, err := os.Executable(); err != nil {
+	exe, err := os.Executable()
+	if err != nil {
 		return nil, err
-	} else if err := install.RootOnly(exe); err != nil {
-		return nil, fmt.Errorf("borte itself: %w. Install it with: install -m 0755 -o root -g root borte /usr/local/bin/", err)
 	}
-	h := &host{top: "/", tools: map[string]string{}, ids: makeUsers, has: hasUser}
+	if err := errors.Join(install.RootOnly(exe), staysPut(exe)); err != nil {
+		return nil, fmt.Errorf("borte itself: %w. Install it with: install -m 0755 -o root -g root borte /usr/local/bin/, and run it from there", err)
+	}
+	h := &host{top: "/", borte: exe, tools: map[string]string{}, ids: makeUsers, has: hasUser}
 	for _, name := range []string{"systemd-sysusers", "systemctl", "sysctl", "kill", "systemd-creds", "userdel", "groupdel"} {
 		path, err := program(name)
 		if err != nil {
@@ -86,7 +89,6 @@ func lookAtHost(c command, stdout io.Writer) (*host, error) {
 	h.kernel = func() error { return errors.Join(firewall.Remove(), wireguard.Remove(wireguard.Interface)) }
 	h.tpm = h.run("systemd-creds", "has-tpm2", "--quiet") == nil
 
-	var err error
 	if h.lock, err = takeLock(setupLock); err != nil {
 		return nil, err
 	}
@@ -100,7 +102,7 @@ func lookAtHost(c command, stdout io.Writer) (*host, error) {
 	if left := h.leftovers(); len(left) != 0 {
 		return nil, fmt.Errorf("this host has something of an earlier Borte: %s. Move it away first: Borte does not write over it", strings.Join(left, ", "))
 	}
-	if h.run("systemctl", append([]string{"is-active", "--quiet"}, install.Units...)...) == nil { // one is enough
+	if h.run("systemctl", append([]string{"is-active", "--quiet", install.BackupTimer}, install.Units...)...) == nil { // one is enough
 		return nil, errors.New("something of an earlier Borte still runs on this host: see systemctl list-units 'borte*' 'borted*'. Restart the host first")
 	}
 	if _, err := net.InterfaceByName(wireguard.Interface); err == nil {
@@ -114,6 +116,20 @@ func lookAtHost(c command, stdout io.Writer) (*host, error) {
 	}
 	h.networks, err = hostNetworks()
 	return h, err
+}
+
+// staysPut refuses borte at a path only root's terminal can rely on: the
+// daily backup's unit runs it too, and sees no home and no temporary folder.
+func staysPut(exe string) error {
+	for _, dir := range []string{"/root/", "/home/", "/run/", "/tmp/", "/var/tmp/", "/dev/"} {
+		if strings.HasPrefix(exe, dir) {
+			return fmt.Errorf("%s is not where a program stays", exe)
+		}
+	}
+	if !install.PlainPath(exe) {
+		return fmt.Errorf("%q is not an absolute path of letters, digits and -._/", exe)
+	}
+	return nil
 }
 
 // alreadyHere says that a gate is below top already, or nil. One whose setup was
@@ -275,6 +291,7 @@ func (h *host) setUp(ctx context.Context, stdout io.Writer, p plan) (onlyTunnel 
 		a := p.answers
 		a.BortedUID, a.ProxyUID, a.CertdUID = ids.Users["borted"], ids.Users["borte-proxy"], ids.Users["borte-certd"]
 		a.Kill, a.Sysctl, a.Upstreams, a.ForwardOnlyTunnel, a.Directory = h.tools["kill"], h.tools["sysctl"], h.upstreams, was.Forwarding != "", install.LetsEncrypt
+		a.Borte = h.borte
 		if files, err = install.Plan(a); err != nil {
 			return err
 		}
@@ -425,9 +442,10 @@ const stopTries = 5
 // stop goes through whole and none runs. Each time there is less to start one.
 func (h *host) stopUnits() error {
 	var enabled, here []string
-	for _, u := range append(slices.Clone(install.Units), install.CertdUnit) {
+	// Two are never enabled: their sockets start the one, the timer the other.
+	for _, u := range append(slices.Clone(install.Units), install.BackupTimer, install.BackupUnit, install.CertdUnit) {
 		_, err := os.Lstat(h.path(install.UnitDir + "/" + u))
-		if err == nil && u != install.CertdUnit { // that one is never enabled: its sockets start it
+		if err == nil && u != install.CertdUnit && u != install.BackupUnit {
 			enabled = append(enabled, u)
 		}
 		if err != nil && h.run("systemctl", "is-active", "--quiet", u) != nil {

@@ -17,6 +17,7 @@ import (
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/daily"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/issuer"
@@ -296,6 +297,39 @@ func TestRootIsToldWhatIsLeftToDo(t *testing.T) {
 		r.yes = issuer.Yes{Directory: dir, Terms: "https://ca.example.org/terms.pdf"}
 		if got = say(false); !strings.Contains(got, "borte certificate "+want) {
 			t.Errorf("%s:\n%s", dir, got)
+		}
+	}
+}
+
+// The old server's daily backup is told of, and is none of this one's yet.
+func TestARestoredGateKnowsTheOldOneMadeBackupsEveryDay(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		s := must[*store.Store](t)(store.Open(storetest.Dir(t)))
+		defer s.Close()
+		var b bytes.Buffer
+		if err := s.Update(func(tx *bolt.Tx) error {
+			return errors.Join(daily.NewCode(tx, backupMade), daily.Made(tx, 5, backupMade), daily.Turn(tx, on, backupMade),
+				store.WriteCopy(tx, &b, func(_, _, v []byte) ([]byte, error) { return v, nil }))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		g := fixture(t)
+		r := must[*restored](t)(openStore(g.file(t, b.Bytes()), g, storetest.Dir(t)))
+		defer r.db.Close()
+		if err := r.leaveOut(nil, backupMade.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		var st daily.State
+		if err := r.db.View(func(tx *bolt.Tx) (err error) { st, err = daily.Read(tx); return err }); err != nil {
+			t.Fatal(err)
+		}
+		if r.daily != on || st.On || st.Made != 0 || st.Code != backupMade.Unix() {
+			t.Errorf("on %v: %v, %+v", on, r.daily, st)
+		}
+		var say strings.Builder
+		r.next(&say, nil, false, nil)
+		if got := say.String(); strings.Contains(got, "The old server made a backup every day") != on || strings.Contains(got, "borte backup --daily on\n") == on || strings.Contains(got, "borte backup FILE\n") == on {
+			t.Errorf("on %v:\n%s", on, got)
 		}
 	}
 }

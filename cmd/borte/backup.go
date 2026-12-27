@@ -294,7 +294,7 @@ func bytesText(n int64) string {
 	return fmt.Sprintf("%.1f GB", float64(n)/(kb*kb*kb))
 }
 
-// backupName is a backup's file name, for the moment it is made.
-func backupName(made time.Time) string {
-	return "borte-" + made.UTC().Format("20060102T150405Z") + ".backup"
-}
+// nameForm is how Borte names a backup, for the moment it is made.
+const nameForm = "borte-20060102T150405Z.backup"
+
+func backupName(made time.Time) string { return made.UTC().Format(nameForm) }

@@ -337,6 +337,9 @@ func TestBackupTakesOneFileOrSetupAlone(t *testing.T) {
 		"a file":             {[]string{"/root/gate.backup"}, command{name: cmdBackup, file: "/root/gate.backup"}},
 		"a file with a dash": {[]string{"--", "-x"}, command{name: cmdBackup, file: "-x"}},
 		"check":              {[]string{"--check", "x"}, command{name: cmdBackupCheck, file: "x"}},
+		"daily on":           {[]string{"--daily", "on"}, command{name: cmdBackupDaily, daily: dailyOn}},
+		"daily off":          {[]string{"--daily=off"}, command{name: cmdBackupDaily, daily: dailyOff}},
+		"the day's own":      {[]string{"--daily", "run"}, command{name: cmdBackupDaily, daily: dailyRun}},
 	} {
 		got, err := parse(append([]string{"backup"}, tt.args...))
 		if err != nil || !reflect.DeepEqual(got, tt.want) {
@@ -353,6 +356,12 @@ func TestBackupTakesOneFileOrSetupAlone(t *testing.T) {
 		"setup and check":       {"--setup", "--check"},
 		"a flag after a file":   {"a", "--check"},
 		"the code as an answer": {"--code", "x", "a"},
+		"daily alone":           {"--daily"},
+		"daily of nothing":      {"--daily", ""},
+		"daily of its own":      {"--daily", "weekly"},
+		"daily with a file":     {"--daily", "on", "a"},
+		"daily and setup":       {"--daily", "on", "--setup"},
+		"daily and check":       {"--check", "--daily", "off", "a"},
 	} {
 		if _, err := parse(append([]string{"backup"}, args...)); !errors.Is(err, errUsage) {
 			t.Errorf("%s: %v", name, err)

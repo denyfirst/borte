@@ -894,6 +894,13 @@ a.chip:hover { border-color: currentColor; }
 .life-left { fill: var(--ok); }
 .cert[data-tone="warn"] .life-left { fill: var(--warn); }
 .cert[data-tone="bad"] .life-left { fill: var(--bad); }
+/* The last 14 days, oldest first: a full mark is a day with a backup. A day
+   whose backup failed, or that had none, differs in shape as well. */
+.days { display: flex; align-items: center; flex-wrap: wrap; gap: 6px var(--s3); margin-top: var(--s3); font-size: 0.84rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.day-marks { display: inline-flex; align-items: flex-end; gap: 4px; height: 18px; }
+.day-marks i { width: 8px; height: 6px; background: var(--edge); border-radius: 3px; }
+.day-marks i.made { height: 18px; background: var(--ok); }
+.day-marks i.failed { height: 18px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--bad); }
 .cert-chips { margin-top: var(--s3); }
 .renew-later { display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 0.76rem; color: var(--ink-faint); white-space: nowrap; }
 .renew-later .icon { width: 13px; height: 13px; }
@@ -908,7 +915,7 @@ a.chip:hover { border-color: currentColor; }
 .cert[data-tone="bad"] .cert-mark { color: var(--bad); background: var(--bad-wash); }
 .cert[data-tone="wait"] .cert-mark { color: var(--ink-soft); background: var(--paper-sunk); }
 .cert-body { min-width: 0; }
-.cert-body .banner { margin-top: var(--s3); align-items: flex-start; }
+.cert-body .banner { flex-wrap: nowrap; margin-top: var(--s3); align-items: flex-start; }
 .cert-body .banner p { font-size: 0.86rem; }
 .cert-facts .caa {
   display: block; margin-top: var(--s2); padding: var(--s2) var(--s3);
