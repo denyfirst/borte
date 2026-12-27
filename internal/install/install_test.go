@@ -326,3 +326,30 @@ func TestPeerIsTheEndpointADeviceTakes(t *testing.T) {
 		}
 	}
 }
+
+// What Brought leaves out, an undone installation leaves behind.
+func TestBroughtNamesEverythingAnInstallationWrites(t *testing.T) {
+	files, dirs := Brought()
+	plan, err := Plan(answers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range plan {
+		if !slices.Contains(files, f.Path) {
+			t.Errorf("%s would stay behind", f.Path)
+		}
+		for l := range strings.Lines(f.Content) { // the directories systemd makes for the services
+			if d, ok := strings.CutPrefix(strings.TrimSpace(l), "StateDirectory="); ok && !slices.Contains(dirs, "/var/lib/"+d) {
+				t.Errorf("/var/lib/%s would stay behind", d)
+			}
+		}
+	}
+	if len(plan) == 0 || !slices.Contains(files, TokenPath) || !slices.Contains(files, SealCredential) || !slices.Contains(files, StagingDropIn) || !slices.Contains(dirs, BackupDir) {
+		t.Error("a secret or root's change would stay behind")
+	}
+	all := append(slices.Clone(files), dirs...)
+	slices.Sort(all)
+	if len(slices.Compact(all)) != len(files)+len(dirs) || slices.Contains(files, UnfinishedPath) {
+		t.Error("a path is named twice, or the note of an unfinished setup goes with the rest")
+	}
+}

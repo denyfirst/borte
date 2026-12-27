@@ -267,3 +267,42 @@ func TestKernelRefusesAnInterfaceThatIsNotWireGuard(t *testing.T) {
 		t.Fatal("a dummy interface was taken for the tunnel")
 	}
 }
+
+func TestKernelLosesTheTunnelAndNoOtherInterface(t *testing.T) {
+	cfg := kernel(t)
+	if err := Remove(cfg.Interface); err != nil {
+		t.Fatalf("with no tunnel to remove: %v", err)
+	}
+	open(t, cfg)
+	rt, err := rtnetlink.Dial(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	if err := rt.Link.New(&rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Attributes: &rtnetlink.LinkAttributes{Name: "br-lab", Info: &rtnetlink.LinkInfo{Kind: "bridge"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Remove(cfg.Interface); err != nil {
+		t.Fatal(err)
+	}
+	if err := Remove("br-lab"); err == nil {
+		t.Error("an interface that is not WireGuard was removed")
+	}
+	links, err := rt.Link.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bridge := false
+	for _, l := range links {
+		if l.Attributes.Name == cfg.Interface {
+			t.Error("the tunnel is still there")
+		}
+		if l.Attributes.Name == "br-lab" {
+			bridge = true
+			_ = rt.Link.Delete(l.Index)
+		}
+	}
+	if !bridge {
+		t.Error("the bridge is gone")
+	}
+}

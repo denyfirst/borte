@@ -99,6 +99,8 @@ func (r *root) handle(ctx context.Context, req rootwire.Request) rootwire.Reply 
 		return r.list(ctx)
 	case rootwire.AdminRemove:
 		return r.remove(ctx, req)
+	case rootwire.AdminCodes:
+		return r.renewCodes(req)
 	case rootwire.CertForget:
 		return r.forget(ctx)
 	case rootwire.CertPlacesOwn:
@@ -231,6 +233,40 @@ func (r *root) enrol(ctx context.Context, req rootwire.Request, key [32]byte, se
 		out.PSK = bytes.Clone(enrolled.PSK[:])
 	}
 	return out
+}
+
+// renewCodes gives an admin ten new recovery codes: theirs are used up, or
+// lost, or were left out of the backup this gate was restored from.
+func (r *root) renewCodes(req rootwire.Request) rootwire.Reply {
+	now := r.now()
+	var codes factor.Codes
+	err := r.db.Update(func(tx *bolt.Tx) error {
+		a, err := admins.ByName(tx, req.Name)
+		if err != nil {
+			return err
+		}
+		if codes, err = admins.RenewRecovery(tx, r.keys, a.ID); err != nil {
+			return err
+		}
+		_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: "admin-codes", Outcome: audit.Done,
+			Say: "Root made ten new recovery codes for the admin " + a.Name + ". None of the earlier ones works any more."})
+		return err
+	})
+	if err == nil {
+		return rootwire.Reply{OK: true, Recovery: codes}
+	}
+	why := "the new recovery codes could not be kept; nothing changed"
+	if errors.Is(err, admins.ErrNotFound) {
+		why = err.Error()
+	} else {
+		r.log.Error("an admin's new recovery codes were not kept", "why", err.Error())
+	}
+	say := "Root's request for new recovery codes was refused: " + why + "."
+	if admins.ValidName(req.Name) {
+		say = "Root's request for new recovery codes for the admin " + req.Name + " was refused: " + why + "."
+	}
+	r.record(now, "admin-codes", audit.Refused, say)
+	return refuse(why)
 }
 
 func (r *root) list(ctx context.Context) rootwire.Reply {

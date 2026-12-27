@@ -16,9 +16,12 @@ import (
 	"strings"
 )
 
+// Interface is the name Borte gives its tunnel.
+const Interface = "wg0"
+
 // Config is the interface borte-netd keeps.
 type Config struct {
-	Interface  string       // "wg0"
+	Interface  string       // Interface, but in tests
 	ListenPort int          // the one UDP port the internet sees
 	MTU        int          // 1420 suits IPv4 and IPv6 underlay
 	Block      netip.Prefix // devices' addresses

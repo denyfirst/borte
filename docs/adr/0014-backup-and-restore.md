@@ -104,13 +104,29 @@ and without Borte:
    anything on the server changes. It says which gate it is, of what day, with
    how many people and devices.
 2. **It asks what was lost since that day.** A backup knows nothing of a phone
-   revoked after it was made. It lists the devices and the admins, and root
-   names those that must not come back. They are left out before anything
-   starts.
+   revoked after it was made. It shows one numbered list of the devices and the
+   admins, and root names those that must not come back. An admin goes with the
+   device they sign in from. They are left out before anything starts, and no
+   other device gets one of their addresses for a day, as after a revocation.
 3. It installs as `borte install` does, with what the backup holds in place of
-   the questions. When a step fails, the server is as it was.
+   the questions: the ceiling as root wrote it, and the settings. When a step
+   fails, the server is as it was.
 4. Everyone begins locked. The audit log goes on where it stood, with a record
    of the restore, the backup's day and who was left out.
+
+It refuses a server whose clock is before the backup's day, since ends and codes
+go by the clock, and one where the gate's addresses or port are taken.
+
+The restored gate goes on making backups with the same recovery code: the code
+was just typed, so the server gets the two things it kept before. Without them
+the gate would have no backups until somebody thought of `--setup`.
+
+*When the server is as it was.* Install and restore share one setup. It writes
+down first what the server was like, and when a step fails or root presses
+Ctrl+C it takes away everything it brought, with what was there before left
+alone. After a power cut the next `install` or `restore` finds the note and does
+the same first. If the power went at the very end, the gate may run and be in
+use: then neither command touches it, and root decides.
 
 Devices need nothing new when they reach the gate by a name that now points at
 the new server, or when it has the old one's address. With
@@ -140,7 +156,7 @@ needed.
    wrong, with fuzz tests. *Done 27 December 2026.*
 2. `borte backup`, its recovery code and `--check`. *Done 27 December 2026.*
 3. `borte restore`, on a server without Borte, and new recovery codes for an
-   admin.
+   admin. *Done 27 December 2026.*
 4. The daily backup, and what the gate's page says of the last one. The page is
    drawn and approved first.
 5. The exit: a gate restored on an empty server, and a phone that reaches its

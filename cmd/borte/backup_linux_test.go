@@ -105,7 +105,7 @@ type screen struct {
 
 func (s *screen) Write(p []byte) (int, error) {
 	n, err := s.Buffer.Write(p)
-	for _, ask := range []string{"Type yes", "Enter: ", "right: ", "recovery code: "} {
+	for _, ask := range []string{"Type yes", "Enter: ", "right: ", "recovery code: ", "Not to come back: "} {
 		if text := s.String(); strings.Contains(string(p), ask) {
 			go func() {
 				select {
@@ -366,7 +366,7 @@ func TestABackupGoesToANewFileInAFolderThatIsThere(t *testing.T) {
 // onDisk puts a gate's files where its programs keep them, all this user's.
 func onDisk(t *testing.T, g *gate) gateFiles {
 	t.Helper()
-	at := func() owned { return owned{private(t), me()} }
+	at := func() owned { return owned{dir: private(t), uid: me()} }
 	f := gateFiles{netd: at(), borted: at(), proxy: at(), certd: at(), root: me(),
 		settings: filepath.Join(t.TempDir(), "settings.json"), ceiling: filepath.Join(t.TempDir(), "ceiling"),
 		sealingKey: func() ([]byte, error) { return bytes.Clone(g.small[partSealing]), nil }}

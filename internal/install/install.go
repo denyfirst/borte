@@ -297,10 +297,10 @@ func Plan(a Answers) ([]File, error) {
 	if len(routes) > wgconf.MaxAllowedIPs {
 		return nil, fmt.Errorf("%w: more networks than one device configuration routes (%d)", ErrAnswers, wgconf.MaxAllowedIPs)
 	}
-	settings, err := json.MarshalIndent(Settings{
+	settings, err := SettingsFile(Settings{
 		Endpoint: a.Endpoint, Name: a.Name, Port: a.Port, Block: a.Block, Pages: pagesAddr, Admin: admin, Places: places,
 		AllowedIPs: routes, Installed: a.Installed.UTC().Truncate(time.Second),
-	}, "", "  ")
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -334,8 +334,30 @@ func Plan(a Answers) ([]File, error) {
 		{UnitDir + "/" + ProxyUnit, "root", "root", 0o644, proxyUnit(a, places)},
 		{UnitDir + "/" + BortedUnit, "root", "root", 0o644, bortedUnit(a, pagesAddr, admin, places)},
 		// Last: the settings file marks a finished installation.
-		{SettingsPath, "root", "root", 0o644, string(settings) + "\n"},
+		settings,
 	}, nil
+}
+
+// SettingsFile is the settings as Plan writes them, the last file.
+func SettingsFile(s Settings) (File, error) {
+	b, err := json.MarshalIndent(s, "", "  ")
+	return File{SettingsPath, "root", "root", 0o644, string(b) + "\n"}, err
+}
+
+// UnfinishedPath is there while Borte is being set up, and says what the
+// server was like before: a setup cut off in the middle, as by a power cut,
+// is taken away again with it.
+const UnfinishedPath = "/etc/borte/unfinished.json"
+
+// Brought are the paths of Borte's own on a server, but for its programs:
+// Plan's files, what root's commands add to them, and the programs'
+// directories. A server without Borte has none of them.
+func Brought() (files, dirs []string) {
+	files = []string{SysusersPath, CeilingPath, ModulesPath, UnitDir + "/" + CertdUnit, StagingDropIn, SealCredential, TokenPath, SettingsPath}
+	for _, u := range Units {
+		files = append(files, UnitDir+"/"+u)
+	}
+	return files, []string{NetdStateDir, BortedDir, ProxyDir, CertdDir, BackupDir}
 }
 
 // forwardingUnit turns forwarding on at every boot only once borte-netd

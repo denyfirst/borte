@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -235,4 +236,54 @@ func FuzzReadStoreCopy(f *testing.F) {
 			t.Fatal("a copy was read from a form WriteCopy does not write")
 		}
 	})
+}
+
+// Read back, a copy is the same store again, whatever number of transactions
+// it took.
+func TestAStoreIsMadeAgainFromItsCopy(t *testing.T) {
+	s := filled(t)
+	big := strings.Repeat("y", 1<<20) // the largest value a copy takes
+	if err := s.Update(func(tx *bolt.Tx) error {
+		for i := range 20 { // more than two transactions of FromCopy's
+			if err := tx.Bucket(store.Groups).Put([]byte{'g', byte('a' + i)}, []byte(big)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err := s.View(func(tx *bolt.Tx) error { return store.WriteCopy(tx, &b, all) }); err != nil {
+		t.Fatal(err)
+	}
+	dir := storetest.Dir(t)
+	back, err := store.FromCopy(dir, bytes.NewReader(b.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := seen(t, back), seen(t, s); !slices.Equal(got, want) || back.From() != store.SchemaVersion {
+		t.Errorf("%d lines came back of %d", len(got), len(want))
+	}
+	if err := back.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// It never goes over a store that is there.
+	if _, err := store.FromCopy(dir, bytes.NewReader(b.Bytes())); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("over a store: %v", err)
+	}
+}
+
+func TestACopyOfAnotherShapeMakesNoStore(t *testing.T) {
+	for name, text := range map[string]string{
+		"half a copy":        written("B admins", "R a=1"),
+		"no copy":            "PK\x03\x04",
+		"an unknown bucket":  written("B meta", "R schema=\x00\x00\x00\x06", "B strangers", "E"),
+		"a later schema":     written("B meta", "R schema=\x00\x00\x00\x63", "E"),
+		"nothing but a head": written("B meta", "E"),
+	} {
+		if s, err := store.FromCopy(storetest.Dir(t), strings.NewReader(text)); err == nil || s != nil {
+			t.Errorf("%s became a store", name)
+		}
+	}
 }

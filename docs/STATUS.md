@@ -16,8 +16,28 @@ devices and admins were lost since.
    records on root's socket, without passkeys and without admins' recovery
    codes, and the audit log says what became of each backup. On the lab's gate,
    157 backups made one after the other held up nothing: a device opened the
-   pages through the tunnel 280 times meanwhile, the slowest in 27 ms. Nothing
-   restores a backup yet.
+   pages through the tunnel 280 times meanwhile, the slowest in 27 ms.
+3. *Done 27 December 2026.* `borte restore FILE` brings a gate back on a server
+   without Borte, after asking which devices and admins must not come back.
+   `borte admin codes NAME` gives an admin new recovery codes, which no backup
+   holds. Install and restore now share one setup: when a step fails or root
+   stops it, the server is as it was, and what a power cut left is taken away by
+   the next run. [INSTALL.md](INSTALL.md#8-backups) says how to make a backup and
+   bring a gate back.
+
+   The lab's gate was backed up, taken off its server and restored there. That
+   took seven seconds the first time and two to four after that. Two devices
+   came back in with the configuration they had, and the gate no longer knew the
+   one left out. An admin signed in, and a person opened a web place with their
+   own code. It worked with Let's Encrypt's arrangement, with a certificate of
+   root's own, and at a new address. Restores that failed, were stopped and were
+   killed at different moments left nothing, or left what the next run took away.
+   It found two faults, both mended before this was merged: a socket could start
+   its service again while Borte was being taken away, and a UDP port in use was
+   noticed only when the tunnel started.
+
+   *Not tried:* a second server, Debian, and restoring a backup from an earlier
+   release, of which there is none.
 
 ## The release path — built 24 December 2026
 
@@ -73,8 +93,7 @@ was deleted without ever being public. The tag stays.
 
 Before the first release:
 
-- phases 5 and 6. No command restores a backup, and there is no way to upgrade a
-  gate in place;
+- phases 5 and 6. There is no way to upgrade a gate in place;
 - a dry run of that release's own candidate, on newly made servers;
 - an independent security review;
 - Phase 7, and the owner's word.

@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -56,6 +57,8 @@ const (
 	// AdminRemove removes an admin: their device leaves the admin-device
 	// set, or with Revoke is revoked. The reply says what became of it.
 	AdminRemove Verb = "admin-remove"
+	// AdminCodes gives an admin ten new recovery codes in place of theirs.
+	AdminCodes Verb = "admin-codes"
 	// CertTerms asks, through borted, for the subscriber agreement the CA
 	// names now, and the directory of the CA borte-certd orders from.
 	CertTerms Verb = "certificate-terms"
@@ -194,6 +197,11 @@ func line(s string, max int) bool {
 
 func device(a netip.Addr) bool { return a.IsValid() && a.Zone() == "" && !a.Is4In6() }
 
+// recoveryCodes reports whether codes are the ten an admin gets.
+func recoveryCodes(codes []string) bool {
+	return len(codes) == recovery && !slices.ContainsFunc(codes, func(c string) bool { return !line(c, 32) })
+}
+
 // fields is a set of a message's fields, by whether each is set.
 type fields uint16
 
@@ -275,6 +283,8 @@ func (r Request) valid() bool {
 		return has == fNote && (r.Note == NoteCode || r.Note == NoteMade)
 	case AdminRemove:
 		return has&^fRevoke == fName && line(r.Name, MaxName)
+	case AdminCodes:
+		return has == fName && line(r.Name, MaxName)
 	case CertOrder:
 		return has == fTerms|fCA && (issuer.Yes{Directory: r.Directory, Terms: r.Terms}).Valid()
 	}
@@ -300,15 +310,9 @@ func (r Reply) valid(req Request) bool {
 		if req.PSK {
 			want |= fReplyPSK
 		}
-		if has != want || len(r.ServerKey) != keySize || (req.PSK && len(r.PSK) != keySize) || len(r.Recovery) != recovery {
-			return false
-		}
-		for _, c := range r.Recovery {
-			if !line(c, 32) {
-				return false
-			}
-		}
-		return true
+		return has == want && len(r.ServerKey) == keySize && (!req.PSK || len(r.PSK) == keySize) && recoveryCodes(r.Recovery)
+	case AdminCodes:
+		return has == fRecovery && recoveryCodes(r.Recovery)
 	case AdminList:
 		if has&^fAdmins != 0 || len(r.Admins) > MaxAdmins {
 			return false

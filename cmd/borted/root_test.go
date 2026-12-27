@@ -595,3 +595,50 @@ func TestAdminSetTellsDevicesByAddressAndKey(t *testing.T) {
 		t.Fatal("an unread set holds a device")
 	}
 }
+
+func TestRootMakesNewRecoveryCodesForAnAdmin(t *testing.T) {
+	r, _ := newRoot(t)
+	req, _ := addition(t, "Leyla Aliyeva", "10.77.0.10", 1)
+	first := r.handle(context.Background(), req)
+	if !first.OK {
+		t.Fatalf("refused: %s", first.Why)
+	}
+	reply := r.handle(context.Background(), rootwire.Request{Verb: rootwire.AdminCodes, Name: "leyla aliyeva"})
+	if !reply.OK || len(reply.Recovery) != factor.RecoveryCodes || reply.Recovery[0] == first.Recovery[0] {
+		t.Fatalf("%d codes, %q", len(reply.Recovery), reply.Why)
+	}
+	if _, err := rootwire.EncodeReply(rootwire.Request{Verb: rootwire.AdminCodes, Name: "Leyla"}, reply); err != nil {
+		t.Error(err)
+	}
+	log := r.audit(t)
+	if got := log[0]; got.Actor != "root" || got.Action != "admin-codes" || got.Outcome != audit.Done ||
+		got.Say != "Root made ten new recovery codes for the admin Leyla Aliyeva. None of the earlier ones works any more." {
+		t.Errorf("%+v", got)
+	}
+	for _, c := range reply.Recovery {
+		for _, rec := range log {
+			if strings.Contains(rec.Say, c) {
+				t.Error("the audit log holds a recovery code")
+			}
+		}
+	}
+	if reply := r.handle(context.Background(), rootwire.Request{Verb: rootwire.AdminCodes, Name: "Farid"}); reply.OK || reply.Why != admins.ErrNotFound.Error() {
+		t.Errorf("an admin who is not there: %+v", reply)
+	}
+	if got := r.audit(t)[0]; got.Outcome != audit.Refused || got.Say != "Root's request for new recovery codes for the admin Farid was refused: no admin has that name." {
+		t.Errorf("%+v", got)
+	}
+	// What is no admin's name does not reach the log.
+	if reply := r.handle(context.Background(), rootwire.Request{Verb: rootwire.AdminCodes, Name: " Farid"}); reply.OK {
+		t.Error("codes for no one")
+	}
+	if got := r.audit(t)[0]; got.Outcome != audit.Refused || got.Say != "Root's request for new recovery codes was refused: no admin has that name." {
+		t.Errorf("%+v", got)
+	}
+	if err := r.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if reply := r.handle(context.Background(), rootwire.Request{Verb: rootwire.AdminCodes, Name: "Leyla Aliyeva"}); reply.OK || reply.Recovery != nil {
+		t.Error("codes that were not kept were given to root")
+	}
+}

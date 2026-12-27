@@ -123,18 +123,10 @@ func Add(tx *bolt.Tx, keys *seal.Keys, n New, now time.Time) (Admin, factor.Code
 	if err != nil {
 		return Admin{}, nil, err
 	}
-	codes, err := factor.NewRecovery()
+	r := record{Name: n.Name, Device: n.Device, DeviceKey: bytes.Clone(n.DeviceKey[:]), Last: step, Added: now.Unix()}
+	codes, err := r.renew(keys, id)
 	if err != nil {
 		return Admin{}, nil, err
-	}
-	r := record{Name: n.Name, Device: n.Device, DeviceKey: bytes.Clone(n.DeviceKey[:]), Last: step, Added: now.Unix()}
-	for _, c := range codes {
-		letters, _ := factor.ParseRecovery(c)
-		d, err := keys.Digest(id, letters)
-		if err != nil {
-			return Admin{}, nil, err
-		}
-		r.Recovery = append(r.Recovery, d[:])
 	}
 	if r.Seed, err = keys.Seal(sealUse, id, n.Seed[:]); err != nil {
 		return Admin{}, nil, err
@@ -147,6 +139,50 @@ func Add(tx *bolt.Tx, keys *seal.Keys, n New, now time.Time) (Admin, factor.Code
 		return Admin{}, nil, err
 	}
 	return r.admin(id), codes, nil
+}
+
+// renew gives the admin id ten new recovery codes in place of any they have.
+func (r *record) renew(keys *seal.Keys, id string) (factor.Codes, error) {
+	codes, err := factor.NewRecovery()
+	if err != nil {
+		return nil, err
+	}
+	r.Recovery = make([][]byte, 0, len(codes))
+	for _, c := range codes {
+		letters, _ := factor.ParseRecovery(c)
+		d, err := keys.Digest(id, letters)
+		if err != nil {
+			return nil, err
+		}
+		r.Recovery = append(r.Recovery, d[:])
+	}
+	return codes, nil
+}
+
+// RenewRecovery gives the admin with that ID ten new recovery codes, which
+// exist nowhere else. None of the earlier ones works from then on; all else
+// about the admin stays, a wait after wrong codes included.
+func RenewRecovery(tx *bolt.Tx, keys *seal.Keys, id string) (factor.Codes, error) {
+	b := tx.Bucket(store.Admins)
+	v := b.Get([]byte(id))
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	if keys == nil {
+		return nil, ErrInput
+	}
+	r, err := decode([]byte(id), v)
+	if err != nil {
+		return nil, err
+	}
+	codes, err := r.renew(keys, id)
+	if err != nil {
+		return nil, err
+	}
+	if v, err = json.Marshal(r); err != nil {
+		return nil, err
+	}
+	return codes, b.Put([]byte(id), v)
 }
 
 // Vacant reports whether an admin of that name, signing in from that

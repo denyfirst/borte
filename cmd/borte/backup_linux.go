@@ -227,11 +227,7 @@ func makeBackup(ctx context.Context, path string, keys *backup.Keys, about backu
 	if err != nil {
 		return 0, err
 	}
-	defer func() {
-		for _, b := range g.small {
-			clear(b)
-		}
-	}()
+	defer g.clear()
 	return writeBackup(path, keys, about, append(g.parts(), backup.Part{Name: partStore, Size: storeSize, Data: copied}), install.BortedDir)
 }
 
@@ -345,8 +341,8 @@ var diskFree = func(dir string) (int64, error) {
 
 // owned is a directory and the one user it and its files belong to.
 type owned struct {
-	dir string
-	uid uint32
+	dir      string
+	uid, gid uint32
 }
 
 // gateFiles is where a gate keeps what a backup holds besides the store.
@@ -369,11 +365,11 @@ func installed() (gateFiles, error) {
 		{&f.proxy, install.ProxyDir, "borte-proxy"},
 		{&f.certd, install.CertdDir, "borte-certd"},
 	} {
-		uid, _, err := lookupUser(p.name)
+		uid, gid, err := lookupUser(p.name)
 		if err != nil {
 			return gateFiles{}, err
 		}
-		*p.to = owned{p.dir, uid}
+		*p.to = owned{p.dir, uid, gid}
 	}
 	return f, nil
 }
@@ -570,41 +566,25 @@ func (s *storeCopy) Read(p []byte) (int, error) {
 // runBackupCheck opens a backup with its recovery code and says what it
 // holds. It works on any machine and changes nothing.
 func runBackupCheck(c command, stdout io.Writer) error {
-	f, err := os.Open(c.file) // #nosec G304 -- the file the person named.
+	f, size, err := openFile(c.file)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a file", c.file)
-	}
 	if !isTerminal(os.Stdin) || !isTerminal(os.Stdout) {
 		return errors.New("the recovery code is typed on a terminal")
 	}
 	in := newConsole()
 	defer in.close()
-	return checkBackup(stdout, in, f, info.Size())
+	return checkBackup(stdout, in, f, size)
 }
 
 func checkBackup(stdout io.Writer, in *console, f io.ReaderAt, size int64) error {
-	code, err := askCode(stdout, in)
+	b, g, _, err := openBackup(stdout, in, f, size)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, "Reading the whole backup…")
-	b, err := backup.Open(f, size, code)
-	if err != nil {
-		return err
-	}
-	g, err := readGate(b)
-	if err != nil {
-		return err
-	}
-	fmt.Fprint(stdout, "The backup is whole, and this code opens it.\n\n")
+	defer g.clear()
 	g.describe(stdout, b.About)
 	return nil
 }

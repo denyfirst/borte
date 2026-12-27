@@ -307,3 +307,23 @@ func (d *Device) Stats() (map[[32]byte]netd.PeerStats, error) {
 	}
 	return out, nil
 }
+
+// Remove takes the WireGuard interface of that name out of the kernel, with
+// its peers. An interface that is not WireGuard is not Borte's and stays.
+// With none of that name it does nothing.
+func Remove(name string) error {
+	d := &Device{cfg: Config{Interface: name}}
+	var err error
+	if d.rt, err = rtnetlink.Dial(nil); err != nil {
+		return err
+	}
+	defer d.rt.Close()
+	l, found, err := d.find()
+	if err != nil || !found {
+		return err
+	}
+	if l.Attributes.Info == nil || l.Attributes.Info.Kind != "wireguard" {
+		return fmt.Errorf("wireguard: %s is not a WireGuard interface", name)
+	}
+	return d.rt.Link.Delete(l.Index)
+}

@@ -52,12 +52,16 @@ func main() {
 		err = runAdminList(os.Stdout)
 	case cmdAdminRemove:
 		err = runAdminRemove(c, os.Stdout)
+	case cmdAdminCodes:
+		err = runAdminCodes(c, os.Stdout)
 	case cmdBackupCode:
 		err = runBackupCode(os.Stdout)
 	case cmdBackup:
 		err = runBackup(c, os.Stdout)
 	case cmdBackupCheck:
 		err = runBackupCheck(c, os.Stdout)
+	case cmdRestore:
+		err = runRestore(c, os.Stdout)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "borte:", err)
