@@ -32,6 +32,7 @@ import (
 	"github.com/denyfirst/borte/internal/kernel"
 	"github.com/denyfirst/borte/internal/netd"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/wgconf"
 	"github.com/denyfirst/borte/internal/wireguard"
 )
 
@@ -255,7 +256,7 @@ func tunnel(t *testing.T, d *device) {
 	}
 	t.Cleanup(func() { _ = d.wg.Close() })
 	err = d.ns.rt.Link.New(&rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Attributes: &rtnetlink.LinkAttributes{
-		Name: "wg0", MTU: 1420, Info: &rtnetlink.LinkInfo{Kind: "wireguard"}}})
+		Name: "wg0", MTU: wgconf.MTU, Info: &rtnetlink.LinkInfo{Kind: "wireguard"}}})
 	if err != nil {
 		t.Fatalf("%s: its WireGuard interface: %v", d.name, err)
 	}
@@ -423,12 +424,12 @@ func (w *world) start(t *testing.T) {
 func (w *world) startWith(t *testing.T, before func()) {
 	t.Helper()
 	err := w.gate.in(func() (err error) {
-		w.fw, err = firewall.New(firewall.Config{Interface: "wg0", Block: block, Pages: pages, Admin: admin, Places: places,
+		w.fw, err = firewall.New(firewall.Config{Interface: "wg0", MTU: wgconf.MTU, Block: block, Pages: pages, Admin: admin, Places: places,
 			ProxyUID: 981, CertdUID: 983, NoticeUID: 984, ForwardOnlyTunnel: w.o.forwardOnlyTunnel}, time.Now)
 		if err != nil {
 			return err
 		}
-		w.wg, err = wireguard.Open(wireguard.Config{Interface: "wg0", ListenPort: wgPort, MTU: 1420, Block: block,
+		w.wg, err = wireguard.Open(wireguard.Config{Interface: "wg0", ListenPort: wgPort, MTU: wgconf.MTU, Block: block,
 			Addresses: []netip.Addr{pages, admin, places}, KeyDir: w.keyDir})
 		return err
 	})

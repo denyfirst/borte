@@ -38,6 +38,13 @@ const MaxAllowedIPs = 64
 // open, and lets the gate see a tunnel that is on but idle (ADR 0003).
 const Keepalive = 25
 
+// MTU is the size of the tunnel's packets, on the gate and on every device:
+// the least IPv6 allows, and what the phones' apps take by themselves. With
+// WireGuard's own part a packet is 1,360 bytes on the way at most. A network
+// that carries less than a packet and drops its fragments loses every large
+// one, and only those (ADR 0017).
+const MTU = 1280
+
 // ErrDevice is returned for a configuration Text refuses to write.
 var ErrDevice = errors.New("wgconf: a value cannot be written into a configuration")
 
@@ -67,6 +74,7 @@ func (d Device) Text() (string, error) {
 	if d.DNS.IsValid() {
 		b.WriteString("DNS = " + d.DNS.String() + "\n")
 	}
+	b.WriteString("MTU = " + strconv.Itoa(MTU) + "\n")
 	b.WriteString("\n[Peer]\n")
 	b.WriteString("PublicKey = " + key(d.ServerKey) + "\n")
 	if d.HasPSK {
@@ -101,6 +109,7 @@ func (d Device) Remote() (string, error) {
 	if d.DNS.IsValid() {
 		b.WriteString("  DNS servers   " + d.DNS.String() + "\n")
 	}
+	b.WriteString("  MTU           " + strconv.Itoa(MTU) + "\n")
 	b.WriteString("  Peer key      " + base64.StdEncoding.EncodeToString(d.ServerKey[:]) + "\n")
 	b.WriteString("  Endpoint      " + d.Endpoint + "\n")
 	b.WriteString("  Allowed IPs   " + strings.Join(nets, ", ") + "\n")

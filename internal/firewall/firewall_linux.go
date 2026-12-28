@@ -14,6 +14,7 @@ import (
 	"github.com/google/nftables"
 	"github.com/google/nftables/binaryutil"
 	"github.com/google/nftables/expr"
+	"github.com/mdlayher/netlink"
 	"golang.org/x/sys/unix"
 
 	"github.com/denyfirst/borte/internal/ceiling"
@@ -49,7 +50,7 @@ func New(cfg Config, now func() time.Time) (*Firewall, error) {
 	if err := cfg.check(); err != nil || now == nil {
 		return nil, ErrConfig
 	}
-	conn, err := nftables.New(nftables.AsLasting())
+	conn, err := nftables.New(nftables.AsLasting(), nftables.WithSockOptions(room))
 	if err != nil {
 		return nil, err
 	}
@@ -59,6 +60,18 @@ func New(cfg Config, now func() time.Time) (*Firewall, error) {
 		return nil, err
 	}
 	return f, nil
+}
+
+// room gives a connection to the kernel room for the largest transaction and
+// for its answers. The kernel takes a transaction whole or not at all, and
+// answers every message in it before the first answer is read; what does not
+// fit is lost. A new connection has room for about 270 answers, and a gate
+// that starts brings back every grant of every device at once. The room is a
+// limit, not memory set aside: the largest state borte-netd reads
+// (netd.MaxSnapshot) stays below it.
+func room(c *netlink.Conn) error {
+	const most = 256 << 20
+	return errors.Join(c.SetReadBuffer(most), c.SetWriteBuffer(most))
 }
 
 // Close ends the netlink connection. The table stays: grants keep their
@@ -125,6 +138,8 @@ func (f *Firewall) install() error {
 	fwd := chain("forward", nftables.ChainHookForward, nftables.ChainPriorityRef(-10), nftables.ChainTypeFilter)
 	rule(fwd, iif(wg, false), f.family(), f.inBlock(true), v(drop)) // a tunnel address from elsewhere
 	rule(fwd, iif(wg, true), oif(wg, true), v(drop))                // device to device
+	rule(fwd, iif(wg, true), f.family(), l4(tcp), syn(), f.fits())
+	rule(fwd, oif(wg, true), f.family(), l4(tcp), syn(), f.fits())
 	rule(fwd, iif(wg, true), f.family(), f.grantKey(), f.lookup(setGrants, reg32), v(accept))
 	rule(fwd, iif(wg, true), f.family(), f.loadAddr(true, reg1), f.lookup(setUnlocked, reg1), f.grantKey(), f.lookup(setLocked, reg32), v(accept))
 	rule(fwd, iif(wg, true), v(refused))
@@ -260,6 +275,33 @@ func dport(p uint16) []expr.Any {
 	}
 }
 
+// syn matches the first packet of a TCP connection, and the one answering it.
+func syn() []expr.Any {
+	const flags, synSet = 13, 0x02 // where TCP's flags are, and the one for SYN
+	return []expr.Any{
+		&expr.Payload{DestRegister: reg1, Base: expr.PayloadBaseTransportHeader, Offset: flags, Len: 1},
+		&expr.Bitwise{SourceRegister: reg1, DestRegister: reg1, Len: 1, Mask: []byte{synSet}, Xor: []byte{0}},
+		cmp(expr.CmpOpNeq, reg1, []byte{0}),
+	}
+}
+
+// fits lowers the largest segment the sender of such a packet asks for to
+// what one of the tunnel's packets holds. The kernel never raises it. Without
+// this a device with larger packets, added before they were made smaller or
+// typed in without the size, sends some no narrow network carries; and the
+// machine it talks to must be told of every one the tunnel does not take.
+func (f *Firewall) fits() []expr.Any {
+	headers := 40 // IP and TCP
+	if !f.v4() {
+		headers = 60
+	}
+	const maxseg = 2 // TCP's option: its kind, its length, the size
+	return []expr.Any{
+		&expr.Immediate{Register: reg1, Data: port(uint16(f.cfg.MTU - headers))}, // #nosec G115 -- check bounds it to 1280..9000.
+		&expr.Exthdr{SourceRegister: reg1, Op: expr.ExthdrOpTcpopt, Type: maxseg, Offset: 2, Len: 2},
+	}
+}
+
 func (f *Firewall) addrSpan() (src, dst, size uint32) {
 	if f.v4() {
 		return 12, 16, 4
@@ -369,12 +411,16 @@ func localDest() []expr.Any {
 // Elements whose kernel timeout already ended are gone, and deleting a
 // missing element fails the whole transaction, so deletions are checked
 // against the kernel first; if an element expires between that check and
-// the commit, the transaction is built once more.
+// the commit, the transaction is built once more. After a failure answers may
+// still wait on the connection, and the next transaction would take them for
+// its own: a refused one would pass for done. So the connection ends there,
+// and every later transaction has one to itself.
 func (f *Firewall) Apply(changes []netd.Change) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	err := f.applyOnce(changes)
 	if err != nil {
+		_ = f.conn.CloseLasting()
 		err = f.applyOnce(changes)
 	}
 	return err

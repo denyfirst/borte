@@ -6,6 +6,8 @@
 // firewall can only narrow what Borte allows, never widen it:
 //
 //	forward:     device to device: drop
+//	             TCP being opened, either way: neither side is asked for more
+//	             than one of the tunnel's packets holds
 //	             device . proto . address . port in @grants: accept
 //	             unlocked device and in @grants_locked: accept
 //	             anything else from a device: refused, then drop
@@ -58,6 +60,7 @@ import (
 // Config is what the table is built from.
 type Config struct {
 	Interface string       // the WireGuard interface, "wg0"
+	MTU       int          // its packets' size, which TCP through it is held to
 	Block     netip.Prefix // devices' addresses
 	Pages     netip.Addr   // DNS and the unlock page
 	Admin     netip.Addr   // the admin page, for @admins only
@@ -94,7 +97,7 @@ var ErrConfig = errors.New("invalid firewall configuration")
 
 func (c Config) check() error {
 	b := c.Block
-	if c.Interface == "" || len(c.Interface) >= maxIfnameSize || c.ProxyUID == 0 ||
+	if c.Interface == "" || len(c.Interface) >= maxIfnameSize || c.MTU < 1280 || c.MTU > 9000 || c.ProxyUID == 0 ||
 		c.CertdUID == 0 || c.CertdUID == c.ProxyUID || len(c.Resolvers) > lookup.MaxUpstreams ||
 		c.NoticeUID == 0 || c.NoticeUID == c.ProxyUID || c.NoticeUID == c.CertdUID ||
 		!b.IsValid() || b.Masked() != b || b.Addr().Is4In6() {

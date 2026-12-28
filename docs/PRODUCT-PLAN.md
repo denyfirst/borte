@@ -106,7 +106,8 @@ app", "File server", "Servers"), not raw address ranges.
   enrol again.
 - **Why can't … connect?** → plain answers from WireGuard's own counters: no
   handshake ever (port or forwarding), handshake but no traffic (permission
-  or route), small transfers pass and large ones stall (MTU).
+  or route). Large transfers that stall while small ones pass are prevented
+  instead, by smaller packets ([ADR 0017](adr/0017-why-it-does-not-connect.md)).
 
 ### 3.3 A person, day to day
 

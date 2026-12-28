@@ -53,6 +53,10 @@ copied.
   its owner sets "Persistent keepalive" to 25 in the app
   (`TestDeviceConfigurationIsExactlyWhatTheAppsImport`,
   `TestRemoteWritesNoSecretAndRefusesOne`).
+- **Every configuration says how large the tunnel's packets are** (amended 28
+  December 2026, [ADR 0017](0017-why-it-does-not-connect.md)): `MTU = 1280`, in the
+  QR code and in what a remote device's owner types. Told none, the desktop apps
+  take 1,420, and a network that carries less loses every large packet.
 
 ## Consequences
 

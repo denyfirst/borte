@@ -54,7 +54,7 @@ func run(cfg config, log *slog.Logger) error {
 		return fmt.Errorf("the ceiling: %w", err)
 	}
 	gateway := []netip.Addr{cfg.Pages, cfg.Admin, cfg.Places}
-	fw, err := firewall.New(firewall.Config{Interface: cfg.Interface, Block: cfg.Block, Pages: cfg.Pages, Admin: cfg.Admin,
+	fw, err := firewall.New(firewall.Config{Interface: cfg.Interface, MTU: cfg.MTU, Block: cfg.Block, Pages: cfg.Pages, Admin: cfg.Admin,
 		Places: cfg.Places, ProxyUID: cfg.ProxyUID, CertdUID: cfg.CertdUID, NoticeUID: cfg.NoticeUID, Resolvers: cfg.Resolvers,
 		ForwardOnlyTunnel: cfg.ForwardOnlyTunnel}, time.Now)
 	if err != nil {
