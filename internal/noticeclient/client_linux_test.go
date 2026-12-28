@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -30,6 +31,14 @@ func (p *post) Telegram(_ context.Context, _ notice.Bot, t notice.Text) notice.R
 	p.sent = append(p.sent, t)
 	return notice.Sent
 }
+
+// out is what went out so far.
+func (p *post) out() []notice.Text {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.sent)
+}
+
 func (p *post) Mail(context.Context, notice.Account, notice.Text) notice.Result {
 	return notice.Unreachable
 }
@@ -85,8 +94,8 @@ func TestTheClientTalksToBorteNotice(t *testing.T) {
 	if r, err := c.Tell(t.Context(), notice.Mail, message); r != notice.Off || err != nil {
 		t.Errorf("by mail, which is off: %v, %v", r, err)
 	}
-	if len(p.sent) != 1 || p.sent[0].Lines[0].Text != "Two new devices joined." {
-		t.Errorf("went out: %+v", p.sent)
+	if out := p.out(); len(out) != 1 || out[0].Lines[0].Text != "Two new devices joined." {
+		t.Errorf("went out: %+v", out)
 	}
 	// Root's socket answers borted nothing.
 	if _, err := New(root, uint32(os.Getuid())).On(t.Context()); err == nil { // #nosec G115 -- a Linux UID fits in uint32.
@@ -97,8 +106,8 @@ func TestTheClientTalksToBorteNotice(t *testing.T) {
 func TestTheClientTalksOnlyToASocketSystemdMade(t *testing.T) {
 	p := &post{}
 	borted, _ := serve(t, p)
-	if _, err := New(borted, uint32(os.Getuid())+1).Tell(t.Context(), notice.Telegram, message); !errors.Is(err, ErrServer) || len(p.sent) != 0 { // #nosec G115 -- a Linux UID fits in uint32.
-		t.Errorf("another user's socket: %v, sent %d", err, len(p.sent))
+	if _, err := New(borted, uint32(os.Getuid())+1).Tell(t.Context(), notice.Telegram, message); !errors.Is(err, ErrServer) || len(p.out()) != 0 { // #nosec G115 -- a Linux UID fits in uint32.
+		t.Errorf("another user's socket: %v, sent %d", err, len(p.out()))
 	}
 	if _, err := New(filepath.Join(t.TempDir(), "notice.sock"), 0).On(t.Context()); !errors.Is(err, ErrOff) {
 		t.Errorf("no socket: %v", err)
