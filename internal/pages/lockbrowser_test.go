@@ -161,9 +161,8 @@ func TestBrowserALockedAppDoesNotComeBack(t *testing.T) {
 			locked.Store(false)
 			do(`history.back()`)
 			shows("/c", true, "unlocked, back to the form")
-			if got := p.text(`document.querySelector("input").value`, true); got != "half a page" {
-				t.Errorf("the form holds %q", got)
-			}
+			// The browser puts the text back a moment after the page is complete.
+			p.waitFor(`document.querySelector("input").value === "half a page"`, "what was typed in the form")
 
 			if !x.whole {
 				opens()
