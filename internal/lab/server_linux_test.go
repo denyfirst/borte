@@ -697,6 +697,10 @@ func TestServerIsBackedUpAndLost(t *testing.T) {
 	borte(t, "certificate", "--chain", files[0][0], "--key", files[0][1])
 	borte(t, "certificate", "--places", "--chain", files[1][0], "--key", files[1][1])
 	h := handover{Roots: roots}
+	// Their laptop never connects at first, so root adds them again, as
+	// docs/INSTALL.md has it.
+	addAdmin(t)
+	borte(t, "admin", "remove", "--revoke", adminName)
 	h.Laptop, h.Admin = addAdmin(t)
 
 	checkSays(t, "before a device came", "fine The pages' certificate is good until", "look No device has ever reached the gate",

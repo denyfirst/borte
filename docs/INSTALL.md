@@ -229,14 +229,9 @@ sudo borte admin add --name "Your Name"
    once.
 
 Turn the tunnel on in the WireGuard app. The terminal waits for it, and says that
-the device is connected or how far it gets. Enter goes on without waiting.
-
-**When a device does not connect,** this says how the gate stands and how far each
-device gets, and what changes while you switch its tunnel on:
-
-```sh
-sudo borte check
-```
+the device is connected or how far it gets. Enter goes on without waiting. If it
+does not connect, `sudo borte check` says where it stops:
+[When a device does not connect](#when-a-device-does-not-connect).
 
 ## 5. Open the pages
 
@@ -444,6 +439,85 @@ the bot with @BotFather, and close the account or change its password.
   what is wrong and the menu marks the page.
 - **A gate that is down tells nobody.** Watch the server itself from somewhere
   else.
+
+## When a device does not connect
+
+**On the pages,** press "Why?" beside the device on the Devices page, or press
+its name. The page shows the five stops on its way to a place, and says what is
+wrong at the first one it did not reach and what to try, the likeliest first.
+Keep it open while somebody tries: it shows within seconds what changes.
+
+**When no page opens,** ask on the server:
+
+```sh
+sudo borte check
+```
+
+It says how the gate stands and how far each device gets. Then it watches for two
+minutes, while you switch a tunnel on. This is a gate whose provider still keeps
+the port closed:
+
+```text
+The gate
+  fine   Every part of Borte runs.
+  fine   WireGuard listens on UDP port 51820.
+  fine   Devices call 203.0.113.7, which is this server.
+  fine   The pages' certificate is good until 28 March 2027.
+  look   No device has ever reached the gate. Open UDP port 51820 in your
+         provider's firewall, and in this server's own if it has one.
+
+Its devices
+  Leyla's admin device   10.77.0.10   nothing heard, ever
+```
+
+A line that begins with `look` says what to do about it. Go through those first.
+After that, what counts is where the device stops. The pages and this command name
+the same five stops:
+
+- **Let in:** `it has no person yet`, `its access has ended` or `Aysel's groups
+  open no place yet`. Give the device a person, or a later end, on the Devices
+  page. Give the person a later end, or a group that opens a place, on the People
+  page.
+- **Heard:** `nothing heard, ever` or `last heard 3 hours ago`. Switch the tunnel
+  on in the WireGuard app. Then try another network, such as mobile data instead
+  of Wi-Fi, or a phone's hotspot: some guest, hotel and office networks let
+  nothing out by UDP. See that the tunnel's "Endpoint" is your server, with its
+  port. If still nothing was ever heard, add the device again.
+- **Tunnel:** `it calls, and does not take the gate's answers`. Try another
+  network. If it is the same there, add the device again.
+- **Names:** `it has not asked the gate for a name yet`. Open the pages' address
+  on the device. If it stays that way, something else answers for names there.
+  Turn it off: "Private DNS" in Android's settings, "Private Relay" on an iPhone,
+  or "Use secure DNS" in the browser, which Firefox calls "DNS over HTTPS".
+- **Unlocked:** `Aysel's code is what is missing`. Open the pages' address on the
+  device and unlock. If every code is wrong, the clock of the phone with the
+  authenticator app is off: have it set the time by itself.
+  `Aysel has no code yet` and `wrong codes closed Aysel's unlocking` are for an
+  admin, on the People page.
+
+**To add a device again,** remove it on the Devices page and add it anew, with a
+new QR code. Delete the old tunnel in the WireGuard app. When it is an admin's own
+device and no page opens, do it on the server. The admin gets a new sign-in key
+and new recovery codes with it:
+
+```sh
+sudo borte admin remove --revoke "Your Name"
+sudo borte admin add --name "Your Name"
+```
+
+- **When it does connect** and one place does not open, the device's page says
+  what the gate knows of each: that it waits for its certificate, that it is
+  outside the ceiling, or that none of the person's groups opens it. For a web place,
+  "Ask the app" has the gate see whether its app answers. For a Direct place the
+  gate only knows that it lets the device through.
+- **The gate says what it sees.** A tunnel that is off and a network that stops
+  it look the same from there. When a tunnel that was on no longer gets answers,
+  that shows after up to three minutes.
+- **The tunnel's "MTU" is 1280.** The QR code sets it. A tunnel typed without it,
+  or added before 28 December 2026, may send larger packets. Web pages, files and
+  everything else over TCP come through all the same. What an app sends in large
+  UDP packets, as a call may, can be lost on some networks. Set "MTU" to 1280 in
+  the WireGuard app, or add the device again.
 
 ## Bringing a gate back
 
