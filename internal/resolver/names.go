@@ -62,6 +62,7 @@ type action uint8
 const (
 	drop  action = iota // send nothing
 	reply               // send the reply decide built
+	own                 // send it too: it answers for one of the gate's own names
 	pass                // pass the query on and send what comes back
 )
 
@@ -93,11 +94,11 @@ func (t table) decide(msg []byte, admin bool) (action, dnswire.Query, []byte) {
 	name := dnswire.Lower(q.Question.Name)
 	switch {
 	case name == t.name && admin:
-		return reply, q, q.Answer(t.Admin)
+		return own, q, q.Answer(t.Admin)
 	case name == t.name:
-		return reply, q, q.Answer(t.Pages)
+		return own, q, q.Answer(t.Pages)
 	case strings.HasSuffix(name, t.under):
-		return reply, q, q.Answer(t.Places)
+		return own, q, q.Answer(t.Places)
 	case hostOwn(name) && addressQuestion(q.Question.Type):
 		return reply, q, q.Answer(netip.Addr{})
 	case !q.Recursion:

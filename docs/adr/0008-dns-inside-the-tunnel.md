@@ -71,7 +71,9 @@ pages.
   - several questions, records where a query has none, more than one OPT
     record, a truncated query, or a damaged message get `FORMERR`;
   - an EDNS version above 0 gets `BADVERS`.
-- **No query is logged,** and no name reaches a log.
+- **No query is logged,** and no name reaches a log. `borted` remembers in memory
+  when a device last asked for one of Borte's own names, and never which one
+  ([ADR 0017](0017-why-it-does-not-connect.md)).
 - **Everything is bounded:**
   - a query is at most 4,096 bytes;
   - at most 256 queries are passed on at once, and 32 for one device;

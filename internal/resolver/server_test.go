@@ -90,13 +90,19 @@ type testServer struct {
 	udp    *net.UDPConn
 	tcp    *net.TCPListener
 	admin  atomic.Bool
+	mu     sync.Mutex
+	asked  []netip.Addr // the devices the server told of, in order
 }
 
 // serve runs a Server on loopback for names, over UDP and TCP.
 func serve(t *testing.T, names Names, lookup *fakeLookup) *testServer {
 	t.Helper()
 	ts := &testServer{lookup: lookup}
-	srv, err := New(Config{Names: names, Lookup: lookup, IsAdmin: func(netip.Addr) bool { return ts.admin.Load() }})
+	srv, err := New(Config{Names: names, Lookup: lookup, IsAdmin: func(netip.Addr) bool { return ts.admin.Load() }, Asked: func(from netip.Addr) {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		ts.asked = append(ts.asked, from)
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,6 +234,65 @@ func TestServerAnswersBortesNamesItself(t *testing.T) {
 	}
 	if ts.lookup.count() != 0 {
 		t.Error("Borte's own names were passed on")
+	}
+}
+
+// What a device asks elsewhere is nobody's business: the server tells that a
+// device asked only when it asked for one of the gate's own names, and then
+// not which one.
+func TestServerTellsOnlyWhoAskedForAnOwnName(t *testing.T) {
+	ts := serve(t, loopNames, &fakeLookup{answer: answerWith(t, netip.MustParseAddr("192.0.2.7"))})
+	from, c := netip.MustParseAddr("127.0.0.1"), ts.dialTCP(t)
+	own := loopNames.Name + "."
+	for i, tc := range []struct {
+		name string
+		typ  dnsmessage.Type
+		told bool
+	}{
+		{"example.org.", dnsmessage.TypeA, false},
+		{own + "example.", dnsmessage.TypeA, false},
+		{"x" + own, dnsmessage.TypeA, false},
+		{"localhost.", dnsmessage.TypeA, false},
+		{own, dnsmessage.TypeA, true},
+		{"wiki." + own, dnsmessage.TypeA, true},
+		{"none." + strings.ToUpper(own), dnsmessage.TypeAAAA, true},
+		{own, dnsmessage.TypeHTTPS, true},
+	} {
+		for _, over := range []string{"UDP", "TCP"} {
+			msg := query(t, uint16(i+1), tc.name, tc.typ, false)
+			var out []byte
+			if over == "UDP" {
+				out = ts.udpAsk(t, msg, 5*time.Second)
+			} else {
+				out, _ = tcpAsk(c, msg)
+			}
+			if out == nil {
+				t.Fatalf("%s over %s: no answer", tc.name, over)
+			}
+			ts.mu.Lock()
+			got := ts.asked
+			ts.asked = nil
+			ts.mu.Unlock()
+			if told := len(got) == 1 && got[0] == from; told != tc.told || len(got) > 1 {
+				t.Errorf("%s %v over %s: told of %v", tc.name, tc.typ, over, got)
+			}
+		}
+	}
+	// Neither a query it cannot read nor one from outside the block counts.
+	ctx := context.Background()
+	whole := query(t, 9, own, dnsmessage.TypeA, false)
+	ts.srv.answer(ctx, from, whole[:len(whole)-3], false)
+	outside := serve(t, Names{Name: loopNames.Name, Block: netip.MustParsePrefix("10.77.0.0/24"), Pages: netip.MustParseAddr("10.77.0.1"),
+		Admin: netip.MustParseAddr("10.77.0.2"), Places: netip.MustParseAddr("10.77.0.3")}, &fakeLookup{answer: answerWith(t)})
+	if out := outside.udpAsk(t, whole, 300*time.Millisecond); out != nil {
+		t.Fatal("someone outside the block got an answer")
+	}
+	for _, s := range []*testServer{ts, outside} {
+		s.mu.Lock()
+		if len(s.asked) != 0 {
+			t.Errorf("told of %v", s.asked)
+		}
+		s.mu.Unlock()
 	}
 }
 
@@ -425,20 +490,21 @@ func TestQuotaCountsEachDeviceAndAll(t *testing.T) {
 }
 
 func TestNewRefusesAnIncompleteConfig(t *testing.T) {
-	isAdmin := func(netip.Addr) bool { return false }
+	isAdmin, asked := func(netip.Addr) bool { return false }, func(netip.Addr) {}
 	lookup := &fakeLookup{}
 	bad := loopNames
 	bad.Admin = bad.Pages
 	for why, cfg := range map[string]Config{
-		"no admin test": {Names: loopNames, Lookup: lookup},
-		"no lookup":     {Names: loopNames, IsAdmin: isAdmin},
-		"bad names":     {Names: bad, IsAdmin: isAdmin, Lookup: lookup},
+		"no admin test":     {Names: loopNames, Lookup: lookup, Asked: asked},
+		"no lookup":         {Names: loopNames, IsAdmin: isAdmin, Asked: asked},
+		"nobody told of it": {Names: loopNames, IsAdmin: isAdmin, Lookup: lookup},
+		"bad names":         {Names: bad, IsAdmin: isAdmin, Lookup: lookup, Asked: asked},
 	} {
 		if _, err := New(cfg); !errors.Is(err, ErrConfig) {
 			t.Errorf("%s: %v", why, err)
 		}
 	}
-	srv, err := New(Config{Names: loopNames, IsAdmin: isAdmin, Lookup: lookup})
+	srv, err := New(Config{Names: loopNames, IsAdmin: isAdmin, Lookup: lookup, Asked: asked})
 	if err != nil {
 		t.Fatal(err)
 	}

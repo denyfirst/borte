@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Why can't it connect? The other answers · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <link rel="stylesheet" href="states.css">
+  <link rel="stylesheet" href="why.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="states cards">
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Where it opens: the Devices page</figcaption>
+      <div class="card list devices one-row">
+        <div class="list-row">
+          <div class="cell-main"><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-phone"/></svg></span><div class="cell-text"><span class="cell-title">Phone</span><span class="meta"><span class="state off">Never connected</span><a class="why" href="why.html">Why?</a></span></div></div>
+          <div class="chips reaches"><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-book"/></svg>Wiki</span><span class="chip"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-chart"/></svg>Accounting</span></div>
+          <div class="cell-main"><span class="face small" data-tint="1">AK</span><span class="cell-sub">Aysel Karimova</span></div>
+          <div><span class="until no-end">No end</span></div>
+          <div class="row-act"><button class="btn secondary small" type="button">Lost device</button></div>
+        </div>
+      </div>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Heard before, silent now</figcaption>
+      <div class="card path-card">
+        <ol class="path">
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg></span><span class="stop-name">Let in</span><span class="stop-say">Until Fri 18:00</span></li>
+          <li class="stop ends"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-send"/></svg></span><span class="stop-name">Heard</span><span class="stop-say">19:42 yesterday</span></li>
+          <li class="stop dark"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span><span class="stop-name">Tunnel</span></li>
+          <li class="stop dark"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-book"/></svg></span><span class="stop-name">Names</span></li>
+          <li class="stop dark"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg></span><span class="stop-name">Unlocked</span></li>
+        </ol>
+        <div class="answer">
+          <h2>Its tunnel is off, or its network stops it</h2>
+          <p>A device whose tunnel is on is heard every 25 seconds. This one was last heard 14 hours ago.</p>
+          <ol class="tries">
+            <li><div><p>In the WireGuard app, switch the tunnel on.</p></div></li>
+            <li><div><p>With it on, turn Wi-Fi off and try mobile data.</p></div></li>
+          </ol>
+        </div>
+        <p class="watch"><span class="watch-dot" aria-hidden="true"></span><span>Watching. This page shows within seconds what arrives.</span></p>
+      </div>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">It calls, and does not take the answer</figcaption>
+      <div class="card path-card">
+        <ol class="path">
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg></span><span class="stop-name">Let in</span><span class="stop-say">No end date</span></li>
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-send"/></svg></span><span class="stop-name">Heard</span><span class="stop-say">Just now</span></li>
+          <li class="stop ends"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span><span class="stop-name">Tunnel</span><span class="stop-say">Never came on</span></li>
+          <li class="stop dark"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-book"/></svg></span><span class="stop-name">Names</span></li>
+          <li class="stop dark"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg></span><span class="stop-name">Unlocked</span></li>
+        </ol>
+        <div class="answer">
+          <h2>It calls the gate, and the gate's answers get nowhere</h2>
+          <p>The gate knows its key and answers its calls. Either the answers are lost on the way back, or the phone holds another preshared key than the gate.</p>
+          <ol class="tries">
+            <li><div><p>Leave the network it is on: turn Wi-Fi off and try mobile data.</p></div></li>
+            <li><div><p>The same there? Remove the phone and add it again, with a new QR code.</p></div></li>
+          </ol>
+        </div>
+        <p class="watch"><span class="watch-dot" aria-hidden="true"></span><span>Watching. This page shows within seconds that the tunnel came on.</span></p>
+      </div>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">The tunnel is on, and it asks someone else for names</figcaption>
+      <div class="card path-card">
+        <ol class="path">
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg></span><span class="stop-name">Let in</span><span class="stop-say">No end date</span></li>
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-send"/></svg></span><span class="stop-name">Heard</span><span class="stop-say">Just now</span></li>
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span><span class="stop-name">Tunnel</span><span class="stop-say">On now</span></li>
+          <li class="stop ends"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-book"/></svg></span><span class="stop-name">Names</span><span class="stop-say">Not asked yet</span></li>
+          <li class="stop dark"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg></span><span class="stop-name">Unlocked</span></li>
+        </ol>
+        <div class="answer">
+          <h2>It has not asked the gate for a name yet</h2>
+          <p>Only the gate says where its own pages and web places are. A phone or browser that asks another service for names does not find them.</p>
+          <ol class="tries">
+            <li><div><p>On the phone, open <code>https&#58;//gate.example.org</code>. If the stop above lights up, all is well.</p></div></li>
+            <li><div><p>If it stays dark, turn these off: “Private DNS” in Android's settings, “Use secure DNS” in the browser, “Private Relay” on an iPhone.</p></div></li>
+          </ol>
+        </div>
+        <p class="watch"><span class="watch-dot" aria-hidden="true"></span><span>Watching. This page shows within seconds that it asked.</span></p>
+      </div>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Connected, and locked</figcaption>
+      <div class="card path-card">
+        <ol class="path">
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg></span><span class="stop-name">Let in</span><span class="stop-say">No end date</span></li>
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-send"/></svg></span><span class="stop-name">Heard</span><span class="stop-say">Just now</span></li>
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span><span class="stop-name">Tunnel</span><span class="stop-say">On now</span></li>
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-book"/></svg></span><span class="stop-name">Names</span><span class="stop-say">Asked 14:06 today</span></li>
+          <li class="stop ends"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg></span><span class="stop-name">Unlocked</span><span class="stop-say">Closed until 14:20</span></li>
+        </ol>
+        <div class="answer">
+          <h2>It connects. Wrong codes closed Aysel's unlocking</h2>
+          <p>Unlocking is closed until 14:20. Accounting and Wiki need the code; Printer opens without it.</p>
+          <ol class="tries">
+            <li><div><p>Wait until then, or end the wait on the People page once you know that it was Aysel.</p></div></li>
+            <li><div><p>On the phone, open <code>https&#58;//gate.example.org</code> and unlock it, with the code Aysel's app shows or a passkey.</p></div></li>
+            <li><div><p>Codes that are always wrong mean the clock of the phone with that app is off. Have it set the time by itself.</p></div></li>
+          </ol>
+        </div>
+        <p class="watch"><span class="watch-dot" aria-hidden="true"></span><span>Watching. This page shows within seconds that it unlocked.</span></p>
+      </div>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Everything the gate sees is well: its places</figcaption>
+      <div class="card path-card">
+        <ol class="path">
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg></span><span class="stop-name">Let in</span><span class="stop-say">No end date</span></li>
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-send"/></svg></span><span class="stop-name">Heard</span><span class="stop-say">Just now</span></li>
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span><span class="stop-name">Tunnel</span><span class="stop-say">On now</span></li>
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-book"/></svg></span><span class="stop-name">Names</span><span class="stop-say">Asked 14:06 today</span></li>
+          <li class="stop"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg></span><span class="stop-name">Unlocked</span><span class="stop-say">Until 18:30</span></li>
+        </ol>
+        <div class="answer">
+          <h2>It does connect. Which place does not open?</h2>
+          <ul class="may">
+            <li><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-book"/></svg></span><div class="cell-text"><span class="cell-title">Wiki</span><span class="cell-sub">wiki.gate.example.org</span></div><span class="state on">It answers</span></li>
+            <li><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-git"/></svg></span><div class="cell-text"><span class="cell-title">Git</span><span class="cell-sub">Nothing answers at 10.20.0.12, port 3000. Is the app running?</span></div><span class="state warn">No answer</span></li>
+            <li><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-doc"/></svg></span><div class="cell-text"><span class="cell-title">Contracts</span><span class="cell-sub">contracts.gate.example.org</span></div><button class="btn secondary small" type="button">Ask the app</button></li>
+            <li><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chart"/></svg></span><div class="cell-text"><span class="cell-title">Accounting</span><span class="cell-sub">Stopped: its app shows another certificate</span></div><a class="btn secondary small" href="web-place-changed.html">Look at it</a></li>
+            <li><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-monitor"/></svg></span><div class="cell-text"><span class="cell-title">Office desktop</span><span class="cell-sub">Direct: the gate lets it through, and cannot see whether it answers</span></div><span class="state on">Let through</span></li>
+            <li><span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div class="cell-text"><span class="cell-title">Customer database</span><span class="cell-sub">None of Aysel's groups opens it</span></div><a class="btn secondary small" href="people-locks.html">Change groups</a></li>
+          </ul>
+        </div>
+        <p class="watch"><span class="watch-dot" aria-hidden="true"></span><span>Watching. The gate asks an app only when you press the button.</span></p>
+      </div>
+    </figure>
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Its end has passed</figcaption>
+      <div class="card path-card">
+        <ol class="path">
+          <li class="stop ends"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-people"/></svg></span><span class="stop-name">Let in</span><span class="stop-say">Ended Thu 18:00</span></li>
+          <li class="stop dark"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-send"/></svg></span><span class="stop-name">Heard</span></li>
+          <li class="stop dark"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span><span class="stop-name">Tunnel</span></li>
+          <li class="stop dark"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-book"/></svg></span><span class="stop-name">Names</span></li>
+          <li class="stop dark"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-unlock"/></svg></span><span class="stop-name">Unlocked</span></li>
+        </ol>
+        <div class="answer">
+          <h2>Rauf's access has ended</h2>
+          <p>It ended at 18:00 on 24 Dec, and no place opens for it since.</p>
+          <ol class="tries">
+            <li><div><p>Give Rauf a later end on the People page, if that was too early.</p></div></li>
+          </ol>
+        </div>
+      </div>
+    </figure>
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">Root's terminal, for the day no admin gets in: sudo borte check</figcaption>
+      <pre class="term"><span class="term-prompt">$ sudo borte check</span>
+
+The gate
+  fine   Every part of Borte runs.
+  fine   WireGuard listens on UDP port 51820.
+  look   gate.example.org leads to 203.0.113.9, which is no address of this server.
+         That is right only if a router there passes UDP port 51820 on to it.
+  look   No device has ever reached the gate. Open UDP port 51820 in your provider's firewall.
+
+Its devices
+  Leyla's admin device   10.77.0.2   nothing heard, ever
+
+Switch the tunnel on, on a device. Watching for two minutes; Ctrl+C ends it.
+<span class="term-dim">  14:02:31</span>  Leyla's admin device   it calls, and does not take the gate's answers
+<span class="term-dim">  14:02:52</span>  Leyla's admin device   its tunnel is on</pre>
+    </figure>
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">And as an admin is added, after the QR code was scanned</figcaption>
+      <pre class="term">Switch the tunnel on, on that device. Waiting for it (Enter: go on without waiting)
+<span class="term-dim">   it calls the gate</span>
+<span class="term-dim">   its tunnel is on</span>
+Leyla Aliyeva's admin device is connected. Now open https&#58;//gate.example.org on it.</pre>
+    </figure>
+  </main>
+</body>
+</html>

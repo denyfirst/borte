@@ -14,13 +14,9 @@ import (
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/session"
+	"github.com/denyfirst/borte/internal/why"
 	"github.com/denyfirst/borte/internal/window"
 )
-
-// onWithin is how recent a device's latest handshake is while it is
-// connected: WireGuard shakes hands every two minutes while traffic flows,
-// and drops a session after three.
-const onWithin = 3 * time.Minute
 
 // deviceRow is a device no one holds yet, in the dialog that assigns it.
 type deviceRow struct {
@@ -53,9 +49,9 @@ func lastSeen(d people.Device, p netwire.PeerInfo, live bool) int64 {
 	return d.Seen
 }
 
-// on reports whether a device shook hands within onWithin of now.
+// on reports whether a device's tunnel is on, as why.On says it.
 func on(p netwire.PeerInfo, now time.Time) bool {
-	return p.Handshake > 0 && now.Sub(time.Unix(p.Handshake, 0)) < onWithin
+	return p.Handshake > 0 && why.On(time.Unix(p.Handshake, 0), now)
 }
 
 // ago says how long ago t was, in the largest whole unit.

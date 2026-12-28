@@ -273,6 +273,25 @@ own that holds the bot's token and the mail password.
 
 This ends ADR 0016. *Not tried:* the card on a real phone.
 
+Then "Why can't it connect?", as [ADR 0017](adr/0017-why-it-does-not-connect.md)
+decides:
+
+1. *Done 28 December 2026.* The answers, which no page shows yet. From what the
+   gate knows of a device, `internal/why` says which of five stops it does not
+   reach, why, and what to try. `borted` remembers when each device was last
+   heard, and when it last asked for one of the gate's own names, in memory
+   alone.
+   - What the counters show was measured first, in the lab, with a gate and a
+     device of the kernel's: the ADR has the table.
+   - The tests read every answer whole. A fuzz test gives it any facts, sensible
+     or not. It found an end that named nobody: "'s access has ended".
+   - The resolver answers UDP and TCP in two places. The first try passed the
+     gate's own names on over UDP, which the tests saw. Both ask one place now.
+
+   Of 49 deliberate breaks the tests first missed nine. Three were checks that
+   did nothing, and are gone; the resolver no longer runs without the part that
+   is told; the other five have a test now.
+
 ## The release path — built 24 December 2026
 
 How a release is built, checked, signed and published, from Rootwell's, which

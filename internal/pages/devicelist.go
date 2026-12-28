@@ -166,7 +166,7 @@ func (a *adminPages) devicesPage(w http.ResponseWriter, r *http.Request, in sign
 			switch last := lastSeen(d, p, live); {
 			case live && on(p, now):
 				// The tunnel is on while its WireGuard shook hands within
-				// onWithin: a device sends a keepalive every 25 seconds, so an
+				// why.OnWithin: a device sends a keepalive every 25 seconds, so an
 				// idle tunnel still renews its keys every two minutes. Whether
 				// its person has unlocked is the lock beside it.
 				item.State, item.Lit, item.Connected = "Tunnel on", "on", true

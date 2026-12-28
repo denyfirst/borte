@@ -25,7 +25,11 @@ type Config struct {
 	Names   Names
 	IsAdmin func(netip.Addr) bool // whether a device is in the admin-device set
 	Lookup  Lookup
-	Log     *slog.Logger // nil discards
+	// Asked is told that a device asked for one of the gate's own names,
+	// and never which one. It is called for each such query, so it returns
+	// at once.
+	Asked func(netip.Addr)
+	Log   *slog.Logger // nil discards
 }
 
 // Limits.
@@ -55,6 +59,7 @@ type Server struct {
 	table   table
 	isAdmin func(netip.Addr) bool
 	lookup  Lookup
+	asked   func(netip.Addr)
 	log     *slog.Logger
 	passing *quota
 	conns   *quota
@@ -66,15 +71,16 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cfg.IsAdmin == nil || cfg.Lookup == nil {
+	if cfg.IsAdmin == nil || cfg.Lookup == nil || cfg.Asked == nil {
 		return nil, ErrConfig
 	}
 	log := cfg.Log
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+
 	return &Server{
-		table: t, isAdmin: cfg.IsAdmin, lookup: cfg.Lookup, log: log,
+		table: t, isAdmin: cfg.IsAdmin, lookup: cfg.Lookup, asked: cfg.Asked, log: log,
 		passing: newQuota(maxPassing, maxPassingEach), conns: newQuota(maxConns, maxConnsEach),
 	}, nil
 }
@@ -87,11 +93,23 @@ func (s *Server) device(from netip.Addr) (netip.Addr, bool) {
 	return from, from.Zone() == "" && s.table.Block.Contains(from)
 }
 
+// decide says what to do with a device's query. One for a name of the
+// gate's own is answered as any other reply, once Asked was told who sent
+// it.
+func (s *Server) decide(from netip.Addr, msg []byte) (action, dnswire.Query, []byte) {
+	act, q, out := s.table.decide(msg, s.isAdmin(from))
+	if act == own {
+		s.asked(from)
+		act = reply
+	}
+	return act, q, out
+}
+
 // answer returns the answer to msg from a device, or nil for none. A query
 // passed on waits for its answer, holding one of the device's passing
 // slots; when none is free the device gets SERVFAIL at once.
 func (s *Server) answer(ctx context.Context, from netip.Addr, msg []byte, tcp bool) []byte {
-	act, q, out := s.table.decide(msg, s.isAdmin(from))
+	act, q, out := s.decide(from, msg)
 	switch act {
 	case drop:
 		return nil
@@ -148,7 +166,7 @@ func (s *Server) ServeUDP(ctx context.Context, conn *net.UDPConn) error {
 		if !ok || n > dnswire.MaxQuery {
 			continue
 		}
-		act, q, out := s.table.decide(buf[:n], s.isAdmin(from))
+		act, q, out := s.decide(from, buf[:n])
 		switch {
 		case act == drop:
 			continue
