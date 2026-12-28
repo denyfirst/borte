@@ -358,6 +358,28 @@ func (s *site) noticesOnAndOff(t *testing.T, laptop *phone) {
 	if after := time.Since(happened); after < 50*time.Second {
 		t.Errorf("a notice came after %v, before what came with it could join it", after)
 	}
+	// The gate's page has it too, in the same words, a moment after it left.
+	card := func(title string, says ...string) {
+		t.Helper()
+		var page string
+		for range 10 {
+			if _, page = laptop.open(t, "https://"+gateName+"/gate"); strings.Contains(page, title) {
+				break
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		_, page, _ = strings.Cut(page, `<section class="section" id="notices">`)
+		page, _, _ = strings.Cut(page, "</section>")
+		for _, s := range append(says, title) {
+			if !strings.Contains(page, s) {
+				t.Errorf("the gate's page does not say %q of its notices:\n%s", s, page)
+			}
+		}
+		if strings.Contains(page, botToken) || strings.Contains(page, mailPassword) {
+			t.Error("the gate's page holds a secret")
+		}
+	}
+	card("<h3>Last notice ", "borte · "+gateName+"</p>", "An admin got new recovery codes.</p>", "Telegram: "+chatName+"</span>", "it@example.org and 1 more</span>")
 
 	// Mail ends alone, and then the rest. Nothing is left of either.
 	borte(t, "notices", "--off", "--mail")
@@ -367,6 +389,7 @@ func (s *site) noticesOnAndOff(t *testing.T, laptop *phone) {
 	borte(t, "notices", "--off")
 	units("with notices off again", false)
 	came("while they were turned off")
+	card("<h3>Off</h3>", "sudo borte notices --telegram")
 
 	log, err := exec.Command("journalctl", "-u", "borte-notice", "-u", "borted", "--no-pager", "-o", "cat").Output()
 	if err != nil || len(log) == 0 || strings.Contains(string(log), botToken) || strings.Contains(string(log), mailPassword) {

@@ -253,6 +253,25 @@ own that holds the bot's token and the mail password.
 
    *Not tried:* a real bot, a real phone and a real mail server; and a gate that
    ran for weeks. The tests move the clock instead.
+5. *Done 28 December 2026.* The Notices card on the gate's page, the menu's mark,
+   and the guide ([INSTALL.md](INSTALL.md#9-notices)). The card shows the last
+   notice in the words it went out in, where notices go and what is told. While
+   one does not arrive it says why, until when Borte tries, and what root can do;
+   it changes nothing itself.
+   - The pictures had no words for two cases, which the card has: Borte gave a
+     notice up after a day, and a mail server refused some of the addresses.
+   - The first look at it on a phone's width found that a chat with a long name
+     made the page wider than the screen. Such a name takes two lines now.
+
+   CI reads the card on a real gate (`TestServerIsUpgraded`) after a notice
+   arrived by Telegram and mail, and again after root turned them off. In a
+   browser the tests look at it on a laptop's and a phone's width, and see an open
+   page show by itself that a notice arrived.
+
+   Of 29 deliberate breaks the tests first missed five. Two were lines that did
+   nothing, and are gone. The others have a test now.
+
+This ends ADR 0016. *Not tried:* the card on a real phone.
 
 ## The release path — built 24 December 2026
 

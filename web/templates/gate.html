@@ -198,6 +198,75 @@
           </div>
         </section>
 {{- end}}
+{{- with .Notices}}
+        <section class="section" id="notices">
+          <div class="section-head"><h2>Notices</h2></div>
+          <div class="card cert" data-tone="{{.Tone}}">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-{{if or (eq .Tone "ok") (eq .Tone "wait")}}bell{{else}}alert{{end}}"/></svg></span>
+            <div class="cert-body">
+{{- if not .Ways}}
+              <h3>Off</h3>
+              <p class="notice-off">Nothing tells you when a device joins at night, or when a certificate cannot be renewed. You see it when you look here.</p>
+{{- else if not .Lost.IsZero}}
+              <h3>The last notice did not arrive<span class="cert-left" data-ticks>{{.Ago}}</span></h3>
+{{- else if not .Arrived.IsZero}}
+              <h3>Last notice <time datetime="{{iso .Arrived}}" data-local>{{when .Arrived}}</time><span class="cert-left" data-ticks>{{.Ago}}</span></h3>
+{{- else}}
+              <h3>Nothing to tell yet<span class="cert-left">on since <time datetime="{{iso .Since}}" data-local="date">{{date .Since}}</time></span></h3>
+{{- end}}
+{{- if .Lines}}
+              <blockquote class="notice-last">
+                <p class="notice-from">borte · {{.Gate}}</p>
+{{- range .Lines}}
+                <p class="notice-{{if .Strong}}what{{else}}ask{{end}}">{{.Text}}</p>
+{{- end}}
+              </blockquote>
+{{- end}}
+{{- if .Ways}}
+              <p class="chips cert-chips notice-ways">
+{{- range .Ways}}
+                <span class="chip {{if or .Some (not .Lost.IsZero)}}warn{{else}}ok{{end}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-{{if or .Some (not .Lost.IsZero)}}alert{{else if .Mail}}mail{{else}}send{{end}}"/></svg>{{if not .Mail}}Telegram: {{end}}{{.To}}</span>
+{{- end}}
+              </p>
+{{- end}}
+{{- range .Ways}}
+{{- if not .Lost.IsZero}}
+              <div class="banner {{$.Notices.Tone}}" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>{{if .Why}}{{.Why}}{{else}}<code>borte-notice</code>, the part of Borte that sends them, does not answer. Root sees why on the server: <code class="nobr">journalctl -u borte-notice</code>.{{end}} Nothing has arrived by {{.By}} since <time datetime="{{iso .Lost}}" data-local>{{when .Lost}}</time>.
+{{- with .Other}} Notices by {{.}} still arrive.{{end}}
+{{- if .Token}} Root gives a new token with <code class="nobr">sudo borte notices {{.Flag}}</code>.
+{{- else if .Again}} Root sets them up again with <code class="nobr">sudo borte notices {{.Flag}}</code>.
+{{- else if .Until.IsZero}} Borte gave up after a day, and tries again with the next notice.
+{{- else}} Borte keeps trying until <time datetime="{{iso .Until}}" data-local>{{when .Until}}</time>.{{end}}</p></div>
+{{- else if .Some}}
+              <div class="banner warn" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>The mail server took the last one for some of the addresses and refused the others. Root looks them over with <code class="nobr">sudo borte notices {{.Flag}}</code>.</p></div>
+{{- end}}
+{{- end}}
+{{- if or (eq .Tone "ok") (eq .Tone "wait")}}
+              <dl class="cert-facts notice-facts">
+                <dt>Was it you?</dt><dd class="chips">
+                  <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg>New admin or admin device</span>
+                  <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>New device</span>
+                  <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>Wrong codes closed a way in</span>
+                  <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg>Recovery code used</span>
+                  <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg>Outside the ceiling</span>
+                  <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-signout"/></svg>Everyone out</span>
+                </dd>
+                <dt>The gate needs you</dt><dd class="chips">
+                  <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>Certificate ends soon</span>
+                  <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-backup"/></svg>No backup for 3 days</span>
+                  <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg>Web place stopped</span>
+                  <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-audit"/></svg>Audit log broken</span>
+                </dd>
+                <dt class="notice-plain">Never holds</dt><dd>A name, an address, a place or a link, and it never asks for a code. One that does is not from Borte</dd>
+              </dl>
+{{- end}}
+            </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span>
+{{- if .Ways}}Root changes where they go with <code class="nobr">sudo borte notices</code> on the server, and tries them with <code class="nobr">sudo borte notices --test</code>.
+{{- else}}Root turns them on with <code class="nobr">sudo borte notices --telegram</code> or <code class="nobr">--mail</code> on the server. The bot's token or the mail password stays there, and these pages never see it.{{end}}</span></p>
+          </div>
+        </section>
+{{- end}}
         <section class="section">
           <div class="card worst-day">
             <span class="tile bad"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-key"/></svg></span>

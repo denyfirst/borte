@@ -378,6 +378,65 @@ program. It asks for the code, says what the backup holds and changes nothing:
 borte backup --check gate.backup
 ```
 
+## 9. Notices
+
+Borte can write to you, by Telegram or by mail, when somebody joins or is closed
+out, and when the gate needs you. Nothing is sent until root turns it on, with a
+command on the server. The gate's page shows where notices go and whether the
+last one arrived.
+
+**By Telegram:**
+
+```sh
+sudo borte notices --telegram
+```
+
+1. In Telegram, write `/newbot` to @BotFather and answer its two questions. It
+   gives you a token. Paste that in the terminal, which does not show it.
+2. The terminal shows a QR code. Scan it with your phone and press Start in
+   Telegram. For a group, open the second link on a phone or computer with
+   Telegram instead, and choose the group.
+3. The terminal names the chat. Type yes if it is yours. The first notice comes
+   at once.
+
+**By mail,** through a mail server of yours that is on the internet:
+
+```sh
+sudo borte notices --mail
+```
+
+It asks for the server's name, port 465 or 587, a user name and password, the
+sender's address, and up to ten addresses to write to. Make a mail account for
+this alone, since the server keeps its password. Look that the first notice did
+not land in spam. Both ways can be on together.
+
+**Try them, see where they go, turn them off:**
+
+```sh
+sudo borte notices --test
+sudo borte notices
+sudo borte notices --off
+```
+
+`--off` with `--telegram` or `--mail` ends that one alone. Borte forgets the
+token or the password then. The bot and the mail account are still there: delete
+the bot with @BotFather, and close the account or change its password.
+
+- **What you hear.** A new admin, admin device or recovery codes; an admin who
+  signed in with a recovery code; a new device; wrong codes that closed an
+  admin's sign-in or a person's unlocking; a place asked for outside the ceiling;
+  everyone out. And what needs you: a certificate that ends soon and is not
+  renewed, no daily backup for three days, a web place stopped because its app
+  shows another certificate, and an audit log that does not hold together.
+  Ordinary sign-ins, unlocks and changes are in the audit log only.
+- **What a notice never holds.** A name, an address, a place or a link, and it
+  never asks for a code. One that does is not from Borte. It does name the gate.
+  Telegram, or every mail server on the way, can read it.
+- **When one does not arrive,** Borte tries again for a day. The gate's page says
+  what is wrong and the menu marks the page.
+- **A gate that is down tells nobody.** Watch the server itself from somewhere
+  else.
+
 ## Bringing a gate back
 
 On a new server, or on the old one after [taking Borte off](#removing-it), get
