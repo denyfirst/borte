@@ -189,7 +189,11 @@ func newSite(t *testing.T, at netip.Addr) *site {
 	if err := s.office.in(func() (err error) { l, err = net.Listen("tcp4", host1.String()+":8080"); return err }); err != nil {
 		t.Fatal(err)
 	}
-	wiki := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	wiki := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/large" {
+			_, _ = io.WriteString(w, strings.Repeat(wikiText, largeTimes))
+			return
+		}
 		_, _ = io.WriteString(w, wikiText)
 	})}
 	go func() { _ = wiki.Serve(l) }()
@@ -269,6 +273,7 @@ func (p *phone) configure(t *testing.T, conf string, internet map[string]netip.A
 		t.Fatalf("%s's app does not take the line %q: %v", p.name, line, err)
 	}
 	peer := wgtypes.PeerConfig{ReplaceAllowedIPs: true}
+	size := uint64(1420) // what the desktop apps take when they are told none
 	var routes []netip.Prefix
 	for line := range strings.Lines(conf) {
 		line = strings.TrimSpace(line)
@@ -286,6 +291,8 @@ func (p *phone) configure(t *testing.T, conf string, internet map[string]netip.A
 			p.addr = a.Addr()
 		case "DNS":
 			p.dns, err = netip.ParseAddr(value)
+		case "MTU":
+			size, err = strconv.ParseUint(value, 10, 32)
 		case "PublicKey":
 			peer.PublicKey, err = wgtypes.ParseKey(value)
 		case "PresharedKey":
@@ -323,7 +330,7 @@ func (p *phone) configure(t *testing.T, conf string, internet map[string]netip.A
 	}
 	t.Cleanup(func() { _ = p.wg.Close() })
 	err := p.ns.rt.Link.New(&rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Attributes: &rtnetlink.LinkAttributes{
-		Name: "wg0", MTU: 1420, Info: &rtnetlink.LinkInfo{Kind: "wireguard"}}})
+		Name: "wg0", MTU: uint32(size), Info: &rtnetlink.LinkInfo{Kind: "wireguard"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -726,6 +733,7 @@ func TestServerIsBackedUpAndLost(t *testing.T) {
 	h.Person.Seed = strings.ReplaceAll(shown.Key, " ", "")
 	own.must(t, "/api/setup/finish", map[string]string{"code": h.Person.read(t)}, nil)
 	own.reachesPlaces(t, s)
+	own.movesLarge(t, s)
 	laptop.asksAnApp(t, way)
 
 	// Their old phone has another preshared key than the gate at first.
@@ -925,6 +933,7 @@ func TestServerIsUpgraded(t *testing.T) {
 	c.hangsUp()
 	open.say(t, "after the upgrade")
 	own.reachesPlaces(t, s) // still unlocked, with no new code
+	own.movesLarge(t, s)    // its app holds the configuration main's gate gave it
 	programs, err := filepath.Glob(program + "*")
 	if err != nil || len(programs) != 7 {
 		t.Fatalf("the gate's programs: %v, %v", programs, err)

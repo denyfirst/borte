@@ -23,7 +23,7 @@ const Interface = "wg0"
 type Config struct {
 	Interface  string       // Interface, but in tests
 	ListenPort int          // the one UDP port the internet sees
-	MTU        int          // 1420 suits IPv4 and IPv6 underlay
+	MTU        int          // the tunnel's packets, wgconf.MTU
 	Block      netip.Prefix // devices' addresses
 	Addresses  []netip.Addr // the gateway's own tunnel addresses; the first carries the block's route
 	KeyDir     string       // borte-netd's own directory for the server key

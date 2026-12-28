@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/denyfirst/borte/internal/lookup"
+	"github.com/denyfirst/borte/internal/wgconf"
 	"github.com/denyfirst/borte/internal/wireguard"
 )
 
@@ -64,7 +65,7 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	var block, pages, admin, places, borted, proxy, certd, notice string
 	fs.StringVar(&c.Interface, "interface", wireguard.Interface, "the WireGuard interface")
 	fs.IntVar(&c.ListenPort, "port", 0, "the one UDP port the internet sees")
-	fs.IntVar(&c.MTU, "mtu", 1420, "the tunnel's MTU")
+	fs.IntVar(&c.MTU, "mtu", wgconf.MTU, "the tunnel's MTU")
 	fs.StringVar(&block, "block", "", "devices' addresses, such as 10.77.0.0/24")
 	fs.StringVar(&pages, "pages", "", "the gateway's address for DNS and the unlock page")
 	fs.StringVar(&admin, "admin", "", "the gateway's address for the admin page")

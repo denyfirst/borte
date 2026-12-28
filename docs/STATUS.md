@@ -340,10 +340,36 @@ decides:
 
    Of 38 deliberate breaks the tests first missed four. One was a check that did
    nothing, and is gone; the others have a test now.
+4. *Large transfers do not stall* — built 28 December 2026.
+   - The tunnel's packets are 1,280 bytes instead of 1,420: on the gate, in the
+     QR code and in what a remote device's owner types. A gate changes with its
+     upgrade.
+   - The gate holds TCP to that size on both sides, in the firewall's `forward`
+     chain. That was added to the approved design: without it a device added
+     before lost what it uploaded to a "Direct" place over a narrow network.
+
+   CI moves megabytes both ways over a network that carries 1,400 bytes and drops
+   the rest: in the lab (`TestKernelLabLargeTransfersFitANarrowNetwork`), on a
+   whole gate with a device that has the new configuration
+   (`TestServerIsBackedUpAndLost`), and after an upgrade with one that still has
+   the old one (`TestServerIsUpgraded`).
+
+   The two new rules found an older fault. The kernel answers every part of a
+   change to the firewall before Borte reads the first answer, and there was room
+   for about 270 answers. **A gate with more than some 250 grants would not have
+   started again:** `borte-netd` waited for answers that were lost, and no device
+   came in. There is room for every device Borte keeps now
+   (`TestKernelTakesEveryGrantAtOnce`, 12,288 changes at once;
+   `TestKernelRestoresManyDevicesAfterARestart`). Restarting `borte-netd` with
+   4,096 devices and two grants each took 0.4 seconds on the lab's server. Answers that
+   were lost can no longer be taken for a later change's either
+   (`TestKernelTakesNoOldAnswerForANewOne`).
+
+   Every one of 18 deliberate breaks was caught.
 
 *Not tried:* the page on a real phone, `borte check` where a router stands in
-front of the server, and how long a read takes on a gate with thousands of
-devices.
+front of the server, how long a read takes on a gate with thousands of devices,
+and large transfers over a real narrow network.
 
 ## The release path — built 24 December 2026
 

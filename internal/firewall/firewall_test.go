@@ -12,6 +12,7 @@ import (
 
 var good = Config{
 	Interface: "wg0",
+	MTU:       1280,
 	Block:     netip.MustParsePrefix("10.77.0.0/24"),
 	Pages:     netip.MustParseAddr("10.77.0.1"),
 	Admin:     netip.MustParseAddr("10.77.0.2"),
@@ -35,6 +36,9 @@ func TestFirewallConfigRefusesWhatCouldMisdirectARule(t *testing.T) {
 		"root as the proxy":        func(c *Config) { c.ProxyUID = 0 },
 		"no block":                 func(c *Config) { c.Block = netip.Prefix{} },
 		"host bits in the block":   func(c *Config) { c.Block = netip.PrefixFrom(netip.MustParseAddr("10.77.0.5"), 24) },
+		"no packets' size":         func(c *Config) { c.MTU = 0 },
+		"packets IPv6 forbids":     func(c *Config) { c.MTU = 1279 },
+		"packets too large":        func(c *Config) { c.MTU = 9001 },
 		"pages outside":            func(c *Config) { c.Pages = netip.MustParseAddr("10.78.0.1") },
 		"places on the first":      func(c *Config) { c.Places = netip.MustParseAddr("10.77.0.0") },
 		"one address twice":        func(c *Config) { c.Admin = c.Pages },

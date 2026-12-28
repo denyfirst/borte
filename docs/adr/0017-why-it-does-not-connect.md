@@ -115,9 +115,9 @@ packet every 25 seconds while its tunnel is on, so silence means something too.
 
 - The gate's counters cannot show this one: to the gate it looks like a slow
   download.
-- It comes from the size of the tunnel's packets. They are 1,420 bytes today,
-  1,480 on the way. A network that carries less and drops fragments loses every
-  large one, and the small ones pass.
+- It comes from the size of the tunnel's packets. They were 1,420 bytes, 1,480 on
+  the way. A network that carries less and drops fragments loses every large one,
+  and the small ones pass.
 - **The tunnel's packets become 1,280 bytes,** on the gate and in each device's
   configuration. That is the least IPv6 allows, and what the iPhone and Android
   apps take by themselves. It fits every network that carries 1,360.
@@ -126,6 +126,27 @@ packet every 25 seconds while its tunnel is on, so silence means something too.
   1,280 both came whole. Over a good way it cost 6 to 10 % of the most the lab's
   server can do: 3.3 to 3.8 Gbit/s instead of 3.5 to 4.0. No internet line of a
   small organisation is near that.
+- **The gate holds TCP to that size on both sides** (added as it was built). A
+  connection's first packets say how large a segment each side takes, and the
+  firewall lowers that number to what one of the tunnel's packets holds, in what
+  goes from the tunnel to the network behind and back. It never raises it. The
+  smaller packets alone were not enough: a device added before sends its own of
+  1,420, and what it uploaded to a "Direct" place stalled. And a machine behind
+  the gate whose firewall drops ICMP never hears that the tunnel takes less than
+  it sent, so a download from it to such a device would have stalled over a good
+  network too, where it came before.
+- Measured again in the lab, both sizes on either side, some 2 MB each way, with
+  a machine behind the gate that hears no ICMP:
+
+| The gate | The device | A good network | One that carries 1,400 bytes |
+|---|---|---|---|
+| 1,420 | 1,420 | whole | everything stalls |
+| 1,280, TCP not held | 1,420 | down from a "Direct" place stalls | both ways at a "Direct" place stall |
+| 1,280, TCP held | 1,420 | whole | whole |
+| 1,280 | 1,280 | whole | whole |
+
+  The last two rows were tried on a whole gate too. The speed was the same within
+  what one run differs from the next: 2.2 to 2.4 Gbit/s, instead of 2.1 to 2.3.
 
 ## Consequences
 
@@ -133,8 +154,11 @@ packet every 25 seconds while its tunnel is on, so silence means something too.
 - An admin learns when a device last asked for one of the gate's names. They see
   today when its tunnel was last on; this says a little more about the person.
   That is why it is one time, in memory, and shown only on this page.
-- Devices added before keep their packets' size until they are added again. The
-  gate's own side changes with the upgrade, which is enough for web places.
+- Devices added before keep their packets' size until they are added again, or
+  until their owner sets "MTU" to 1280 in the app. The gate's own side changes
+  with the upgrade, which is enough for web places and for everything over TCP.
+  What such a device sends over UDP in packets larger than a narrow network
+  carries is still lost there.
 
 ## Limits
 
@@ -172,5 +196,6 @@ packet every 25 seconds while its tunnel is on, so silence means something too.
    and asking an app.
 3. *Built 28 December 2026.* `sudo borte check`, and waiting for the device in
    `borte admin add` and `borte device add`, with the lab.
-4. The tunnel's packets, measured again on a whole gate.
+4. *Built 28 December 2026.* The tunnel's packets, measured again on a whole gate,
+   and TCP held to them.
 5. The guide.

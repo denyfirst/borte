@@ -18,7 +18,7 @@ func TestNetdConfigTakesOnlyWhatRootMeant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Interface != "wg0" || c.MTU != 1420 || c.SweepPeriod != 1 || c.StateDir != "/var/lib/borte-netd" ||
+	if c.Interface != "wg0" || c.MTU != 1280 || c.SweepPeriod != 1 || c.StateDir != "/var/lib/borte-netd" ||
 		c.Block != netip.MustParsePrefix("10.77.0.0/24") || c.BortedUID != 981 || c.ProxyUID != 982 || c.ListenPort != 51820 ||
 		c.ForwardOnlyTunnel || c.CertdUID != 983 || c.NoticeUID != 984 ||
 		!slices.Equal(c.Resolvers, resolvers{netip.MustParseAddrPort("127.0.0.53:53"), netip.MustParseAddrPort("[2001:db8::53]:53")}) {

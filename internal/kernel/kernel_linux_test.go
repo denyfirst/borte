@@ -22,6 +22,7 @@ import (
 	"github.com/denyfirst/borte/internal/firewall"
 	"github.com/denyfirst/borte/internal/netd"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/wgconf"
 	"github.com/denyfirst/borte/internal/wireguard"
 )
 
@@ -35,7 +36,7 @@ func TestKernelRevokesInFourStepsForReal(t *testing.T) {
 	}
 	block := netip.MustParsePrefix("10.77.0.0/24")
 	pages, admin, places := netip.MustParseAddr("10.77.0.1"), netip.MustParseAddr("10.77.0.2"), netip.MustParseAddr("10.77.0.3")
-	fw, err := firewall.New(firewall.Config{Interface: "wg0", Block: block, Pages: pages, Admin: admin, Places: places, ProxyUID: 981, CertdUID: 983, NoticeUID: 984}, time.Now)
+	fw, err := firewall.New(firewall.Config{Interface: "wg0", MTU: wgconf.MTU, Block: block, Pages: pages, Admin: admin, Places: places, ProxyUID: 981, CertdUID: 983, NoticeUID: 984}, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +45,7 @@ func TestKernelRevokesInFourStepsForReal(t *testing.T) {
 	if err := os.Chmod(keyDir, 0o700); err != nil { // t.TempDir makes it 0755, which the key store refuses
 		t.Fatal(err)
 	}
-	wg, err := wireguard.Open(wireguard.Config{Interface: "wg0", ListenPort: 51820, MTU: 1420, Block: block,
+	wg, err := wireguard.Open(wireguard.Config{Interface: "wg0", ListenPort: 51820, MTU: wgconf.MTU, Block: block,
 		Addresses: []netip.Addr{pages, admin, places}, KeyDir: keyDir})
 	if err != nil {
 		t.Fatal(err)
@@ -159,40 +160,7 @@ func TestKernelRevokesInFourStepsForReal(t *testing.T) {
 // peer, its preshared key and its grant must be back in the kernel, and a
 // peer the file does not hold must be gone. A damaged file leaves no peer.
 func TestKernelRestoresTheSavedStateAfterARestart(t *testing.T) {
-	if os.Getenv("BORTE_KERNEL_TESTS") != "1" || os.Geteuid() != 0 {
-		t.Skip("kernel tests run only as root in a fresh network namespace (BORTE_KERNEL_TESTS=1)")
-	}
-	block := netip.MustParsePrefix("10.77.0.0/24")
-	gateway := []netip.Addr{netip.MustParseAddr("10.77.0.1"), netip.MustParseAddr("10.77.0.2"), netip.MustParseAddr("10.77.0.3")}
-	stateDir := t.TempDir()
-	if err := os.Chmod(stateDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	limit, err := ceiling.Parse([]byte("borte-ceiling v1\nallow 10.20.0.0/16 tcp 22\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	store := netd.FileStore{Dir: stateDir, Owner: uint32(os.Geteuid())} // #nosec G115 -- a Linux UID fits in uint32.
-	try := func() (*netd.Engine, func(), error) {
-		fw, err := firewall.New(firewall.Config{Interface: "wg0", Block: block, Pages: gateway[0], Admin: gateway[1], Places: gateway[2], ProxyUID: 981, CertdUID: 983, NoticeUID: 984}, time.Now)
-		if err != nil {
-			t.Fatal(err)
-		}
-		wg, err := wireguard.Open(wireguard.Config{Interface: "wg0", ListenPort: 51820, MTU: 1420, Block: block, Addresses: gateway, KeyDir: stateDir})
-		if err != nil {
-			t.Fatal(err)
-		}
-		stop := func() { wg.Close(); _ = fw.Close() }
-		e, err := netd.NewEngine(limit, netd.Tunnel{Block: block, Gateway: gateway}, wg.PublicKey(), &Kernel{Firewall: fw, WireGuard: wg}, time.Now, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := e.Resume(store); err != nil {
-			return nil, stop, err
-		}
-		e.SetStore(store)
-		return e, stop, nil
-	}
+	try, store := restarts(t, netip.MustParsePrefix("10.77.0.0/24"))
 	start := func() (*netd.Engine, func()) {
 		e, stop, err := try()
 		if err != nil {
@@ -250,7 +218,7 @@ func TestKernelRestoresTheSavedStateAfterARestart(t *testing.T) {
 	// A damaged file: the start fails, and no peer of the last run stays
 	// inside.
 	stop()
-	if err := os.WriteFile(filepath.Join(stateDir, netd.StateFile), []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(store.Dir, netd.StateFile), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_, stop, err = try()
@@ -260,5 +228,105 @@ func TestKernelRestoresTheSavedStateAfterARestart(t *testing.T) {
 	}
 	if d, err := wc.Device("wg0"); err != nil || len(d.Peers) != 0 {
 		t.Fatalf("after a damaged file: %+v, %v; want no peer", d, err)
+	}
+}
+
+// restarts returns what starts over as borte-netd does, and where the
+// state is kept in between.
+func restarts(t *testing.T, block netip.Prefix) (try func() (*netd.Engine, func(), error), store netd.FileStore) {
+	t.Helper()
+	if os.Getenv("BORTE_KERNEL_TESTS") != "1" || os.Geteuid() != 0 {
+		t.Skip("kernel tests run only as root in a fresh network namespace (BORTE_KERNEL_TESTS=1)")
+	}
+	gateway := []netip.Addr{block.Addr().Next()}
+	gateway = append(gateway, gateway[0].Next(), gateway[0].Next().Next())
+	stateDir := t.TempDir()
+	if err := os.Chmod(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	limit, err := ceiling.Parse([]byte("borte-ceiling v1\nallow 10.20.0.0/16 tcp 22\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store = netd.FileStore{Dir: stateDir, Owner: uint32(os.Geteuid())} // #nosec G115 -- a Linux UID fits in uint32.
+	return func() (*netd.Engine, func(), error) {
+		fw, err := firewall.New(firewall.Config{Interface: "wg0", MTU: wgconf.MTU, Block: block, Pages: gateway[0], Admin: gateway[1], Places: gateway[2], ProxyUID: 981, CertdUID: 983, NoticeUID: 984}, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wg, err := wireguard.Open(wireguard.Config{Interface: "wg0", ListenPort: 51820, MTU: wgconf.MTU, Block: block, Addresses: gateway, KeyDir: stateDir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stop := func() { wg.Close(); _ = fw.Close() }
+		e, err := netd.NewEngine(limit, netd.Tunnel{Block: block, Gateway: gateway}, wg.PublicKey(), &Kernel{Firewall: fw, WireGuard: wg}, time.Now, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Resume(store); err != nil {
+			return nil, stop, err
+		}
+		e.SetStore(store)
+		return e, stop, nil
+	}, store
+}
+
+// TestKernelRestoresManyDevicesAfterARestart: a start brings back every device
+// and every grant in one transaction, however many there are. The kernel
+// answers each of them before the first answer is read, and a new connection
+// to it has room for some 270.
+func TestKernelRestoresManyDevicesAfterARestart(t *testing.T) {
+	const devices = 512
+	try, store := restarts(t, netip.MustParsePrefix("10.64.0.0/16"))
+	e, stop, err := try()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only the last change is saved, and it saves the whole state.
+	e.SetStore(nil)
+	defer func() { stop() }()
+	addr := netip.MustParseAddr("10.64.1.0")
+	for i := range devices {
+		if i == devices-1 {
+			e.SetStore(store)
+		}
+		key, _ := wgtypes.GeneratePrivateKey()
+		addr = addr.Next()
+		for _, r := range []netwire.Request{
+			{Verb: netwire.AddPeer, Key: key.PublicKey(), Addr: addr, WithPSK: true},
+			{Verb: netwire.Grant, Addr: addr, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.1.0/24"), Ports: []ceiling.PortRange{{First: 22, Last: 22}}},
+			{Verb: netwire.Grant, Addr: addr, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.2.0/24"), Ports: []ceiling.PortRange{{First: 22, Last: 22}}, NeedsUnlock: true},
+		} {
+			if got := e.Handle(context.Background(), netwire.MainSocket, r); got.Status != netwire.OK {
+				t.Fatalf("device %d, verb %d: %v", i, r.Verb, got.Status)
+			}
+		}
+	}
+	stop()
+
+	_, stop, err = try()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wc, err := wgctrl.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wc.Close()
+	if d, err := wc.Device("wg0"); err != nil || len(d.Peers) != devices {
+		t.Fatalf("after the restart: %d devices, %v; want %d", len(d.Peers), err, devices)
+	}
+	nc, err := nftables.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"grants", "grants_locked"} {
+		set, err := nc.GetSetByName(&nftables.Table{Name: firewall.TableName, Family: nftables.TableFamilyINet}, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if els, err := nc.GetSetElements(set); err != nil || len(els) != devices {
+			t.Fatalf("after the restart: %d in %s, %v; want %d", len(els), name, err, devices)
+		}
 	}
 }

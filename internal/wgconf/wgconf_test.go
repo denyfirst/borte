@@ -26,6 +26,7 @@ const want = `[Interface]
 PrivateKey = AQIDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 Address = 10.77.0.10/32
 DNS = 10.77.0.1
+MTU = 1280
 
 [Peer]
 PublicKey = BAUGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
@@ -123,7 +124,7 @@ func FuzzDeviceEndpointNeverAddsALine(f *testing.F) {
 			return
 		}
 		lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
-		if len(lines) != 11 || lines[8] != "Endpoint = "+endpoint || lines[10] != "PersistentKeepalive = 25" || strings.ContainsAny(endpoint, "\r\n\x00 \t#=") {
+		if len(lines) != 12 || lines[9] != "Endpoint = "+endpoint || lines[11] != "PersistentKeepalive = 25" || strings.ContainsAny(endpoint, "\r\n\x00 \t#=") {
 			t.Fatalf("endpoint %q gave:\n%s", endpoint, got)
 		}
 	})
@@ -135,6 +136,7 @@ func TestRemoteWritesNoSecretAndRefusesOne(t *testing.T) {
 	got, err := d.Remote()
 	const say = "  Address       10.77.0.10/32\n" +
 		"  DNS servers   10.77.0.1\n" +
+		"  MTU           1280\n" +
 		"  Peer key      BAUGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n" +
 		"  Endpoint      gate.example.com:51820\n" +
 		"  Allowed IPs   10.77.0.0/24, 10.20.0.0/16\n" +

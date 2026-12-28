@@ -3,6 +3,7 @@
 package firewall
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/google/nftables"
 	"github.com/google/nftables/expr"
+	"github.com/mdlayher/netlink"
 	"golang.org/x/sys/unix"
 
 	"github.com/denyfirst/borte/internal/ceiling"
@@ -228,6 +230,76 @@ func TestKernelExpiresGrantsWithoutBorteNetd(t *testing.T) {
 	}
 }
 
+// TestKernelTakesEveryGrantAtOnce: a gate that starts brings back all it held
+// in one transaction, here an open grant, a locked one and an unlock for each
+// of the 4,096 devices Borte keeps at most.
+func TestKernelTakesEveryGrantAtOnce(t *testing.T) {
+	kernel(t)
+	cfg := good
+	cfg.Block = netip.MustParsePrefix("10.77.0.0/16")
+	f, err := New(cfg, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	const devices = 4096
+	var changes []netd.Change
+	dev := netip.MustParseAddr("10.77.1.0")
+	for range devices {
+		dev = dev.Next()
+		grant := netd.Change{Op: netd.OpAllow, Addr: dev, Proto: ceiling.TCP, Network: netip.MustParsePrefix("10.20.1.0/24"), Ports: []ceiling.PortRange{{First: 22, Last: 22}}}
+		locked := grant
+		locked.NeedsUnlock = true
+		changes = append(changes, grant, locked, netd.Change{Op: netd.OpUnlock, Addr: dev, Until: time.Now().Add(time.Hour).Unix()})
+	}
+	if err := f.Apply(changes); err != nil {
+		t.Fatal(err)
+	}
+	for _, set := range []string{setGrants, setLocked, setUnlocked} {
+		if n := len(elements(t, f, set)); n != devices {
+			t.Errorf("%s holds %d, want %d", set, n, devices)
+		}
+	}
+}
+
+// TestKernelTakesNoOldAnswerForANewOne: when the kernel's answers did not all
+// arrive, the change is told as failed, and those left behind answer no later
+// change: one the kernel refuses is told as refused.
+func TestKernelTakesNoOldAnswerForANewOne(t *testing.T) {
+	kernel(t)
+	f, err := New(good, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	// A connection with room for a few answers alone.
+	f.conn, err = nftables.New(nftables.AsLasting(), nftables.WithSockOptions(func(c *netlink.Conn) error { return c.SetReadBuffer(1) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var changes []netd.Change
+	dev := netip.MustParseAddr("10.77.0.9")
+	for range 50 {
+		dev = dev.Next()
+		changes = append(changes, netd.Change{Op: netd.OpUnlock, Addr: dev, Until: time.Now().Add(time.Hour).Unix()})
+	}
+	if err := f.Apply(changes); !errors.Is(err, unix.ENOBUFS) {
+		t.Fatalf("a transaction whose answers did not fit: %v, want them told as lost", err)
+	}
+	other, err := nftables.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.DelTable(f.table)
+	if err := other.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Apply(changes[:1]); err == nil {
+		t.Fatal("a change the kernel refused passed for done")
+	}
+}
+
 func TestKernelRefusesAGrantOfTheOtherFamily(t *testing.T) {
 	kernel(t)
 	f, err := New(good, time.Now)
@@ -242,6 +314,54 @@ func TestKernelRefusesAGrantOfTheOtherFamily(t *testing.T) {
 	}
 	if len(elements(t, f, setGrants)) != 0 {
 		t.Fatal("a refused batch left an element behind")
+	}
+}
+
+// TestKernelHoldsTCPToTheTunnelsPackets reads the forward chain back: TCP
+// being opened from the tunnel and into it is held to the packets' size less
+// the headers of the tunnel's own family, before any rule accepts it. The
+// packets themselves are the lab's.
+func TestKernelHoldsTCPToTheTunnelsPackets(t *testing.T) {
+	kernel(t)
+	v6 := good
+	v6.Block = netip.MustParsePrefix("fd77::/64")
+	v6.Pages, v6.Admin, v6.Places = netip.MustParseAddr("fd77::1"), netip.MustParseAddr("fd77::2"), netip.MustParseAddr("fd77::3")
+	larger := good
+	larger.MTU = 1420
+	for _, c := range []struct {
+		cfg  Config
+		want uint16
+	}{{good, 1240}, {larger, 1380}, {v6, 1220}} {
+		f, err := New(c.cfg, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rules, err := f.conn.GetRules(f.table, &nftables.Chain{Name: "forward", Table: f.table})
+		_ = f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		held := map[expr.MetaKey]uint16{}
+		for _, r := range rules {
+			var size uint16
+			for _, x := range r.Exprs {
+				switch x := x.(type) {
+				case *expr.Immediate:
+					if len(x.Data) == 2 {
+						size = binary.BigEndian.Uint16(x.Data)
+					}
+				case *expr.Exthdr:
+					held[r.Exprs[0].(*expr.Meta).Key] = size
+				case *expr.Verdict:
+					if x.Kind == expr.VerdictAccept && len(held) != 2 {
+						t.Fatalf("a rule accepts packets while %d ways are held", len(held))
+					}
+				}
+			}
+		}
+		if held[expr.MetaKeyIIFNAME] != c.want || held[expr.MetaKeyOIFNAME] != c.want {
+			t.Errorf("%v with packets of %d: held to %v, want %d both ways", c.cfg.Block, c.cfg.MTU, held, c.want)
+		}
 	}
 }
 
