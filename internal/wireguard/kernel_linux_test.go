@@ -4,6 +4,7 @@ package wireguard
 
 import (
 	"bytes"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -134,8 +135,22 @@ func TestKernelSaysWhereTheTunnelListens(t *testing.T) {
 		t.Fatal(err)
 	}
 	says("taken down", 0)
-	if got, err := Listens("lo"); err == nil || got != 0 {
+
+	// Another interface that is up is an error, not a tunnel that is down.
+	const other = "bortetest1"
+	if err := d.rt.Link.New(&rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Flags: unix.IFF_UP, Change: unix.IFF_UP,
+		Attributes: &rtnetlink.LinkAttributes{Name: other, Info: &rtnetlink.LinkInfo{Kind: "dummy"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Listens(other); err == nil || got != 0 {
 		t.Errorf("no tunnel: port %d, %v", got, err)
+	}
+	link, err := net.InterfaceByName(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.rt.Link.Delete(uint32(link.Index)); err != nil { // #nosec G115 -- the kernel's own index.
+		t.Fatal(err)
 	}
 }
 
