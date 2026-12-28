@@ -115,6 +115,30 @@ func TestKernelOpensTheTunnelAndKeepsItsKey(t *testing.T) {
 	}
 }
 
+// TestKernelSaysWhereTheTunnelListens: only a tunnel that is up listens, on
+// its own port, and one that is not there is no error.
+func TestKernelSaysWhereTheTunnelListens(t *testing.T) {
+	cfg := kernel(t)
+	if got, err := Listens("borte-none"); err != nil || got != 0 {
+		t.Errorf("none of that name: port %d, %v", got, err)
+	}
+	says := func(when string, want int) {
+		t.Helper()
+		if got, err := Listens(cfg.Interface); err != nil || got != want {
+			t.Errorf("%s: port %d, %v", when, got, err)
+		}
+	}
+	d := open(t, cfg)
+	says("once it is up", cfg.ListenPort)
+	if err := d.rt.Link.Set(&rtnetlink.LinkMessage{Index: d.index, Change: unix.IFF_UP}); err != nil {
+		t.Fatal(err)
+	}
+	says("taken down", 0)
+	if got, err := Listens("lo"); err == nil || got != 0 {
+		t.Errorf("no tunnel: port %d, %v", got, err)
+	}
+}
+
 func TestKernelAddsAndRemovesPeers(t *testing.T) {
 	cfg := kernel(t)
 	d := open(t, cfg)

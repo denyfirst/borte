@@ -148,7 +148,52 @@ type Answer struct {
 	// Blind says that borte-netd does not answer, so nothing after Let in
 	// can be known.
 	Blind bool
+
+	line string // the same for root's terminal, in a few words
 }
+
+// Line is a device's way in one line, for root's terminal.
+type Line struct {
+	Say  string    // how its tunnel is
+	At   time.Time // when, to say after Say as how long ago; zero for no time
+	More string    // what else stops the device; "" for nothing
+	// Calls is that packets from it arrive, and On that its tunnel is on.
+	Calls, On bool
+}
+
+// LineOf says in one line what Of answers. The day root reads it no page may
+// open, so it says how the tunnel is even for a device that reaches nothing.
+func LineOf(f Facts) Line {
+	var l Line
+	first := func(steps ...func(Facts) (bool, Text, Answer)) string {
+		for _, step := range steps {
+			if lit, _, a := step(f); !lit {
+				return a.line
+			}
+		}
+		return ""
+	}
+	if l.Say = first(heard); l.Say != "" {
+		if l.Say == lastHeard || l.Say == neverOn {
+			l.At = f.lastHeard()
+		}
+		l.More = first(letIn)
+		return l
+	}
+	l.Calls = true
+	if l.Say = first(tunnel); l.Say != "" {
+		l.More = first(letIn)
+		return l
+	}
+	l.On, l.Say, l.More = true, "its tunnel is on", first(letIn, names, unlocked)
+	return l
+}
+
+// The lines that end with when the device was last heard.
+const (
+	lastHeard = "last heard"
+	neverOn   = "its tunnel never came on; last heard"
+)
 
 // says builds a sentence from its pieces: a string is words, a Part itself.
 func says(pieces ...any) Text {
@@ -215,6 +260,7 @@ func letIn(f Facts) (bool, Text, Answer) {
 	switch {
 	case f.Person == "" && !f.Admin:
 		return false, says("No person yet"), Answer{
+			line:  "it has no person yet",
 			Head:  "This " + f.Noun + " has no person yet",
 			Body:  says("A device reaches nothing until it has one."),
 			Tries: []Try{try("Assign it to a person on the Devices page.")},
@@ -225,18 +271,21 @@ func letIn(f Facts) (bool, Text, Answer) {
 			whose, later = "This "+f.Noun+"'s own access", "Give it a later end on the Devices page"
 		}
 		return false, says("Ended ", at(f.End, Short)), Answer{
+			line:  "its access has ended",
 			Head:  whose + " has ended",
 			Body:  says("It ended at ", at(f.End, Lately), ", and no place opens for it since."),
 			Tries: []Try{try(later + ", if that was too early.")},
 		}
 	case f.Opens == 0 && !f.Admin:
 		return false, says("No place yet"), Answer{
+			line:  f.Person + "'s groups open no place yet",
 			Head:  f.Person + "'s groups open no place yet",
 			Body:  says("The tunnel can come on, and nothing opens behind it."),
 			Tries: []Try{try("Put " + f.Person + " in a group that opens a place, on the People page.")},
 		}
 	case f.Inside == 0 && !f.Admin:
 		return false, says("No place the gate may open"), Answer{
+			line:  "the gate may open none of " + f.Person + "'s places",
 			Head:  "The gate may open none of " + f.Person + "'s places",
 			Body:  says("Each is outside the ceiling root set on the server, or has an IPv4 address where the device has an IPv6 one, or the other way round."),
 			Tries: []Try{try("Look at the Places page: it says which ones are outside the ceiling.")},
@@ -266,14 +315,21 @@ const (
 	every    = "A device whose tunnel is on is heard every 25 seconds."
 )
 
-func heard(f Facts) (bool, Text, Answer) {
-	last := f.Heard
-	if f.Handshake.After(last) {
-		last = f.Handshake
+// lastHeard is when the gate last knew of a packet of the device's: one that
+// arrived, or its handshake. Zero for neither.
+func (f Facts) lastHeard() time.Time {
+	if f.Handshake.After(f.Heard) {
+		return f.Handshake
 	}
+	return f.Heard
+}
+
+func heard(f Facts) (bool, Text, Answer) {
+	last := f.lastHeard()
 	switch {
 	case f.Now.Sub(f.Read) >= ReadWithin:
 		return false, says("Cannot be seen"), Answer{
+			line:  "cannot be seen: borte-netd does not answer",
 			Blind: true,
 			Head:  "The gate cannot see its tunnels right now",
 			Body:  says(code("borte-netd"), ", the part that runs them, does not answer. The tunnels themselves may still be on."),
@@ -285,12 +341,14 @@ func heard(f Facts) (bool, Text, Answer) {
 	case f.Now.Sub(f.Since) < HeardWithin:
 		// borted started less than a minute ago: silence proves nothing yet.
 		return false, says("Listening"), Answer{
+			line:  "the gate has only begun to listen",
 			Head:  "The gate has only begun to listen",
 			Body:  says("Its pages started a moment ago. " + every + " In a minute this page says whether this one is."),
 			Watch: "Watching.",
 		}
 	case last.IsZero() && !f.Called:
 		return false, says("Nothing yet"), Answer{
+			line: "nothing heard, ever",
 			Head: "Nothing from this " + f.Noun + " has reached the gate yet",
 			Body: says("You are reading this page through the same port, so the gate's side is open. What is left is the " + f.Noun + ", or the network it is on."),
 			Tries: []Try{
@@ -302,11 +360,12 @@ func heard(f Facts) (bool, Text, Answer) {
 			Watch: "Watching. Have " + f.who() + " switch the tunnel off and on: this page shows within seconds what arrives.",
 		}
 	case f.Handshake.IsZero():
-		say := says("Earlier")
+		say, line := says("Earlier"), "it called before, and its tunnel never came on"
 		if !f.Heard.IsZero() {
-			say = says(at(f.Heard, Lately))
+			say, line = says(at(f.Heard, Lately)), neverOn
 		}
 		return false, say, Answer{
+			line:  line,
 			Head:  "It is silent now, and its tunnel never came on",
 			Body:  says("It called the gate before, and did not take the answers. " + every),
 			Tries: []Try{try(switchOn + " This page then says how far it gets.")},
@@ -314,6 +373,7 @@ func heard(f Facts) (bool, Text, Answer) {
 		}
 	}
 	return false, says(at(last, Lately)), Answer{
+		line:  lastHeard,
 		Head:  "Its tunnel is off, or its network stops it",
 		Body:  says(every+" This one was last heard ", at(last, Ago), "."),
 		Tries: []Try{try(switchOn), try("With it on, " + f.elsewhere())},
@@ -334,6 +394,7 @@ func tunnel(f Facts) (bool, Text, Answer) {
 		return true, says("On now"), Answer{}
 	}
 	a := Answer{
+		line: "it calls, and does not take the gate's answers",
 		Head: "It calls the gate, and the gate's answers get nowhere",
 		Body: says("The gate knows its key and answers its calls. Either the answers are lost on the way back, or the " + f.Noun + " holds another preshared key than the gate."),
 		Tries: []Try{
@@ -361,6 +422,7 @@ func names(f Facts) (bool, Text, Answer) {
 		off = says("If it stays dark, turn these off: “Private DNS” in Android's settings, “Use secure DNS” in the browser, “Private Relay” on an iPhone.")
 	}
 	return false, says("Not asked yet"), Answer{
+		line: "it has not asked the gate for a name yet",
 		Head: "It has not asked the gate for a name yet",
 		Body: says("Only the gate says where its own pages and web places are. A " + f.Noun + " or browser that asks another service for names does not find them."),
 		Tries: []Try{
@@ -375,6 +437,7 @@ func unlocked(f Facts) (bool, Text, Answer) {
 	open := try("On the "+f.Noun+", open ", code("https://"+f.Name), " and unlock it, with the code "+f.Person+"'s app shows or a passkey.")
 	clock := try("Codes that are always wrong mean the clock of the phone with that app is off. Have it set the time by itself.")
 	a := Answer{
+		line:  f.Person + "'s code is what is missing",
 		Head:  "It connects. " + f.Person + "'s code is what is missing",
 		Body:  says(f.needs()),
 		Tries: []Try{open, clock},
@@ -386,6 +449,7 @@ func unlocked(f Facts) (bool, Text, Answer) {
 	case f.Until.After(f.Now):
 		return true, says("Until ", at(f.Until, Soon)), Answer{}
 	case f.Closed.After(f.Now):
+		a.line = "wrong codes closed " + f.Person + "'s unlocking"
 		a.Head = "It connects. Wrong codes closed " + f.Person + "'s unlocking"
 		a.Body = says("Unlocking is closed until ", at(f.Closed, Soon), ". "+f.needs())
 		a.Tries = []Try{try("Wait until then, or end the wait on the People page once you know that it was " + f.Person + ".")}
@@ -394,10 +458,12 @@ func unlocked(f Facts) (bool, Text, Answer) {
 		}
 		return false, says("Closed until ", at(f.Closed, Soon)), a
 	case !f.Code && f.SetupEnd.After(f.Now):
+		a.line = f.Person + "'s setup code waits to be used"
 		a.Head = "It connects. " + f.Person + "'s setup code waits to be used"
 		a.Tries = []Try{try("On the "+f.Noun+", open ", code("https://"+f.Name), " and type the setup code you gave "+f.Person+". It is good until ", at(f.SetupEnd, Soon), ".")}
 		return false, says("Setup code waits"), a
 	case !f.Code && f.KeyEnd.After(f.Now):
+		a.line = f.Person + " began to set up the code"
 		a.Head = "It connects. " + f.Person + " began to set up the code"
 		a.Tries = []Try{try("On the "+f.Noun+", type the code "+f.Person+"'s app shows. The page there waits for it until ", at(f.KeyEnd, Soon), ".")}
 		if !f.KeyHere {
@@ -405,6 +471,7 @@ func unlocked(f Facts) (bool, Text, Answer) {
 		}
 		return false, says("Setup has begun"), a
 	case !f.Code:
+		a.line = f.Person + " has no code yet"
 		a.Head = "It connects. " + f.Person + " has no code yet"
 		a.Tries = []Try{try("Set up " + f.Person + "'s code on the People page.")}
 		return false, says("No code yet"), a

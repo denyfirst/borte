@@ -140,6 +140,35 @@ func TestResolversFollowACNAMEAndFindTheNameServers(t *testing.T) {
 	}
 }
 
+// TestAddrsAreThoseAtTheEndOfTheCNAMEs: where a gate's name leads, whichever
+// kind of address it has, and what is not known is told from what is nowhere.
+func TestAddrsAreThoseAtTheEndOfTheCNAMEs(t *testing.T) {
+	z := &zoneData{failFrom: map[netip.AddrPort]bool{netip.MustParseAddrPort("192.0.2.9:53"): true}}
+	z.add("gate.example.org", cname("host.example.net"))
+	z.add("host.example.net", cname("server.example.net"))
+	z.add("server.example.net", &dnsmessage.AResource{A: [4]byte{203, 0, 113, 9}})
+	z.add("server.example.net", &dnsmessage.AAAAResource{AAAA: netip.MustParseAddr("2001:db8::9").As16()})
+	z.add("plain.example.org", &dnsmessage.AResource{A: [4]byte{203, 0, 113, 7}})
+	z.add("round.example.org", cname("round.example.org"))
+	r := newTestResolvers(z, "192.0.2.9:53", "192.0.2.53:53")
+	for name, want := range map[string]string{
+		"gate.example.org":    "[203.0.113.9 2001:db8::9]",
+		"plain.example.org":   "[203.0.113.7]",
+		"nowhere.example.org": "[]",
+		"round.example.org":   "[]",
+	} {
+		if got, err := r.Addrs(t.Context(), name); err != nil || fmt.Sprint(got) != want {
+			t.Errorf("%s leads to %v, %v", name, got, err)
+		}
+	}
+	if len(z.asked) > 100 {
+		t.Errorf("%d questions were asked", len(z.asked))
+	}
+	if got, err := newTestResolvers(z, "192.0.2.9:53").Addrs(t.Context(), "plain.example.org"); err == nil || got != nil {
+		t.Errorf("with no answer: %v, %v", got, err)
+	}
+}
+
 func TestResolversTakeOnlyTheAnswerToTheirQuestion(t *testing.T) {
 	ctx := context.Background()
 	z := &zoneData{}

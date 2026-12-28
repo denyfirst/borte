@@ -381,6 +381,17 @@ func TestRemoveTakesNothingElse(t *testing.T) {
 	}
 }
 
+func TestCheckTakesNothingElse(t *testing.T) {
+	if got, err := parse([]string{"check"}); err != nil || !reflect.DeepEqual(got, command{name: cmdCheck}) {
+		t.Errorf("%+v, %v", got, err)
+	}
+	for _, args := range [][]string{{"check", "10.77.0.10"}, {"check", "--watch"}, {"check", ""}, {"Check"}} {
+		if _, err := parse(args); !errors.Is(err, errUsage) {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+}
+
 func TestUpgradeTakesOneFlag(t *testing.T) {
 	for args, want := range map[string]command{"upgrade": {name: cmdUpgrade}, "upgrade --no-backup": {name: cmdUpgrade, noBackup: true}} {
 		if got, err := parse(strings.Fields(args)); err != nil || !reflect.DeepEqual(got, want) {

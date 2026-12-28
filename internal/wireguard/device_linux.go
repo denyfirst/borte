@@ -327,3 +327,22 @@ func Remove(name string) error {
 	}
 	return d.rt.Link.Delete(l.Index)
 }
+
+// Listens returns the UDP port the WireGuard interface of that name listens
+// on, or 0 when there is none, or it is down.
+func Listens(name string) (int, error) {
+	link, err := net.InterfaceByName(name)
+	if err != nil || link.Flags&net.FlagUp == 0 {
+		return 0, nil // the kernel closes the port of one that is down
+	}
+	wg, err := wgctrl.New()
+	if err != nil {
+		return 0, err
+	}
+	defer wg.Close()
+	dev, err := wg.Device(name)
+	if err != nil {
+		return 0, err
+	}
+	return dev.ListenPort, nil
+}

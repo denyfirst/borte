@@ -307,7 +307,11 @@ func runAdminAdd(c command, stdout io.Writer) error {
 	}
 	defer clear(reply.PSK)
 
-	if !c.remote && !showDevice(stdout, in, s, name, addr, private, reply) {
+	scanned := waitCancelled
+	if !c.remote {
+		scanned = showDevice(stdout, in, s, name, addr, private, reply)
+	}
+	if !c.remote && scanned == waitCancelled {
 		// Cancelled while the device's code was on the screen: the admin
 		// goes, and their device with them.
 		if _, err := askRoot(rootwire.Request{Verb: rootwire.AdminRemove, Name: name, Revoke: true}); err != nil {
@@ -329,6 +333,12 @@ func runAdminAdd(c command, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "On that device, in the WireGuard app, edit the tunnel whose public key they sent and set:\n\n%s\n", text)
 	}
 	fmt.Fprintf(stdout, "To remove them: borte admin remove %s\n", quoteName(name))
+	if scanned == waitScanned {
+		clear(private[:]) // before the wait, not after it
+		clear(reply.PSK)
+		clear(seed[:])
+		in.waitFor(stdout, s, addr, name+"'s admin device", true)
+	}
 	return nil
 }
 
@@ -363,18 +373,18 @@ func prove(stdout io.Writer, in *console, name, gate string, seed factor.Seed) (
 	return "", errors.New("no code from the app matched the sign-in key: nothing changed. Check the app's clock, then run borte admin add again")
 }
 
-// showDevice shows the admin device's QR code until it is scanned. It
-// reports false if root cancelled.
-func showDevice(stdout io.Writer, in *console, s install.Settings, name string, addr netip.Addr, private wgtypes.Key, reply rootwire.Reply) bool {
+// showDevice shows the admin device's QR code until root says it is scanned,
+// and returns how that ended: cancelled too when it cannot be shown.
+func showDevice(stdout io.Writer, in *console, s install.Settings, name string, addr netip.Addr, private wgtypes.Key, reply rootwire.Reply) waited {
 	text, err := devices.Config(s, addr, private, [32]byte(reply.ServerKey), [32]byte(reply.PSK))
 	if err != nil {
 		fmt.Fprintln(stdout, "The device's configuration could not be written.")
-		return false
+		return waitCancelled
 	}
 	rows, err := draw(text)
 	if err != nil {
 		fmt.Fprintln(stdout, "The device's QR code could not be drawn.")
-		return false
+		return waitCancelled
 	}
 	defer fmt.Fprint(stdout, clearScreen)
 	fmt.Fprint(stdout, clearScreen)
@@ -383,9 +393,6 @@ func showDevice(stdout io.Writer, in *console, s install.Settings, name string, 
 	fmt.Fprintf(stdout, "\nShown once: it holds the device's key, which is not kept anywhere. It disappears in %d minutes.\n", int(showFor/time.Minute))
 	fmt.Fprint(stdout, "Enter: done, it is scanned.   Ctrl+C: cancel; the admin and the device are removed.\n")
 	_, w := in.line(showFor)
-	if w == waitCancelled {
-		return false
-	}
 	if w == waitTimedOut {
 		fmt.Fprint(stdout, clearScreen)
 		fmt.Fprintf(stdout, "The device's code was taken off the screen after %d minutes; %s stays an admin.\n"+
@@ -393,7 +400,7 @@ func showDevice(stdout io.Writer, in *console, s install.Settings, name string, 
 		fmt.Fprint(stdout, "Enter: go on to the recovery codes. ")
 		_, _ = in.line(typeFor)
 	}
-	return true
+	return w
 }
 
 // showRecovery shows the recovery codes once, until root says they are

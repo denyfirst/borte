@@ -44,6 +44,8 @@ func requests() map[string]Request {
 		"daily off":   {Verb: BackupNote, Note: NoteDailyOff},
 		"notices on":  {Verb: NoticeNote, Note: NoteNoticesOn, Channel: notice.Telegram, Name: "IT on call"},
 		"notices off": {Verb: NoticeNote, Note: NoteNoticesOff, Channel: notice.Mail},
+		"check":       {Verb: DeviceCheck},
+		"check one":   {Verb: DeviceCheck, Device: dev},
 	}
 }
 
@@ -140,6 +142,9 @@ func TestARequestOutOfShapeIsRefused(t *testing.T) {
 		"places own with terms":  {Verb: CertPlacesOwn, Terms: terms},
 		"places own with a name": {Verb: CertPlacesOwn, Name: "Leyla"},
 		"list with a CA":         {Verb: AdminList, Directory: dir},
+		"check with a name":      {Verb: DeviceCheck, Name: "Leyla"},
+		"check with a key":       {Verb: DeviceCheck, Device: dev, Key: key},
+		"check with a zone":      {Verb: DeviceCheck, Device: netip.MustParseAddr("fe80::1%wg0")},
 	}
 	for name, change := range map[string]func(*Request){
 		"add with revoke":       func(r *Request) { r.Revoke = true },
@@ -211,6 +216,13 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		"no copy":       {reqs["store copy"], Reply{Why: "too little room on the gate's disk"}},
 		"noted":         {reqs["not made"], Reply{OK: true}},
 		"new codes":     {reqs["codes"], Reply{OK: true, Recovery: codes(10)}},
+		"no device":     {reqs["check"], Reply{OK: true, Check: &Check{}}},
+		"checked": {reqs["check"], Reply{OK: true, Check: &Check{More: 2, Reached: true, Last: 5, CertEnds: 9, Devices: []Checked{
+			{Called: "Leyla's admin device", Addr: dev, Say: "its tunnel is on", Calls: true, On: true},
+			{Called: "a device", Addr: netip.MustParseAddr("fd00::5"), Say: "last heard", At: 5, More: "it has no person yet"}}}}},
+		"reached, no time": {reqs["check"], Reply{OK: true, Check: &Check{Reached: true}}},
+		"checked one":      {reqs["check one"], Reply{OK: true, Check: &Check{Devices: []Checked{{Called: "a device", Addr: dev, Say: "nothing heard, ever"}}}}},
+		"not known yet":    {reqs["check one"], Reply{OK: true, Check: &Check{}}},
 	}
 	for name, pair := range good {
 		req, r := pair[0].(Request), pair[1].(Reply)
@@ -283,6 +295,32 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		"forgotten with the terms":       {reqs["forget"], Reply{OK: true, Terms: terms}},
 		"forgotten with a fingerprint":   {reqs["forget"], Reply{OK: true, SHA256: sum}},
 		"own noted with the terms":       {reqs["places own"], Reply{OK: true, Terms: terms}},
+		"a check that says nothing":      {reqs["check"], Reply{OK: true}},
+		"a check with admins":            {reqs["check"], Reply{OK: true, Check: &Check{}, Admins: []Admin{}}},
+		"a check in a list":              {reqs["list"], Reply{OK: true, Check: &Check{}}},
+		"a check of less than none":      {reqs["check"], Reply{OK: true, Check: &Check{More: -1}}},
+		"a time and nothing came":        {reqs["check"], Reply{OK: true, Check: &Check{Last: 5}}},
+		"a time before 1970":             {reqs["check"], Reply{OK: true, Check: &Check{Reached: true, Last: -5}}},
+		"a certificate ended in 1969":    {reqs["check"], Reply{OK: true, Check: &Check{CertEnds: -5}}},
+		"two devices for one":            {reqs["check one"], Reply{OK: true, Check: &Check{Devices: []Checked{seen(), seen()}}}},
+		"one device and more for one":    {reqs["check one"], Reply{OK: true, Check: &Check{Devices: []Checked{seen()}, More: 1}}},
+	}
+	for name, change := range map[string]func(*Checked){
+		"a device with no name":          func(d *Checked) { d.Called = "" },
+		"a device's name on two lines":   func(d *Checked) { d.Called = "a\nb" },
+		"a device that clears a screen":  func(d *Checked) { d.Called = "a\x1b[2J" },
+		"a device's name too long":       func(d *Checked) { d.Called = strings.Repeat("a", maxSaid+1) },
+		"a device with no address":       func(d *Checked) { d.Addr = netip.Addr{} },
+		"another device than the one":    func(d *Checked) { d.Addr = dev.Next() },
+		"a device that is nowhere":       func(d *Checked) { d.Say = "" },
+		"a device's line on two lines":   func(d *Checked) { d.Say = "a\nb" },
+		"what else stops it, two lines":  func(d *Checked) { d.More = "a\nb" },
+		"a device heard before 1970":     func(d *Checked) { d.At = -1 },
+		"a tunnel on, and nothing calls": func(d *Checked) { d.On = true },
+	} {
+		d := seen()
+		change(&d)
+		bad[name] = [2]any{reqs["check one"], Reply{OK: true, Check: &Check{Devices: []Checked{d}}}}
 	}
 	for name, pair := range bad {
 		req, r := pair[0].(Request), pair[1].(Reply)
@@ -313,6 +351,37 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 	}
 	if r := (Reply{OK: true, Until: 1, SHA256: sum}); r.Staged() {
 		t.Error("the final reply says more follow")
+	}
+}
+
+// seen is a device as a check says it.
+func seen() Checked { return Checked{Called: "a device", Addr: dev, Say: "nothing heard, ever"} }
+
+// TestAReplyHoldsTheDevicesThereIsRoomFor: however long the names are, the
+// reply can be written, and it counts what it leaves out.
+func TestAReplyHoldsTheDevicesThereIsRoomFor(t *testing.T) {
+	req := requests()["check"]
+	for name, tc := range map[string]struct {
+		called    string
+		all, held int // held -1: some, not all
+	}{
+		"none":                     {"", 0, 0},
+		"a few":                    {"Leyla's admin device", 40, 40},
+		"many":                     {"Leyla's admin device", 5000, -1},
+		"names JSON writes longer": {strings.Repeat("<", maxSaid), 40, -1},
+	} {
+		all := make([]Checked, tc.all)
+		for i := range all {
+			all[i] = Checked{Called: tc.called, Addr: dev, Say: "last heard", At: 1_800_000_000, More: "it has no person yet"}
+		}
+		c := &Check{More: 7, Reached: true, Last: 1 << 40, CertEnds: 1 << 40}
+		c.Hold(all)
+		if len(c.Devices)+c.More != tc.all+7 || tc.held >= 0 && len(c.Devices) != tc.held || tc.held < 0 && (len(c.Devices) < 5 || c.More == 7) {
+			t.Errorf("%s: %d of %d are held, %d more", name, len(c.Devices), tc.all, c.More)
+		}
+		if _, err := EncodeReply(req, Reply{OK: true, Check: c}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

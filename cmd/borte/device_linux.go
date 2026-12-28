@@ -3,13 +3,11 @@
 package main
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
-	"os/signal"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -89,7 +87,7 @@ func runAdd(c command, stdout io.Writer) error {
 	}
 	// The code holds the device's private key: it is drawn on a terminal
 	// and never written into a file or a pipe. Checked before enrolling.
-	if !c.remote && !isTerminal(os.Stdout) {
+	if !c.remote && (!isTerminal(os.Stdin) || !isTerminal(os.Stdout)) {
 		return errors.New("the QR code holds the device's private key, so borte shows it only on a terminal, never into a file or a pipe")
 	}
 	state, err := loadState()
@@ -133,6 +131,8 @@ func runAdd(c command, stdout io.Writer) error {
 	}
 	defer clear(private[:])
 	public := private.PublicKey()
+	in := newConsole()
+	defer in.close()
 	reply, err := ask(netwire.Request{Verb: netwire.AddPeer, Key: public, Addr: addr, WithPSK: true})
 	if err != nil {
 		return err
@@ -161,7 +161,7 @@ func runAdd(c command, stdout io.Writer) error {
 	fmt.Fprint(stdout, qrcode.Terminal(rows))
 	fmt.Fprintf(stdout, "\nShown once: it holds the device's key, which is not kept anywhere. It disappears in %d minutes.\n", int(showFor/time.Minute))
 	fmt.Fprint(stdout, "Enter: done, it is scanned.   Ctrl+C: cancel and remove the device.\n")
-	scanned := wait()
+	_, scanned := in.line(showFor)
 	fmt.Fprint(stdout, clearScreen)
 	switch scanned {
 	case waitCancelled:
@@ -174,10 +174,11 @@ func runAdd(c command, stdout io.Writer) error {
 			"it reaches nothing behind the gate until it is given access.\nIf the device did not scan the code, remove it: borte device revoke %s\n",
 			int(showFor/time.Minute), addr, addr)
 		return nil
-	default:
-		fmt.Fprintf(stdout, "Device %s is enrolled.\n", addr)
 	}
-	fmt.Fprintf(stdout, "It reaches nothing behind the gate until it is given access.\nTo remove it: borte device revoke %s\n", addr)
+	fmt.Fprintf(stdout, "Device %s is enrolled.\nIt reaches nothing behind the gate until it is given access.\nTo remove it: borte device revoke %s\n", addr, addr)
+	clear(private[:]) // before the wait, not after it
+	clear(reply.PSK[:])
+	in.waitFor(stdout, s, addr, "Device "+addr.String(), false)
 	return nil
 }
 
@@ -193,6 +194,7 @@ func draw(text string) ([][]bool, error) {
 	return rows, nil
 }
 
+// waited is how a wait for root ended.
 type waited int
 
 const (
@@ -200,29 +202,6 @@ const (
 	waitTimedOut
 	waitCancelled
 )
-
-// wait returns on Enter, after showFor, or on Ctrl+C, a hang-up or a stop.
-func wait() waited {
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(stop)
-	enter := make(chan struct{}, 1)
-	go func() {
-		if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err == nil {
-			enter <- struct{}{}
-		}
-	}()
-	timer := time.NewTimer(showFor)
-	defer timer.Stop()
-	select {
-	case <-enter:
-		return waitScanned
-	case <-timer.C:
-		return waitTimedOut
-	case <-stop:
-		return waitCancelled
-	}
-}
 
 // isTerminal reports whether f is a terminal.
 func isTerminal(f *os.File) bool {

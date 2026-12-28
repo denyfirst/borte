@@ -28,8 +28,8 @@ type deviceRow struct {
 }
 
 // seenNow is borte-netd's devices as last read, by key.
-func (a *adminPages) seenNow() map[[32]byte]netwire.PeerInfo {
-	peers := a.Peers()
+func (c AdminConfig) seenNow() map[[32]byte]netwire.PeerInfo {
+	peers := c.Peers()
 	out := make(map[[32]byte]netwire.PeerInfo, len(peers))
 	for _, p := range peers {
 		out[p.Key] = p

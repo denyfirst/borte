@@ -94,10 +94,19 @@ packet every 25 seconds while its tunnel is on, so silence means something too.
 
 - **`sudo borte check`** says how the gate stands: every part runs; WireGuard
   listens on its port; where the gate's name leads, and whether that is this
-  server; when a device last came in. Then it lists the devices, each with its
-  stop, and watches for two minutes while somebody switches a tunnel on.
+  server; until when the pages' certificate is good; when a device last came in.
+  Then it lists the devices, each with its stop, and watches for two minutes
+  while somebody switches a tunnel on.
+- The certificate was added as it was built: without one no page opens, and the
+  terminal is where root looks then.
+- What it says of a device comes from the same steps as the page, so the two never
+  differ. `borted` answers on root's socket, with a verb that changes nothing.
+  When it does not answer, the lines about the gate itself are said all the same.
+- One answer holds the admins' devices first, then those found last, as many as
+  fit. It says how many it leaves out.
 - It looks the gate's name up through the host's resolvers, when root runs it.
-  Nothing else leaves the server.
+  Nothing else leaves the server. Where the server answers for that name itself,
+  as its own or from `/etc/hosts`, it says that it cannot see where the name leads.
 - **`borte admin add` and `borte device add` wait for the device** once its QR
   code was scanned, and say that it is connected, or where it stopped. Enter goes
   on without waiting.
@@ -161,7 +170,7 @@ packet every 25 seconds while its tunnel is on, so silence means something too.
    the two times.
 2. *Built 28 December 2026.* The page, "Why?" on the Devices page, the watching,
    and asking an app.
-3. `sudo borte check`, and waiting for the device in `borte admin add` and
-   `borte device add`, with the lab.
+3. *Built 28 December 2026.* `sudo borte check`, and waiting for the device in
+   `borte admin add` and `borte device add`, with the lab.
 4. The tunnel's packets, measured again on a whole gate.
 5. The guide.

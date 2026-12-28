@@ -20,6 +20,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/appcert"
+	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
 	"github.com/denyfirst/borte/internal/unlock"
@@ -170,6 +171,86 @@ func calledIn(d people.Device, person, admin string) string {
 	return who + "'s " + name
 }
 
+// whyBook is what every device's answer is read from, in one transaction.
+type whyBook struct {
+	AdminConfig
+	tx              *bolt.Tx
+	now             time.Time
+	places          []places.Place
+	scopes, reached map[string]people.Scope
+	admins          map[string]string // each admin's name, by their device's ID
+	live            map[[32]byte]netwire.PeerInfo
+}
+
+func (c AdminConfig) whyBook(tx *bolt.Tx, held []people.Device, now time.Time) (whyBook, error) {
+	b := whyBook{AdminConfig: c, tx: tx, now: now, admins: map[string]string{}, live: c.seenNow()}
+	var err error
+	if b.places, err = places.List(tx); err != nil {
+		return b, err
+	}
+	if b.scopes, err = people.Scopes(tx, now); err != nil {
+		return b, err
+	}
+	if b.reached, err = people.Reached(tx, c.Ceiling, now); err != nil {
+		return b, err
+	}
+	known, err := admins.List(tx)
+	if err != nil {
+		return b, err
+	}
+	for _, d := range held {
+		for _, ad := range known {
+			if ad.Device == d.Addr && ad.DeviceKey == d.Key {
+				b.admins[d.ID] = ad.Name
+			}
+		}
+	}
+	return b, nil
+}
+
+// facts are what the gate knows of d, and whose it is: the zero person's
+// while nobody holds it.
+func (b whyBook) facts(d people.Device) (why.Facts, people.Person, error) {
+	f := why.Facts{Now: b.now, Noun: nounOf(d), Name: b.Name, Peer: b.Enrol.Endpoint, Signs: b.Signs(d.Addr, d.Key),
+		Opens: len(b.scopes[d.ID].Places), Inside: len(b.reached[d.ID].Places)}
+	_, f.Admin = b.admins[d.ID]
+	end := d.Until
+	var owner people.Person
+	if d.Assigned() {
+		var err error
+		if owner, err = people.ByID(b.tx, d.Person); err != nil {
+			return f, owner, err
+		}
+		code, err := unlock.Of(b.tx, d.Person)
+		if err != nil {
+			return f, owner, err
+		}
+		end, f.Person = people.Earliest(owner.Until, d.Until), firstName(owner.Name)
+		f.Code, f.Closed, f.SetupEnd = code.Set != 0, moment(code.Wait), moment(code.SetupUntil)
+		f.KeyEnd, f.KeyHere = moment(code.ShownUntil), code.ShownOn == d.ID
+	}
+	f.End, f.OwnEnd = moment(end), end != 0 && end == d.Until
+	p, live := b.live[d.Key]
+	f.Handshake = moment(lastSeen(d, p, live))
+	if live {
+		f.Called, f.Until, f.Admin = p.Received > 0, moment(p.Unlocked), f.Admin || p.Admin
+	}
+	for _, pl := range b.places {
+		switch s := b.reached[d.ID]; {
+		case slices.Contains(s.Open, pl.ID):
+			f.Open = append(f.Open, pl.Name)
+		case slices.Contains(s.Places, pl.ID):
+			f.Coded = append(f.Coded, pl.Name)
+		}
+	}
+	f.Coded, f.Open = byName(f.Coded), byName(f.Open)
+	// The admin pages, the unlock page and the web places, which always
+	// need a code, are found by name; a place reached directly by its
+	// address.
+	f.NeedsNames = f.Admin || len(f.Coded) > 0
+	return f, owner, nil
+}
+
 // whyPage draws the page for the device the request names. For one Borte
 // does not keep, or does not any more, it leads back to the devices.
 func (a *adminPages) whyPage(w http.ResponseWriter, r *http.Request, in signedIn) {
@@ -182,69 +263,22 @@ func (a *adminPages) whyPage(w http.ResponseWriter, r *http.Request, in signedIn
 		if err != nil {
 			return err
 		}
-		all, err := places.List(tx)
+		b, err := a.whyBook(tx, []people.Device{d}, now)
 		if err != nil {
 			return err
 		}
-		scopes, err := people.Scopes(tx, now)
+		f, owner, err := b.facts(d)
 		if err != nil {
 			return err
 		}
-		reached, err := people.Reached(tx, a.Ceiling, now)
-		if err != nil {
-			return err
-		}
-		known, err := admins.List(tx)
-		if err != nil {
-			return err
-		}
-		f := why.Facts{Now: now, Noun: nounOf(d), Name: a.Name, Peer: a.Enrol.Endpoint, Signs: a.Signs(d.Addr, d.Key),
-			Opens: len(scopes[d.ID].Places), Inside: len(reached[d.ID].Places)}
-		admin := ""
-		for _, ad := range known {
-			if ad.Device == d.Addr && ad.DeviceKey == d.Key {
-				f.Admin, admin = true, ad.Name
-			}
-		}
-		end := d.Until
 		v.Addr = d.Addr.String()
 		if d.Assigned() {
-			owner, err := people.ByID(tx, d.Person)
-			if err != nil {
-				return err
-			}
-			code, err := unlock.Of(tx, d.Person)
-			if err != nil {
-				return err
-			}
-			end = people.Earliest(owner.Until, d.Until)
-			v.Person, v.face, f.Person = owner.Name, face{initials(owner.Name), tint(owner.ID)}, firstName(owner.Name)
-			f.Code, f.Closed, f.SetupEnd = code.Set != 0, moment(code.Wait), moment(code.SetupUntil)
-			f.KeyEnd, f.KeyHere = moment(code.ShownUntil), code.ShownOn == d.ID
+			v.Person, v.face = owner.Name, face{initials(owner.Name), tint(owner.ID)}
 		}
-		f.End, f.OwnEnd = moment(end), end != 0 && end == d.Until
-		p, live := a.seenNow()[d.Key]
-		f.Handshake = moment(lastSeen(d, p, live))
-		if live {
-			f.Called, f.Until, f.Admin = p.Received > 0, moment(p.Unlocked), f.Admin || p.Admin
-		}
-		for _, pl := range all {
-			switch s := reached[d.ID]; {
-			case slices.Contains(s.Open, pl.ID):
-				f.Open = append(f.Open, pl.Name)
-			case slices.Contains(s.Places, pl.ID):
-				f.Coded = append(f.Coded, pl.Name)
-			}
-		}
-		f.Coded, f.Open = byName(f.Coded), byName(f.Open)
-		// The admin pages, the unlock page and the web places, which always
-		// need a code, are found by name; a place reached directly by its
-		// address.
-		f.NeedsNames = f.Admin || len(f.Coded) > 0
-		v.Asks = "Why can't " + calledIn(d, v.Person, admin) + " connect?"
+		v.Asks = "Why can't " + calledIn(d, owner.Name, b.admins[d.ID]) + " connect?"
 		v.answer(why.Of(f), now)
 		if v.Stops[why.Unlocked].Lit && f.Opens > 0 {
-			v.Places = a.whyPlaces(all, scopes[d.ID], reached[d.ID], d, f, webWaitIn(tx, a.PlacesCertificate, now))
+			v.Places = a.whyPlaces(b.places, b.scopes[d.ID], b.reached[d.ID], d, f, webWaitIn(tx, a.PlacesCertificate, now))
 		}
 		v.shell = a.shellFor(r, tx, in, "devices", v.Asks)
 		return nil

@@ -258,6 +258,74 @@ func TestTheStopsBeforeTheBreakSayWhatIsWell(t *testing.T) {
 	}
 }
 
+// said is a line as the tests read it: its time by how far from t0 it is, and
+// whether the device calls and is on.
+func said(l Line) string {
+	s := l.Say
+	if !l.At.IsZero() {
+		s += " <" + l.At.Sub(t0).String() + ">"
+	}
+	if l.More != "" {
+		s += "; " + l.More
+	}
+	switch {
+	case l.On && l.Calls:
+		return s + " [on]"
+	case l.On:
+		return s + " [on, and does not call]"
+	case l.Calls:
+		return s + " [calls]"
+	}
+	return s
+}
+
+// TestALineSaysHowTheTunnelIsAndWhatElseStopsIt: root's terminal says how far
+// a device's packets get even when it reaches nothing, for that is what root
+// asks while the first device is set up.
+func TestALineSaysHowTheTunnelIsAndWhatElseStopsIt(t *testing.T) {
+	never := func(f *Facts) { f.Heard, f.Called, f.Handshake = time.Time{}, false, time.Time{} }
+	nobody := func(f *Facts) { f.Person, f.Opens, f.Inside, f.Coded, f.Open = "", 0, 0, nil, nil }
+	locked := func(f *Facts) { f.Until = time.Time{} }
+	for name, tc := range map[string]struct {
+		change func(*Facts)
+		want   string
+	}{
+		"all is well":     {func(*Facts) {}, "its tunnel is on [on]"},
+		"never heard":     {never, "nothing heard, ever"},
+		"it calls":        {func(f *Facts) { f.Handshake = time.Time{} }, "it calls, and does not take the gate's answers [calls]"},
+		"it called today": {func(f *Facts) { f.Heard, f.Handshake = before(time.Hour), time.Time{} }, "its tunnel never came on; last heard <-1h0m0s>"},
+		"it called before borted started": {func(f *Facts) { f.Heard, f.Handshake = time.Time{}, time.Time{} },
+			"it called before, and its tunnel never came on"},
+		"silent since this morning":  {func(f *Facts) { f.Heard, f.Handshake = before(3*time.Hour), before(4*time.Hour) }, "last heard <-3h0m0s>"},
+		"silent since a handshake":   {func(f *Facts) { f.Heard, f.Handshake = time.Time{}, before(50*time.Hour) }, "last heard <-50h0m0s>"},
+		"borte-netd does not answer": {func(f *Facts) { f.Read = before(ReadWithin) }, "cannot be seen: borte-netd does not answer"},
+		"borted has just begun": {func(f *Facts) { f.Since, f.Heard, f.Handshake = before(time.Second), time.Time{}, time.Time{} },
+			"the gate has only begun to listen"},
+		"nobody's, never heard": {func(f *Facts) { nobody(f); never(f) }, "nothing heard, ever; it has no person yet"},
+		"nobody's, and it calls": {func(f *Facts) { nobody(f); f.Handshake = time.Time{} },
+			"it calls, and does not take the gate's answers; it has no person yet [calls]"},
+		"nobody's, and on": {nobody, "its tunnel is on; it has no person yet [on]"},
+		"ended, and silent": {func(f *Facts) {
+			f.End, f.Heard, f.Handshake = before(time.Hour), before(time.Hour), before(2*time.Hour)
+		}, "last heard <-1h0m0s>; its access has ended"},
+		"no place":           {func(f *Facts) { f.Opens, f.Inside = 0, 0 }, "its tunnel is on; Aysel's groups open no place yet [on]"},
+		"no place it may":    {func(f *Facts) { f.Inside = 0 }, "its tunnel is on; the gate may open none of Aysel's places [on]"},
+		"no name asked":      {func(f *Facts) { f.Asked = time.Time{} }, "its tunnel is on; it has not asked the gate for a name yet [on]"},
+		"locked":             {locked, "its tunnel is on; Aysel's code is what is missing [on]"},
+		"unlocking is ended": {func(f *Facts) { locked(f); f.Closed = t0.Add(time.Hour) }, "its tunnel is on; wrong codes closed Aysel's unlocking [on]"},
+		"no code yet":        {func(f *Facts) { locked(f); f.Code = false }, "its tunnel is on; Aysel has no code yet [on]"},
+		"a setup code waits": {func(f *Facts) { locked(f); f.Code, f.SetupEnd = false, t0.Add(time.Hour) }, "its tunnel is on; Aysel's setup code waits to be used [on]"},
+		"setup has begun":    {func(f *Facts) { locked(f); f.Code, f.KeyEnd = false, t0.Add(time.Hour) }, "its tunnel is on; Aysel began to set up the code [on]"},
+		"an admin's device":  {func(f *Facts) { nobody(f); f.Admin = true }, "its tunnel is on [on]"},
+	} {
+		f := well()
+		tc.change(&f)
+		if got := said(LineOf(f)); got != tc.want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
 func TestPlacesAreNamedAndTheRestCounted(t *testing.T) {
 	for _, tc := range []struct {
 		names []string
@@ -325,6 +393,12 @@ func FuzzEveryDeviceGetsOneAnswer(f *testing.F) {
 		}
 		if a.Head == "" || a.At != Everywhere && (len(a.Body) == 0 || a.Blind && a.At != Heard) {
 			t.Fatalf("%+v", a)
+		}
+		// The line for root's terminal says the same.
+		l := LineOf(x)
+		if l.Say == "" || l.On && !l.Calls || !l.On && l.More != "" && a.At != LetIn || (l.On && l.More == "") != (a.At == Everywhere) ||
+			a.At > LetIn && (l.Calls != (a.At > Heard) || l.On != (a.At > Tunnel)) {
+			t.Fatalf("it ends at %v, and the line is %+v", a.At, l)
 		}
 		every := []Text{{{Text: a.Head}}, a.Body}
 		for _, m := range a.Marks {
