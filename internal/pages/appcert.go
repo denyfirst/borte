@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"time"
 
@@ -25,6 +24,9 @@ const (
 	sayPlainApp = "Type the app's https:// address, as https://10.20.1.88."
 	sayBack     = "The app shows the certificate you trust again."
 	sayOpens    = "Borte opens that place already."
+	// sayNotOpened answers a question to the app of a place Borte does not
+	// open: it stopped, or devices reach it themselves.
+	sayNotOpened = "Borte does not open that place now. The Places page says why."
 )
 
 // certSays is the certificate an app shows as the add form shows it, before
@@ -45,26 +47,42 @@ func saysOf(c appcert.Cert, now time.Time) *certSays {
 	return &certSays{ID: c.ID(), For: c.For, By: c.By, Until: time.Unix(c.Until, 0).UTC().Format(time.RFC3339), Ended: c.Until <= now.Unix()}
 }
 
-// lookAt has Borte look at the certificate of web's app, which the ceiling
+var (
+	// errLooking is a look that waited its turn in vain.
+	errLooking = errors.New("another look is running")
+	errCert    = errors.New("borte-proxy answered with no certificate a look returns")
+)
+
+// look has Borte look at the certificate of web's app, which the ceiling
 // covers, under the place's whole name. One look runs at a time, so that no session
 // can make Borte knock on many doors at once, and another waits its turn for
-// as long as a look may take. When there is no certificate to show, it
-// answers the request itself and returns false.
-func (a *adminPages) lookAt(w http.ResponseWriter, r *http.Request, web places.Web) (appcert.Cert, bool) {
-	app, name := web.App, web.Label+"."+a.Name
-	turn, cancel := context.WithTimeout(r.Context(), appcert.Wait)
+// as long as a look may take; then it returns errLooking.
+func (a *adminPages) look(ctx context.Context, web places.Web) (appcert.Cert, error) {
+	turn, cancel := context.WithTimeout(ctx, appcert.Wait)
 	defer cancel()
 	select {
 	case a.looking <- struct{}{}:
 		defer func() { <-a.looking }()
 	case <-turn.Done():
-		answer(w, http.StatusTooManyRequests, reply{Say: sayLooking, Field: "app"})
-		return appcert.Cert{}, false
+		return appcert.Cert{}, errLooking
 	}
-	c, err := a.Look(r.Context(), app.At, name)
+	c, err := a.Look(ctx, web.App.At, web.Label+"."+a.Name)
+	if err == nil && !c.Valid() {
+		err = errCert
+	}
+	return c, err
+}
+
+// lookAt looks at web's app for a request. When there is no certificate to
+// show, it answers the request itself and returns false.
+func (a *adminPages) lookAt(w http.ResponseWriter, r *http.Request, web places.Web) (appcert.Cert, bool) {
+	app := web.App
+	c, err := a.look(r.Context(), web)
 	switch {
-	case err == nil && c.Valid():
+	case err == nil:
 		return c, true
+	case errors.Is(err, errLooking):
+		answer(w, http.StatusTooManyRequests, reply{Say: sayLooking, Field: "app"})
 	case errors.Is(err, appcert.ErrNoAnswer):
 		answer(w, http.StatusBadGateway, reply{Say: "Nothing answers at " + app.String() + ". Check the address, and that the app is running.", Field: "app"})
 	case errors.Is(err, appcert.ErrNotHTTPS):
@@ -74,7 +92,7 @@ func (a *adminPages) lookAt(w http.ResponseWriter, r *http.Request, web places.W
 		}
 		answer(w, http.StatusBadGateway, reply{Say: say, Field: "app"})
 	default:
-		a.Log.Error("looking at an app's certificate", "why", fmt.Sprint(err))
+		a.Log.Error("looking at an app's certificate", "why", err.Error())
 		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
 	}
 	return appcert.Cert{}, false
@@ -179,10 +197,11 @@ func StopPlace(db *store.Store, id string, shown appcert.Cert, now time.Time) er
 	return err
 }
 
-// stoppedPlace reads the stopped place a request names by its ID. What is
-// not one, or is outside the ceiling by now, it answers itself and returns
-// false: Borte looks at no app it would not open.
-func (a *adminPages) stoppedPlace(w http.ResponseWriter, id string) (places.Place, bool) {
+// webPlace reads the web place a request names by its ID: one Borte stopped
+// opening, or one it opens. What is not one, or is outside the ceiling by
+// now, it answers itself and returns false: Borte looks at no app it would
+// not open.
+func (a *adminPages) webPlace(w http.ResponseWriter, id string, stopped bool) (places.Place, bool) {
 	var p places.Place
 	err := a.Store.View(func(tx *bolt.Tx) error {
 		var err error
@@ -195,8 +214,12 @@ func (a *adminPages) stoppedPlace(w http.ResponseWriter, id string) (places.Plac
 	case err != nil:
 		a.Log.Error("reading a place", "why", err.Error())
 		answer(w, http.StatusInternalServerError, reply{Say: sayFailed})
-	case p.Web == nil || p.Web.Stopped == 0:
-		answer(w, http.StatusConflict, reply{Say: sayOpens})
+	case p.Web == nil || (p.Web.Stopped != 0) != stopped:
+		say := sayOpens
+		if !stopped {
+			say = sayNotOpened
+		}
+		answer(w, http.StatusConflict, reply{Say: say})
 	case p.Outside(a.Ceiling) != "":
 		answer(w, http.StatusForbidden, reply{Say: p.Outside(a.Ceiling)})
 	default:
@@ -213,7 +236,7 @@ func (a *adminPages) lookAgain(w http.ResponseWriter, r *http.Request, _ signedI
 		answer(w, http.StatusBadRequest, reply{Say: sayRead})
 		return
 	}
-	p, ok := a.stoppedPlace(w, body["id"])
+	p, ok := a.webPlace(w, body["id"], true)
 	if !ok {
 		return
 	}
@@ -233,7 +256,7 @@ func (a *adminPages) trustPlace(w http.ResponseWriter, r *http.Request, in signe
 		return
 	}
 	now := a.Now()
-	p, ok := a.stoppedPlace(w, body["id"])
+	p, ok := a.webPlace(w, body["id"], true)
 	if !ok || !codeFresh(w, in, "Opening "+p.Name+" again", now) {
 		return
 	}

@@ -35,6 +35,7 @@ import (
 	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/store/storetest"
+	"github.com/denyfirst/borte/internal/why"
 	"github.com/denyfirst/borte/internal/window"
 )
 
@@ -107,6 +108,16 @@ type lab struct {
 	// look offers places Borte opens, and looks at their apps' certificates,
 	// which borted does not yet.
 	look func(ctx context.Context, at netip.AddrPort, name string) (appcert.Cert, error)
+	// signs is what borted remembers of each device, by its address and
+	// key; a device not here was read a moment ago, and never heard. fresh
+	// counts how often the pages had the devices read anew.
+	signs map[signsOf]why.Signs
+	fresh int
+}
+
+type signsOf struct {
+	addr netip.Addr
+	key  [32]byte
 }
 
 // fakeNetd answers every request with one status and records each, as
@@ -220,7 +231,14 @@ func (l *lab) adminPagesAt(host, origin string) http.Handler {
 			slices.SortFunc(l.peers, func(p, q netwire.PeerInfo) int { return p.Addr.Compare(q.Addr) })
 		},
 		Ceiling: l.ceiling, Grants: l.syncer, Windows: l.windows, Peers: func() []netwire.PeerInfo { return l.peers },
-		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, PlacesCertificate: l.placesCert, RenewPlaces: l.renewPlaces, Look: l.look, Now: now, Log: l.log, Passkeys: l.passkeys}))
+		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, PlacesCertificate: l.placesCert, RenewPlaces: l.renewPlaces, Look: l.look, Now: now, Log: l.log, Passkeys: l.passkeys,
+		Signs: func(a netip.Addr, k [32]byte) why.Signs {
+			if s, ok := l.signs[signsOf{a, k}]; ok {
+				return s
+			}
+			return why.Signs{Since: l.now.Add(-24 * time.Hour), Read: l.now}
+		},
+		Fresh: func(context.Context) { l.fresh++ }}))
 }
 
 // devicePages builds the pages' listener, the unlock page, over the lab's

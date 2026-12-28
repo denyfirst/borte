@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,6 +19,15 @@ import (
 
 // livePaths are the admin pages that keep up with the gate.
 var livePaths = []string{"/", "/gate", "/people", "/devices", "/places", "/audit"}
+
+// livePages are those and the page of each device of l's.
+func (l *lab) livePages() []string {
+	out := slices.Clone(livePaths)
+	for _, d := range l.devices() {
+		out = append(out, whyPath+"?device="+d.ID)
+	}
+	return out
+}
 
 // checkAsks are what a page's script sends to check its state.
 func checkAsks() map[string]string {
@@ -94,7 +104,7 @@ func liveWorld(t *testing.T) (*lab, world) {
 // text, so nothing of them is left behind.
 func TestEachPageCarriesTheStateItsCheckAnswers(t *testing.T) {
 	l, w := liveWorld(t)
-	for _, path := range livePaths {
+	for _, path := range l.livePages() {
 		page := l.page(w.token, path)
 		state := stateIn(t, page)
 		if got := stateSaid(t, l.check(w.token, path, leylaAt)); got != state {
@@ -138,13 +148,13 @@ func TestAPagesStateKeepsWithTheClockAndTheAdminsOwnClicks(t *testing.T) {
 	l, w := liveWorld(t)
 	alive := func() { l.peers[1].Handshake = l.now.Unix() - 30 } // Rauf's phone keeps its tunnel up
 	states := map[string]string{}
-	for _, path := range livePaths {
+	for _, path := range l.livePages() {
 		states[path] = stateSaid(t, l.check(w.token, path, leylaAt))
 	}
 	for _, step := range []time.Duration{time.Minute, 6 * time.Minute, 7 * time.Minute} {
 		l.now = l.now.Add(step)
 		alive()
-		for _, path := range livePaths {
+		for _, path := range l.livePages() {
 			if got := stateSaid(t, l.check(w.token, path, leylaAt)); got != states[path] {
 				t.Errorf("%s changed after %v with nothing changed", path, step)
 			}

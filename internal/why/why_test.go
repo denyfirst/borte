@@ -32,9 +32,8 @@ func plain(t Text) string {
 func well() Facts {
 	return Facts{
 		Now: t0, Noun: "phone", Person: "Aysel", Name: "gate.example.org", Peer: "gate.example.org:51820",
-		Opens: 3, Inside: 3, Since: before(24 * time.Hour), Read: before(4 * time.Second),
-		Heard: before(4 * time.Second), Called: true, Handshake: before(100 * time.Second),
-		NeedsNames: true, Asked: before(10 * time.Minute),
+		Opens: 3, Inside: 3, Called: true, Handshake: before(100 * time.Second), NeedsNames: true,
+		Signs: Signs{Since: before(24 * time.Hour), Read: before(4 * time.Second), Heard: before(4 * time.Second), Asked: before(10 * time.Minute)},
 		Coded: []string{"Accounting", "Wiki"}, Open: []string{"Printer"}, Until: t0.Add(5 * time.Hour), Code: true,
 	}
 }
@@ -166,6 +165,18 @@ func TestEachStopSaysWhatStopsADeviceThere(t *testing.T) {
 		"a setup code waits": {func(f *Facts) { f.Until, f.Code, f.SetupEnd = time.Time{}, false, t0.Add(time.Hour) }, Unlocked, "Setup code waits",
 			"It connects. Aysel's setup code waits to be used", "Accounting and Wiki need the code; Printer opens without it.",
 			[]string{"On the phone, open `https://gate.example.org` and type the setup code you gave Aysel. It is good until <soon 1h0m0s>."}},
+		"the key a setup code showed waits here": {func(f *Facts) {
+			f.Until, f.Code, f.KeyEnd, f.KeyHere = time.Time{}, false, t0.Add(10*time.Minute), true
+		}, Unlocked, "Setup has begun",
+			"It connects. Aysel began to set up the code", "Accounting and Wiki need the code; Printer opens without it.",
+			[]string{"On the phone, type the code Aysel's app shows. The page there waits for it until <soon 10m0s>."}},
+		"the key a setup code showed waits elsewhere": {func(f *Facts) { f.Until, f.Code, f.KeyEnd = time.Time{}, false, t0.Add(10*time.Minute) },
+			Unlocked, "Setup has begun",
+			"It connects. Aysel began to set up the code", "Accounting and Wiki need the code; Printer opens without it.",
+			[]string{"Finish on the device where Aysel typed the setup code. The page there waits for the first code until <soon 10m0s>."}},
+		"the key a setup code showed is gone": {func(f *Facts) { f.Until, f.Code, f.KeyEnd = time.Time{}, false, t0 }, Unlocked, "No code yet",
+			"It connects. Aysel has no code yet", "Accounting and Wiki need the code; Printer opens without it.",
+			[]string{"Set up Aysel's code on the People page."}},
 		"its setup code is too old": {func(f *Facts) { f.Until, f.Code, f.SetupEnd = time.Time{}, false, t0 }, Unlocked, "No code yet",
 			"It connects. Aysel has no code yet", "Accounting and Wiki need the code; Printer opens without it.",
 			[]string{"Set up Aysel's code on the People page."}},
@@ -288,8 +299,14 @@ func FuzzEveryDeviceGetsOneAnswer(f *testing.F) {
 			Now: t0, Noun: "device", Name: "gate.example.org", Peer: "gate.example.org:51820",
 			Admin: bit(0), OwnEnd: bit(1), Called: bit(2), NeedsNames: bit(3), Code: bit(4),
 			Opens: int(bits >> 8 & 3), Inside: int(bits >> 10 & 3),
-			End: ago(end), Since: ago(since), Read: ago(read), Heard: ago(heardAgo), Handshake: ago(shook), Asked: ago(asked),
-			Until: ago(until), Closed: ago(closed), SetupEnd: ago(setup),
+			End: ago(end), Signs: Signs{Since: ago(since), Read: ago(read), Heard: ago(heardAgo), Asked: ago(asked)}, Handshake: ago(shook),
+			Until: ago(until), Closed: ago(closed),
+		}
+		// A setup code waits, or the key it showed, never both.
+		if bit(12) {
+			x.KeyEnd, x.KeyHere = ago(setup), bit(13)
+		} else {
+			x.SetupEnd = ago(setup)
 		}
 		if bit(5) {
 			x.Noun = "phone"

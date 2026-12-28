@@ -328,8 +328,8 @@ card tells and never does either: root turns notices on, off and elsewhere.
 
 ## Why can't it connect?
 
-Drawn before it is built ([ADR 0017](../docs/adr/0017-why-it-does-not-connect.md)).
-The page tells and changes nothing.
+Drawn before it was built ([ADR 0017](../docs/adr/0017-why-it-does-not-connect.md)).
+The page tells and changes nothing. Root's terminal is still to come.
 
 | File | What it shows |
 |---|---|

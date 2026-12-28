@@ -78,11 +78,17 @@ packet every 25 seconds while its tunnel is on, so silence means something too.
   it says that, and nothing of the device's tunnel.
 - While such a page is open, `borted` reads the devices from `borte-netd` more
   often than every 30 seconds: at most once in three seconds, however many pages
-  are open.
+  are open. A read that took long has the next one wait five times as long, so on
+  a gate with thousands of devices the pages take a fifth of `borte-netd`'s time
+  at most.
 - **Asking an app is `borte-proxy`'s look,** which reads an HTTPS app's
   certificate today ([ADR 0006](0006-web-places.md)). The page names a place by
   its ID, never an address. One look runs at a time, for five seconds at most,
-  inside the ceiling, and only when an admin presses the button.
+  inside the ceiling, and only when an admin presses the button. How the app
+  answered stands on the page for ten minutes, with when it was asked, and is
+  kept in memory alone.
+- A plain app speaks no HTTPS, so the look learns only that something answers at
+  its address. The page then says that it answers, and not that it is the app.
 
 ### Root's terminal, for the day no page opens
 
@@ -152,8 +158,9 @@ packet every 25 seconds while its tunnel is on, so silence means something too.
 
 1. *Built 28 December 2026.* The answers: what the gate knows of a device goes
    in, the stop and its sentences come out (`internal/why`). `borted` remembers
-   the two times. No page shows either yet.
-2. The page, "Why?" on the Devices page, the watching, and asking an app.
+   the two times.
+2. *Built 28 December 2026.* The page, "Why?" on the Devices page, the watching,
+   and asking an app.
 3. `sudo borte check`, and waiting for the device in `borte admin add` and
    `borte device add`, with the lab.
 4. The tunnel's packets, measured again on a whole gate.

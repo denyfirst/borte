@@ -27,6 +27,7 @@ import (
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
+	"github.com/denyfirst/borte/internal/why"
 	"github.com/denyfirst/borte/internal/window"
 )
 
@@ -105,6 +106,12 @@ type AdminConfig struct {
 	// Passkeys holds the passkey challenges borted gives, shared with the
 	// unlock page's.
 	Passkeys *passkey.Challenges
+	// Signs is what borted remembers of the device at addr with that public
+	// key, for the page that says why it does not connect (ADR 0017).
+	Signs func(addr netip.Addr, key [32]byte) why.Signs
+	// Fresh has borted read borte-netd's devices anew for that page, unless
+	// it just did, and waits for them a moment at most.
+	Fresh func(ctx context.Context)
 }
 
 // Gate is what the gate's page says of the gate besides the pages' name and
@@ -119,6 +126,7 @@ type adminPages struct {
 	chain   *chainCheck
 	party   passkey.Party // where passkeys are made and used: the name, at Origin
 	looking chan struct{} // holds one value while Borte looks at an app's certificate
+	answers appAnswerBook // how the apps answered that an admin had Borte ask
 }
 
 // AdminRoutes returns the admin page's routes: the pages' static files, the
@@ -127,8 +135,8 @@ type adminPages struct {
 // do not start without the ceiling.
 func AdminRoutes(c AdminConfig) *http.ServeMux {
 	if c.Ceiling == nil || c.Grants == nil || c.Windows == nil || c.Peers == nil || c.Passkeys == nil || c.InSet == nil || c.Revoked == nil || c.Added == nil || c.Enrol.Addrs == nil ||
-		!c.Gate.Block.IsValid() || c.Gate.Installed.IsZero() {
-		panic("the admin pages need the ceiling, the grants' syncer, the windows, borte-netd's devices, the passkey challenges, the admin-device set and the settings")
+		!c.Gate.Block.IsValid() || c.Gate.Installed.IsZero() || c.Signs == nil || c.Fresh == nil {
+		panic("the admin pages need the ceiling, the grants' syncer, the windows, borte-netd's devices and what borted remembers of them, the passkey challenges, the admin-device set and the settings")
 	}
 	a := &adminPages{AdminConfig: c, chain: &chainCheck{}, looking: make(chan struct{}, 1)}
 	a.Origin = cmp.Or(a.Origin, "https://"+a.Name)
@@ -185,6 +193,7 @@ func (a *adminPages) routes() []route {
 		a.page("GET /audit/download", a.auditCopy),
 		a.page("GET /people", a.peoplePage),
 		a.page("GET /devices", a.devicesPage),
+		a.page("GET "+whyPath, a.whyPage),
 		a.page("GET /places", a.placesPage),
 		a.change("POST /api/sign-out", a.signOut),
 		a.change("POST /api/fresh", a.fresh),
@@ -211,6 +220,7 @@ func (a *adminPages) routes() []route {
 		a.change("POST /api/places", a.addPlace),
 		a.change("POST /api/places/look", a.lookPlace),
 		a.change("POST /api/places/look/again", a.lookAgain),
+		a.change("POST /api/places/ask", a.askPlace),
 		a.change("POST /api/places/trust", a.trustPlace),
 		a.change("POST /api/places/remove", a.removePlace),
 		a.change("POST /api/certificate/renew", a.renewNow),

@@ -80,15 +80,11 @@ type Facts struct {
 	Opens  int       // the places its person's groups open
 	Inside int       // those of them the gate may open for it: the rest are outside the ceiling
 
-	// Since is when borted first read every device, and Read when it last
-	// did; zero for not yet.
-	Since, Read time.Time
-	Heard       time.Time // when bytes from it last arrived, as borted saw; zero for not since Since
-	Called      bool      // borte-netd counts bytes from it, whenever they came
-	Handshake   time.Time // its latest handshake; zero for never
+	Signs
+	Called    bool      // borte-netd counts bytes from it, whenever they came
+	Handshake time.Time // its latest handshake; zero for never
 
-	NeedsNames bool      // it needs the gate's names: something it may open is found by one
-	Asked      time.Time // when it asked the gate for one of the gate's names, since its tunnel came on; zero for not yet
+	NeedsNames bool // it needs the gate's names: something it may open is found by one
 
 	Coded    []string  // the places it opens only while unlocked, by name
 	Open     []string  // the places it opens without a code, by name
@@ -96,6 +92,17 @@ type Facts struct {
 	Code     bool      // its person has a code
 	Closed   time.Time // no code is tried before then; zero for none
 	SetupEnd time.Time // a setup code waits for its person until then; zero for none
+	KeyEnd   time.Time // the key a setup code showed waits for its first code until then; zero for none
+	KeyHere  bool      // and it waits on this device, not on another of theirs
+}
+
+// Signs are what borted remembers of a device, in memory alone.
+type Signs struct {
+	// Since is when borted first read every device, and Read when it last
+	// did; zero for not yet.
+	Since, Read time.Time
+	Heard       time.Time // when bytes from it last arrived; zero for not since Since
+	Asked       time.Time // when it asked the gate for one of the gate's names, since its tunnel came on; zero for not yet
 }
 
 // Part is a piece of a sentence: words, something to read letter by letter,
@@ -390,6 +397,13 @@ func unlocked(f Facts) (bool, Text, Answer) {
 		a.Head = "It connects. " + f.Person + "'s setup code waits to be used"
 		a.Tries = []Try{try("On the "+f.Noun+", open ", code("https://"+f.Name), " and type the setup code you gave "+f.Person+". It is good until ", at(f.SetupEnd, Soon), ".")}
 		return false, says("Setup code waits"), a
+	case !f.Code && f.KeyEnd.After(f.Now):
+		a.Head = "It connects. " + f.Person + " began to set up the code"
+		a.Tries = []Try{try("On the "+f.Noun+", type the code "+f.Person+"'s app shows. The page there waits for it until ", at(f.KeyEnd, Soon), ".")}
+		if !f.KeyHere {
+			a.Tries = []Try{try("Finish on the device where "+f.Person+" typed the setup code. The page there waits for the first code until ", at(f.KeyEnd, Soon), ".")}
+		}
+		return false, says("Setup has begun"), a
 	case !f.Code:
 		a.Head = "It connects. " + f.Person + " has no code yet"
 		a.Tries = []Try{try("Set up " + f.Person + "'s code on the People page.")}

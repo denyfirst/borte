@@ -3,6 +3,7 @@ package pages
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -63,7 +64,8 @@ func TestTheMenuIsDrawnFoldedOrOpenAsItsCookieSays(t *testing.T) {
 		fold = `<button class="rail-fold" type="button" data-rail-fold aria-expanded="true" aria-label="Fold the menu" title="Fold the menu">`
 		open = `<button class="rail-fold" type="button" data-rail-fold aria-expanded="false" aria-label="Open the menu" title="Open the menu">`
 	)
-	for _, path := range signedInPages {
+	l.enrol(device(9, 0))
+	for _, path := range append(slices.Clone(signedInPages), whyPath+"?device="+l.devices()[0].ID) {
 		page := with(path, "")
 		holds(t, page, `<html lang="en">`, fold)
 		if strings.Contains(page, "data-rail=") || strings.Contains(page, open) || strings.Count(page, "data-rail-fold") != 1 {
@@ -99,7 +101,8 @@ func TestTheMenusFootIsOneColumnAndThePageEndsWithTheMaker(t *testing.T) {
         <p>Collects nothing. What <span class="product">borte<span class="wordmark-stop" aria-hidden="true">.</span></span> knows stays on this gate.</p>
       </footer>
     </main>`
-	for _, path := range signedInPages {
+	l.enrol(device(9, 0))
+	for _, path := range append(slices.Clone(signedInPages), whyPath+"?device="+l.devices()[0].ID) {
 		page := l.page(token, path)
 		rail := page[strings.Index(page, `<nav class="rail"`):strings.Index(page, "</nav>")]
 		foot := rail[strings.Index(rail, `<div class="rail-foot">`):]

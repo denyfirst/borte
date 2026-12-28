@@ -291,6 +291,31 @@ decides:
    Of 49 deliberate breaks the tests first missed nine. Three were checks that
    did nothing, and are gone; the resolver no longer runs without the part that
    is told; the other five have a test now.
+2. *Done 28 December 2026.* The page. "Why?" beside a device whose tunnel is not
+   on leads there, and so does each device's name.
+   - It shows the five stops, the one where the way ends, and what to try. It
+     looks every five seconds, so an admin on the phone with somebody sees each
+     try. While it is open `borted` reads the devices more often, bounded by what
+     a read costs.
+   - Once nothing stops the device, it says what the gate knows of each place.
+     A button has the gate ask a web place's app whether it answers.
+   - Added to the approved design: "Ask again" with the time an app was asked,
+     one row for all the places no group opens, and a stop of its own words for
+     somebody who began to set up their code and did not finish.
+
+   CI reads the page on a real gate (`TestServerIsBackedUpAndLost`), with the
+   kernel's WireGuard: before a phone ever called, with another preshared key,
+   before its code, and once it is through, when the gate asks a real app. In a
+   browser the tests follow a phone from its first packet to its places, on a
+   phone's width and a laptop's.
+
+   Looking for faults before the tests found one: an app shows another
+   certificate, the admin trusts it, and the page went on saying for ten minutes
+   that it is another. Of 42 deliberate breaks the tests first missed two; both
+   have a test now.
+
+*Not tried:* the page on a real phone, and how long a read takes on a gate with
+thousands of devices.
 
 ## The release path — built 24 December 2026
 

@@ -3,7 +3,8 @@ package pages
 // Pages that keep up with the gate. The unlock page, the sign-in page and
 // the admin pages check, every 15 seconds while in view and at once on
 // coming back, whether what they show has changed, and load anew when it
-// has, unless a dialog is open or something is being typed. A page carries
+// has, unless a dialog is open or something is being typed. The page that
+// watches a device checks every five seconds. A page carries
 // its state: a digest of the page as drawn, leaving out what changes with
 // the clock alone, such as "Signs out in 12 min", and of this start of
 // borted, so a page drawn before borted started again loads anew. A check
