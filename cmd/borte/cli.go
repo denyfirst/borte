@@ -71,6 +71,11 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
       Gives an admin ten new recovery codes, shown once, here. None of
       their earlier ones works any more.
 
+  borte check
+      Says how the gate stands and how far each device gets, for the day no
+      page opens. Then it watches for two minutes while somebody switches a
+      tunnel on. It changes nothing.
+
   borte backup --setup
       Makes the recovery code that opens this gate's backups. It is shown
       once, here, and you type it back; the gate does not keep it. Then it
@@ -137,6 +142,7 @@ const (
 	cmdRestore     = "restore"
 	cmdRemove      = "remove"
 	cmdUpgrade     = "upgrade"
+	cmdCheck       = "check"
 )
 
 // command is one parsed command line.
@@ -226,6 +232,8 @@ func parse(args []string) (command, error) {
 		return parseRestore(args[1:])
 	case len(args) == 1 && args[0] == "remove":
 		return command{name: cmdRemove}, nil
+	case len(args) == 1 && args[0] == "check":
+		return command{name: cmdCheck}, nil
 	case args[0] == "upgrade" && (len(args) == 1 || len(args) == 2 && args[1] == "--no-backup"):
 		return command{name: cmdUpgrade, noBackup: len(args) == 2}, nil
 	}

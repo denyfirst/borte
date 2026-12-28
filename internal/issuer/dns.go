@@ -210,6 +210,30 @@ func (r *Resolvers) CNAME(ctx context.Context, name string) (string, error) {
 	return "", errDNS // a name has one CNAME at most
 }
 
+// Addrs asks the host's resolvers for name's addresses, both kinds, at the
+// end of its CNAMEs. None and no error is a name that leads nowhere.
+func (r *Resolvers) Addrs(ctx context.Context, name string) ([]netip.Addr, error) {
+	for range MaxCNAMEs + 1 {
+		to, err := r.CNAME(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if to == "" {
+			break
+		}
+		name = to
+	}
+	var addrs []netip.Addr
+	for _, typ := range []dnsmessage.Type{dnsmessage.TypeA, dnsmessage.TypeAAAA} {
+		a, err := r.recursive(ctx, name, typ)
+		if err != nil {
+			return nil, err
+		}
+		addrs = append(addrs, a.addrs...)
+	}
+	return addrs, nil
+}
+
 // Servers asks the host's resolvers for zone's name servers and their
 // addresses. A name server with no address on the internet is passed
 // over; the gate may not reach any other.

@@ -159,9 +159,12 @@
 The gate
   fine   Every part of Borte runs.
   fine   WireGuard listens on UDP port 51820.
-  look   gate.example.org leads to 203.0.113.9, which is no address of this server.
-         That is right only if a router there passes UDP port 51820 on to it.
-  look   No device has ever reached the gate. Open UDP port 51820 in your provider's firewall.
+  look   gate.example.org leads to 203.0.113.9, which is no address of this
+         server. That is right only if a router there passes UDP port 51820 on
+         to it.
+  fine   The pages' certificate is good until 18 March 2027.
+  look   No device has ever reached the gate. Open UDP port 51820 in your
+         provider's firewall, and in this server's own if it has one.
 
 Its devices
   Leyla's admin device   10.77.0.2   nothing heard, ever

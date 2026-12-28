@@ -215,8 +215,13 @@ func (l *lab) serve() {
 // adminPagesAt builds the admin pages over the lab's store at host, whose
 // pages' origin is origin, or https:// and host when it is empty.
 func (l *lab) adminPagesAt(host, origin string) http.Handler {
+	return Guard(host, AdminRoutes(l.config(host, origin)))
+}
+
+// config is the admin pages' over the lab's store, as borted has it.
+func (l *lab) config(host, origin string) AdminConfig {
 	now := func() time.Time { return l.now }
-	return Guard(host, AdminRoutes(AdminConfig{Name: host, Origin: origin, Store: l.db, Keys: l.keys, Sessions: l.sessions,
+	return AdminConfig{Name: host, Origin: origin, Store: l.db, Keys: l.keys, Sessions: l.sessions,
 		InSet: func(a netip.Addr, k [32]byte) bool { got, ok := l.inSet[a]; return ok && got == k },
 		Revoked: func(a netip.Addr, k [32]byte) {
 			l.revoked = append(l.revoked, a.String()+" "+string(rune('0'+k[0]%10)))
@@ -238,7 +243,7 @@ func (l *lab) adminPagesAt(host, origin string) http.Handler {
 			}
 			return why.Signs{Since: l.now.Add(-24 * time.Hour), Read: l.now}
 		},
-		Fresh: func(context.Context) { l.fresh++ }}))
+		Fresh: func(context.Context) { l.fresh++ }}
 }
 
 // devicePages builds the pages' listener, the unlock page, over the lab's

@@ -88,6 +88,11 @@ const (
 	//
 	// [ADR 0016]: https://github.com/denyfirst/borte/blob/main/docs/adr/0016-notices.md
 	NoticeNote Verb = "notice-note"
+	// DeviceCheck asks how far each device gets on its way ([ADR 0017]), or
+	// the one at Device alone. It changes nothing.
+	//
+	// [ADR 0017]: https://github.com/denyfirst/borte/blob/main/docs/adr/0017-why-it-does-not-connect.md
+	DeviceCheck Verb = "device-check"
 )
 
 // MaxPacket bounds each packet of a copy.
@@ -165,6 +170,8 @@ type Reply struct {
 	SHA256 []byte `json:"sha256,omitempty"`
 	// Size is how many bytes of the store's copy follow (StoreCopy).
 	Size int64 `json:"size,omitempty"`
+	// Check is how far the devices get (DeviceCheck).
+	Check *Check `json:"check,omitempty"`
 }
 
 // Staged reports whether r tells a stage of an order, so more follow.
@@ -208,6 +215,60 @@ type Admin struct {
 	// InSet says borte-netd held the device in the admin-device set when
 	// borted last read it.
 	InSet bool `json:"in_set"`
+}
+
+// Check is what borted knows of the devices. It names them as the pages do,
+// and holds no key of theirs, and no address but the tunnel's.
+type Check struct {
+	Devices []Checked `json:"devices,omitempty"`
+	More    int       `json:"more,omitempty"` // how many devices did not fit
+	// Reached is that a device's packets came in at some time, and Last when
+	// they last did, in Unix seconds, or 0 when that is not known.
+	Reached bool  `json:"reached,omitempty"`
+	Last    int64 `json:"last,omitempty"`
+	// CertEnds is when the pages' certificate ends, in Unix seconds; 0 while
+	// they have none.
+	CertEnds int64 `json:"cert_ends,omitempty"`
+}
+
+// Checked is one device and how far it gets.
+type Checked struct {
+	Called string     `json:"called"` // "Aysel's phone"
+	Addr   netip.Addr `json:"addr"`
+	Say    string     `json:"say"`            // how its tunnel is
+	At     int64      `json:"at,omitempty"`   // when, in Unix seconds, to say after Say; 0 for no time
+	More   string     `json:"more,omitempty"` // what else stops it
+	Calls  bool       `json:"calls,omitempty"`
+	On     bool       `json:"on,omitempty"`
+}
+
+// maxSaid bounds each sentence of a device's.
+const maxSaid = 256
+
+// Hold puts as many of all into c as one reply has room for, in their order,
+// and counts the others.
+func (c *Check) Hold(all []Checked) {
+	room := MaxMessage - 256 // for the rest of the reply
+	for i, d := range all {
+		b, err := json.Marshal(d)
+		if room -= len(b) + 1; err != nil || room < 0 {
+			c.More += len(all) - i
+			return
+		}
+		c.Devices = append(c.Devices, d)
+	}
+}
+
+// valid reports whether c answers a check of the device at only, or of all
+// when only is the zero address.
+func (c *Check) valid(only netip.Addr) bool {
+	if c.More < 0 || c.Last < 0 || c.Last != 0 && !c.Reached || c.CertEnds < 0 || only.IsValid() && (len(c.Devices) > 1 || c.More != 0) {
+		return false
+	}
+	return !slices.ContainsFunc(c.Devices, func(d Checked) bool {
+		return !line(d.Called, maxSaid) || !device(d.Addr) || only.IsValid() && d.Addr != only || !line(d.Say, maxSaid) || d.At < 0 ||
+			d.More != "" && !line(d.More, maxSaid) || d.On && !d.Calls
+	})
 }
 
 // line is one line of printable UTF-8 of 1 to max bytes.
@@ -257,6 +318,7 @@ const (
 	fUntil
 	fSHA256
 	fSize
+	fCheck
 )
 
 func (r Request) fields() fields {
@@ -281,7 +343,7 @@ func (r Reply) fields() fields {
 		f  fields
 	}{{r.ServerKey != nil, fServerKey}, {r.PSK != nil, fReplyPSK}, {r.Recovery != nil, fRecovery}, {r.Device.IsValid(), fReplyDevice},
 		{r.Fate != "", fFate}, {r.Admins != nil, fAdmins}, {r.Terms != "", fReplyTerms}, {r.Directory != "", fDirectory},
-		{r.Stage != 0, fStage}, {r.Until != 0, fUntil}, {r.SHA256 != nil, fSHA256}, {r.Size != 0, fSize}} {
+		{r.Stage != 0, fStage}, {r.Until != 0, fUntil}, {r.SHA256 != nil, fSHA256}, {r.Size != 0, fSize}, {r.Check != nil, fCheck}} {
 		if set.on {
 			f |= set.f
 		}
@@ -299,6 +361,8 @@ func (r Request) valid() bool {
 			line(r.Name, MaxName) && device(r.Device) && len(r.Key) == keySize && len(r.Seed) == seedText && len(r.Code) == codeSize
 	case AdminList, CertTerms, CertForget, CertPlacesOwn, StoreCopy:
 		return has == 0
+	case DeviceCheck:
+		return has == 0 || has == fDevice && device(r.Device)
 	case BackupNote:
 		switch r.Note {
 		case NoteFailed:
@@ -365,6 +429,8 @@ func (r Reply) valid(req Request) bool {
 		return has == fUntil|fSHA256 && r.Until > 0 && len(r.SHA256) == sha256.Size
 	case StoreCopy:
 		return has == fSize && r.Size > 0
+	case DeviceCheck:
+		return has == fCheck && r.Check.valid(req.Device)
 	case CertForget, CertPlacesOwn, BackupNote, NoticeNote:
 		return has == 0
 	}

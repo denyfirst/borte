@@ -685,13 +685,18 @@ func TestServerIsBackedUpAndLost(t *testing.T) {
 	s := newSite(t, netip.MustParseAddr("198.51.100.1"))
 
 	borte(t, "install", "--endpoint", gateAt, "--name", gateName, "--block", serverBlock, "--allow", "10.20.0.0/16 tcp 22,8080")
+	checkSays(t, "newly installed", "look The pages have no certificate yet", "look No device is enrolled yet")
 	roots, files := certificates(t, gateName, "*."+gateName)
 	borte(t, "certificate", "--chain", files[0][0], "--key", files[0][1])
 	borte(t, "certificate", "--places", "--chain", files[1][0], "--key", files[1][1])
 	h := handover{Roots: roots}
 	h.Laptop, h.Admin = addAdmin(t)
 
-	laptop := s.bring(t, "laptop", h.Laptop, h.Roots)
+	checkSays(t, "before a device came", "fine The pages' certificate is good until", "look No device has ever reached the gate",
+		adminName+`'s admin device 10\.77\.\S+ (nothing heard, ever|the gate has only begun to listen)`)
+	laptop := rootWatches(t, func() *phone { return s.bring(t, "laptop", h.Laptop, h.Roots) })
+	checkSays(t, "with the admin's device on", "fine A device last reached the gate just now")
+	s.addsAGuest(t, h.Roots)
 	laptop.signIn(t, &h.Admin)
 	laptop.must(t, "/api/places", map[string]string{"name": "Wiki", "icon": "i-doc", "how": "web", "label": "wiki", "app": "http://10.20.1.5:8080"}, nil)
 	laptop.must(t, "/api/places", map[string]string{"name": "Servers", "icon": "i-doc", "how": "direct", "where": "10.20.1.5:22"}, nil)

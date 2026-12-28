@@ -4,6 +4,7 @@ package wireguard
 
 import (
 	"bytes"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -112,6 +113,44 @@ func TestKernelOpensTheTunnelAndKeepsItsKey(t *testing.T) {
 	}
 	if got := addresses(t, d2); !slices.Equal(got, want) {
 		t.Fatalf("after restart: addresses %v, want %v", got, want)
+	}
+}
+
+// TestKernelSaysWhereTheTunnelListens: only a tunnel that is up listens, on
+// its own port, and one that is not there is no error.
+func TestKernelSaysWhereTheTunnelListens(t *testing.T) {
+	cfg := kernel(t)
+	if got, err := Listens("borte-none"); err != nil || got != 0 {
+		t.Errorf("none of that name: port %d, %v", got, err)
+	}
+	says := func(when string, want int) {
+		t.Helper()
+		if got, err := Listens(cfg.Interface); err != nil || got != want {
+			t.Errorf("%s: port %d, %v", when, got, err)
+		}
+	}
+	d := open(t, cfg)
+	says("once it is up", cfg.ListenPort)
+	if err := d.rt.Link.Set(&rtnetlink.LinkMessage{Index: d.index, Change: unix.IFF_UP}); err != nil {
+		t.Fatal(err)
+	}
+	says("taken down", 0)
+
+	// Another interface that is up is an error, not a tunnel that is down.
+	const other = "bortetest1"
+	if err := d.rt.Link.New(&rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Flags: unix.IFF_UP, Change: unix.IFF_UP,
+		Attributes: &rtnetlink.LinkAttributes{Name: other, Info: &rtnetlink.LinkInfo{Kind: "dummy"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Listens(other); err == nil || got != 0 {
+		t.Errorf("no tunnel: port %d, %v", got, err)
+	}
+	link, err := net.InterfaceByName(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.rt.Link.Delete(uint32(link.Index)); err != nil { // #nosec G115 -- the kernel's own index.
+		t.Fatal(err)
 	}
 }
 

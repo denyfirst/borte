@@ -313,9 +313,37 @@ decides:
    certificate, the admin trusts it, and the page went on saying for ten minutes
    that it is another. Of 42 deliberate breaks the tests first missed two; both
    have a test now.
+3. *Done 28 December 2026.* Root's terminal, for the day no page opens.
+   - `sudo borte check` says whether every part of Borte runs, whether WireGuard
+     listens, where the gate's name leads, until when the pages' certificate is
+     good and when a device last came in. Then it says of each device how far it
+     gets, and for two minutes what changes.
+   - What it says of a device comes from the steps the page asks. The pages'
+     certificate was added to the approved design.
+   - `borte admin add` and `borte device add` wait for the device once its QR
+     code was scanned, and say that it is connected, or where it stopped. An
+     admin's recovery codes come before the wait, so a lost terminal cannot
+     lose them.
 
-*Not tried:* the page on a real phone, and how long a read takes on a gate with
-thousands of devices.
+   CI runs it on a real gate (`TestServerIsBackedUpAndLost`): with no certificate
+   and no device, watching on a terminal while the first tunnel comes on, and
+   with a device added in front of root, whose app scans the code drawn there.
+   That found that `borted` knew of a device root had just added only at its next
+   read, up to half a minute later. It asks `borte-netd` at once now.
+
+   The same tests found an older fault, once: Ctrl+C at the very moment
+   `borte remove` starts a program of the host's ended that program, and the
+   removal stopped half way. It could be gone on with, as it said. Measured on
+   the lab with Ctrl+C typed in the first 3 milliseconds, 70 of 1,543 tries met
+   that moment, and no other way to fail was seen. Borte starts such a program
+   again now.
+
+   Of 38 deliberate breaks the tests first missed four. One was a check that did
+   nothing, and is gone; the others have a test now.
+
+*Not tried:* the page on a real phone, `borte check` where a router stands in
+front of the server, and how long a read takes on a gate with thousands of
+devices.
 
 ## The release path — built 24 December 2026
 

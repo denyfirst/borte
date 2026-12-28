@@ -228,7 +228,15 @@ sudo borte admin add --name "Your Name"
 3. Write down the recovery codes. They are shown once, and a code works
    once.
 
-Turn the tunnel on in the WireGuard app.
+Turn the tunnel on in the WireGuard app. The terminal waits for it, and says that
+the device is connected or how far it gets. Enter goes on without waiting.
+
+**When a device does not connect,** this says how the gate stands and how far each
+device gets, and what changes while you switch its tunnel on:
+
+```sh
+sudo borte check
+```
 
 ## 5. Open the pages
 
