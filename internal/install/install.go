@@ -876,9 +876,14 @@ Environment=` + DirectoryVariable + `=` + LetsEncryptStaging + `
 // when borted or root first asks, and only once borte-netd holds its UID. It
 // keeps nothing, so it may write nowhere. Each channel's settings are loaded
 // by name, and one that is off has none.
+//
+// systemd starts it as often as it has to: each change of root's is a start,
+// and after five in ten seconds systemd would leave it off, sockets and all,
+// until somebody looked. RestartSec keeps one that fails from spinning.
 func noticeUnit(a Answers) string {
 	return `[Unit]
 Description=Borte notices: sends them by Telegram or mail
+StartLimitIntervalSec=0
 Requires=` + strings.Join(NoticeSockets, " ") + ` borte-netd.service
 After=` + strings.Join(NoticeSockets, " ") + ` borte-netd.service network-online.target
 Wants=network-online.target

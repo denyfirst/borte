@@ -194,16 +194,17 @@ func TestBortedsRequestsHaveNoRoomForWords(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if secret := r.Token != "" || r.Code != "" || r.Settings != nil; secret && !r.Verb.Root() {
+		if secret := r.Token != "" || r.Code != "" || r.Settings != nil; secret && r.Verb.For(false) {
 			t.Errorf("borted may ask verb %d, which carries a secret", r.Verb)
 		}
-		if !r.Verb.Root() && len(b) > 64 {
+		if r.Verb.For(false) && len(b) > 64 {
 			t.Errorf("verb %d takes %d bytes from borted", r.Verb, len(b))
 		}
 	}
 	for v := range Verb(255) {
-		if want := v == Find || v == Join || v == Try || v == Test; v.Root() != want {
-			t.Errorf("verb %d is root's: %v", v, v.Root())
+		roots := v == State || v == Find || v == Join || v == Try || v == Test
+		if borteds := v == State || v == Tell; v.For(true) != roots || v.For(false) != borteds {
+			t.Errorf("verb %d is root's: %v, borted's: %v", v, v.For(true), v.For(false))
 		}
 	}
 	if strings.Contains(ErrMalformed.Error(), token) {

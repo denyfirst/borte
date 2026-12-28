@@ -966,6 +966,7 @@ func TestServerIsUpgraded(t *testing.T) {
 	if _, log := laptop.open(t, "https://"+gateName+"/audit"); strings.Count(log, said) != 1 || strings.Count(log, " runs this gate now.") != 1 {
 		t.Errorf("the audit log says %d times: %s", strings.Count(log, said), said)
 	}
+	s.noticesOnAndOff(t, laptop)
 }
 
 // whatIsThere is all of this server that Borte touches: its own files by their

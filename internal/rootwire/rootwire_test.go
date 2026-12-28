@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/denyfirst/borte/internal/issuer"
+	"github.com/denyfirst/borte/internal/notice"
 )
 
 var (
@@ -23,24 +24,26 @@ var (
 
 func requests() map[string]Request {
 	return map[string]Request{
-		"add here":   {Verb: AdminAdd, Name: "Leyla", Device: dev, Key: key, PSK: true, Seed: seed, Code: "123456"},
-		"add remote": {Verb: AdminAdd, Name: "Leyla", Device: dev, Key: key, Seed: seed, Code: "123456"},
-		"list":       {Verb: AdminList},
-		"remove":     {Verb: AdminRemove, Name: "Leyla"},
-		"undo":       {Verb: AdminRemove, Name: "Leyla", Revoke: true},
-		"codes":      {Verb: AdminCodes, Name: "Leyla"},
-		"terms":      {Verb: CertTerms},
-		"order":      {Verb: CertOrder, Terms: terms, Directory: dir},
-		"forget":     {Verb: CertForget},
-		"places own": {Verb: CertPlacesOwn},
-		"store copy": {Verb: StoreCopy},
-		"new code":   {Verb: BackupNote, Note: NoteCode},
-		"made":       {Verb: BackupNote, Note: NoteMade, Bytes: 190_400},
-		"day's made": {Verb: BackupNote, Note: NoteMade, Bytes: 1, Daily: true},
-		"not made":   {Verb: BackupNote, Note: NoteFailed, Why: "the disk is full"},
-		"day's not":  {Verb: BackupNote, Note: NoteFailed, Why: "the disk is full", Daily: true},
-		"daily on":   {Verb: BackupNote, Note: NoteDailyOn},
-		"daily off":  {Verb: BackupNote, Note: NoteDailyOff},
+		"add here":    {Verb: AdminAdd, Name: "Leyla", Device: dev, Key: key, PSK: true, Seed: seed, Code: "123456"},
+		"add remote":  {Verb: AdminAdd, Name: "Leyla", Device: dev, Key: key, Seed: seed, Code: "123456"},
+		"list":        {Verb: AdminList},
+		"remove":      {Verb: AdminRemove, Name: "Leyla"},
+		"undo":        {Verb: AdminRemove, Name: "Leyla", Revoke: true},
+		"codes":       {Verb: AdminCodes, Name: "Leyla"},
+		"terms":       {Verb: CertTerms},
+		"order":       {Verb: CertOrder, Terms: terms, Directory: dir},
+		"forget":      {Verb: CertForget},
+		"places own":  {Verb: CertPlacesOwn},
+		"store copy":  {Verb: StoreCopy},
+		"new code":    {Verb: BackupNote, Note: NoteCode},
+		"made":        {Verb: BackupNote, Note: NoteMade, Bytes: 190_400},
+		"day's made":  {Verb: BackupNote, Note: NoteMade, Bytes: 1, Daily: true},
+		"not made":    {Verb: BackupNote, Note: NoteFailed, Why: "the disk is full"},
+		"day's not":   {Verb: BackupNote, Note: NoteFailed, Why: "the disk is full", Daily: true},
+		"daily on":    {Verb: BackupNote, Note: NoteDailyOn},
+		"daily off":   {Verb: BackupNote, Note: NoteDailyOff},
+		"notices on":  {Verb: NoticeNote, Note: NoteNoticesOn, Channel: notice.Telegram, Name: "IT on call"},
+		"notices off": {Verb: NoticeNote, Note: NoteNoticesOff, Channel: notice.Mail},
 	}
 }
 
@@ -87,6 +90,18 @@ func TestARequestOutOfShapeIsRefused(t *testing.T) {
 		"copy of the day":        {Verb: StoreCopy, Daily: true},
 		"list with a size":       {Verb: AdminList, Bytes: 1},
 		"code with a why":        {Verb: BackupNote, Note: NoteCode, Why: "the disk is full"},
+		"backup of a channel":    {Verb: BackupNote, Note: NoteCode, Channel: notice.Mail},
+		"backup's, notices on":   {Verb: BackupNote, Note: NoteNoticesOff, Channel: notice.Mail},
+		"notices, of a backup":   {Verb: NoticeNote, Note: NoteDailyOff, Channel: notice.Mail},
+		"notices with no word":   {Verb: NoticeNote, Channel: notice.Mail},
+		"on by no channel":       {Verb: NoticeNote, Note: NoteNoticesOn, Name: "IT on call"},
+		"on by a third channel":  {Verb: NoticeNote, Note: NoteNoticesOn, Channel: 3, Name: "IT on call"},
+		"on, to nowhere":         {Verb: NoticeNote, Note: NoteNoticesOn, Channel: notice.Mail},
+		"on, to two lines":       {Verb: NoticeNote, Note: NoteNoticesOn, Channel: notice.Mail, Name: "it\nx"},
+		"on, to a long name":     {Verb: NoticeNote, Note: NoteNoticesOn, Channel: notice.Mail, Name: strings.Repeat("a", notice.MaxTitle+1)},
+		"off by no channel":      {Verb: NoticeNote, Note: NoteNoticesOff},
+		"off, from somewhere":    {Verb: NoticeNote, Note: NoteNoticesOff, Channel: notice.Mail, Name: "IT on call"},
+		"off, with a why":        {Verb: NoticeNote, Note: NoteNoticesOff, Channel: notice.Mail, Why: "no"},
 		"not made, no why":       {Verb: BackupNote, Note: NoteFailed},
 		"not made, two lines":    {Verb: BackupNote, Note: NoteFailed, Why: "the disk\nis full"},
 		"not made, a long why":   {Verb: BackupNote, Note: NoteFailed, Why: strings.Repeat("a", MaxNoteWhy+1)},

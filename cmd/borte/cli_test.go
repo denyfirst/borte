@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/rootwire"
 )
 
@@ -425,6 +426,29 @@ func TestRestoreTakesOneFileAndPerhapsANewAddress(t *testing.T) {
 	} {
 		if _, err := parse(append([]string{"restore"}, args...)); !errors.Is(err, errUsage) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestNoticesTakeOneWayAtATimeAndNoSecret(t *testing.T) {
+	for args, want := range map[string]command{
+		"notices":                  {name: cmdNotices},
+		"notices --telegram":       {name: cmdNotices, channel: notice.Telegram},
+		"notices --mail":           {name: cmdNotices, channel: notice.Mail},
+		"notices --test":           {name: cmdNotices, try: true},
+		"notices --off":            {name: cmdNotices, off: true},
+		"notices --telegram --off": {name: cmdNotices, channel: notice.Telegram, off: true},
+		"notices --off --mail":     {name: cmdNotices, channel: notice.Mail, off: true},
+	} {
+		if got, err := parse(strings.Fields(args)); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, %v", args, got, err)
+		}
+	}
+	const token = "12345:AAexample-token-of-the-tests-0123456"
+	for _, args := range []string{"notices on", "notices --telegram --mail", "notices --telegram --mail --off", "notices --test --off", "notices --test --mail",
+		"notices --telegram " + token, "notices --telegram=" + token, "notices --token " + token, "notices --" + token, "notices --help", "notice", "Notices"} {
+		if _, err := parse(strings.Fields(args)); !errors.Is(err, errUsage) || strings.Contains(err.Error(), "example-token") {
+			t.Errorf("%s: %v", args, err)
 		}
 	}
 }

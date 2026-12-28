@@ -578,7 +578,7 @@ func askStoreCopy(ctx context.Context, path string) (int64, *storeCopy, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	c, err := dialRoot(path)
+	c, err := dialRoot("borted", path)
 	if err != nil {
 		return 0, nil, err
 	}

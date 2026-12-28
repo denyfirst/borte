@@ -68,8 +68,8 @@ func (h *host) remove(stdout io.Writer, in *console) error {
 	left := ""
 	for _, s := range []struct{ path, say string }{
 		{install.TokenPath, "The token Borte had still works at deSEC: delete it there."},
-		{install.TelegramPath, "The Telegram bot Borte wrote with is still there: delete it with @BotFather."},
-		{install.MailPath, "The mail account Borte wrote with still works: change its password at the mail server."},
+		{install.TelegramPath, botStays},
+		{install.MailPath, accountStays},
 	} {
 		if _, err := os.Lstat(h.path(s.path)); err == nil {
 			left += "  " + s.say + "\n"

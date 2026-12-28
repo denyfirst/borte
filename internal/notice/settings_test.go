@@ -3,7 +3,6 @@ package notice
 import (
 	"bytes"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -133,8 +132,10 @@ func TestSettingsBorteDoesNotTake(t *testing.T) {
 		"a sender with a name":    func(a *Account) { a.From = "Gate <gate@example.org>" },
 		"nobody to write to":      func(a *Account) { a.To = nil },
 		"somebody twice":          func(a *Account) { a.To = []string{"it@example.org", "it@example.org"} },
-		"eleven":                  func(a *Account) { a.To = slices.Repeat([]string{"it@example.org"}, 11) },
-		"a header in an address":  func(a *Account) { a.To = []string{"it@example.org\r\nBcc: x@example.org"} },
+		"eleven": func(a *Account) {
+			a.To = strings.Fields("a@example.org b@example.org c@example.org d@example.org e@example.org f@example.org g@example.org h@example.org i@example.org j@example.org k@example.org")
+		},
+		"a header in an address": func(a *Account) { a.To = []string{"it@example.org\r\nBcc: x@example.org"} },
 	} {
 		a := account()
 		change(&a)

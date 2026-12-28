@@ -16,6 +16,9 @@ func TestTerminalDrawsEveryModuleOnce(t *testing.T) {
 		}
 		n := len(rows) + 2*quietZone
 		out := Terminal(rows)
+		if read, err := ReadTerminal("Scan this:\n\n" + strings.ReplaceAll(out, "\n", "\r\n") + "\nThen go on.\n"); err != nil || string(read) != input {
+			t.Errorf("read off the screen: %q, %v", read, err)
+		}
 		lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 		if len(lines) != (n+1)/2 {
 			t.Fatalf("%d lines for %d modules", len(lines), n)
@@ -42,6 +45,27 @@ func TestTerminalDrawsEveryModuleOnce(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+func TestOnlyADrawnCodeIsReadOffTheScreen(t *testing.T) {
+	rows, err := Encode([]byte("a"), L)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawn := Terminal(rows)
+	lines := strings.SplitAfter(drawn, "\n")
+	for name, text := range map[string]string{
+		"nothing":           "",
+		"words":             "waiting\n",
+		"one line of it":    lines[0],
+		"half of it":        strings.Join(lines[:len(lines)/2], ""),
+		"with a line short": strings.Replace(drawn, "█", "", 1),
+		"with a wrong dot":  strings.Replace(drawn, "█", " ", 1),
+	} {
+		if read, err := ReadTerminal(text); err == nil {
+			t.Errorf("%s: read as %q", name, read)
 		}
 	}
 }

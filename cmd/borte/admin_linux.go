@@ -17,6 +17,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	"github.com/denyfirst/borte/internal/admins"
@@ -40,8 +41,8 @@ const (
 // askRoot asks borted on root's socket.
 func askRoot(req rootwire.Request) (rootwire.Reply, error) { return askRootAt(install.RootSocket, req) }
 
-// rootSocketUID is the user that must have made borted's root socket:
-// root, as systemd makes it. Only this package's tests change it.
+// rootSocketUID is the user that must have made the sockets root's commands
+// ask on: root, as systemd makes them. Only this package's tests change it.
 var rootSocketUID uint32
 
 // askRootAt asks on the socket at path, and waits for borted's one reply.
@@ -49,19 +50,20 @@ func askRootAt(path string, req rootwire.Request) (rootwire.Reply, error) {
 	return askRootFor(path, req, askRootWait, nil, nil)
 }
 
-// dialRoot connects to borted's root socket at path. The socket's maker must
-// be root: systemd made it, so no other user's program stands in for borted.
-func dialRoot(path string) (*net.UnixConn, error) {
+// dialRoot connects to who's root socket at path: borted's, or borte-notice's.
+// The socket's maker must be root: systemd made it, so no other user's program
+// stands in for them.
+func dialRoot(who, path string) (*net.UnixConn, error) {
 	c, err := net.DialUnix("unixpacket", nil, &net.UnixAddr{Name: path, Net: "unixpacket"})
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
-		return nil, errors.New("borted is not running. See: systemctl status borted")
+		return nil, fmt.Errorf("%s is not running. See: systemctl status %[1]s", who)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("reaching borted: %w", err)
+		return nil, fmt.Errorf("reaching %s: %w", who, err)
 	}
 	if uid, ok := seqpacket.PeerUID(c); !ok || uid != rootSocketUID {
 		_ = c.Close()
-		return nil, fmt.Errorf("%s was not made by root, so it is not borted's socket", path)
+		return nil, fmt.Errorf("%s was not made by root, so it is not %s's socket", path, who)
 	}
 	return c, nil
 }
@@ -76,7 +78,7 @@ func askRootFor(path string, req rootwire.Request, wait time.Duration, stop <-ch
 		return rootwire.Reply{}, err
 	}
 	defer clear(msg)
-	c, err := dialRoot(path)
+	c, err := dialRoot("borted", path)
 	if err != nil {
 		return rootwire.Reply{}, err
 	}
@@ -159,7 +161,7 @@ func newConsole() *console {
 	go func() {
 		defer close(lines)
 		s := bufio.NewScanner(os.Stdin)
-		s.Buffer(make([]byte, 0, 256), 256) // a longer line ends the reading
+		s.Buffer(make([]byte, 0, 256), 4<<10) // a terminal's own limit for a line; a longer one ends the reading
 		for s.Scan() {
 			lines <- s.Text()
 		}
@@ -185,6 +187,23 @@ func (c *console) line(d time.Duration) (string, waited) {
 		return "", waitTimedOut
 	case <-c.stop:
 		return "", waitCancelled
+	}
+}
+
+// forget drops what was typed before now, so the next line answers what the
+// screen shows from here on. A line that was just read is given a moment to
+// come here.
+func (c *console) forget() {
+	_ = unix.IoctlSetInt(int(os.Stdin.Fd()), unix.TCFLSH, unix.TCIFLUSH) // #nosec G115 -- a file descriptor fits in int.
+	for settled := time.After(50 * time.Millisecond); ; {
+		select {
+		case _, ok := <-c.lines:
+			if !ok {
+				return
+			}
+		case <-settled:
+			return
+		}
 	}
 }
 

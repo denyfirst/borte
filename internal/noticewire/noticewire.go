@@ -11,9 +11,9 @@
 // borted may ask two things, and neither has room for words of its own:
 //
 //   - Tell carries which things happened, how often, and when.
-//   - State asks which channels are on.
+//   - State asks which channels are on. Root's command may ask it too.
 //
-// Root's command may ask four, before a channel is on and after:
+// Root's command alone may ask four more, before a channel is on and after:
 //
 //   - Find carries a bot's token and gets the bot's name.
 //   - Join waits a while for the chat that sends the bot root's one-time
@@ -59,9 +59,19 @@ const (
 	Test  Verb = 6 // send a test to a channel that is on
 )
 
-// Root reports whether v is root's to ask. Every other verb is borted's, and
-// neither may ask the other's.
-func (v Verb) Root() bool { return v >= Find && v <= Test }
+// For reports whether v may be asked on root's socket, or on borted's when
+// root is false. Both may ask State, and neither the other's.
+func (v Verb) For(root bool) bool {
+	switch v {
+	case State:
+		return true
+	case Tell:
+		return !root
+	case Find, Join, Try, Test:
+		return root
+	}
+	return false
+}
 
 // Code is the one-time code a chat proves itself with.
 type Code string
