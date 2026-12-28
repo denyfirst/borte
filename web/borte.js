@@ -563,7 +563,7 @@
   // Pages that keep up with the gate. The unlock page and the admin pages
   // carry their state, a digest of what they show, and check it every 15
   // seconds while in view, every 2 while an order for the certificate runs,
-  // and at once on coming back. A check asked for while one runs follows
+  // every 5 on the page that watches a device, and at once on coming back. A check asked for while one runs follows
   // it, since the answer on its way may be from before. A page whose state
   // changed loads anew once no dialog or question is open, nothing typed
   // would be lost and nothing is on its way to Borte. Borte counts neither
@@ -571,7 +571,7 @@
   // when its admin is idle.
   const liveState = document.querySelector('meta[name="borte-live"]')?.content;
   if (liveState) {
-    const every = document.querySelector("[data-running]") ? 2000 : 15000;
+    const every = document.querySelector("[data-running]") ? 2000 : document.querySelector("[data-watch]") ? 5000 : 15000;
     const changedFields = () => [...document.querySelectorAll("input, textarea, select")].some((f) => {
       if (f.type === "checkbox" || f.type === "radio") return f.checked !== f.defaultChecked;
       if (f.tagName === "SELECT") return [...f.options].some((o) => o.selected !== o.defaultSelected);
@@ -639,6 +639,30 @@
       said.hidden = false;
       if (r.until) at(r.until * 1000);
       else renew.disabled = false;
+    });
+  }
+
+  // Ask the app, on the page that says why a device does not connect. The
+  // page loads anew to show what Borte heard; a question it could not ask
+  // says why beside the place.
+  for (const b of document.querySelectorAll("[data-ask-app]")) {
+    b.addEventListener("click", async () => {
+      const said = b.closest("li").querySelector("[data-ask-say]");
+      const words = b.firstChild;
+      const label = words.data;
+      said.hidden = true;
+      b.disabled = true;
+      words.data = "Asking…";
+      const r = await ask("/api/places/ask", { id: b.dataset.askApp });
+      if (moveOn(r)) return;
+      if (r.status === 200) {
+        location.reload();
+        return;
+      }
+      said.textContent = r.say || "Borte could not do that. Try again.";
+      said.hidden = false;
+      words.data = label;
+      b.disabled = false;
     });
   }
 

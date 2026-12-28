@@ -707,8 +707,13 @@ func TestServerIsBackedUpAndLost(t *testing.T) {
 	laptop.must(t, "/api/people/code/setup", map[string]string{"id": person}, &setup)
 
 	// The person's phone, before anything is lost.
+	// The admin's page follows them, from what WireGuard itself counts.
+	first := strings.Fields(personName)[0]
+	way := laptop.waysOf(t, "Phone")
+	laptop.answers(t, way, "The gate has only begun to listen", "Nothing from this phone has reached the gate yet")
 	own := s.bring(t, "phone", h.Phone, h.Roots)
 	own.reachesNoPlace(t, "before their first code")
+	laptop.answers(t, way, "It connects. "+first+"'s setup code waits to be used")
 	var shown struct {
 		Key string `json:"key"`
 	}
@@ -716,9 +721,19 @@ func TestServerIsBackedUpAndLost(t *testing.T) {
 	h.Person.Seed = strings.ReplaceAll(shown.Key, " ", "")
 	own.must(t, "/api/setup/finish", map[string]string{"code": h.Person.read(t)}, nil)
 	own.reachesPlaces(t, s)
-	if status, _ := s.bring(t, "old", h.OldPhone, h.Roots).open(t, "https://"+gateName+"/"); status != http.StatusOK {
+	laptop.asksAnApp(t, way)
+
+	// Their old phone has another preshared key than the gate at first.
+	wrong, right := anotherKey(t, h.OldPhone)
+	old := s.bring(t, "old", wrong, h.Roots)
+	way = laptop.waysOf(t, oldPhone)
+	old.calls()
+	laptop.answers(t, way, "It calls the gate, and the gate's answers get nowhere")
+	old.startsAnewWith(t, right)
+	if status, _ := old.open(t, "https://"+gateName+"/"); status != http.StatusOK {
 		t.Fatalf("the old phone got %d from the gate", status)
 	}
+	laptop.answers(t, way, "It connects. "+first+"'s code is what is missing")
 
 	c := types(t, "backup", "--setup")
 	c.until("The recovery code for this gate's backups:")

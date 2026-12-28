@@ -24,6 +24,21 @@ func row(t *testing.T, page, id string) string {
 	return page[at : at+end]
 }
 
+// titled is a device's name in its row, which leads to the page that says why
+// it does not connect, and the words only a screen reader says after it.
+func titled(id, name string, hidden ...string) string {
+	s := `<span class="cell-title"><a href="/devices/check?device=` + id + `" title="How far it gets to its places">` + name + `</a>`
+	for _, h := range hidden {
+		s += `<span class="visually-hidden">` + h + `</span>`
+	}
+	return s + `</span>`
+}
+
+// asksWhy is "Why?" beside the state of a device whose tunnel is off.
+func asksWhy(id, title string) string {
+	return `<a class="why" href="/devices/check?device=` + id + `">Why?<span class="visually-hidden"> ` + title + `</span></a>`
+}
+
 // under is the list under the heading with that ID, up to its end.
 func under(t *testing.T, page, id string) string {
 	t.Helper()
@@ -47,12 +62,12 @@ func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 	// Each row says its tunnel's state as a mark, lit while it is on and
 	// saying when it was last seen while it is off, the places it reaches
 	// as chips, and nothing as a chip that says why.
-	holds(t, row(t, page, w.laptop.ID), "#i-laptop", `<span class="cell-title">Laptop</span>`, `<span class="state off">Never connected</span><span class="lockstate">`,
+	holds(t, row(t, page, w.laptop.ID), "#i-laptop", titled(w.laptop.ID, "Laptop"), `<span class="state off">Never connected</span>`+asksWhy(w.laptop.ID, "Laptop")+`<span class="lockstate">`,
 		`"/></svg>Git</span>`, `<span class="cell-sub">Rauf</span>`, `<span class="until no-end">No end</span>`, ">Lost device<")
 	holds(t, row(t, page, w.phone.ID), "#i-phone", "Rauf&#39;s phone",
 		`<span class="kind live"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-phone"/></svg></span>`,
 		`<span class="state on">Tunnel on</span><span class="from" title="Connects from 203.0.113.9">203.0.113.9</span>`)
-	holds(t, row(t, page, w.other.ID), "#i-devices", `<span class="cell-title">Unnamed device</span>`,
+	holds(t, row(t, page, w.other.ID), "#i-devices", titled(w.other.ID, "Unnamed device"),
 		`<span class="addr">10.77.0.42</span><span class="state off">Tunnel off</span><span class="when" data-ticks>last seen 3 h ago</span>`,
 		`<span class="chip none" title="Reaches nothing until it has a person.">Nothing`, `href="/people#assign"`, ">Remove<")
 	for _, id := range []string{w.laptop.ID, w.phone.ID, w.other.ID} {
@@ -113,10 +128,10 @@ func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 	own, kamals := l.adminDevices()
 	page = l.page(w.token, "/devices")
 	holds(t, row(t, page, own), `<span class="kind admin" title="An admin's device: it reaches these pages">`, "#i-shield",
-		`<span class="cell-title">Leyla Aliyeva&#39;s admin device</span>`, `"/></svg>This device</span>`)
+		titled(own, "Leyla Aliyeva&#39;s admin device"), `"/></svg>This device</span>`)
 	// An admin's device with no person is called by its admin, so the name
 	// already says what the hidden words would.
-	holds(t, row(t, page, kamals), `<span class="cell-title">Kamal&#39;s admin device</span>`, `<span class="addr">10.77.0.11</span>`,
+	holds(t, row(t, page, kamals), titled(kamals, "Kamal&#39;s admin device"), `<span class="addr">10.77.0.11</span>`,
 		`data-name="Kamal&#39;s admin device · 10.77.0.11"`)
 	for _, id := range []string{own, kamals} {
 		if r := row(t, page, id); strings.Contains(r, "Unnamed device") || strings.Contains(r, `<span class="visually-hidden">, an admin's device</span>`) {
@@ -160,7 +175,7 @@ func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 	for _, d := range l.devices() {
 		if d.Addr == netip.MustParseAddr("10.77.0.77") {
 			found = true
-			holds(t, row(t, page, d.ID), `<span class="cell-title">Unnamed device<span class="visually-hidden">, an admin's device</span></span>`)
+			holds(t, row(t, page, d.ID), titled(d.ID, "Unnamed device", ", an admin's device"))
 		}
 	}
 	if !found {
@@ -170,7 +185,7 @@ func TestTheDevicesPageShowsEachDevicesStateAsMarks(t *testing.T) {
 	if r := l.assign(w, kamals, w.rauf.ID, "Work laptop"); r.StatusCode != http.StatusOK {
 		t.Fatal(r.Status)
 	}
-	holds(t, row(t, l.page(w.token, "/devices"), kamals), `<span class="cell-title">Work laptop<span class="visually-hidden">, an admin's device</span></span>`,
+	holds(t, row(t, l.page(w.token, "/devices"), kamals), titled(kamals, "Work laptop", ", an admin's device"),
 		`data-name="Work laptop"`)
 }
 

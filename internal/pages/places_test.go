@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -17,6 +18,7 @@ import (
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/places"
+	"github.com/denyfirst/borte/internal/why"
 )
 
 // change sends one API call inside Leyla's session, as her page would.
@@ -326,21 +328,24 @@ func TestTheAdminPagesNeedTheCeilingTheSyncerTheWindowsTheDevicesTheSetAndTheSet
 	full := func() AdminConfig {
 		return AdminConfig{Name: name, Store: l.db, Keys: l.keys, Sessions: l.sessions, InSet: func(netip.Addr, [32]byte) bool { return false },
 			Revoked: func(netip.Addr, [32]byte) {}, Added: func(netip.Addr, [32]byte) {}, Ceiling: l.ceiling, Grants: l.syncer, Windows: l.windows, Peers: func() []netwire.PeerInfo { return nil },
-			Enrol: labEnrol, Gate: labGate, Now: time.Now, Log: l.log, Passkeys: l.passkeys}
+			Enrol: labEnrol, Gate: labGate, Now: time.Now, Log: l.log, Passkeys: l.passkeys,
+			Signs: func(netip.Addr, [32]byte) why.Signs { return why.Signs{} }, Fresh: func(context.Context) {}}
 	}
 	AdminRoutes(full())
 	for part, without := range map[string]func(*AdminConfig){
-		"the ceiling":                      func(c *AdminConfig) { c.Ceiling = nil },
-		"the grants' syncer":               func(c *AdminConfig) { c.Grants = nil },
-		"the windows":                      func(c *AdminConfig) { c.Windows = nil },
-		"borte-netd's devices":             func(c *AdminConfig) { c.Peers = nil },
-		"the passkey challenges":           func(c *AdminConfig) { c.Passkeys = nil },
-		"the admin-device set":             func(c *AdminConfig) { c.InSet = nil },
-		"what leaves the admin-device set": func(c *AdminConfig) { c.Revoked = nil },
-		"what the pages enrolled":          func(c *AdminConfig) { c.Added = nil },
-		"the tunnel's addresses":           func(c *AdminConfig) { c.Enrol.Addrs = nil },
-		"the tunnel's block":               func(c *AdminConfig) { c.Gate.Block = netip.Prefix{} },
-		"when Borte was installed":         func(c *AdminConfig) { c.Gate.Installed = time.Time{} },
+		"the ceiling":                            func(c *AdminConfig) { c.Ceiling = nil },
+		"the grants' syncer":                     func(c *AdminConfig) { c.Grants = nil },
+		"the windows":                            func(c *AdminConfig) { c.Windows = nil },
+		"borte-netd's devices":                   func(c *AdminConfig) { c.Peers = nil },
+		"the passkey challenges":                 func(c *AdminConfig) { c.Passkeys = nil },
+		"the admin-device set":                   func(c *AdminConfig) { c.InSet = nil },
+		"what leaves the admin-device set":       func(c *AdminConfig) { c.Revoked = nil },
+		"what the pages enrolled":                func(c *AdminConfig) { c.Added = nil },
+		"the tunnel's addresses":                 func(c *AdminConfig) { c.Enrol.Addrs = nil },
+		"the tunnel's block":                     func(c *AdminConfig) { c.Gate.Block = netip.Prefix{} },
+		"when Borte was installed":               func(c *AdminConfig) { c.Gate.Installed = time.Time{} },
+		"what borted remembers of the devices":   func(c *AdminConfig) { c.Signs = nil },
+		"a read of the devices when a page asks": func(c *AdminConfig) { c.Fresh = nil },
 	} {
 		func() {
 			defer func() {

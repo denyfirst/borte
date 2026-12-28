@@ -1,0 +1,58 @@
+{{define "words"}}{{range .}}{{if .Code}}<code>{{.Text}}</code>{{else if not .At.IsZero}}<time datetime="{{iso .At}}" data-local="{{.As}}"{{if .Ticks}} data-ticks{{end}}>{{when .At}}</time>{{else if .Ticks}}<span data-ticks>{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
+
+{{define "why"}}<!doctype html>
+<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}{{if .Folded}} data-rail="folded"{{end}}>
+<head>{{template "head" .}}</head>
+<body>
+  <div class="shell">
+{{template "rail" .}}
+    <main class="page">
+      <div class="page-inner">
+        <div class="page-head">
+          <div>
+            <a class="back" href="/devices"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-chevron"/></svg>Devices</a>
+            <h1>{{.Asks}}</h1>
+            <p class="whose">{{if .Person}}<span class="face small" data-tint="{{.Tint}}">{{.Initials}}</span>{{.Person}}{{end}}<span class="mono">{{.Addr}}</span></p>
+          </div>
+        </div>
+        <section class="card path-card" aria-label="How far it gets">
+          <ol class="path">
+{{- range .Stops}}
+            <li class="stop{{if .Ends}} ends{{else if not .Lit}} dark{{end}}"><span class="stop-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span><span class="stop-name">{{.Name}}{{if .Ends}}<span class="visually-hidden">: it stops here</span>{{else if not .Lit}}<span class="visually-hidden">: not reached yet</span>{{end}}</span><span class="stop-say">{{template "words" .Say}}</span></li>
+{{- end}}
+          </ol>
+          <div class="answer">
+            <h2>{{.Head}}</h2>
+{{- with .Body}}
+            <p>{{template "words" .}}</p>
+{{- end}}
+{{- with .Tries}}
+            <ol class="tries">
+{{- range .}}
+              <li><div><p>{{template "words" .Do}}</p>{{with .Hint}}<p class="hint">{{template "words" .}}</p>{{end}}</div></li>
+{{- end}}
+            </ol>
+{{- end}}
+{{- with .Places}}
+            <ul class="may">
+{{- range .}}
+              <li>
+                <span class="kind"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#{{.Icon}}"/></svg></span>
+                <div class="cell-text"><span class="cell-title">{{.Name}}</span><span class="cell-sub">{{template "words" .Say}}</span>{{if .Ask}}<span class="ask-say" data-ask-say role="alert" hidden></span>{{end}}</div>
+                <div class="may-act">{{if .State}}<span class="state {{.Lit}}">{{.State}}</span>{{end}}{{if .Ask}}<button class="btn {{if .Again}}quiet{{else}}secondary{{end}} small" type="button" data-ask-app="{{.Ask}}">{{if .Again}}Ask again{{else}}Ask the app{{end}}<span class="visually-hidden">: {{.Name}}</span></button>{{end}}{{if .Go}}<a class="btn secondary small" href="{{.Go}}">{{.GoSay}}</a>{{end}}</div>
+              </li>
+{{- end}}
+            </ul>
+{{- end}}
+          </div>
+{{- with .Watch}}
+          <p class="watch" data-watch><span class="watch-dot" aria-hidden="true"></span><span>{{.}}</span></p>
+{{- end}}
+        </section>
+      </div>
+{{template "colophon"}}
+    </main>
+  </div>
+</body>
+</html>
+{{end}}

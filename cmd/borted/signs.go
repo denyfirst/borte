@@ -73,15 +73,10 @@ func (s *signs) ask(d adminDevice, now time.Time) {
 	s.of[d] = x
 }
 
-// seen is what the pages may know of signs: when borted first read every
-// device whole and when it last did, and of one device when it was last
-// heard and when it asked. Each is zero for never.
-type seen struct{ Since, Read, Heard, Asked time.Time }
-
 // get returns what is remembered of d.
-func (s *signs) get(d adminDevice) seen {
+func (s *signs) get(d adminDevice) why.Signs {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	x := s.of[d]
-	return seen{Since: s.since, Read: s.read, Heard: x.heard, Asked: x.asked}
+	return why.Signs{Since: s.since, Read: s.read, Heard: x.heard, Asked: x.asked}
 }

@@ -58,6 +58,7 @@ var suite = map[string]access{
 	"GET /audit/download":                 page,
 	"GET /people":                         page,
 	"GET /devices":                        page,
+	"GET /devices/check":                  page,
 	"GET /places":                         page,
 	"POST /api/sign-out":                  change,
 	"POST /api/fresh":                     change,
@@ -85,6 +86,7 @@ var suite = map[string]access{
 	"POST /api/places/remove":             change,
 	"POST /api/places/look":               change,
 	"POST /api/places/look/again":         change,
+	"POST /api/places/ask":                change,
 	"POST /api/places/trust":              change,
 	"POST /api/certificate/renew":         change,
 	"POST /api/certificate/places/renew":  change,
@@ -167,19 +169,36 @@ type exitWorld struct {
 	leylasAuth       *passkeytest.Authenticator // keeps Leyla's passkey
 	used             map[string]string          // Leyla's passkey used, by path, each for its own challenge
 	stopped          string                     // the ID of a web place Borte stopped, whose app shows ownCert
+	notes            string                     // the ID of a web place Borte opens
+}
+
+// at is where the page at path is in this world: the one that says why a
+// device does not connect says it of one.
+func (e exitWorld) at(path string) string {
+	if path == whyPath {
+		return path + "?device=" + e.laptop.ID
+	}
+	return path
 }
 
 func newExitWorld(l *lab) exitWorld {
 	l.t.Helper()
 	// The gate opens web places too, so the suite calls every route.
-	l.look = (&apps{shows: map[string]appcert.Cert{"10.20.3.4:443": ownCert}}).look
+	public := appcert.Cert{Name: "notes.example.com"}
+	l.look = (&apps{shows: map[string]appcert.Cert{"10.20.3.4:443": ownCert, "10.20.3.5:443": public}}).look
 	l.serve()
 	e := exitWorld{world: newWorld(l)}
 	// One of them is stopped: its app shows another certificate.
 	if err := l.db.Update(func(tx *bolt.Tx) error {
 		web := places.Web{Label: "monitoring", App: places.App{At: netip.MustParseAddrPort("10.20.3.4:443"), TLS: true}, Cert: renewed, Trusted: l.now.Unix()}
 		p, err := places.AddWeb(tx, l.ceiling, "Monitoring", web, "i-chart", l.now)
+		if err != nil {
+			return err
+		}
 		e.stopped = p.ID
+		web = places.Web{Label: "notes", App: places.App{At: netip.MustParseAddrPort("10.20.3.5:443"), TLS: true}, Cert: public, Trusted: l.now.Unix()}
+		p, err = places.AddWeb(tx, l.ceiling, "Notes", web, "i-doc", l.now)
+		e.notes = p.ID
 		return err
 	}); err != nil {
 		l.t.Fatal(err)
@@ -290,6 +309,8 @@ func (e exitWorld) valid(l *lab, path string) string {
 		return js(t, map[string]any{"label": "wiki", "app": "https://10.20.3.4"})
 	case "/api/places/look/again":
 		return js(t, map[string]any{"id": e.stopped})
+	case "/api/places/ask":
+		return js(t, map[string]any{"id": e.notes})
 	case "/api/places/trust":
 		return js(t, map[string]any{"id": e.stopped, "cert": ownCert.ID()})
 	}
@@ -406,7 +427,7 @@ func TestEveryPageNeedsASessionFromItsDevice(t *testing.T) {
 			e := newExitWorld(l)
 			c := prep(l, e)
 			before, records := l.objects(), len(l.all())
-			c.method, c.path, c.header = rt.method, rt.path, map[string]string{"Sec-Fetch-Site": "same-origin"}
+			c.method, c.path, c.header = rt.method, e.at(rt.path), map[string]string{"Sec-Fetch-Site": "same-origin"}
 			w := l.do(c)
 			if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/sign-in" || w.Body.Len() > 64 {
 				t.Errorf("%s %s: %d %q\n%s", rt, label, w.Code, w.Header().Get("Location"), w.Body)
@@ -414,7 +435,7 @@ func TestEveryPageNeedsASessionFromItsDevice(t *testing.T) {
 			l.untouched(rt.String()+" "+label, before, records)
 			// The session stays ended, even back on its own device.
 			l.inSet[leylaAt] = [32]byte{1, 9}
-			if w := l.do(call{method: rt.method, path: rt.path, from: leylaAt, cookie: e.token,
+			if w := l.do(call{method: rt.method, path: e.at(rt.path), from: leylaAt, cookie: e.token,
 				header: map[string]string{"Sec-Fetch-Site": "same-origin"}}); label != "without a session" &&
 				label != "with a made-up token" && w.Code != http.StatusSeeOther {
 				t.Errorf("%s %s: the session came back: %d", rt, label, w.Code)
@@ -423,7 +444,7 @@ func TestEveryPageNeedsASessionFromItsDevice(t *testing.T) {
 		// With its session, the page answers.
 		l := newLab(t)
 		e := newExitWorld(l)
-		if w := l.do(call{method: rt.method, path: rt.path, from: leylaAt, cookie: e.token,
+		if w := l.do(call{method: rt.method, path: e.at(rt.path), from: leylaAt, cookie: e.token,
 			header: map[string]string{"Sec-Fetch-Site": "same-origin"}}); w.Code != http.StatusOK {
 			t.Errorf("%s with its session: %d", rt, w.Code)
 		}
@@ -650,6 +671,7 @@ var named = []struct{ path, field, kind string }{
 	{"/api/devices/lock", "id", "device"},
 	{"/api/places/remove", "id", "place"},
 	{"/api/places/look/again", "id", "place"},
+	{"/api/places/ask", "id", "place"},
 	{"/api/places/trust", "id", "place"},
 }
 
@@ -789,7 +811,7 @@ func sweep(t *testing.T) swept {
 		s.secrets = append(s.secrets, forms(labPSK[:])...)
 		s.secrets = append(s.secrets, forms(bytes.Repeat([]byte{7}, 32))...)
 		at := func(l string) { label = l }
-		get := call{method: rt.method, path: rt.path, from: leylaAt, header: map[string]string{"Sec-Fetch-Site": "same-origin"}}
+		get := call{method: rt.method, path: e.at(rt.path), from: leylaAt, header: map[string]string{"Sec-Fetch-Site": "same-origin"}}
 		switch {
 		case rt.access == open && rt.method == http.MethodGet:
 			at("as the pages ask")
@@ -807,7 +829,7 @@ func sweep(t *testing.T) swept {
 			at("as the pages ask")
 			l.do(call{method: "POST", path: rt.path, from: leylaAt, body: e.valid(l, rt.path)})
 		case rt.access == page:
-			check := call{method: rt.method, path: rt.path, from: leylaAt, header: map[string]string{"Sec-Fetch-Site": "same-origin", liveHeader: "1"}}
+			check := call{method: rt.method, path: e.at(rt.path), from: leylaAt, header: map[string]string{"Sec-Fetch-Site": "same-origin", liveHeader: "1"}}
 			at("checked without a session")
 			l.do(check)
 			at("without a session")
@@ -991,7 +1013,7 @@ func TestEveryRouteAnswersOnlyThePagesName(t *testing.T) {
 					c.body = e.valid(l, rt.path)
 				}
 			case page:
-				c = call{method: rt.method, path: rt.path, from: leylaAt, cookie: e.token, header: map[string]string{"Sec-Fetch-Site": "same-origin"}}
+				c = call{method: rt.method, path: e.at(rt.path), from: leylaAt, cookie: e.token, header: map[string]string{"Sec-Fetch-Site": "same-origin"}}
 			default:
 				c = e.asLeyla(rt.path, e.valid(l, rt.path))
 			}

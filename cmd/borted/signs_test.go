@@ -29,7 +29,7 @@ var phone = adminDevice{addr: netip.MustParseAddr("10.77.0.21"), key: [32]byte{2
 
 func TestADeviceIsHeardWhenItsBytesMove(t *testing.T) {
 	var s signs
-	if got := s.get(phone); got != (seen{}) {
+	if got := s.get(phone); got != (why.Signs{}) {
 		t.Fatalf("something is known before the first read: %+v", got)
 	}
 	for _, step := range []struct {
@@ -127,7 +127,7 @@ func TestTheReadsAndTheResolverFillOneMemory(t *testing.T) {
 	now := after(0)
 	a := adminDevices{now: func() time.Time { return now }}
 	a.asked(phone.addr)
-	if got := a.signs.get(phone); got != (seen{}) {
+	if got := a.remembered(phone.addr, phone.key); got != (why.Signs{}) {
 		t.Fatalf("a device nobody holds is remembered: %+v", got)
 	}
 	read := func(p netwire.PeerInfo) error {
@@ -147,8 +147,8 @@ func TestTheReadsAndTheResolverFillOneMemory(t *testing.T) {
 	if err := read(counted(42, after(0))); err != nil {
 		t.Fatal(err)
 	}
-	want := seen{Since: after(0), Read: after(30), Heard: after(30), Asked: after(30)}
-	if got := a.signs.get(phone); got != want || len(a.signs.of) != 1 {
+	want := why.Signs{Since: after(0), Read: after(30), Heard: after(30), Asked: after(30)}
+	if got := a.remembered(phone.addr, phone.key); got != want || len(a.signs.of) != 1 {
 		t.Fatalf("%+v, of %d devices", got, len(a.signs.of))
 	}
 	now = after(60)
@@ -157,8 +157,12 @@ func TestTheReadsAndTheResolverFillOneMemory(t *testing.T) {
 	})); err == nil {
 		t.Fatal("a failed read passes")
 	}
-	if got := a.signs.get(phone); got != want {
+	if got := a.remembered(phone.addr, phone.key); got != want {
 		t.Fatalf("a failed read changed %+v", got)
+	}
+	// Another device at its address has nothing of it.
+	if got := a.remembered(phone.addr, [32]byte{99}); !got.Heard.IsZero() || !got.Asked.IsZero() {
+		t.Fatalf("another key at its address: %+v", got)
 	}
 	early := a.ticket()
 	if err := read(counted(42, after(0))); err != nil {

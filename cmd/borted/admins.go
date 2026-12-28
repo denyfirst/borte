@@ -14,6 +14,7 @@ import (
 	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/session"
+	"github.com/denyfirst/borte/internal/why"
 )
 
 const (
@@ -194,6 +195,11 @@ func (a *adminDevices) asked(addr netip.Addr) {
 	if ok {
 		a.signs.ask(adminDevice{addr: addr, key: all[i].Key}, a.clock())
 	}
+}
+
+// remembered is what signs holds of the device at addr with that public key.
+func (a *adminDevices) remembered(addr netip.Addr, key [32]byte) why.Signs {
+	return a.signs.get(adminDevice{addr: addr, key: key})
 }
 
 // noted is an unlock window borte-netd took, with the ticket it took: until

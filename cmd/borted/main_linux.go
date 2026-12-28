@@ -209,6 +209,9 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	teller := &telling.Teller{Store: db, Notices: noticeclient.New(cfg.Notice, noticeUID), Certificates: cards.urgent,
 		Now: time.Now, Log: log.With("part", "notices")}
+	// Between borted's own reads of the devices, those for a page that
+	// watches one. A read that fails is told by the next of borted's own.
+	watching := &watch{read: func() { _, _, _ = adminSet.read(ctx, netd) }, now: time.Now}
 	// One set of passkey challenges for both listeners, so its bound holds
 	// for all of them.
 	passkeys := passkey.NewChallenges(time.Now)
@@ -220,7 +223,8 @@ func run(cfg config, log *slog.Logger) error {
 		Gate:        pages.Gate{Block: settings.Block, Installed: settings.Installed},
 		Certificate: pagesCard,
 		RenewNow:    renewing,
-		Peers:       adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages"), Passkeys: passkeys}
+		Signs:       adminSet.remembered, Fresh: watching.fresh,
+		Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages"), Passkeys: passkeys}
 	device := pages.DeviceConfig{Name: cfg.Name, Store: db, Keys: keys, Ceiling: ceil, Windows: windows,
 		Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "unlock page"), Passkeys: passkeys}
 	if web != nil {
