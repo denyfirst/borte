@@ -158,22 +158,51 @@ func run(name string, args ...string) error { return runWithin(2*time.Minute, na
 
 // runWithin is run with a limit of its own.
 func runWithin(limit time.Duration, name string, args ...string) error {
+	_, err := output(limit, name, args...)
+	return err
+}
+
+// startTries is how often a program is started whose start the terminal ends.
+const startTries = 5
+
+// output is runWithin, and returns what the program printed.
+func output(limit time.Duration, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	var out bytes.Buffer
-	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- a root-owned system program found in fixed directories, with arguments from the plan.
-	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "SYSTEMD_PAGER=", "SYSTEMD_COLORS=0"}
-	cmd.Dir = "/"
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // Ctrl+C is borte's to answer, between two steps
-	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Run(); err != nil {
+	var err error
+	for range startTries {
+		out.Reset()
+		cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- a root-owned system program found in fixed directories, with arguments from the plan.
+		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "SYSTEMD_PAGER=", "SYSTEMD_COLORS=0"}
+		cmd.Dir = "/"
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // Ctrl+C is borte's to answer, between two steps
+		cmd.Stdout, cmd.Stderr = &out, &out
+		if err = cmd.Run(); !unbegun(err) {
+			break
+		}
+	}
+	if err != nil {
 		text := strings.TrimSpace(out.String())
 		if len(text) > 2000 {
 			text = text[:2000] + "…"
 		}
-		return fmt.Errorf("%s %s: %w\n%s", name, strings.Join(args, " "), err, text)
+		return "", fmt.Errorf("%s %s: %w\n%s", name, strings.Join(args, " "), err, text)
 	}
-	return nil
+	return out.String(), nil
+}
+
+// unbegun reports whether err is of a program that Ctrl+C or a hang-up ended
+// before it began. For a moment after its start it is still in the terminal's
+// process group, and has not become the program yet; from then on neither
+// reaches it.
+func unbegun(err error) bool {
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	if !ok {
+		return false
+	}
+	w, ok := exit.Sys().(syscall.WaitStatus)
+	return ok && w.Signaled() && (w.Signal() == syscall.SIGINT || w.Signal() == syscall.SIGHUP)
 }
 
 // hostResolvers reads the resolvers this host names in /etc/resolv.conf,
