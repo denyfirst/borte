@@ -166,28 +166,40 @@ func (f *Firewall) install() error {
 	rule(out, skuid(f.cfg.ProxyUID), nfproto(unix.NFPROTO_IPV4), l4(tcp), backendKey4(), f.lookup(setLooks4, reg32), v(accept))
 	rule(out, skuid(f.cfg.ProxyUID), nfproto(unix.NFPROTO_IPV6), l4(tcp), backendKey6(), f.lookup(setLooks6, reg32), v(accept))
 	rule(out, skuid(f.cfg.ProxyUID), v(drop))
-	// borte-certd reaches HTTPS and DNS on the internet, and nothing inside.
-	// Its resolvers come first: the host's own may live on the gateway
-	// itself, as systemd-resolved's stub does, or inside.
-	certd := func() []expr.Any { return skuid(f.cfg.CertdUID) }
-	for _, r := range f.cfg.CertdResolvers {
-		rule(out, certd(), destIn(netip.PrefixFrom(r.Addr(), r.Addr().BitLen())), l4(udp), dport(r.Port()), v(accept))
-		rule(out, certd(), destIn(netip.PrefixFrom(r.Addr(), r.Addr().BitLen())), l4(tcp), dport(r.Port()), v(accept))
+	// borte-certd and borte-notice reach the internet on a few ports each, and
+	// nothing inside. borte-certd asks the name servers of the zone it writes
+	// in too; borte-notice asks the host's resolvers alone.
+	for _, u := range []struct {
+		uid      uint32
+		tcp, udp []uint16
+	}{
+		{f.cfg.CertdUID, []uint16{443, 53}, []uint16{53}},
+		{f.cfg.NoticeUID, []uint16{443, 465, 587}, nil},
+	} {
+		// The resolvers come first: the host's own may live on the gateway
+		// itself, as systemd-resolved's stub does, or inside.
+		for _, r := range f.cfg.Resolvers {
+			rule(out, skuid(u.uid), destIn(netip.PrefixFrom(r.Addr(), r.Addr().BitLen())), l4(udp), dport(r.Port()), v(accept))
+			rule(out, skuid(u.uid), destIn(netip.PrefixFrom(r.Addr(), r.Addr().BitLen())), l4(tcp), dport(r.Port()), v(accept))
+		}
+		rule(out, skuid(u.uid), localDest(), v(drop)) // the gateway's own addresses, every one of them
+		for _, p := range inside.Networks() {
+			rule(out, skuid(u.uid), destIn(p), v(drop))
+		}
+		rule(out, skuid(u.uid), f.family(), f.inBlock(false), v(drop)) // devices
+		if f.v4() {
+			rule(out, skuid(u.uid), destIn(inside.NAT64(f.cfg.Block)), v(drop)) // devices, through a NAT64 gateway
+		}
+		// No rule for replies: every packet of its own connections goes to
+		// one of these ports, or to a resolver's, and so leaves by these.
+		for _, p := range u.tcp {
+			rule(out, skuid(u.uid), l4(tcp), dport(p), v(accept))
+		}
+		for _, p := range u.udp {
+			rule(out, skuid(u.uid), l4(udp), dport(p), v(accept))
+		}
+		rule(out, skuid(u.uid), v(drop))
 	}
-	rule(out, certd(), localDest(), v(drop)) // the gateway's own addresses, every one of them
-	for _, p := range inside.Networks() {
-		rule(out, certd(), destIn(p), v(drop))
-	}
-	rule(out, certd(), f.family(), f.inBlock(false), v(drop)) // devices
-	if f.v4() {
-		rule(out, certd(), destIn(inside.NAT64(f.cfg.Block)), v(drop)) // devices, through a NAT64 gateway
-	}
-	// No rule for replies: every packet of its own connections goes to
-	// port 443 or 53, or to a resolver's port, and so leaves by these.
-	rule(out, certd(), l4(tcp), dport(443), v(accept))
-	rule(out, certd(), l4(udp), dport(53), v(accept))
-	rule(out, certd(), l4(tcp), dport(53), v(accept))
-	rule(out, certd(), v(drop))
 
 	post := chain("postrouting", nftables.ChainHookPostrouting, nftables.ChainPriorityNATSource, nftables.ChainTypeNAT)
 	rule(post, oif(wg, false), f.family(), f.inBlock(true), v(&expr.Masq{}))

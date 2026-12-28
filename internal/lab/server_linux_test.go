@@ -867,6 +867,9 @@ func TestServerIsUpgraded(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	hasUser := func(name string) bool { return exec.Command("getent", "passwd", name).Run() == nil } // #nosec G204 -- one of Borte's.
+	notices := hasUser("borte-notice")                                                               // no release before the notices had it
+
 	own := s.bring(t, "phone", h.Phone, h.Roots)
 	own.must(t, "/api/unlock", map[string]string{"code": h.Person.read(t)}, nil)
 	own.reachesPlaces(t, s)
@@ -892,6 +895,9 @@ func TestServerIsUpgraded(t *testing.T) {
 	if got := release(program); got != was || backups() != had+1 {
 		t.Errorf("the gate runs %s again, not %s, and has %d backups, not %d", got, was, backups(), had+1)
 	}
+	if got := hasUser("borte-notice"); got != notices {
+		t.Errorf("borte-notice is a user: %t before the upgrade that was undone, %t after", notices, got)
+	}
 
 	// And one that does, begun on a terminal that then goes away.
 	c := typesAt(t, newRelease+"/bin/borte", "upgrade")
@@ -900,7 +906,7 @@ func TestServerIsUpgraded(t *testing.T) {
 	open.say(t, "after the upgrade")
 	own.reachesPlaces(t, s) // still unlocked, with no new code
 	programs, err := filepath.Glob(program + "*")
-	if err != nil || len(programs) != 6 {
+	if err != nil || len(programs) != 7 {
 		t.Fatalf("the gate's programs: %v, %v", programs, err)
 	}
 	for _, p := range programs {
@@ -915,6 +921,31 @@ func TestServerIsUpgraded(t *testing.T) {
 				t.Errorf("systemctl %s %s: %s, %v", is, unit, bytes.TrimSpace(said), err)
 			}
 		}
+	}
+	// Notices stay off until root turns them on, and systemd can start what
+	// sends them: as its own user, in its sandbox, with no secret yet.
+	for _, unit := range []string{"borte-notice.socket", "borte-notice-root.socket", "borte-notice.service"} {
+		if exec.Command("systemctl", "is-active", "--quiet", unit).Run() == nil { // #nosec G204 -- one of three.
+			t.Errorf("%s runs, and nobody asked for it", unit)
+		}
+		if unit != "borte-notice.service" && exec.Command("systemctl", "is-enabled", "--quiet", unit).Run() == nil { // #nosec G204 -- one of two.
+			t.Errorf("%s starts at a boot, and nobody asked for it", unit)
+		}
+	}
+	if said, err := exec.Command("systemctl", "start", "borte-notice.service").CombinedOutput(); err != nil {
+		log, _ := exec.Command("journalctl", "-u", "borte-notice", "-n", "20", "--no-pager").Output()
+		t.Errorf("borte-notice does not start: %v, %s%s", err, said, log)
+	}
+	for path, want := range map[string]string{"/run/borte-notice/notice.sock": "root:borted 660", "/run/borte-notice/root.sock": "root:root 600"} {
+		if said, err := exec.Command("stat", "-c", "%U:%G %a", path).Output(); err != nil || strings.TrimSpace(string(said)) != want { // #nosec G204 -- one of two.
+			t.Errorf("%s is %s (%v), not %s", path, bytes.TrimSpace(said), err, want)
+		}
+	}
+	if said, err := exec.Command("ps", "-o", "user:20=", "-C", "borte-notice").Output(); err != nil || strings.TrimSpace(string(said)) != "borte-notice" {
+		t.Errorf("borte-notice runs as %s (%v)", bytes.TrimSpace(said), err)
+	}
+	if said, err := exec.Command("systemctl", "stop", "borte-notice.socket", "borte-notice-root.socket", "borte-notice.service").CombinedOutput(); err != nil {
+		t.Errorf("borte-notice does not stop: %v, %s", err, said)
 	}
 	if now, err := os.ReadFile("/etc/borte/install.json"); err != nil || !bytes.Equal(now, settings) {
 		t.Errorf("the settings changed: %v, %s", err, now)

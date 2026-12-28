@@ -38,8 +38,14 @@ what a notice gives away.
   once it is asked something, so a gate without notices has no such process. It
   is fenced as `borte-certd` is
   ([ADR 0009](0009-borte-certd.md#what-borte-certd-may-reach)): nothing inside,
-  nothing of the gate itself, and out only DNS to the host's resolvers and one
-  port of the internet for each channel that is on.
+  nothing of the gate itself, and out only DNS to the host's resolvers and three
+  ports of the internet, 443 for Telegram and 465 and 587 for mail. (Changed 28
+  December 2026. The firewall was to open a port with its channel, but a change
+  there restarts `borte-netd`, and a port that leads nowhere gives nothing.)
+- **Its two sockets are off until root turns a channel on.** One is `borted`'s,
+  for what is to be told. The other opens for root alone, for what only root may
+  ask. So on a gate without notices nobody can ask `borte-notice` anything, and
+  nothing starts it.
 - **The bot's token and the mail password are its alone,** kept as systemd
   encrypted credentials that no other unit can load. `borted` never sees them,
   and no page, log, error or backup holds them. After a restore root gives them
@@ -169,8 +175,9 @@ gate.example.org come here." `sudo borte notices --test` sends another.
 1. *Done 28 December 2026.* The messages between `borted` and `borte-notice`,
    the sentences, and the Telegram and mail senders, tried against servers of
    the tests' own.
-2. `borte-notice` on a server: its user, socket, unit and firewall rules, for
-   `install`, `upgrade`, `restore` and `remove`, with the lab.
+2. *Done 28 December 2026.* `borte-notice` on a server: its user, sockets, unit
+   and firewall rules, for `install`, `upgrade`, `restore` and `remove`, with the
+   lab.
 3. `sudo borte notices`: Telegram with the QR code, mail, the test and off.
 4. What is told and when: the audit log, the hourly look, the limits and the
    tries.

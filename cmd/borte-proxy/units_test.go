@@ -41,9 +41,9 @@ func TestTheInstallersUnitsAreOnesBorteProxyTakes(t *testing.T) {
 			Endpoint: "gate.example.com", Name: "borte.example.org", Port: 51820,
 			Ceiling: []ceiling.Rule{{Network: netip.MustParsePrefix("10.20.0.0/16"), Proto: ceiling.TCP,
 				Ports: []ceiling.PortRange{{First: 443, Last: 443}}}},
-			Block: netip.MustParsePrefix(block), BortedUID: 981, ProxyUID: 982, CertdUID: 983,
+			Block: netip.MustParsePrefix(block), BortedUID: 981, ProxyUID: 982, CertdUID: 983, NoticeUID: 984,
 			Binary: "/usr/local/bin/borte-netd", Borted: "/usr/local/bin/borted", Kill: "/usr/bin/kill", Sysctl: "/usr/sbin/sysctl",
-			Lookup: "/usr/local/bin/borte-lookup", Certd: "/usr/local/bin/borte-certd", Proxy: "/usr/local/bin/borte-proxy", Borte: "/usr/local/bin/borte",
+			Lookup: "/usr/local/bin/borte-lookup", Certd: "/usr/local/bin/borte-certd", Notice: "/usr/local/bin/borte-notice", Proxy: "/usr/local/bin/borte-proxy", Borte: "/usr/local/bin/borte",
 			Directory: install.LetsEncrypt, Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")},
 			Installed: time.Date(2026, 12, 22, 9, 41, 7, 0, time.UTC),
 		}

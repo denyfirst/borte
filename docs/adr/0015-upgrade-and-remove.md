@@ -26,7 +26,7 @@ it stays so.
   has typed it.
 - Everything Borte put on the server goes: its services and their units, the
   tunnel and the firewall, the database, the keys and certificates, the system
-  users, and the six programs. Forwarding goes off if Borte turned it on.
+  users, and the programs. Forwarding goes off if Borte turned it on.
 - **The backups stay,** in `/var/backups/borte`. They are the one way back, and
   root deletes them.
 - What root put beside Borte's files stays, such as a drop-in for a unit.

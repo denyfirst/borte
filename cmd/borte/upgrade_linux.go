@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -50,6 +51,9 @@ type underway struct {
 	Units []string `json:"units"`
 	// Paths are all the upgrade changes. The copy holds those that were there.
 	Paths []string `json:"paths"`
+	// Users are the system users the upgrade makes, for the old release had
+	// none of that name. An older borte reads a note without them.
+	Users []string `json:"users,omitempty"`
 	// Changed says that what is at Paths may be a part of each release. The
 	// copy is whole then.
 	Changed bool `json:"changed"`
@@ -102,10 +106,15 @@ func runUpgrade(c command, stdout io.Writer) error {
 // upgrade puts next on the host. When a step fails, or ctx ends, it puts all
 // back as it was.
 func (h *host) upgrade(ctx context.Context, stdout io.Writer, next newer) error {
-	at, files, gate, err := h.planned()
+	g, err := h.present()
 	if err != nil {
 		return err
 	}
+	files, err := h.files(g, g.lacks)
+	if err != nil {
+		return err
+	}
+	at, gate := g.at, g.answers.Name
 	old, err := next.fits(h, at)
 	if err != nil {
 		return err
@@ -114,7 +123,7 @@ func (h *host) upgrade(ctx context.Context, stdout io.Writer, next newer) error 
 		fmt.Fprintf(stdout, "%s runs Borte %s already: nothing changed.\n", gate, old)
 		return nil
 	}
-	n := underway{From: old, To: next.release, Units: h.enabled(), Paths: slices.Collect(maps.Values(at))}
+	n := underway{From: old, To: next.release, Units: h.enabled(), Paths: slices.Collect(maps.Values(at)), Users: g.lacks}
 	n.Paths = append(n.Paths, install.DocDir, install.NetdStateDir, install.BortedDir, install.ProxyDir, install.CertdDir)
 	units := slices.Clone(n.Units)
 	for _, f := range files {
@@ -157,7 +166,21 @@ func (h *host) upgrade(ctx context.Context, stdout io.Writer, next newer) error 
 		n = whole
 		return nil
 	})
-	step("Putting Borte "+next.release+" in its place…", func() error { return h.place(next.dir, at, files) })
+	step("Putting Borte "+next.release+" in its place…", func() error {
+		if len(g.lacks) != 0 {
+			if err := install.Write(h.top, []install.File{install.SysusersFile()}, rootIDs()); err != nil {
+				return err
+			}
+			if err := h.run("systemd-sysusers", install.SysusersPath); err != nil {
+				return err
+			}
+			// The units name each user's number, known only now.
+			if files, err = h.files(g, nil); err != nil {
+				return err
+			}
+		}
+		return h.place(next.dir, at, files)
+	})
 	step("Starting it, to see whether it works…", func() error {
 		tried = true
 		if err := h.readUnits(); err != nil {
@@ -166,10 +189,13 @@ func (h *host) upgrade(ctx context.Context, stdout io.Writer, next newer) error 
 		if err := h.start(slices.DeleteFunc(slices.Clone(units), func(u string) bool { return u == install.BackupTimer })); err != nil {
 			return err
 		}
-		// borted would start it when a certificate is due, weeks from now.
-		if slices.Contains(units, install.CertdSocketUnit) {
-			if err := h.start([]string{install.CertdUnit}); err != nil {
-				return err
+		// Their sockets would start these when a certificate is due or
+		// something is to be told, weeks from now.
+		for socket, service := range map[string]string{install.CertdSocketUnit: install.CertdUnit, install.NoticeSocketUnit: install.NoticeUnit} {
+			if slices.Contains(units, socket) {
+				if err := h.start([]string{service}); err != nil {
+					return err
+				}
 			}
 		}
 		return next.look(h.path(at["borte"]))
@@ -193,60 +219,84 @@ func (h *host) upgrade(ctx context.Context, stdout io.Writer, next newer) error 
 	return nil
 }
 
-// planned reads the gate on the host: where its programs are, by name, the
-// files an installation of this release writes for the same gate, and the
-// gate's name. Its settings and its ceiling stay as they are.
-func (h *host) planned() (at map[string]string, files []install.File, gate string, err error) {
+// present is the gate on the host, as an upgrade finds it.
+type present struct {
+	at      map[string]string // where its programs are, by name
+	answers install.Answers   // but for its users
+	lacks   []string          // the system users its release had none of
+}
+
+// present reads the gate on the host.
+func (h *host) present() (present, error) {
 	if _, cut, err := h.cutOff(); err != nil {
-		return nil, nil, "", err
+		return present{}, err
 	} else if cut {
-		return nil, nil, "", errors.New("a setup or removal of Borte here was cut off. To take off what it left, run: borte remove")
+		return present{}, errors.New("a setup or removal of Borte here was cut off. To take off what it left, run: borte remove")
 	}
 	text, err := rootFile(h.path(install.SettingsPath), 0, install.MaxSettings)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, "", errors.New("there is no gate on this host. Set one up: borte install")
+		return present{}, errors.New("there is no gate on this host. Set one up: borte install")
 	}
 	if err != nil {
-		return nil, nil, "", err
+		return present{}, err
 	}
 	s, err := install.DecodeSettings(text)
 	if err != nil {
-		return nil, nil, "", fmt.Errorf("%s: %w", install.SettingsPath, err)
+		return present{}, fmt.Errorf("%s: %w", install.SettingsPath, err)
 	}
 	if text, err = rootFile(h.path(install.CeilingPath), 0, ceiling.MaxSize); err != nil {
-		return nil, nil, "", err
+		return present{}, err
 	}
 	limit, err := ceiling.Parse(text)
 	if err != nil {
-		return nil, nil, "", fmt.Errorf("%s: %w", install.CeilingPath, err)
+		return present{}, fmt.Errorf("%s: %w", install.CeilingPath, err)
 	}
-	at = map[string]string{}
+	at := map[string]string{}
 	for _, p := range h.programs() {
 		at[filepath.Base(p)] = p
 	}
 	if at["borted"] == "" {
-		return nil, nil, "", fmt.Errorf("%s names no borted, so where Borte's programs are is not known", install.UnitDir+"/"+install.BortedUnit)
+		return present{}, fmt.Errorf("%s names no borted, so where Borte's programs are is not known", install.UnitDir+"/"+install.BortedUnit)
 	}
 	for _, name := range install.Programs {
 		if at[name] == "" { // the old release had no such program
 			at[name] = filepath.Join(filepath.Dir(at["borted"]), name)
 		}
 	}
-	ids, err := h.ids()
-	if err != nil {
-		return nil, nil, "", err
+	if text, err = rootFile(h.path(install.SysusersPath), 0, 4<<10); err != nil {
+		return present{}, err
 	}
-	files, err = install.Plan(install.Answers{Endpoint: s.Endpoint, Name: s.Name, Port: s.Port, Block: s.Block, Installed: s.Installed,
+	g := present{at: at, answers: install.Answers{Endpoint: s.Endpoint, Name: s.Name, Port: s.Port, Block: s.Block, Installed: s.Installed,
 		Ceiling: limit.Rules(), Directory: install.LetsEncrypt, Upstreams: h.upstreams, ForwardOnlyTunnel: h.forwarded() != "",
-		BortedUID: ids.Users["borted"], ProxyUID: ids.Users["borte-proxy"], CertdUID: ids.Users["borte-certd"],
 		Kill: h.tools["kill"], Sysctl: h.tools["sysctl"], Borte: at["borte"], Binary: at["borte-netd"], Borted: at["borted"],
-		Lookup: at["borte-lookup"], Certd: at["borte-certd"], Proxy: at["borte-proxy"]})
-	if err != nil {
-		return nil, nil, "", err
+		Lookup: at["borte-lookup"], Certd: at["borte-certd"], Notice: at["borte-notice"], Proxy: at["borte-proxy"]}}
+	for _, name := range install.Users {
+		// One the gate had and lost is no new one: what it owns names a user
+		// nobody has, and the upgrade stops at that.
+		if isUser, _ := h.has(name); !isUser && !strings.Contains(string(text), "\nu "+name+" ") {
+			g.lacks = append(g.lacks, name)
+		}
 	}
-	return at, slices.DeleteFunc(files, func(f install.File) bool {
+	return g, nil
+}
+
+// files are what an installation of this release writes for the gate g, but
+// for its settings and its ceiling, which stay as they are. The users it still
+// lacks have a number nobody has.
+func (h *host) files(g present, lacks []string) ([]install.File, error) {
+	ids, err := h.ids(slices.DeleteFunc(slices.Clone(install.Users), func(u string) bool { return slices.Contains(lacks, u) }))
+	if err != nil {
+		return nil, err
+	}
+	for i, name := range lacks {
+		ids.Users[name] = math.MaxUint32 - 1 - uint32(i) // #nosec G115 -- a few users.
+	}
+	a := g.answers
+	a.BortedUID, a.ProxyUID, a.CertdUID, a.NoticeUID = ids.Users["borted"], ids.Users["borte-proxy"], ids.Users["borte-certd"], ids.Users["borte-notice"]
+	files, err := install.Plan(a)
+	return slices.DeleteFunc(files, func(f install.File) bool {
 		return f.Path == install.SettingsPath || f.Path == install.CeilingPath
-	}), s.Name, nil
+	}), err
 }
 
 // fits says whether next can take the place of the programs at at, and
@@ -289,7 +339,7 @@ func says(program string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, program, "--version") // #nosec G204 -- one of Borte's six programs, checked to be root's alone.
+	cmd := exec.CommandContext(ctx, program, "--version") // #nosec G204 -- one of Borte's programs, checked to be root's alone.
 	cmd.Env, cmd.Dir = []string{}, "/"
 	out := &capped{max: 200}
 	cmd.Stdout = out
@@ -343,11 +393,11 @@ func (h *host) canKeep(paths []string, at map[string]string, dir string) error {
 	return checkRoom(h.path(filepath.Dir(at["borted"])), store, need)
 }
 
-// enabled are Borte's units that start at every boot. Root's command turns
+// enabled are Borte's units that start at every boot. Root's commands turn
 // borte-certd's sockets off for a certificate of root's own, and the daily
-// backup's timer on.
+// backup's timer and borte-notice's sockets on.
 func (h *host) enabled() (out []string) {
-	for _, u := range append(slices.Clone(install.Units), install.BackupTimer) {
+	for _, u := range slices.Concat(install.Units, install.Optional) {
 		if h.run("systemctl", "is-enabled", "--quiet", u) == nil {
 			out = append(out, u)
 		}
@@ -511,6 +561,9 @@ func (h *host) putBack(n underway) error {
 			if err := copyTree(h.kept(p), h.path(p)); err != nil {
 				return err
 			}
+		}
+		if err := h.dropUsers(n.Users); err != nil {
+			return err
 		}
 		if err := h.run("systemctl", "daemon-reload"); err != nil {
 			return err

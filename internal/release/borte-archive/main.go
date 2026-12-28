@@ -1,5 +1,5 @@
 // Command borte-archive packs what a release holds for one processor: Borte's
-// six programs, its licence, and the licence texts of everything the programs
+// seven programs, its licence, and the licence texts of everything the programs
 // contain besides, laid out to be unpacked in /usr/local.
 //
 // scripts/build.sh runs it, on whichever machine builds. The archive is
@@ -22,14 +22,14 @@ import (
 )
 
 // programs is what a gate runs, and the archive holds nothing else to run.
-var programs = []string{"borte", "borte-certd", "borte-lookup", "borte-netd", "borte-proxy", "borted"}
+var programs = []string{"borte", "borte-certd", "borte-lookup", "borte-netd", "borte-notice", "borte-proxy", "borted"}
 
 // made is the time every file in every archive carries: one fixed for good,
 // and one tar does not warn about, as it does for 1970.
 var made = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 func main() {
-	from := flag.String("programs", "", "the folder that holds the six programs and nothing else")
+	from := flag.String("programs", "", "the folder that holds the seven programs and nothing else")
 	licence := flag.String("licence", "", "Borte's licence")
 	others := flag.String("others", "", "the folder that holds the licence texts of everything else in the programs")
 	out := flag.String("out", "", "the archive to write; it may not be there yet")
@@ -55,7 +55,7 @@ func run(from, licence, others, out string, rest []string) error {
 	return err
 }
 
-// write packs the folder's six programs and the licences. The bytes follow
+// write packs the folder's seven programs and the licences. The bytes follow
 // from what the files hold and from nothing else: not their times, their
 // modes, their owner or the machine.
 func write(out io.Writer, from, licence, others string) error {
@@ -68,7 +68,7 @@ func write(out io.Writer, from, licence, others string) error {
 		names = append(names, e.Name())
 	}
 	if !slices.Equal(names, programs) {
-		return fmt.Errorf("%s holds %q, not the six programs", from, names)
+		return fmt.Errorf("%s holds %q, not the seven programs", from, names)
 	}
 	compressed, err := gzip.NewWriterLevel(out, gzip.BestCompression)
 	if err != nil {

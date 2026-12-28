@@ -42,7 +42,7 @@ type host struct {
 	run    func(name string, args ...string) error
 	seal   func(secret []byte) (string, error)
 	kernel func() error // takes Borte's firewall and tunnel out of the kernel
-	ids    func() (install.IDs, error)
+	ids    func(users []string) (install.IDs, error)
 	has    func(name string) (isUser, isGroup bool)
 }
 
@@ -61,7 +61,8 @@ func lookAtHost(c command, stdout io.Writer) (*host, error) {
 		return nil, errors.New("systemd must be the init system: Borte needs it")
 	}
 	for _, p := range []struct{ name, path string }{
-		{"borte-netd", c.netd}, {"borted", c.borted}, {"borte-lookup", c.lookup}, {"borte-certd", c.certd}, {"borte-proxy", c.proxy},
+		{"borte-netd", c.netd}, {"borted", c.borted}, {"borte-lookup", c.lookup}, {"borte-certd", c.certd}, {"borte-notice", c.notice},
+		{"borte-proxy", c.proxy},
 	} {
 		if err := install.RootOnly(p.path); err != nil {
 			return nil, fmt.Errorf("%s at %s: %w. Install it with: install -m 0755 -o root -g root %s /usr/local/bin/", p.name, p.path, err, p.name)
@@ -91,7 +92,7 @@ func lookAtHost(c command, stdout io.Writer) (*host, error) {
 	if left := h.leftovers(); len(left) != 0 {
 		return nil, fmt.Errorf("this host has something of an earlier Borte: %s. Move it away first: Borte does not write over it", strings.Join(left, ", "))
 	}
-	if h.run("systemctl", append([]string{"is-active", "--quiet", install.BackupTimer}, install.Units...)...) == nil { // one is enough
+	if h.run("systemctl", slices.Concat([]string{"is-active", "--quiet"}, install.Units, install.Optional)...) == nil { // one is enough
 		return nil, errors.New("something of an earlier Borte still runs on this host: see systemctl list-units 'borte*' 'borted*'. Restart the host first")
 	}
 	if _, err := net.InterfaceByName(wireguard.Interface); err == nil {
@@ -110,7 +111,7 @@ func lookAtHost(c command, stdout io.Writer) (*host, error) {
 // thisHost is the server borte runs on, with the system programs that set it
 // up. No other command that sets one up runs until this one ends.
 func thisHost() (*host, error) {
-	h := &host{top: "/", tools: map[string]string{}, ids: makeUsers, has: hasUser}
+	h := &host{top: "/", tools: map[string]string{}, ids: idsOf, has: hasUser}
 	for _, name := range []string{"systemd-sysusers", "systemctl", "sysctl", "kill", "systemd-creds", "userdel", "groupdel"} {
 		path, err := program(name)
 		if err != nil {
@@ -298,12 +299,12 @@ func (h *host) setUp(ctx context.Context, stdout io.Writer, p plan) (onlyTunnel 
 		if err := h.run("systemd-sysusers", install.SysusersPath); err != nil {
 			return err
 		}
-		ids, err = h.ids()
+		ids, err = h.ids(install.Users)
 		return err
 	})
 	step("Writing the ceiling and the services' units…", func() error {
 		a := p.answers
-		a.BortedUID, a.ProxyUID, a.CertdUID = ids.Users["borted"], ids.Users["borte-proxy"], ids.Users["borte-certd"]
+		a.BortedUID, a.ProxyUID, a.CertdUID, a.NoticeUID = ids.Users["borted"], ids.Users["borte-proxy"], ids.Users["borte-certd"], ids.Users["borte-notice"]
 		a.Kill, a.Sysctl, a.Upstreams, a.ForwardOnlyTunnel, a.Directory = h.tools["kill"], h.tools["sysctl"], h.upstreams, was.Forwarding != "", install.LetsEncrypt
 		a.Borte = h.borte
 		if files, err = install.Plan(a); err != nil {
@@ -444,7 +445,7 @@ func (h *host) takeAway(was before) error {
 	}
 	_ = os.Remove(h.path(filepath.Dir(install.StagingDropIn))) // stays if root keeps a drop-in of their own there
 	// systemd leaves the folders its sockets were in.
-	for _, s := range []string{install.MainSocket, install.RootSocket, install.LookupSocket, install.CertdSocket, install.ProxySocket} {
+	for _, s := range []string{install.MainSocket, install.RootSocket, install.LookupSocket, install.CertdSocket, install.NoticeSocket, install.ProxySocket} {
 		dirs = append(dirs, filepath.Dir(s))
 	}
 	for _, d := range dirs {
@@ -452,17 +453,7 @@ func (h *host) takeAway(was before) error {
 	}
 	do(h.run("systemctl", "daemon-reload"))
 	_ = h.run("systemctl", "reset-failed", "borte*", "borted*") // none may have failed
-	for _, name := range install.Users {
-		if slices.Contains(was.Users, name) {
-			continue
-		}
-		if isUser, _ := h.has(name); isUser {
-			do(h.run("userdel", name))
-		}
-		if _, isGroup := h.has(name); isGroup { // userdel takes it too on most systems
-			do(h.run("groupdel", name))
-		}
-	}
+	do(h.dropUsers(slices.DeleteFunc(slices.Clone(install.Users), func(u string) bool { return slices.Contains(was.Users, u) })))
 	do(h.gone(dailyStamp))
 	if err := errors.Join(errs...); err != nil {
 		return err
@@ -492,6 +483,21 @@ func (h *host) takeAway(was before) error {
 	return nil
 }
 
+// dropUsers takes these system users of Borte's away again, those that are
+// there.
+func (h *host) dropUsers(names []string) error {
+	var errs []error
+	for _, name := range names {
+		if isUser, _ := h.has(name); isUser {
+			errs = append(errs, h.run("userdel", name))
+		}
+		if _, isGroup := h.has(name); isGroup { // userdel takes it too on most systems
+			errs = append(errs, h.run("groupdel", name))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // dailyStamp is where systemd keeps when the daily backup's timer last ran.
 const dailyStamp = "/var/lib/systemd/timers/stamp-" + install.BackupTimer
 
@@ -512,10 +518,9 @@ const stopTries = 5
 // stop goes through whole and none runs. Each time there is less to start one.
 func (h *host) stopUnits() error {
 	var enabled, here []string
-	// Two are never enabled: their sockets start the one, the timer the other.
-	for _, u := range append(slices.Clone(install.Units), install.BackupTimer, install.BackupUnit, install.CertdUnit) {
+	for _, u := range slices.Concat(install.Units, install.Optional, install.Started) {
 		_, err := os.Lstat(h.path(install.UnitDir + "/" + u))
-		if err == nil && u != install.CertdUnit && u != install.BackupUnit {
+		if err == nil && !slices.Contains(install.Started, u) {
 			enabled = append(enabled, u)
 		}
 		if err != nil && h.run("systemctl", "is-active", "--quiet", u) != nil {
@@ -549,10 +554,10 @@ func rootIDs() install.IDs {
 	return install.IDs{Users: map[string]uint32{"root": 0}, Groups: map[string]uint32{"root": 0}}
 }
 
-// makeUsers reads the IDs of Borte's system users, which systemd just made.
-func makeUsers() (install.IDs, error) {
+// idsOf reads the IDs of these of Borte's system users, and root's.
+func idsOf(users []string) (install.IDs, error) {
 	ids := rootIDs()
-	for _, name := range install.Users {
+	for _, name := range users {
 		uid, _, err := lookupUser(name)
 		if err != nil {
 			return ids, err

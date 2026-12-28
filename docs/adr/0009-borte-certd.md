@@ -267,9 +267,10 @@ the same record and the same narrow token prove both.
 
 ### What `borte-certd` may reach
 
-`borte-certd` is the only Borte process that talks to the internet beyond
-the resolvers. It is fenced twice, so a compromised `borte-certd` reaches
-HTTPS and DNS on the internet and nothing inside:
+`borte-certd` talks to the internet beyond the resolvers, as only
+`borte-notice` does besides ([ADR 0016](0016-notices.md)). It is fenced twice,
+so a compromised `borte-certd` reaches HTTPS and DNS on the internet and
+nothing inside:
 
 - **systemd:**
   - Its own user, with no capability.

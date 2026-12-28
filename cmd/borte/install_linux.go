@@ -62,7 +62,7 @@ func runInstall(c command, stdout io.Writer) error {
 	defer cancel()
 	onlyTunnel, err := h.setUp(ctx, stdout, plan{sealing: sealing, answers: install.Answers{
 		Endpoint: c.endpoint, Name: c.pagesName, Port: c.port, Ceiling: c.allow, Block: block,
-		Binary: c.netd, Borted: c.borted, Lookup: c.lookup, Certd: c.certd, Proxy: c.proxy, Installed: time.Now(),
+		Binary: c.netd, Borted: c.borted, Lookup: c.lookup, Certd: c.certd, Notice: c.notice, Proxy: c.proxy, Installed: time.Now(),
 	}})
 	if err != nil {
 		return err
