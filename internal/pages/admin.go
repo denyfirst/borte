@@ -502,6 +502,18 @@ func ordinal(n int) string {
 // clock is a moment as the audit log says it.
 func clock(t time.Time) string { return t.UTC().Format("2 Jan 2006 15:04 UTC") }
 
+// The actions whose record says more than what was asked for, by words of
+// their own: each is told outside the pages too ([ADR 0016]), and a notice
+// goes by the word, never by the sentence, which holds names.
+//
+// [ADR 0016]: https://github.com/denyfirst/borte/blob/main/docs/adr/0016-notices.md
+const (
+	signInRecovery = "sign-in-recovery" // an admin signed in with a recovery code
+	signInClosed   = "sign-in-closed"   // a wrong try closed an admin's sign-in
+	unlockClosed   = "unlock-closed"    // a wrong try closed a person's unlocking
+	placeOutside   = "place-outside"    // a place outside the ceiling was asked for
+)
+
 // prove checks a typed code in one transaction with its audit record. A
 // refusal before any code is tried writes nothing.
 func (a *adminPages) prove(from netip.Addr, use admins.Use, p admins.Proof, action string, ok func(admins.Admin, admins.Attempt) string) (admins.Admin, admins.Attempt, error) {
@@ -523,12 +535,16 @@ func (a *adminPages) prove(from netip.Addr, use admins.Use, p admins.Proof, acti
 			return err
 		}
 		r := audit.Record{Time: now.Unix(), Actor: ad.Name, Device: from, Action: action, Outcome: audit.Done, Say: ok(ad, at)}
-		if !at.OK {
+		switch {
+		case !at.OK:
 			r.Outcome = audit.Refused
 			r.Say = stop("A wrong code for " + ad.Name)
 			if at.Closed {
+				r.Action = signInClosed
 				r.Say = fmt.Sprintf("A wrong code for %s, the %s in a row, so their sign-in is closed until %s.", ad.Name, ordinal(at.Wrong), clock(at.Wait))
 			}
+		case at.ByRecovery:
+			r.Action = signInRecovery
 		}
 		_, err = audit.Append(tx, r)
 		return err

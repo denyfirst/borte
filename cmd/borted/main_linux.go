@@ -40,6 +40,7 @@ import (
 	"github.com/denyfirst/borte/internal/lookup"
 	"github.com/denyfirst/borte/internal/netclient"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/noticeclient"
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/proxyclient"
@@ -48,6 +49,7 @@ import (
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
+	"github.com/denyfirst/borte/internal/telling"
 	"github.com/denyfirst/borte/internal/window"
 )
 
@@ -70,9 +72,9 @@ func main() {
 // Only this package's tests change these; nothing at run time can.
 var (
 	// netdUID, lookupUID, certdUID and proxyUID are the users that made
-	// borte-netd's main socket, borte-lookup's socket, borte-certd's socket
-	// and borte-proxy's socket: systemd, as root.
-	netdUID, lookupUID, certdUID, proxyUID uint32
+	// borte-netd's main socket, borte-lookup's socket, borte-certd's socket,
+	// borte-proxy's socket and borte-notice's: systemd, as root.
+	netdUID, lookupUID, certdUID, proxyUID, noticeUID uint32
 	// httpsPort is the port both pages' listeners must be bound to, and
 	// dnsPort the resolver's.
 	httpsPort uint16 = install.HTTPSPort
@@ -199,6 +201,14 @@ func run(cfg config, log *slog.Logger) error {
 			return renewNow(ctx, db.View, issuer.Pages, func() *x509.Certificate { return leafOf(certs.Current()) }, renewer, record)
 		}
 	}
+	pagesCard := func(tx *bolt.Tx) pages.Cert { return certCard(tx, issuer.Pages, leafOf(certs.Current()), pictures) }
+	// What the gate tells outside the pages, while root has notices on.
+	cards := certCards{func(tx *bolt.Tx) (pages.Cert, bool) { return pagesCard(tx), true }}
+	if web != nil {
+		cards = append(cards, web.card)
+	}
+	teller := &telling.Teller{Store: db, Notices: noticeclient.New(cfg.Notice, noticeUID), Certificates: cards.urgent,
+		Now: time.Now, Log: log.With("part", "notices")}
 	// One set of passkey challenges for both listeners, so its bound holds
 	// for all of them.
 	passkeys := passkey.NewChallenges(time.Now)
@@ -208,7 +218,7 @@ func run(cfg config, log *slog.Logger) error {
 		InSet: adminSet.holds, Revoked: adminSet.drop, Added: adminSet.add, Ceiling: ceil, Grants: syncer, Windows: windows,
 		Enrol:       pages.Enrolment{Endpoint: settings.Peer(), DNS: settings.Pages, AllowedIPs: settings.AllowedIPs, Addrs: install.DeviceAddrs(settings.Block)},
 		Gate:        pages.Gate{Block: settings.Block, Installed: settings.Installed},
-		Certificate: func(tx *bolt.Tx) pages.Cert { return certCard(tx, issuer.Pages, leafOf(certs.Current()), pictures) },
+		Certificate: pagesCard,
 		RenewNow:    renewing,
 		Peers:       adminSet.peers, Now: time.Now, Log: log.With("part", "admin pages"), Passkeys: passkeys}
 	device := pages.DeviceConfig{Name: cfg.Name, Store: db, Keys: keys, Ceiling: ceil, Windows: windows,
@@ -247,6 +257,7 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	log.Info("borted is ready", "name", cfg.Name, "admin", cfg.Admin.String(), "pages", cfg.Pages.String(), "places", cfg.Places.String())
 	go adminSet.keep(ctx, netd, peersEvery, log)
+	bg.Go(func() { teller.Run(ctx) })
 	if renewer != nil {
 		bg.Go(func() { renewer.Run(ctx) })
 	}

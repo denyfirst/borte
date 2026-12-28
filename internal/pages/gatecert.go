@@ -129,6 +129,25 @@ func webWaitIn(tx *bolt.Tx, said func(*bolt.Tx) (Cert, bool), now time.Time) str
 	return webWait(c, now)
 }
 
+// Urgent reports whether somebody has to see to c now, by its certificate:
+// it ended, or it ends within days and Borte does not renew it or could not.
+// The card is red then, and a notice says so ([ADR 0016]).
+//
+// [ADR 0016]: https://github.com/denyfirst/borte/blob/main/docs/adr/0016-notices.md
+func (c Cert) Urgent(now time.Time) bool {
+	if c.Leaf == nil {
+		return false
+	}
+	left := c.Leaf.NotAfter.Sub(now)
+	return left <= 0 || left <= urgentDays*24*time.Hour && (c.Own() || c.Failed != "" && !c.waits())
+}
+
+// Own reports whether c is root's own: Borte orders none in its place.
+func (c Cert) Own() bool { return c.Orders == "" }
+
+// waits reports whether c's last order only waits for the pages' account.
+func (c Cert) waits() bool { return c.Places && c.WaitsForPages }
+
 // certView is the gate's page's certificate card.
 type certView struct {
 	Cert
@@ -163,9 +182,7 @@ type certView struct {
 // the pages' when they have no certificate. A web places' order that waits
 // for the pages' certificate is no failure, and no Renew now could help it.
 func certOf(c Cert, name string, now time.Time) *certView {
-	if !c.Places {
-		c.WaitsForPages = false
-	}
+	c.WaitsForPages = c.waits()
 	if c.WaitsForPages {
 		c.Failed, c.FailedAt, c.CAARefused, c.Renew = "", time.Time{}, false, false
 	}
@@ -190,15 +207,12 @@ func certOf(c Cert, name string, now time.Time) *certView {
 	if whole := c.Leaf.NotAfter.Sub(c.Leaf.NotBefore) / time.Second; whole > 0 && left > 0 {
 		v.Life = int(min(left/time.Second, whole) * 1000 / whole)
 	}
-	own := c.Orders == ""
 	switch {
-	case left <= 0:
-		v.Tone, v.Expired = "bad", true
-	case left <= urgentDays*24*time.Hour && (own || c.Failed != ""):
-		v.Tone, v.Near = "bad", true
+	case c.Urgent(now):
+		v.Tone, v.Expired, v.Near = "bad", left <= 0, left > 0
 	case c.Failed != "":
 		v.Tone = "warn"
-	case own && left <= warnDays*24*time.Hour:
+	case c.Own() && left <= warnDays*24*time.Hour:
 		v.Tone, v.Near = "warn", true
 	}
 	v.renew(now)

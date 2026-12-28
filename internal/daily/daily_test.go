@@ -222,3 +222,45 @@ func TestAStateOutOfShapeIsRefusedAndBegunAnew(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 }
+
+// Without counts what Row shows at its end, and goes on where Row stops.
+func TestTheDaysWithoutABackupAreCounted(t *testing.T) {
+	db := open(t)
+	do(t, db, func(tx *bolt.Tx) error { return Turn(tx, true, at(1, 14, 0)) })
+	do(t, db, func(tx *bolt.Tx) error { return Made(tx, 5, at(1, 14, 1)) })
+	do(t, db, func(tx *bolt.Tx) error { return Made(tx, 5, at(2, 3, 10)) })
+	do(t, db, func(tx *bolt.Tx) error { return Failed(tx, "the disk is full", at(4, 3, 10)) })
+	s := read(t, db)
+	for day := 2; day < 40; day++ {
+		for _, hour := range []int{0, 4, 5, 23} {
+			now := at(day, hour, 30)
+			shown := 0
+			row := s.Row(now)
+			for i := len(row) - 1; i >= 0 && row[i] != Good; i-- {
+				shown++
+			}
+			if got := s.Without(now); min(got, Keep) != shown || got > Keep && got != day-2-map[bool]int{true: 1}[hour < due] {
+				t.Errorf("day %d at %d: %d, and the page shows %d", day, hour, got, shown)
+			}
+		}
+	}
+	if got := s.Without(at(2, 1, 0)); got != 0 {
+		t.Errorf("before the last one: %d", got)
+	}
+	// None was ever made: from the day it was turned on.
+	fresh := State{On: true, Since: at(10, 9, 0).Unix()}
+	for hour, want := range map[int]int{4: 3, 6: 4} {
+		if got := fresh.Without(at(13, hour, 0)); got != want {
+			t.Errorf("never made one, day 13 at %d: %d, not %d", hour, got, want)
+		}
+	}
+	// One made by hand long before counts for nothing then.
+	fresh.Made = at(1, 9, 0).Unix()
+	if got := fresh.Without(at(13, 6, 0)); got != 4 {
+		t.Errorf("an old one by hand: %d", got)
+	}
+	do(t, db, func(tx *bolt.Tx) error { return Turn(tx, false, at(5, 9, 0)) })
+	if got := read(t, db).Without(at(30, 9, 0)); got != 0 {
+		t.Errorf("with none made every day: %d", got)
+	}
+}

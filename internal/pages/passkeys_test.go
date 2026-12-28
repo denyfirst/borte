@@ -15,6 +15,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/passkey/passkeytest"
 	"github.com/denyfirst/borte/internal/people"
@@ -370,6 +371,8 @@ func TestARefusedPasskeyCountsAsAWrongCode(t *testing.T) {
 	if r := u.audit()[0]; !strings.HasSuffix(r.Say, "It was the fifth wrong try in a row, so their unlocking is closed until "+clock(u.now.Add(15*time.Minute))+".") {
 		t.Fatalf("audit: %+v", r)
 	}
+	toldAs(t, u.audit()[0], notice.PersonClosed)
+	toldAs(t, u.audit()[1], 0)
 	if b := u.begin(phoneAt, "unlock"); b.status != http.StatusTooManyRequests {
 		t.Fatalf("a challenge while closed: %+v", b)
 	}

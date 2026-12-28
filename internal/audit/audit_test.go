@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"math"
 	"net/netip"
 	"strings"
 	"testing"
@@ -326,5 +327,40 @@ func TestARecordsHashCoversTheDomainAndEveryField(t *testing.T) {
 	}
 	if got, want := r.hash(), sha256.Sum256(append([]byte("borte audit v1\x00"), want...)); got != want {
 		t.Fatalf("hash = %x, want %x", got, want)
+	}
+}
+
+// After reads what is newer than a record, and nothing that cannot be read
+// holds up what is behind it.
+func TestAfterReadsWhatIsNewer(t *testing.T) {
+	s := open(t)
+	read := func(after uint64) (seqs []uint64, last uint64) {
+		_ = s.View(func(tx *bolt.Tx) error {
+			last = After(tx, after, func(r Record) { seqs = append(seqs, r.Seq) })
+			if last != Last(tx) {
+				t.Errorf("the last is %d and %d", last, Last(tx))
+			}
+			return nil
+		})
+		return seqs, last
+	}
+	if seqs, last := read(0); len(seqs) != 0 || last != 0 {
+		t.Errorf("an empty log: %v, %d", seqs, last)
+	}
+	appendN(t, s, 5)
+	for after, want := range map[uint64][]uint64{0: {1, 2, 3, 4, 5}, 3: {4, 5}, 4: {5}, 5: nil, 9: nil, math.MaxUint64: nil} {
+		if seqs, last := read(after); !equal(seqs, want) || last != 5 {
+			t.Errorf("after %d: %v, %d; want %v", after, seqs, last, want)
+		}
+	}
+	if err := s.Update(func(tx *bolt.Tx) error {
+		put(t, tx, key(2), []byte("not a record"))
+		put(t, tx, key(4), bytes.Clone(tx.Bucket(store.Audit).Get(key(5)))) // under another's number
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if seqs, last := read(0); !equal(seqs, []uint64{1, 3, 5}) || last != 5 {
+		t.Errorf("over damaged records: %v, %d", seqs, last)
 	}
 }

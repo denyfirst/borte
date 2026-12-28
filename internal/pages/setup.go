@@ -80,7 +80,7 @@ func (p *devicePages) useSetup(w http.ResponseWriter, r *http.Request) {
 		rec := audit.Record{Time: now.Unix(), Actor: h.person.Name, Device: from, Action: "code-setup", Outcome: audit.Done,
 			Say: h.person.Name + " typed their setup code on " + window.Named(tx, d) + ", and Borte showed the key for their app there, once."}
 		if !at.OK {
-			rec.Outcome, rec.Say = audit.Refused, wrongSaid("setup code", h.person.Name, window.Named(tx, d), at)
+			rec.Action, rec.Outcome, rec.Say = triedAs(rec.Action, at), audit.Refused, wrongSaid("setup code", h.person.Name, window.Named(tx, d), at)
 		}
 		_, err = audit.Append(tx, rec)
 		return err
@@ -141,7 +141,7 @@ func (p *devicePages) finishSetup(w http.ResponseWriter, r *http.Request) {
 		rec := audit.Record{Time: now.Unix(), Actor: h.person.Name, Device: from, Action: "code-setup", Outcome: audit.Done,
 			Say: h.person.Name + " set up their code from afar, on " + window.Named(tx, d) + "."}
 		if !at.OK {
-			rec.Outcome, rec.Say = audit.Refused, wrongSaid("first code", h.person.Name, window.Named(tx, d), at)
+			rec.Action, rec.Outcome, rec.Say = triedAs(rec.Action, at), audit.Refused, wrongSaid("first code", h.person.Name, window.Named(tx, d), at)
 		}
 		_, err = audit.Append(tx, rec)
 		return err

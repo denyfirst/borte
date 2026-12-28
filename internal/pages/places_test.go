@@ -15,6 +15,7 @@ import (
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/places"
 )
 
@@ -175,9 +176,14 @@ func TestAddingAPlaceRefusesWhatCannotBeOne(t *testing.T) {
 		if tc.audited != "" {
 			records++
 			rec := lastAudit(t, l)
-			if rec.Action != "place-add" || rec.Outcome != audit.Refused || !strings.HasSuffix(rec.Say, tc.audited) {
+			action, as := "place-add", notice.Kind(0)
+			if tc.status == http.StatusForbidden {
+				action, as = "place-outside", notice.Outside
+			}
+			if rec.Action != action || rec.Outcome != audit.Refused || !strings.HasSuffix(rec.Say, tc.audited) {
 				t.Fatalf("%s: %+v", tc.body, rec)
 			}
+			toldAs(t, rec, as)
 		}
 		if n := len(l.audit()); n != records {
 			t.Fatalf("%s: %d audit records, want %d", tc.body, n, records)

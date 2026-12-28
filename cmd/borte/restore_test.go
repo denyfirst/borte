@@ -22,11 +22,13 @@ import (
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/issuer"
 	"github.com/denyfirst/borte/internal/netd"
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/renew"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/store/storetest"
+	"github.com/denyfirst/borte/internal/telling"
 )
 
 func at(last string) netip.Addr { return netip.MustParseAddr("10.77.0." + last) }
@@ -359,5 +361,52 @@ func TestRootsYesToTheCAComesBack(t *testing.T) {
 	defer r.db.Close()
 	if r.yes != yes {
 		t.Errorf("%+v", r.yes)
+	}
+}
+
+// What notices went with is in no backup, so the restored gate has none on,
+// and root is told how to turn them on again.
+func TestARestoredGateSaysThatItsNoticesAreOff(t *testing.T) {
+	for _, on := range [][]notice.Channel{nil, {notice.Mail}, {notice.Telegram, notice.Mail}} {
+		s := must[*store.Store](t)(store.Open(storetest.Dir(t)))
+		defer s.Close()
+		var b bytes.Buffer
+		if err := s.Update(func(tx *bolt.Tx) error {
+			for _, c := range on {
+				if err := telling.TurnOn(tx, c, "IT on call", backupMade); err != nil {
+					return err
+				}
+			}
+			return store.WriteCopy(tx, &b, func(_, _, v []byte) ([]byte, error) { return v, nil })
+		}); err != nil {
+			t.Fatal(err)
+		}
+		g := fixture(t)
+		r := must[*restored](t)(openStore(g.file(t, b.Bytes()), g, storetest.Dir(t)))
+		defer r.db.Close()
+		if err := r.leaveOut(nil, backupMade.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.db.View(func(tx *bolt.Tx) error {
+			st, err := telling.Read(tx)
+			if len(st.On) != 0 {
+				t.Errorf("%v: %+v is on", on, st.On)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var say strings.Builder
+		r.next(&say, nil, false, nil)
+		want := ""
+		if len(on) > 0 {
+			want = "  A backup holds no bot's token and no mail password, so notices are off here. Turn them on again:\n"
+		}
+		for _, c := range on {
+			want += "      borte notices --" + map[notice.Channel]string{notice.Telegram: "telegram", notice.Mail: "mail"}[c] + "\n"
+		}
+		if got := say.String(); !strings.Contains(got, want) || strings.Contains(got, "notices") != (len(on) > 0) {
+			t.Errorf("%v:\n%s", on, got)
+		}
 	}
 }

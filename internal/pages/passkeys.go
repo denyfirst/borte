@@ -282,7 +282,7 @@ func (p *devicePages) unlockByPasskey(w http.ResponseWriter, r *http.Request) {
 			if err != nil || at.OK {
 				return at.OK, err
 			}
-			_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: h.person.Name, Device: from, Action: "unlock",
+			_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: h.person.Name, Device: from, Action: triedAs("unlock", at),
 				Outcome: audit.Refused, Say: refusedPasskeySaid(h.person.Name, window.Named(tx, d), why, at)})
 			return false, err
 		})

@@ -69,11 +69,21 @@ A fixed list, with nothing to choose. Each one asks somebody to do something.
 | An admin signed in with a recovery code | No daily backup for three days |
 | Wrong codes closed an admin's sign-in or a person's unlocking | A web place was stopped, because its app shows another certificate |
 | A new device | The audit log does not hold together |
-| An address outside the ceiling was asked for | |
+| A place outside the ceiling was asked for | |
 | Everyone out | |
 
 Ordinary sign-ins, unlocks and changes are not told. The audit log has them, and
 a channel that speaks all day is muted.
+
+A notice goes by a record's action and how it ended, never by its sentence,
+which holds names that could say anything. So what is told has actions of its
+own: a wrong try that closed somebody's sign-in or unlocking is another one than
+a wrong try.
+
+What stays wrong is told again, or one missed message would be the only one: a
+certificate at each of those days, and a daily backup every seven days, from the
+third day on. A channel that was just turned on hears at once what is wrong
+then, and nothing of what happened before.
 
 ### What a notice says
 
@@ -104,7 +114,12 @@ a channel that speaks all day is muted.
   them itself, so a `borted` that was taken over cannot send a flood.
 - One that did not arrive is tried again after 1, 5, 15 and 60 minutes, then
   every hour, and given up after a day. With two channels each is tried by
-  itself.
+  itself. What happens meanwhile joins what waits, so a channel that works
+  again gets one message, not all it missed.
+- After the twelfth in an hour a channel rests for ten minutes at a time, and
+  what waits then goes in one message. That is no failure.
+- When `borted`'s disk takes no more, `borted` cannot keep that a notice went
+  out, and would send it again every second. It sends none for an hour then.
 - The gate's page shows the last notice and whether it arrived. While a channel
   fails, the menu marks the page, as for a certificate.
 
@@ -187,6 +202,6 @@ answers: whoever is left out would never learn of it. `sudo borte notices
    lab.
 3. *Done 28 December 2026.* `sudo borte notices`: Telegram with the QR code,
    mail, the test and off, with the lab.
-4. What is told and when: the audit log, the hourly look, the limits and the
-   tries.
+4. *Done 28 December 2026.* What is told and when: the audit log, the hourly
+   look, the limits and the tries, with the lab.
 5. The card on the gate's page, and the guide.

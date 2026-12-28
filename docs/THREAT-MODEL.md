@@ -34,7 +34,7 @@ held by code and tests, and grows as code lands.
 | A hostile or compromised app behind a web place | The requests devices send to that place, and `borte-proxy`'s HTTP client | Read a request once it shows another certificate; answer a request of another device's or place's; keep a device's requests running after its access ends; make a connection anything but HTTP or a WebSocket; write into `borte-proxy`'s journal |
 | An outside name that leads into the gate (DNS rebinding) | A browser inside the tunnel | Turn a page from elsewhere into a page of the gate's: such an answer gets `SERVFAIL`, and the pages answer only their own name |
 | A stolen admin session or account | The admin page from an admin device | Widen the ceiling; read any private key, preshared key or token; act on the ceiling, the server key or admin devices without a fresh factor; turn notices off or send them elsewhere |
-| A compromised `borted` | Its database, a copy of the ceiling, the helper socket, the pages' certificate key, and the secrets of devices enrolled while it is compromised | Widen the ceiling; read the server key, the DNS token or the preshared key of a device already enrolled; make access outlive its expiry; open a connection of its own; make root write outside `borted`'s directory when root places a certificate |
+| A compromised `borted` | Its database, a copy of the ceiling, the helper socket, the pages' certificate key, and the secrets of devices enrolled while it is compromised; the notices, which it can hold back or cause | Widen the ceiling; read the server key, the DNS token, the bot's token, the mail password or the preshared key of a device already enrolled; put words of its own into a notice; make access outlive its expiry; open a connection of its own; make root write outside `borted`'s directory when root places a certificate |
 | A compromised `borte-certd` | The DNS token and ACME account key | More than that token's scope allows; read the pages' key, which `borted` makes and never sends ([ADR 0009](adr/0009-borte-certd.md)); reach any address inside, or any port on the internet but HTTPS and DNS |
 | A compromised `borte-lookup` | Devices' questions for names that are not Borte's, and the resolvers' addresses | Reach any address but the resolvers'; read anything of `borted`'s; take a query from any user but `borted`'s |
 | A compromised `borte-proxy` | The plaintext of the web places it opens, and the wildcard key; it can also close any web place, as by telling `borted` that its app showed another certificate, which the audit log then says | Connect anywhere but registered backends, or an app `borted` opened for an admin's look, for ten seconds; widen a grant; read the pages' key, the DNS token or the server key; stand in for the admin pages, get a certificate for their name or hold up its renewal ([ADR 0009](adr/0009-borte-certd.md#the-web-places-wildcard)); keep `borted` busy with its answers |
@@ -56,6 +56,8 @@ held by code and tests, and grows as code lands.
   to reach them, nor the services' own vulnerabilities.
 - A compromised device that is allowed somewhere can act there until it is
   revoked.
+- A gate that is down, or whose `borted` was taken over, may send no notice.
+  Only a monitor somewhere else can tell that a gate is down.
 - The official WireGuard apps are trusted as published; Borte cannot see or
   fix a bug in them.
 - MFA covers an unlock window, not each connection.

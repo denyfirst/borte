@@ -17,6 +17,7 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
@@ -364,6 +365,8 @@ func TestWrongCodesCountAcrossThePersonsDevicesAndClose(t *testing.T) {
 	if len(r) != records+5 || r[0].Say != "A wrong code for Nigar on Laptop (10.77.0.21, Nigar's), the fifth in a row, so their unlocking is closed until "+clock(wait)+"." {
 		t.Fatalf("%d records after %d: %+v", len(r), records, r[0])
 	}
+	toldAs(t, r[0], notice.PersonClosed)
+	toldAs(t, r[1], 0)
 	if c := u.codeState(u.nigar); c.Failures != 5 || c.Wait != wait.Unix() || c.WrongOn != u.laptop.ID {
 		t.Fatalf("the code: %+v", c)
 	}

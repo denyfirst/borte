@@ -213,6 +213,9 @@ func (a *adminPages) addPlace(w http.ResponseWriter, r *http.Request, in signedI
 		case errors.Is(err, places.ErrOutside), errors.Is(err, places.ErrTaken), errors.Is(err, places.ErrLabelTaken), errors.Is(err, places.ErrSame), errors.Is(err, places.ErrFull):
 			refused = err
 			rec.Outcome = audit.Refused
+			if errors.Is(err, places.ErrOutside) {
+				rec.Action = placeOutside
+			}
 			rec.Say = in.admin.Name + " could not add the " + placeSays(p) + ": " + refusedBecause(err)
 		default:
 			return err

@@ -327,6 +327,12 @@ func (s *site) noticesOnAndOff(t *testing.T, laptop *phone) {
 			t.Errorf("%s: %d bytes, %v, or the secret as it is", file, len(text), err)
 		}
 	}
+	// Something happens on the gate meanwhile. Nobody asks for its notice.
+	codes := types(t, "admin", "codes", adminName)
+	codes.until("Enter: they are written down.")
+	happened := time.Now()
+	codes.answer("")
+	codes.done()
 	for range 8 { // more often than systemd starts a unit in ten seconds, unless told
 		if said, err := exec.Command("systemctl", "stop", "borte-notice.service").CombinedOutput(); err != nil {
 			t.Fatalf("borte-notice does not stop: %v, %s", err, said)
@@ -339,6 +345,19 @@ func (s *site) noticesOnAndOff(t *testing.T, laptop *phone) {
 		t.Errorf("a test says %q, not %q", said, want)
 	}
 	came("after a test", "Telegram: "+again, both+again)
+	const news = "borte · " + gateName + "\n\nAn admin got new recovery codes.\n\nWas it one of you? The audit log says who, and from which device."
+	var told []string
+	for len(told) < 2 && time.Since(happened) < 90*time.Second {
+		time.Sleep(500 * time.Millisecond)
+		told = append(told, w.heard()...)
+	}
+	slices.Sort(told) // the two go out side by side
+	if want := []string{both + news, "Telegram: " + news}; !slices.EqualFunc(told, want, strings.HasPrefix) {
+		t.Errorf("an admin got new codes, and these came: %q, not %q", told, want)
+	}
+	if after := time.Since(happened); after < 50*time.Second {
+		t.Errorf("a notice came after %v, before what came with it could join it", after)
+	}
 
 	// Mail ends alone, and then the rest. Nothing is left of either.
 	borte(t, "notices", "--off", "--mail")
@@ -352,6 +371,12 @@ func (s *site) noticesOnAndOff(t *testing.T, laptop *phone) {
 	log, err := exec.Command("journalctl", "-u", "borte-notice", "-u", "borted", "--no-pager", "-o", "cat").Output()
 	if err != nil || len(log) == 0 || strings.Contains(string(log), botToken) || strings.Contains(string(log), mailPassword) {
 		t.Errorf("the journal, of %d bytes (%v), or a secret in it", len(log), err)
+	}
+	for line := range strings.Lines(string(log)) {
+		// A warning may come while borte-notice is stopped above.
+		if strings.Contains(line, "level=ERROR") && strings.Contains(line, "part=notices") {
+			t.Errorf("borted could not tell what it had to: %s", line)
+		}
 	}
 	_, page := laptop.open(t, "https://"+gateName+"/audit")
 	at := len(page)

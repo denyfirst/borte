@@ -17,6 +17,7 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/unlock"
 )
@@ -208,6 +209,8 @@ func TestWrongSetupCodesAndFirstCodesCountAndClose(t *testing.T) {
 		r[1].Say != "A wrong setup code for Sona on Tablet (10.77.0.23, Sona's)." || r[0].Outcome != audit.Refused {
 		t.Fatalf("audit: %+v %+v", r[0], r[1])
 	}
+	toldAs(t, r[0], notice.PersonClosed)
+	toldAs(t, r[1], 0)
 	page := u.page(sonaAt)
 	shows(t, "the waiting page", page, "<h1>Try again at <time", `data-until="`+fmt.Sprint(wait.Unix())+`"`, `id="setup"`,
 		`spellcheck="false" disabled>`, `type="submit" disabled><span>Continue at <time`)
@@ -239,6 +242,8 @@ func TestWrongSetupCodesAndFirstCodesCountAndClose(t *testing.T) {
 			t.Fatalf("wrong first code %d: %d %s", i+1, w.Code, w.Body)
 		}
 	}
+	toldAs(t, u.audit()[0], notice.PersonClosed)
+	toldAs(t, u.audit()[1], 0)
 	shows(t, "closed while the key waits", u.page(sonaAt), "<h1>Try again at", `data-setup="key"`, `aria-label="Digit 1" disabled`,
 		"Finish at <time")
 	if w := u.finish(sonaAt, factor.Code(seed, u.now)); w.Code != http.StatusTooManyRequests {

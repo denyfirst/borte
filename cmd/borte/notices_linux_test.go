@@ -38,6 +38,7 @@ type noticeStand struct {
 	ran     []string
 	asked   []noticewire.Request
 	told    []rootwire.Request // to borted
+	toldAt  []int              // how much of ran was before
 	sockets bool               // there now
 	boot    bool               // and at every boot
 	runs    bool               // borte-notice does
@@ -71,7 +72,7 @@ func newNotices(t *testing.T) *noticeStand {
 			if r.Verb == rootwire.AdminList {
 				return rootwire.Reply{OK: true}, s.fails["borted"]
 			}
-			s.told = append(s.told, r)
+			s.told, s.toldAt = append(s.told, r), append(s.toldAt, len(s.ran))
 			return rootwire.Reply{OK: true}, s.noNote
 		},
 		secret: func(in *console, w io.Writer, prompt string, d time.Duration) (string, waited, error) {
@@ -473,7 +474,7 @@ func TestKernelNoticesOnWithoutTheirRecordAreSaidToBe(t *testing.T) {
 		t.Errorf("%v, at a boot %v", err, s.boot)
 	}
 	var out bytes.Buffer
-	if err := s.turnOff(&out, 0); err == nil || !strings.Contains(err.Error(), "the audit log does not say that notices by Telegram are off") || s.boot || s.kept(notice.Telegram) != nil {
+	if err := s.turnOff(&out, 0); err == nil || !strings.Contains(err.Error(), "borted did not hear that notices by Telegram are off, so neither the audit log nor the gate's page says so. Run it again: the audit log did not") || s.boot || s.kept(notice.Telegram) != nil {
 		t.Errorf("%v, at a boot %v", err, s.boot)
 	}
 }
@@ -491,7 +492,7 @@ func both(t *testing.T) *noticeStand {
 	if s.has[notice.Telegram] == "" || s.has[notice.Mail] == "" {
 		t.Fatalf("borte-notice has %q", s.has)
 	}
-	s.ran, s.asked, s.told = nil, nil, nil
+	s.ran, s.asked, s.told, s.toldAt = nil, nil, nil, nil
 	return s
 }
 
@@ -540,13 +541,21 @@ func TestKernelNoticesTurnedOffForgetWhatTheyWentWith(t *testing.T) {
 		if !slices.Equal(told, tt.channel) || len(s.told) != len(told) {
 			t.Errorf("%s: borted was told %+v", name, s.told)
 		}
+		// borted may ask borte-notice what is on, so it hears of it last.
+		if slices.ContainsFunc(s.toldAt, func(n int) bool { return n != len(tt.ran) }) {
+			t.Errorf("%s: borted was told after %v of the %d systemd was asked", name, s.toldAt, len(tt.ran))
+		}
 
-		// Once more there is nothing to turn off, and the audit log hears
-		// nothing.
+		// Once more there is nothing to turn off. borted hears it again, in
+		// case it missed it, and records only what was on there.
 		s.told = nil
 		out.Reset()
-		if err := s.turnOff(&out, tt.only); err != nil || !strings.HasSuffix(out.String(), " are off already.\n") || len(s.told) != 0 || s.kept(tt.left) == nil && tt.left != 0 {
+		if err := s.turnOff(&out, tt.only); err != nil || !strings.HasSuffix(out.String(), " are off already.\n") || len(s.told) != len(tt.channel) || s.kept(tt.left) == nil && tt.left != 0 {
 			t.Errorf("%s, once more: %v, %s, %+v", name, err, out.String(), s.told)
+		}
+		s.noNote = errors.New("no answer")
+		if err := s.turnOff(io.Discard, tt.only); err == nil || !strings.Contains(err.Error(), "borted did not hear") {
+			t.Errorf("%s, while borted is away: %v", name, err)
 		}
 	}
 }

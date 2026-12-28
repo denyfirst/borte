@@ -184,3 +184,18 @@ func TestEveryResultHasItsWords(t *testing.T) {
 		t.Error("the channels are not the two there are")
 	}
 }
+
+// Two new devices are two; a certificate that has seven days left and then
+// three has three.
+func TestWhichNoticesAddUp(t *testing.T) {
+	for _, k := range []Kind{Admin, AdminCodes, RecoveryUsed, AdminClosed, PersonClosed, Device, Outside, EveryoneOut, PlaceStopped} {
+		if !k.Adds() {
+			t.Errorf("kind %d does not add up", k)
+		}
+	}
+	for _, k := range []Kind{0, PagesCert, PagesOwnCert, PlacesCert, PlacesOwnCert, NoBackup, AuditBroken, 99} {
+		if k.Adds() {
+			t.Errorf("kind %d adds up", k)
+		}
+	}
+}

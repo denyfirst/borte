@@ -530,12 +530,15 @@ func (n *notices) stop(verb string) error {
 // turnOff ends one channel, or both when only is 0, and forgets its settings.
 // With none left borte-notice goes first, so nothing is sent from there on.
 func (n *notices) turnOff(w io.Writer, only notice.Channel) error {
-	var off []notice.Channel
+	var off, gone []notice.Channel // those to turn off, and those that are off then
 	left := false
 	for _, c := range []notice.Channel{notice.Telegram, notice.Mail} {
 		_, path := noticeCredential(c)
 		switch _, err := os.Lstat(filepath.Join(n.top, filepath.FromSlash(path))); {
 		case errors.Is(err, fs.ErrNotExist):
+			if only == 0 || c == only {
+				gone = append(gone, c)
+			}
 		case err != nil:
 			return err
 		case only == 0 || c == only:
@@ -562,12 +565,18 @@ func (n *notices) turnOff(w io.Writer, only notice.Channel) error {
 		} else {
 			stays += accountStays + "\n"
 		}
-		if _, err := n.borted(rootwire.Request{Verb: rootwire.NoticeNote, Note: rootwire.NoteNoticesOff, Channel: c}); err != nil {
-			unsaid = append(unsaid, fmt.Errorf("the audit log does not say that notices by %s are off: %w", c, err))
-		}
+		gone = append(gone, c)
 	}
 	if left && len(off) > 0 {
 		errs = append(errs, n.systemctl("try-restart", install.NoticeUnit))
+	}
+	// borted hears of it last, once borte-notice has them no more: it may ask
+	// that one which channels are on. It hears of those that were off already
+	// too, since it may have missed that.
+	for _, c := range gone {
+		if _, err := n.borted(rootwire.Request{Verb: rootwire.NoticeNote, Note: rootwire.NoteNoticesOff, Channel: c}); err != nil {
+			unsaid = append(unsaid, fmt.Errorf("borted did not hear that notices by %s are off, so neither the audit log nor the gate's page says so. Run it again: %w", c, err))
+		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return errors.Join(append(unsaid, fmt.Errorf("not all of it was turned off. Run it again: %w", err))...)
@@ -578,7 +587,7 @@ func (n *notices) turnOff(w io.Writer, only notice.Channel) error {
 	}
 	if len(off) == 0 {
 		fmt.Fprintf(w, "%s are off already.\n", what)
-		return nil
+		return errors.Join(unsaid...)
 	}
 	fmt.Fprintf(w, "%s are off, and Borte forgot what they went with.\n%s", what, stays)
 	return errors.Join(unsaid...)
