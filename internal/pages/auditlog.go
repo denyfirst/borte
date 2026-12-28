@@ -32,6 +32,8 @@ type kind struct{ icon, word string }
 // by its own word.
 var kinds = map[string]kind{
 	"sign-in":           {"i-key", "Sign-in"},
+	signInRecovery:      {"i-key", "Sign-in"},
+	signInClosed:        {"i-key", "Sign-in"},
 	"fresh-code":        {"i-lock", "Fresh code"},
 	"sign-out":          {"i-signout", "Sign-out"},
 	"session-moved":     {"i-alert", "Session"},
@@ -52,6 +54,7 @@ var kinds = map[string]kind{
 	"group-change":      {"i-people", "Group"},
 	"group-remove":      {"i-people", "Group"},
 	"place-add":         {"i-places", "Place"},
+	placeOutside:        {"i-places", "Place"},
 	"place-remove":      {"i-places", "Place"},
 	"place-trust":       {"i-lock", "Certificate"},
 	"place-stop":        {"i-ban", "Stopped"},
@@ -64,6 +67,7 @@ var kinds = map[string]kind{
 	"certificate":       {"i-lock", "Certificate"},
 	"certificate-renew": {"i-lock", "Certificate"},
 	"unlock":            {"i-lock", "Unlock"},
+	unlockClosed:        {"i-lock", "Unlock"},
 	"code-setup":        {"i-key", "Code"},
 	"code-wait":         {"i-key", "Code"},
 	"code-reset":        {"i-key", "Code"},

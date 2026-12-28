@@ -14,6 +14,7 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/names"
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/places"
 )
 
@@ -64,6 +65,7 @@ func TestAChangedCertificateStopsThePlace(t *testing.T) {
 		rec.Say != "Borte stopped opening Monitoring: its app showed another certificate, SHA-256 "+renewed.Fingerprint()+"." {
 		t.Fatalf("%+v", rec)
 	}
+	toldAs(t, rec, notice.PlaceStopped)
 	id, page := l.placeID("Monitoring"), l.page(w.token, "/places")
 	holds(t, page,
 		`<span>Stopped at <time datetime="`+at.UTC().Format(time.RFC3339)+`" data-local="lately">`+at.UTC().Format("15:04 UTC on 2 January 2006")+`</time>: the app showed a certificate you have not trusted.</span>`,

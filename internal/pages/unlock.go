@@ -184,6 +184,15 @@ func wrongSaid(kind, person, device string, at unlock.Attempt) string {
 	return stop("A wrong " + kind + " for " + person + " on " + device)
 }
 
+// triedAs is the action a wrong try is recorded as: what the person was
+// doing, or that it closed their unlocking.
+func triedAs(action string, at unlock.Attempt) string {
+	if at.Closed {
+		return unlockClosed
+	}
+	return action
+}
+
 // The unlock page's states.
 const (
 	stateLocked  = "locked"  // the code boxes
@@ -492,7 +501,7 @@ func (p *devicePages) unlock(w http.ResponseWriter, r *http.Request) {
 			if at, err = unlock.Prove(tx, p.Keys, d.Person, d.ID, code, now); err != nil || at.OK {
 				return at.OK, err
 			}
-			_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: h.person.Name, Device: from, Action: "unlock",
+			_, err = audit.Append(tx, audit.Record{Time: now.Unix(), Actor: h.person.Name, Device: from, Action: triedAs("unlock", at),
 				Outcome: audit.Refused, Say: wrongSaid("code", h.person.Name, window.Named(tx, d), at)})
 			return false, err
 		})

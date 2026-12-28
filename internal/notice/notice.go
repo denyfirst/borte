@@ -95,6 +95,11 @@ func (e Event) Valid() bool {
 	return ok && e.N >= k.least && e.N <= k.most
 }
 
+// Adds reports whether two of k are one with both counts, as two new devices
+// are. The others say how something stands, so the newer one takes the
+// older one's place.
+func (k Kind) Adds() bool { return kinds[k].yours || k == PlaceStopped }
+
 // Message is what goes out at one time. It holds nothing but which things
 // happened, how often, and when.
 type Message struct {

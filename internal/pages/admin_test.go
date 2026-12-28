@@ -29,6 +29,7 @@ import (
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/session"
@@ -573,11 +574,14 @@ func TestWrongCodesCloseSignInAndSayUntilWhen(t *testing.T) {
 	for _, r := range recs {
 		if r.Action == "sign-in" && r.Outcome == audit.Refused {
 			refused++
+			toldAs(t, r, 0)
 		}
 	}
-	if refused != admins.FreeWrong || !strings.Contains(recs[1].Say, "the fifth in a row") {
+	if refused != admins.FreeWrong-1 || !strings.Contains(recs[1].Say, "the fifth in a row") {
 		t.Fatalf("%d refusals recorded, last says %q", refused, recs[1].Say)
 	}
+	toldAs(t, recs[1], notice.AdminClosed)
+	toldAs(t, recs[0], 0) // Kamal signed in
 	l.now = l.now.Add(admins.FirstWait)
 	if w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: `{"code":"` + l.code("Leyla Aliyeva") + `"}`}); w.Code != http.StatusOK {
 		t.Fatalf("after the wait: %d %s", w.Code, w.Body)
@@ -593,10 +597,12 @@ func TestARecoveryCodeSignsInOnce(t *testing.T) {
 	if r := l.audit()[0]; !strings.Contains(r.Say, "recovery code; 9 are left") {
 		t.Fatalf("audit says %q", r.Say)
 	}
+	toldAs(t, l.audit()[0], notice.RecoveryUsed)
 	w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: `{"recovery":"` + c + `"}`})
 	if w.Code != http.StatusUnauthorized || said(t, w).Say != sayWrongSaved {
 		t.Fatalf("the same code again: %d %s", w.Code, w.Body)
 	}
+	toldAs(t, l.audit()[0], 0)
 	// Kamal's code is no use on Leyla's device.
 	if w := l.do(call{method: "POST", path: "/api/sign-in", from: leylaAt, body: `{"recovery":"` + l.codes["Kamal"][0] + `"}`}); w.Code != http.StatusUnauthorized {
 		t.Fatalf("Kamal's code: %d", w.Code)

@@ -20,11 +20,13 @@ import (
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/store/storetest"
+	"github.com/denyfirst/borte/internal/telling"
 )
 
 var now = time.Unix(1_800_000_000, 0)
@@ -209,6 +211,9 @@ func TestAdoptRecordsEachDeviceFoundOrGone(t *testing.T) {
 		if r.Actor != "Borte" || r.Action != "device-found" || r.Outcome != audit.Done || r.Time != now.Unix() || r.Device.IsValid() ||
 			r.Say != "Borte found the device "+addr+" in borte-netd. It reaches nothing until an admin gives it a person." {
 			t.Fatalf("%+v", r)
+		}
+		if k, ok := telling.KindOf(r); !ok || k != notice.Device {
+			t.Errorf("a device root added goes out as %d, %v", k, ok)
 		}
 	}
 	// The same devices again write nothing at all.

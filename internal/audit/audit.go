@@ -315,3 +315,30 @@ func From(tx *bolt.Tx, from uint64, limit int) ([]Record, error) {
 	}
 	return out, nil
 }
+
+// After gives f every record after the one numbered after that can be read,
+// oldest first, and returns the last one's number, 0 for an empty log. One
+// that cannot be read is Verify's to say; what comes behind it is not held
+// up by it.
+func After(tx *bolt.Tx, after uint64, f func(Record)) uint64 {
+	last := Last(tx)
+	if last <= after {
+		return last
+	}
+	c := tx.Bucket(store.Audit).Cursor()
+	for k, v := c.Seek(key(after + 1)); k != nil; k, v = c.Next() {
+		if r, ok := decode(v); ok && bytes.Equal(k, key(r.Seq)) {
+			f(r)
+		}
+	}
+	return last
+}
+
+// Last is the number of the log's last record, 0 for an empty log.
+func Last(tx *bolt.Tx) uint64 {
+	k, _ := tx.Bucket(store.Audit).Cursor().Last()
+	if len(k) != 8 {
+		return 0
+	}
+	return binary.BigEndian.Uint64(k)
+}

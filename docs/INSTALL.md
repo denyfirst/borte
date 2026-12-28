@@ -414,6 +414,8 @@ are not in a backup, and Borte ends with a list of what is left to do:
   one. Until then the pages work with the certificate they had, for as long as
   that lasts.
 - **Passkeys.** People and admins add theirs again.
+- **Notices.** Turn them on again with `sudo borte notices --telegram` or
+  `--mail`. Borte names those the old gate had.
 - **What was changed after the backup was made.** Look over People and Places.
 
 The same recovery code opens the restored gate's next backups. If the old server

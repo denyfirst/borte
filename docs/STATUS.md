@@ -221,6 +221,38 @@ own that holds the bot's token and the mail password.
    Of 57 deliberate breaks the tests first missed five, and each has a test now.
 
    *Not tried:* a real bot, a real phone and a real mail server.
+4. *Done 28 December 2026.* The gate tells what happens. `internal/telling`
+   reads it off the audit log and looks once an hour at what the log does not
+   record; `borted` hands it to `borte-notice`, and the database keeps what has
+   not arrived yet.
+   - Four records have an action of their own now, so that no notice has to go
+     by a sentence with a name in it: a sign-in with a recovery code, a wrong
+     try that closed an admin's sign-in, one that closed a person's unlocking,
+     and a place outside the ceiling.
+   - The approved list says when a certificate is told again. A daily backup had
+     no such rule, so one missed message would have been the only one. It is
+     told again every seven days.
+   - A gate whose `borted` was away when root turned a channel on finds it by
+     itself within the hour, by asking `borte-notice`.
+   - A restored gate says that its notices are off, and how to turn them on.
+
+   CI has a gate do it (`TestServerIsUpgraded`): an admin gets new recovery
+   codes, nobody asks for anything, and a minute later one message arrives by
+   Telegram and one by mail, though `borte-notice` was stopped eight times
+   meanwhile.
+
+   Reading it found four things before anybody used it: on a full disk one
+   notice would have gone out every second; `--off` told `borted` too early, so
+   that it could have found the channel still on; a try that ended after root
+   turned the channel off and on again counted for the new one; and after the
+   clock was put back the whole audit log would have been checked at every
+   change.
+
+   Of 83 deliberate breaks the tests first missed eight. Two were lines that did
+   nothing, and are gone. The others have a test now.
+
+   *Not tried:* a real bot, a real phone and a real mail server; and a gate that
+   ran for weeks. The tests move the clock instead.
 
 ## The release path — built 24 December 2026
 

@@ -21,11 +21,13 @@ import (
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/rootwire"
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/store/storetest"
+	"github.com/denyfirst/borte/internal/telling"
 )
 
 // memNetd is borte-netd in memory: it enrols, revokes, keeps the
@@ -267,6 +269,9 @@ func TestRootAddsAnAdminWithTheCodeTheirAppShows(t *testing.T) {
 	if len(records) != 1 || records[0].Outcome != audit.Done || records[0].Action != "admin-add" || records[0].Actor != "root" ||
 		!strings.Contains(records[0].Say, "Leyla Aliyeva") || !strings.Contains(records[0].Say, "10.77.0.10") {
 		t.Fatalf("the audit log: %+v", records)
+	}
+	if k, ok := telling.KindOf(records[0]); !ok || k != notice.Admin {
+		t.Errorf("a new admin goes out as %d, %v", k, ok)
 	}
 	// A device whose owner made its key gets no preshared key.
 	remote, _ := addition(t, "Farid", "10.77.0.11", 2)
@@ -614,6 +619,9 @@ func TestRootMakesNewRecoveryCodesForAnAdmin(t *testing.T) {
 	if got := log[0]; got.Actor != "root" || got.Action != "admin-codes" || got.Outcome != audit.Done ||
 		got.Say != "Root made ten new recovery codes for the admin Leyla Aliyeva. None of the earlier ones works any more." {
 		t.Errorf("%+v", got)
+	}
+	if k, ok := telling.KindOf(log[0]); !ok || k != notice.AdminCodes {
+		t.Errorf("new recovery codes go out as %d, %v", k, ok)
 	}
 	for _, c := range reply.Recovery {
 		for _, rec := range log {

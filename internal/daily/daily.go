@@ -183,6 +183,29 @@ const (
 	Good
 )
 
+// Without is how many of the newest days have no backup while one is made
+// every day, as Row counts its days, but as far back as it goes.
+func (s State) Without(now time.Time) int {
+	if !s.On {
+		return 0
+	}
+	// A server's day as one where no clock is ever changed.
+	date := func(t time.Time) time.Time {
+		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	today := date(now)
+	last := today // the newest day that has a backup, or should have one
+	known := len(s.Days) != 0 && s.Days[len(s.Days)-1].Date == today.Format(time.DateOnly)
+	if !known && now.Hour() < due {
+		last = last.AddDate(0, 0, -1)
+	}
+	good := date(time.Unix(s.Since, 0).In(now.Location())).AddDate(0, 0, -1) // nothing was due yet
+	if made := date(time.Unix(s.Made, 0).In(now.Location())); s.Made != 0 && made.After(good) {
+		good = made
+	}
+	return max(0, int(last.Sub(good)/(24*time.Hour)))
+}
+
 // Row is how the last days went, at most Keep of them and the newest last,
 // since a backup is made every day; nothing while none is. Today is among
 // them once its backup was made or failed, or should have been.

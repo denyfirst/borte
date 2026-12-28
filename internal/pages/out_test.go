@@ -13,6 +13,7 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/people"
 )
 
@@ -116,6 +117,7 @@ func TestEveryoneOutSendsEveryDeviceOutAndGivesTheServerANewKey(t *testing.T) {
 		r.Say != "Leyla Aliyeva sent everyone out: every device left, and the server has a new key. Borte forgot 5 devices and 2 admins." {
 		t.Fatalf("%+v", r)
 	}
+	toldAs(t, got[0], notice.EveryoneOut)
 	if r := got[1]; r.Action != "fresh-code" || r.Outcome != audit.Done || r.Say != "Leyla Aliyeva typed a code to send everyone out." {
 		t.Fatalf("%+v", r)
 	}
@@ -268,7 +270,7 @@ func TestEveryoneOutChangesNothingWhenBorteNetdDoesNotDoIt(t *testing.T) {
 				t.Fatal("the code counted as a sign-in")
 			}
 			got := l.audit()
-			if got[0].Action != "everyone-out" || got[0].Outcome != audit.Failed || got[0].Say != c.record || got[0].Device != leylaAt {
+			if got[0].Action != "everyone-out" || got[0].Outcome != audit.Failed || toldAs(t, got[0], 0) || got[0].Say != c.record || got[0].Device != leylaAt {
 				t.Fatalf("%+v", got[0])
 			}
 			if got[1].Action != "fresh-code" || got[1].Outcome != audit.Done {

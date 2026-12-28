@@ -238,6 +238,9 @@ func (a *adminPages) provePasskey(from netip.Addr, use admins.Use, holder func(a
 			rec.Say = done(ad, k)
 		} else {
 			rec.Outcome, rec.Say = audit.Refused, refusedAdminPasskeySaid(ad.Name, why, at)
+			if at.Closed {
+				rec.Action = signInClosed
+			}
 		}
 		_, err = audit.Append(tx, rec)
 		return err

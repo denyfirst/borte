@@ -16,6 +16,7 @@ import (
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/passkey"
 	"github.com/denyfirst/borte/internal/passkey/passkeytest"
 	"github.com/denyfirst/borte/internal/session"
@@ -469,6 +470,8 @@ func TestRefusedAdminPasskeysCloseSignIn(t *testing.T) {
 				r.Say != "Borte refused a passkey for Leyla Aliyeva: "+whySignInChallenge+". It was the fifth wrong try in a row, so their sign-in is closed until "+clock(until)+"." {
 				t.Fatalf("%+v", r)
 			}
+			toldAs(t, l.audit()[0], notice.AdminClosed)
+			toldAs(t, l.audit()[1], 0)
 		}
 	}
 	records := len(l.all())

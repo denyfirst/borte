@@ -18,6 +18,7 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/qrcode"
 	"github.com/denyfirst/borte/internal/wgconf"
@@ -174,6 +175,7 @@ func TestAnAdminAddsADeviceInPersonAndItsCodeIsShownOnce(t *testing.T) {
 		r.Say != "Leyla Aliyeva added the device Phone (10.77.0.4) for Aysel, shown once as a QR code." {
 		t.Fatalf("%+v", r)
 	}
+	toldAs(t, r, notice.Device)
 	// Neither secret is kept, logged or answered as text.
 	page := l.page(w.token, "/devices")
 	l.holdsNoSecret([]string{res.Body.String(), page}, private, labPSK)

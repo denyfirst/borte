@@ -21,10 +21,12 @@ import (
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/issuer"
 	"github.com/denyfirst/borte/internal/netd"
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
 	"github.com/denyfirst/borte/internal/renew"
 	"github.com/denyfirst/borte/internal/store"
+	"github.com/denyfirst/borte/internal/telling"
 )
 
 // restored is a gate being brought back: what its backup holds, with its
@@ -33,8 +35,9 @@ type restored struct {
 	*gate
 	about backup.About
 	db    *store.Store
-	yes   issuer.Yes // what root had said yes to: the zero Yes for no CA
-	daily bool       // the old gate made a backup every day
+	yes   issuer.Yes       // what root had said yes to: the zero Yes for no CA
+	daily bool             // the old gate made a backup every day
+	told  []notice.Channel // the ways the old gate's notices went
 }
 
 // openStore makes the backup's store a database in dir, and reads all of it
@@ -175,6 +178,9 @@ func (r *restored) leaveOut(out []comer, now time.Time) error {
 		if r.daily, err = daily.Restored(tx); err != nil {
 			return err
 		}
+		if r.told, err = telling.Restored(tx); err != nil {
+			return err
+		}
 		for _, c := range out {
 			if c.device != "" {
 				if _, err := people.Forget(tx, c.device); err != nil {
@@ -271,6 +277,12 @@ func (r *restored) next(w io.Writer, all []comer, moved bool, names []string) {
 			staging = " --staging"
 		}
 		fmt.Fprintf(w, "  A backup holds no DNS token, so Borte cannot renew the certificate. Give it one:\n      borte certificate --lets-encrypt%s\n", staging)
+	}
+	if len(r.told) > 0 {
+		fmt.Fprint(w, "  A backup holds no bot's token and no mail password, so notices are off here. Turn them on again:\n")
+		for _, c := range r.told {
+			fmt.Fprintf(w, "      borte notices --%s\n", strings.ToLower(c.String()))
+		}
 	}
 	fmt.Fprint(w, "  Passkeys are not in a backup either: people and admins add theirs again.\n")
 	fmt.Fprint(w, "  Look over People and Places: what was changed after the backup is as it was before.\n")
