@@ -224,8 +224,8 @@ func (c *Channel) add(k notice.Kind, n uint8, at int64, now time.Time) {
 	c.Waiting[i].Kept = now.Unix()
 }
 
-// message is what waits, as one message.
-func (c *Channel) message(now time.Time) notice.Message {
+// Message is what waits, as one message.
+func (c *Channel) Message(now time.Time) notice.Message {
 	since := now.Unix()
 	var events []notice.Event
 	for _, w := range c.Waiting {
@@ -235,6 +235,19 @@ func (c *Channel) message(now time.Time) notice.Message {
 		}
 	}
 	return notice.Message{Events: events, Since: time.Unix(since, 0)}
+}
+
+// GivesUp is when the last of what waits is given up, if it never arrives:
+// the zero time when nothing waits.
+func (c *Channel) GivesUp() time.Time {
+	if len(c.Waiting) == 0 {
+		return time.Time{}
+	}
+	var kept int64
+	for _, w := range c.Waiting {
+		kept = max(kept, w.Kept)
+	}
+	return time.Unix(kept, 0).Add(giveUp)
 }
 
 // due reports whether what waits is to be tried now. A time further away than
@@ -252,7 +265,7 @@ func (c *Channel) ended(r notice.Result, now time.Time) (gone int) {
 	case len(c.Waiting) == 0:
 		return 0
 	case r.Arrived():
-		c.Last, c.Arrived, c.ArrivedAs = c.message(now).Events, now.Unix(), r
+		c.Last, c.Arrived, c.ArrivedAs = c.Message(now).Events, now.Unix(), r
 		c.Waiting, c.Next, c.Failing, c.Tries, c.Why = nil, 0, 0, 0, 0
 		return 0
 	case r == notice.TooMany:

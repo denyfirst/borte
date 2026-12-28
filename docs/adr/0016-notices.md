@@ -121,7 +121,8 @@ then, and nothing of what happened before.
 - When `borted`'s disk takes no more, `borted` cannot keep that a notice went
   out, and would send it again every second. It sends none for an hour then.
 - The gate's page shows the last notice and whether it arrived. While a channel
-  fails, the menu marks the page, as for a certificate.
+  fails, the menu marks the page, as for a certificate. It does too while a mail
+  server takes a notice for some of the addresses and refuses the others.
 
 ### Telegram
 
@@ -204,4 +205,5 @@ answers: whoever is left out would never learn of it. `sudo borte notices
    mail, the test and off, with the lab.
 4. *Done 28 December 2026.* What is told and when: the audit log, the hourly
    look, the limits and the tries, with the lab.
-5. The card on the gate's page, and the guide.
+5. *Done 28 December 2026.* The card on the gate's page, the menu's mark, and
+   the guide ([INSTALL.md](../INSTALL.md#9-notices)).

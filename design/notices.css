@@ -1,16 +1,6 @@
-/* The Notices card, and what a notice looks like where it arrives. Layout
-   only; every colour is borte.css's. */
-.notice-last { position: relative; max-width: 30rem; margin: var(--s3) 0 0; padding: var(--s3) var(--s4); background: var(--paper-sunk); border-radius: 4px var(--radius-lg) var(--radius-lg) var(--radius-lg); }
-.notice-last p { margin: 0; }
-.notice-from { font-size: 0.78rem; font-weight: 600; color: var(--tool); }
-.notice-last .notice-what { margin-top: 3px; font-weight: 600; color: var(--ink); }
-.notice-last .notice-ask { margin-top: 3px; font-size: 0.86rem; color: var(--ink-soft); }
+/* What a notice looks like where it arrives, on the phone and by mail. The card
+   itself is borte.css's, and so is every colour. */
 .notice-last .notice-time { margin-top: 3px; font-size: 0.74rem; text-align: right; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
-.notice-off { max-width: 34rem; margin: var(--s2) 0 0; color: var(--ink-soft); }
-.notice-facts { row-gap: var(--s3); }
-.notice-facts dt { padding-top: 3px; }
-.notice-facts .notice-plain { padding-top: 0; }
-/* On the phone, and in a mail reader. */
 .chat { display: grid; gap: var(--s3); padding: var(--s4); background: var(--tool-wash); border-radius: var(--radius-lg); }
 .chat .notice-last { margin: 0; background: var(--card); box-shadow: var(--shadow); }
 .letter { padding: var(--s4) var(--s5); background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius-lg); }
@@ -22,7 +12,3 @@
 .letter .letter-foot { margin: var(--s4) 0 0; font-size: 0.82rem; color: var(--ink-faint); }
 /* The QR code as the terminal draws it, black on white in both schemes. */
 .term-qr { display: inline-block; padding: 1em 2ch; line-height: 1.17; color: #000; background: #fff; }
-@media (max-width: 640px) {
-  .notice-facts { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
-  .notice-facts dd + dt { margin-top: var(--s2); }
-}

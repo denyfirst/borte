@@ -318,7 +318,7 @@ The card tells and never does: a backup is made, and fetched, by root alone.
 
 ## Notices
 
-Drawn before they are built ([ADR 0016](../docs/adr/0016-notices.md)). This
+Drawn before they were built ([ADR 0016](../docs/adr/0016-notices.md)). This
 card tells and never does either: root turns notices on, off and elsewhere.
 
 | File | What it shows |

@@ -909,6 +909,18 @@ a.chip:hover { border-color: currentColor; }
 .cert-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
 .cert-facts .mono { font-family: var(--mono); font-size: 0.82rem; }
 .cert-facts .fingerprint { overflow-wrap: normal; }
+/* The last notice, in the words it went out in. */
+.notice-last { position: relative; max-width: 30rem; margin: var(--s3) 0 0; padding: var(--s3) var(--s4); background: var(--paper-sunk); border-radius: 4px var(--radius-lg) var(--radius-lg) var(--radius-lg); }
+.notice-last p { margin: 0; }
+.notice-from { font-size: 0.78rem; font-weight: 600; color: var(--tool); }
+.notice-last .notice-what { margin-top: 3px; font-weight: 600; color: var(--ink); }
+.notice-last .notice-ask { margin-top: 3px; font-size: 0.86rem; color: var(--ink-soft); }
+.notice-off { max-width: 34rem; margin: var(--s2) 0 0; color: var(--ink-soft); }
+/* A chat is called what its members like, so its chip may take two lines. */
+.notice-ways .chip { height: auto; min-height: 26px; padding-top: 2px; padding-bottom: 2px; white-space: normal; overflow-wrap: anywhere; border-radius: 13px; }
+.notice-facts { row-gap: var(--s3); }
+.notice-facts dt { padding-top: 3px; }
+.notice-facts .notice-plain { padding-top: 0; }
 .nobr { white-space: nowrap; }
 .cert .actions { flex-direction: column; align-items: stretch; }
 .cert[data-tone="warn"] .cert-mark { color: var(--warn); background: var(--warn-wash); }
@@ -1397,6 +1409,8 @@ button.lockstate:hover { text-decoration: underline; text-underline-offset: 3px;
   .label { display: block; margin: 0 0 2px; font-size: 0.74rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-faint); }
   .groups, .place-cards { grid-template-columns: 1fr; }
   .steps { grid-template-columns: 1fr 1fr; }
+  .notice-facts { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+  .notice-facts dd + dt { margin-top: var(--s2); }
   .banner { flex-wrap: wrap; align-items: flex-start; }
   .banner p { flex: 1 1 220px; }
   .banner .btn { margin-left: 32px; }

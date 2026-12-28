@@ -313,7 +313,7 @@ func (t *Teller) send(ctx context.Context, s State, now time.Time) State {
 			continue
 		}
 		all.Go(func() {
-			r, err := t.Notices.Tell(ctx, c.Channel, c.message(now))
+			r, err := t.Notices.Tell(ctx, c.Channel, c.Message(now))
 			if err != nil {
 				r = 0
 				if ctx.Err() == nil && c.Tries == 0 {

@@ -720,3 +720,20 @@ func TestRunTellsWhatHappens(t *testing.T) {
 		t.Error("it runs on")
 	}
 }
+
+// What the gate's page says of the end of the tries is when they end: the last
+// of what waits is given up then, and nothing a second before.
+func TestWhenTheLastOfWhatWaitsIsGivenUp(t *testing.T) {
+	c := Channel{Channel: notice.Mail, To: "it@example.org", Waiting: []Waiting{
+		{Kind: notice.Admin, N: 1, At: 1, Kept: 2000}, {Kind: notice.Device, N: 1, At: 1, Kept: 9000}, {Kind: notice.EveryoneOut, N: 1, At: 1, Kept: 3000}}}
+	end := c.GivesUp()
+	if want := time.Unix(9000, 0).Add(giveUp); !end.Equal(want) {
+		t.Fatalf("%v, not %v", end, want)
+	}
+	if gone := c.ended(notice.Unreachable, end.Add(-time.Second)); gone != 2 || !c.GivesUp().Equal(end) {
+		t.Errorf("a second before: %d gone, %+v", gone, c)
+	}
+	if gone := c.ended(notice.Unreachable, end); gone != 1 || len(c.Waiting) != 0 || !c.GivesUp().IsZero() {
+		t.Errorf("at the end: %d gone, %+v", gone, c)
+	}
+}
