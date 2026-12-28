@@ -326,6 +326,16 @@ card tells and never does either: root turns notices on, off and elsewhere.
 | [notices.html](notices.html) | The gate's page with the Notices card: the last notice as it was sent, where notices go, what is told, and what one never holds |
 | [notices-states.html](notices-states.html) | The card in its other states: off, nothing told yet, one of two channels failing, none arriving; a notice on the phone and by mail; and root's terminal, which connects Telegram with a QR code |
 
+## Why can't it connect?
+
+Drawn before it is built ([ADR 0017](../docs/adr/0017-why-it-does-not-connect.md)).
+The page tells and changes nothing.
+
+| File | What it shows |
+|---|---|
+| [why.html](why.html) | A phone the gate never heard: the five stops, the one it does not reach, what to try, and that the page watches |
+| [why-states.html](why-states.html) | "Why?" on the Devices page; the other stops: silent now, answers that get nowhere, names asked elsewhere, a code that is missing, an end that has passed; which place does not open; and root's terminal, `sudo borte check` and what `borte admin add` says while it waits |
+
 ## Rules the mockups keep
 
 - One colour for Borte (blue), and green, amber and red only for how

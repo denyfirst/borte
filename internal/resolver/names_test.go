@@ -84,7 +84,7 @@ func TestThePagesNameLeadsOnlyAdminDevicesToTheAdminAddress(t *testing.T) {
 		{"Gate.borte.test.", false, testNames.Pages},
 	} {
 		act, _, out := tb.decide(ask(t, tc.name, dnsmessage.TypeA, true), tc.admin)
-		if act != reply {
+		if act != own {
 			t.Fatalf("%s (admin %v): action %v", tc.name, tc.admin, act)
 		}
 		h, addrs := read(t, out)
@@ -99,7 +99,7 @@ func TestNamesUnderThePagesNameLeadToThePlaces(t *testing.T) {
 	for _, name := range []string{"wiki.gate.borte.test.", "a.b.c.gate.borte.test.", "WIKI.GATE.BORTE.TEST.", "_x.gate.borte.test."} {
 		for _, admin := range []bool{false, true} {
 			act, _, out := tb.decide(ask(t, name, dnsmessage.TypeA, true), admin)
-			if act != reply {
+			if act != own {
 				t.Fatalf("%s: action %v", name, act)
 			}
 			if _, addrs := read(t, out); len(addrs) != 1 || addrs[0] != testNames.Places {
@@ -141,7 +141,7 @@ func TestOnlyTheTunnelsFamilyIsAnswered(t *testing.T) {
 	for _, typ := range []dnsmessage.Type{dnsmessage.TypeAAAA, dnsmessage.TypeHTTPS, dnsmessage.TypeMX, dnsmessage.TypeALL} {
 		for _, name := range []string{"gate.borte.test.", "wiki.gate.borte.test."} {
 			act, _, out := tb.decide(ask(t, name, typ, true), false)
-			if act != reply {
+			if act != own {
 				t.Fatalf("%s %v: action %v", name, typ, act)
 			}
 			if h, addrs := read(t, out); h.RCode != dnsmessage.RCodeSuccess || len(addrs) != 0 {
@@ -202,7 +202,7 @@ func TestQueriesWithoutRecursionAreRefused(t *testing.T) {
 	if h, _ := read(t, out); h.RCode != dnsmessage.RCodeRefused {
 		t.Errorf("got %v", h.RCode)
 	}
-	if act, _, out := tb.decide(ask(t, "gate.borte.test.", dnsmessage.TypeA, false), false); act != reply {
+	if act, _, out := tb.decide(ask(t, "gate.borte.test.", dnsmessage.TypeA, false), false); act != own {
 		t.Errorf("the pages' name without recursion was %v", act)
 	} else if _, addrs := read(t, out); len(addrs) != 1 {
 		t.Errorf("the pages' name without recursion: %v", addrs)
@@ -275,7 +275,7 @@ func FuzzDecideQuery(f *testing.F) {
 			if out != nil {
 				t.Fatal("drop with an answer")
 			}
-		case reply:
+		case reply, own:
 			if len(msg) >= 12 && msg[2]&0x80 != 0 {
 				t.Fatal("answered a response")
 			}

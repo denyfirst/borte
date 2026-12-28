@@ -62,6 +62,12 @@ type adminDevices struct {
 	// not show.
 	noted []noted
 
+	// signs is when each device was last heard and last asked for a name of
+	// the gate's, from whole reads and the resolver; now is its clock,
+	// time.Now when unset.
+	signs signs
+	now   func() time.Time
+
 	// sessions, if set, are the admin pages' sessions: each whole read
 	// ends those whose device is no longer in the set.
 	sessions *session.Store
@@ -104,7 +110,7 @@ func (a *adminDevices) ticket() uint64 {
 func (a *adminDevices) read(ctx context.Context, netd asker) (devices, admin int, err error) {
 	ctx, cancel := context.WithTimeout(ctx, adminsWithin)
 	defer cancel()
-	ticket := a.ticket()
+	ticket, began := a.ticket(), a.clock()
 	var set []adminDevice
 	var all []netwire.PeerInfo
 	var after netip.Addr
@@ -129,7 +135,7 @@ func (a *adminDevices) read(ctx context.Context, netd asker) (devices, admin int
 		}
 		devices += len(reply.Peers)
 		if !reply.More {
-			if a.take(ticket, set, all) && a.sessions != nil {
+			if a.take(ticket, began, set, all) && a.sessions != nil {
 				a.sessions.Keep(func(s session.Session) bool { return a.holds(s.Device, s.Key) })
 			}
 			return devices, len(set), nil
@@ -141,11 +147,12 @@ func (a *adminDevices) read(ctx context.Context, netd asker) (devices, admin int
 	return 0, 0, errPeers
 }
 
-// take makes a whole read that began at ticket the set, unless a read that
-// began after it was taken first, and reports whether it did. It leaves out
+// take makes a whole read that began at ticket, at began, the set, unless a
+// read that began after it was taken first, and reports whether it did. It
+// notes what the read shows of when each device was heard. It leaves out
 // the devices dropped after the read began and puts in those added after
 // it, and forgets those from before: borte-netd's answer shows them.
-func (a *adminDevices) take(ticket uint64, set []adminDevice, all []netwire.PeerInfo) bool {
+func (a *adminDevices) take(ticket uint64, began time.Time, set []adminDevice, all []netwire.PeerInfo) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if ticket < a.kept {
@@ -166,7 +173,27 @@ func (a *adminDevices) take(ticket uint64, set []adminDevice, all []netwire.Peer
 	a.set.Store(&set)
 	a.all.Store(&all)
 	a.kept = ticket
+	a.signs.saw(all, began, a.clock())
 	return true
+}
+
+// clock is the time now.
+func (a *adminDevices) clock() time.Time {
+	if a.now == nil {
+		return time.Now()
+	}
+	return a.now()
+}
+
+// asked notes that the device at addr asked for one of the gate's own
+// names. A device borte-netd did not hold at the last read, and the admin
+// pages have not enrolled since, is not remembered.
+func (a *adminDevices) asked(addr netip.Addr) {
+	all := a.peers()
+	i, ok := slices.BinarySearchFunc(all, addr, func(p netwire.PeerInfo, addr netip.Addr) int { return p.Addr.Compare(addr) })
+	if ok {
+		a.signs.ask(adminDevice{addr: addr, key: all[i].Key}, a.clock())
+	}
 }
 
 // noted is an unlock window borte-netd took, with the ticket it took: until

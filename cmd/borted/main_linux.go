@@ -162,7 +162,7 @@ func run(cfg config, log *slog.Logger) error {
 		keepGrants(ctx, syncer, peers, mark, log)
 	}
 	dns, err := resolver.New(resolver.Config{
-		Names: cfg.names(), IsAdmin: adminSet.has, Lookup: lookup.NewClient(cfg.Lookup, lookupUID), Log: log.With("part", "resolver"),
+		Names: cfg.names(), IsAdmin: adminSet.has, Lookup: lookup.NewClient(cfg.Lookup, lookupUID), Asked: adminSet.asked, Log: log.With("part", "resolver"),
 	})
 	if err != nil {
 		return fmt.Errorf("the resolver: %w", err)
