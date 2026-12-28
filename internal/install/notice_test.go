@@ -25,6 +25,7 @@ func TestBorteNoticeRunsWithNoCapabilityAndReachesNothingInside(t *testing.T) {
 		"User=borte-notice", "Group=borte-notice",
 		"ExecStart=/usr/local/bin/borte-notice -borted-uid 981 -name borte.example.org",
 		"LoadCredentialEncrypted=borte-notice.telegram", "LoadCredentialEncrypted=borte-notice.mail",
+		"StartLimitIntervalSec=0", "RestartSec=2",
 		"IPAddressAllow=127.0.0.53 2001:db8::53",
 		// borte-netd's output chain holds its UID, so borte-netd is ready first.
 		"Requires=borte-notice.socket borte-notice-root.socket borte-netd.service",
@@ -36,7 +37,7 @@ func TestBorteNoticeRunsWithNoCapabilityAndReachesNothingInside(t *testing.T) {
 	}
 	// Everything else is borte-certd's, which its own test holds to its
 	// sandbox and its fence, but for what borte-certd keeps on the disk.
-	own := []string{"Description=", "Requires=", "After=", "User=", "Group=", "ExecStart=", "LoadCredentialEncrypted=", "StateDirectory", "Environment="}
+	own := []string{"Description=", "StartLimitIntervalSec=", "Requires=", "After=", "User=", "Group=", "ExecStart=", "LoadCredentialEncrypted=", "StateDirectory", "Environment="}
 	rest := func(unit string) (out []string) {
 		for line := range strings.Lines(unit) {
 			if !slices.ContainsFunc(own, func(k string) bool { return strings.HasPrefix(line, k) }) {

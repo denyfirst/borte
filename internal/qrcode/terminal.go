@@ -5,6 +5,12 @@ import "strings"
 // quietZone is the light margin a reader needs around a code, in modules.
 const quietZone = 4
 
+// What each line of a drawn code begins and ends with: its colours.
+const (
+	drawIn  = "\x1b[30;107m"
+	drawEnd = "\x1b[0m"
+)
+
 // Terminal draws a code for a text terminal: two module rows to a line,
 // with the upper and lower half blocks, inside the quiet zone. Each line
 // sets black on bright white with ANSI colours and resets them at its end,
@@ -17,7 +23,7 @@ func Terminal(rows [][]bool) string {
 	}
 	var b strings.Builder
 	for y := 0; y < n; y += 2 {
-		b.WriteString("\x1b[30;107m")
+		b.WriteString(drawIn)
 		for x := range n {
 			switch top, bottom := at(x, y), at(x, y+1); {
 			case top && bottom:
@@ -30,7 +36,7 @@ func Terminal(rows [][]bool) string {
 				b.WriteByte(' ')
 			}
 		}
-		b.WriteString("\x1b[0m\n")
+		b.WriteString(drawEnd + "\n")
 	}
 	return b.String()
 }

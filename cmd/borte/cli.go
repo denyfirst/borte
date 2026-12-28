@@ -14,6 +14,7 @@ import (
 	"github.com/denyfirst/borte/internal/daily"
 	"github.com/denyfirst/borte/internal/devices"
 	"github.com/denyfirst/borte/internal/install"
+	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/pages"
 )
 
@@ -84,6 +85,18 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
       Opens a backup with its recovery code and says what it holds. It
       changes nothing, needs no root, and works on any Linux machine.
 
+  borte notices --telegram
+  borte notices --mail
+      Tells you on Telegram, or through your own mail server, when somebody
+      joins or is closed out, and when the gate needs you. You type a bot's
+      token or a mail account here. It is on once its first message arrived.
+  borte notices
+      Shows where notices go.
+  borte notices --test
+      Sends a test there now.
+  borte notices --off [--telegram | --mail]
+      Turns notices off, or the ones that go that way.
+
   borte restore FILE [--endpoint HOST]
       Brings a gate back from its backup, on a server without Borte. It asks
       for the recovery code, and which devices and admins were lost since and
@@ -120,6 +133,7 @@ const (
 	cmdBackupCode  = "backup --setup"
 	cmdBackupCheck = "backup --check"
 	cmdBackupDaily = "backup --daily"
+	cmdNotices     = "notices"
 	cmdRestore     = "restore"
 	cmdRemove      = "remove"
 	cmdUpgrade     = "upgrade"
@@ -165,6 +179,10 @@ type command struct {
 	// backup --daily: on, off, or run, as its timer has it
 	daily string
 
+	// notices: the one way they go that is meant, or 0; and what to do
+	channel  notice.Channel
+	off, try bool
+
 	// upgrade --no-backup
 	noBackup bool
 }
@@ -202,6 +220,8 @@ func parse(args []string) (command, error) {
 		return parseAdminName(cmdAdminCodes, args[2:], func(*command, string) bool { return false })
 	case args[0] == "backup":
 		return parseBackup(args[1:])
+	case args[0] == "notices":
+		return parseNotices(args[1:])
 	case args[0] == "restore":
 		return parseRestore(args[1:])
 	case len(args) == 1 && args[0] == "remove":
@@ -255,6 +275,35 @@ func parseBackup(args []string) (command, error) {
 		c.name = cmdBackupCheck
 	}
 	c.file = fs.Arg(0)
+	return c, nil
+}
+
+// parseNotices reads which way notices go, and whether to turn it on or off;
+// or --test alone; or nothing, to show where they go.
+func parseNotices(args []string) (command, error) {
+	c := command{name: cmdNotices}
+	var telegram, mail bool
+	fs := flag.NewFlagSet("borte notices", flag.ContinueOnError)
+	fs.SetOutput(io.Discard) // the usage text above is ours
+	fs.BoolVar(&telegram, "telegram", false, "by Telegram")
+	fs.BoolVar(&mail, "mail", false, "by mail")
+	fs.BoolVar(&c.try, "test", false, "send a test now")
+	fs.BoolVar(&c.off, "off", false, "turn them off")
+	// What was given may be a secret, so no answer repeats it.
+	switch err := fs.Parse(args); {
+	case errors.Is(err, flag.ErrHelp):
+		return command{}, errUsage
+	case err != nil || fs.NArg() != 0:
+		return command{}, fmt.Errorf("%w: borte notices takes --telegram, --mail, --test and --off. It asks for the token or the password itself", errUsage)
+	case c.try && (telegram || mail || c.off):
+		return command{}, fmt.Errorf("%w: --test goes alone: it tries every way that is on", errUsage)
+	case telegram && mail:
+		return command{}, fmt.Errorf("%w: --telegram and --mail go one at a time", errUsage)
+	case telegram:
+		c.channel = notice.Telegram
+	case mail:
+		c.channel = notice.Mail
+	}
 	return c, nil
 }
 

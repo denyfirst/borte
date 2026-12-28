@@ -107,6 +107,8 @@ func (r *root) handle(ctx context.Context, req rootwire.Request) rootwire.Reply 
 		return r.placesOwn(ctx)
 	case rootwire.BackupNote:
 		return r.backupNote(req)
+	case rootwire.NoticeNote:
+		return r.noticeNote(req)
 	}
 	return refuse("borted does not know that request")
 }

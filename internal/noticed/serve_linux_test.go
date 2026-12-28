@@ -85,9 +85,9 @@ func ask(t *testing.T, path string, req noticewire.Request) (noticewire.Reply, e
 	return r, nil
 }
 
-// asks are one request of each verb, borted's and root's.
+// asks are one request of each verb but State, borted's and root's.
 func asks(t *testing.T, b *bench) (borteds, roots []noticewire.Request) {
-	return []noticewire.Request{{Verb: noticewire.State}, {Verb: noticewire.Tell, Channel: notice.Mail, Message: b.happened(notice.Device)}},
+	return []noticewire.Request{{Verb: noticewire.Tell, Channel: notice.Mail, Message: b.happened(notice.Device)}},
 		[]noticewire.Request{{Verb: noticewire.Find, Token: theBot.Token}, {Verb: noticewire.Join, Token: theBot.Token, Code: oneCode},
 			{Verb: noticewire.Try, Channel: notice.Mail, Settings: keptAccount(t)}, {Verb: noticewire.Test, Channel: notice.Telegram}}
 }
@@ -107,6 +107,7 @@ func TestEachAskerHasItsOwnSocketAndItsOwnQuestions(t *testing.T) {
 		b := newBench(t, nil)
 		borted, root := listen(t, b, who.bortedUID, who.rootUID)
 		borteds, roots := asks(t, b)
+		both := []noticewire.Request{{Verb: noticewire.State}}
 		for _, c := range []struct {
 			path   string
 			reqs   []noticewire.Request
@@ -115,6 +116,7 @@ func TestEachAskerHasItsOwnSocketAndItsOwnQuestions(t *testing.T) {
 		}{
 			{borted, borteds, who.borted, "borted's"}, {borted, roots, false, "borted's"},
 			{root, roots, who.root, "root's"}, {root, borteds, false, "root's"},
+			{borted, both, who.borted, "borted's"}, {root, both, who.root, "root's"},
 		} {
 			for _, req := range c.reqs {
 				r, err := ask(t, c.path, req)

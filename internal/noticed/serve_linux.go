@@ -104,7 +104,7 @@ func (s *server) serveConn(ctx context.Context, root bool, c *net.UnixConn) {
 		return
 	}
 	req, err := noticewire.Decode(data)
-	if err != nil || req.Verb.Root() != root {
+	if err != nil || !req.Verb.For(root) {
 		s.log.Warn("noticed: refused a request", "on_roots_socket", root, "malformed", err != nil)
 		return
 	}

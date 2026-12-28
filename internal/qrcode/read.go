@@ -3,6 +3,7 @@ package qrcode
 import (
 	"errors"
 	"slices"
+	"strings"
 )
 
 // ErrUnread is what Read says of anything but a whole code as Encode draws it.
@@ -170,4 +171,36 @@ func number(bits []bool) int {
 		}
 	}
 	return v
+}
+
+// ReadTerminal reads the first code that Terminal drew in text, off the screen
+// as a phone would.
+func ReadTerminal(text string) ([]byte, error) {
+	var rows [][]bool
+	for line := range strings.Lines(text) {
+		body, drawn := strings.CutPrefix(strings.TrimRight(line, "\r\n"), drawIn)
+		if !drawn && rows != nil {
+			break
+		}
+		if !drawn {
+			continue
+		}
+		var upper, lower []bool
+		for _, r := range strings.TrimSuffix(body, drawEnd) {
+			upper = append(upper, r == '█' || r == '▀')
+			lower = append(lower, r == '█' || r == '▄')
+		}
+		rows = append(rows, upper, lower)
+	}
+	if len(rows) < 2*quietZone || len(rows) < len(rows[0]) || len(rows[0]) < 2*quietZone {
+		return nil, ErrUnread
+	}
+	rows = rows[quietZone : len(rows[0])-quietZone]
+	for y := range rows {
+		if len(rows[y]) != len(rows)+2*quietZone {
+			return nil, ErrUnread
+		}
+		rows[y] = rows[y][quietZone : len(rows[y])-quietZone]
+	}
+	return Read(rows)
 }

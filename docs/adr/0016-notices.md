@@ -28,6 +28,8 @@ what a notice gives away.
 
 - `sudo borte notices --telegram`, `--mail` and `--off`, as a certificate and a
   backup are root's too. The pages show how notices stand and change nothing.
+  `--off` ends both, and with `--telegram` or `--mail` that one. `sudo borte
+  notices` alone says where they go.
 - **A stolen admin session can neither turn them off nor send them elsewhere.**
   Those are the first two things it would do.
 - The audit log says when root turned a channel on or off.
@@ -44,8 +46,10 @@ what a notice gives away.
   there restarts `borte-netd`, and a port that leads nowhere gives nothing.)
 - **Its two sockets are off until root turns a channel on.** One is `borted`'s,
   for what is to be told. The other opens for root alone, for what only root may
-  ask. So on a gate without notices nobody can ask `borte-notice` anything, and
-  nothing starts it.
+  ask. Which channels are on, both may ask. So on a gate without notices nobody
+  can ask `borte-notice` anything, and nothing starts it. While root turns a
+  channel on, the sockets are there for that alone: they come at every boot only
+  once the channel is kept, and a try that ends early takes them away again.
 - **The bot's token and the mail password are its alone,** kept as systemd
   encrypted credentials that no other unit can load. `borted` never sees them,
   and no page, log, error or backup holds them. After a restore root gives them
@@ -112,8 +116,9 @@ a channel that speaks all day is muted.
   opens the bot, and one tap on Start connects the chat. Nobody looks for the
   number of a chat. The code holds 128 random bits, is good once and for ten
   minutes, and only the chat that sends it back is taken. The terminal names
-  that chat and asks before it is kept. For a group, a second link adds the bot
-  to it.
+  that chat and asks before it is kept; what was typed before the name was there
+  is no answer. The same link is there as text, for Telegram on a computer, and
+  a second one adds the bot to a group.
 - After that Borte never reads from Telegram again, so nobody can tell the gate
   anything there.
 - Borte reaches `api.telegram.org` on 443 alone, over TLS checked against the
@@ -137,8 +142,10 @@ a channel that speaks all day is muted.
 
 ### The first message proves it
 
-A channel is kept only once its first message was taken: "Notices from
-gate.example.org come here." `sudo borte notices --test` sends another.
+A channel is kept only once its first message was taken: "Notices from this gate
+come here." With mail every address has to be taken, or root looks over the
+answers: whoever is left out would never learn of it. `sudo borte notices
+--test` sends another.
 
 ## Consequences
 
@@ -178,7 +185,8 @@ gate.example.org come here." `sudo borte notices --test` sends another.
 2. *Done 28 December 2026.* `borte-notice` on a server: its user, sockets, unit
    and firewall rules, for `install`, `upgrade`, `restore` and `remove`, with the
    lab.
-3. `sudo borte notices`: Telegram with the QR code, mail, the test and off.
+3. *Done 28 December 2026.* `sudo borte notices`: Telegram with the QR code,
+   mail, the test and off, with the lab.
 4. What is told and when: the audit log, the hourly look, the limits and the
    tries.
 5. The card on the gate's page, and the guide.

@@ -101,12 +101,13 @@ func person(t *testing.T, answers ...func(shown string) string) (*console, *scre
 type screen struct {
 	bytes.Buffer
 	shown chan string
+	colon bool // every line that ends in a colon asks something
 }
 
 func (s *screen) Write(p []byte) (int, error) {
 	n, err := s.Buffer.Write(p)
-	for _, ask := range []string{"Type yes", "Enter: ", "right: ", "recovery code: ", "Not to come back: ", " to take it off: "} {
-		if text := s.String(); strings.Contains(string(p), ask) {
+	for _, ask := range []string{"Type yes", "Enter: ", "right: ", "recovery code: ", "Not to come back: ", " to take it off: ", ": "} {
+		if text := s.String(); ask != ": " && strings.Contains(string(p), ask) || s.colon && strings.HasSuffix(string(p), ": ") {
 			go func() {
 				select {
 				case s.shown <- text:

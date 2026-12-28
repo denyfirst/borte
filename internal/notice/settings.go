@@ -103,20 +103,24 @@ func ValidMail(s string) bool {
 // Valid reports whether a can be used: a server by its name, so that its
 // certificate can be checked, on a port that means TLS.
 func (a Account) Valid() bool {
-	if !hostname.Valid(a.Host) || a.Port != 465 && a.Port != 587 || !secret(a.User) || !secret(a.Password) ||
-		!ValidMail(a.From) || len(a.To) == 0 || len(a.To) > MaxRecipients {
-		return false
-	}
-	for i, to := range a.To {
-		if !ValidMail(to) || slices.Contains(a.To[:i], to) {
+	return hostname.Valid(a.Host) && (a.Port == 465 || a.Port == 587) && ValidSecret(a.User) && ValidSecret(a.Password) &&
+		ValidMail(a.From) && ValidRecipients(a.To)
+}
+
+// ValidRecipients reports whether to can get the notices: one to
+// MaxRecipients bare addresses, each named once.
+func ValidRecipients(to []string) bool {
+	for i, a := range to {
+		if !ValidMail(a) || slices.Contains(to[:i], a) {
 			return false
 		}
 	}
-	return true
+	return len(to) > 0 && len(to) <= MaxRecipients
 }
 
-// secret reports whether s can be sent when signing in: one line of text.
-func secret(s string) bool {
+// ValidSecret reports whether s can be sent when signing in, as the user name
+// or the password: one line of text.
+func ValidSecret(s string) bool {
 	return s != "" && len(s) <= MaxSecret && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
 }
 

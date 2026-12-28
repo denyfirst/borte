@@ -337,13 +337,13 @@ func secretLine(in *console, w io.Writer, prompt string, d time.Duration) (strin
 	fd := int(os.Stdin.Fd()) // #nosec G115 -- a file descriptor fits in int.
 	was, err := unix.IoctlGetTermios(fd, unix.TCGETS)
 	if err != nil {
-		return "", waitCancelled, errors.New("the terminal's echo cannot be turned off, so the token is not read")
+		return "", waitCancelled, errors.New("the terminal's echo cannot be turned off, so nothing is read")
 	}
 	quiet := *was
 	quiet.Lflag &^= unix.ECHO
 	quiet.Lflag |= unix.ICANON | unix.ISIG | unix.ECHONL
 	if err := unix.IoctlSetTermios(fd, unix.TCSETS, &quiet); err != nil {
-		return "", waitCancelled, errors.New("the terminal's echo cannot be turned off, so the token is not read")
+		return "", waitCancelled, errors.New("the terminal's echo cannot be turned off, so nothing is read")
 	}
 	defer func() { _ = unix.IoctlSetTermios(fd, unix.TCSETS, was) }()
 	fmt.Fprint(w, prompt)

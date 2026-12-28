@@ -187,13 +187,47 @@ own that holds the bot's token and the mail password.
    secret.
 
    *Not tried:* a real bot and a real mail server.
+3. *Done 28 December 2026.* `sudo borte notices` turns them on, tries them and
+   turns them off. Nothing is told yet but the first message and the test: what
+   is told, and when, is step 4.
+   - `--telegram` asks for the bot's token with no echo and shows a QR code. The
+     phone that scans it and presses Start is named in the terminal, and root
+     says yes to it. The approved picture has the code and the link for a group;
+     the same link as text was added, for Telegram on a computer.
+   - `--mail` asks for the mail account and the addresses, and lets root change
+     any answer when the mail server does not take the first message.
+   - Nothing is kept before the first message was taken. Whatever ends it
+     sooner leaves the gate as it was.
+   - `borte-notice` answers root which channels are on, so `borte notices` and
+     `--test` read no secret.
+
+   CI has a gate send them (`TestServerIsUpgraded`): the phone reads the QR code
+   off root's terminal, a Telegram and a mail server of the lab's own take the
+   messages, `--test` sends more, `--off` leaves nothing, and the audit log says
+   all four. Neither the terminal nor the journal holds a secret.
+
+   Reading and trying it found four things before anybody used it:
+   - a yes typed before the chat's name was on the screen would have been one to
+     whoever came. It is dropped now;
+   - when systemd failed while root turned notices off, the secret went and the
+     audit log never said so;
+   - systemd leaves a unit off that starts more than five times in ten seconds,
+     and quick changes of root's could have silenced notices that way. The
+     lab's test failed on it, and `borte-notice`'s unit has no such limit now;
+   - CI had never run three older tests of root's command, those of
+     `--staging`, because their names did not say that they need root. It runs
+     them now, with the new ones, and they pass.
+
+   Of 57 deliberate breaks the tests first missed five, and each has a test now.
+
+   *Not tried:* a real bot, a real phone and a real mail server.
 
 ## The release path — built 24 December 2026
 
 How a release is built, checked, signed and published, from Rootwell's, which
 is the model for every Denyfirst product: [ADR 0013](adr/0013-releases.md),
 [RELEASING.md](RELEASING.md) and [VERIFY.md](VERIFY.md). Nothing has been
-released. A release holds an archive for each processor with the six programs
+released. A release holds an archive for each processor with the seven programs
 and the licence of everything in them, and each program says which release it
 is. CI builds the same bytes twice on Linux and once on Windows, and runs
 every script and every line a person pastes against good and wrong releases.
@@ -2269,7 +2303,7 @@ The steps, in order, each one pull request or more:
       - `--staging` changes only the CA, through a drop-in that sets the
         directory variable of `borte-certd`'s unit
         (`TestTheStagingDropInSetsOnlyTheCA`,
-        `TestTheCAIsChosenByTheStagingDropInAlone`).
+        `TestKernelTheCAIsChosenByTheStagingDropInAlone`).
       - Root's own certificate is put in place only after `borte-certd` is
         off and stopped and `borted` has forgotten root's yes, so no order
         replaces it (`TestRootsOwnCertificateWaitsUntilNoOrderCanReplaceIt`,
@@ -2336,8 +2370,8 @@ The steps, in order, each one pull request or more:
           on, and `--staging` left its drop-in when root said no or the
           agreement could not be read. Now nothing stays changed until
           root's order goes to `borted`
-          (`TestRootsStepPutsTheCAAndTheSocketBackUnlessItOrders`,
-          `TestAStepThatFailsPutsTheCAAndTheSocketBack`). On the VM, no
+          (`TestKernelRootsStepPutsTheCAAndTheSocketBackUnlessItOrders`,
+          `TestKernelAStepThatFailsPutsTheCAAndTheSocketBack`). On the VM, no
           after root's own certificate left the socket off, and `--staging`
           with an agreement that could not be read left no drop-in.
       - Of 34 deliberate breaks of the code every platform builds, the

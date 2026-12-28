@@ -27,6 +27,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/denyfirst/borte/internal/issuer"
+	"github.com/denyfirst/borte/internal/notice"
 )
 
 // MaxMessage bounds a message both ways.
@@ -82,12 +83,17 @@ const (
 	StoreCopy Verb = "store-copy"
 	// BackupNote has the audit log say what became of root's backup.
 	BackupNote Verb = "backup-note"
+	// NoticeNote has the audit log say that root turned notices on by
+	// Channel, where Name says they go, or off ([ADR 0016]).
+	//
+	// [ADR 0016]: https://github.com/denyfirst/borte/blob/main/docs/adr/0016-notices.md
+	NoticeNote Verb = "notice-note"
 )
 
 // MaxPacket bounds each packet of a copy.
 const MaxPacket = 64 << 10
 
-// Note is what BackupNote says.
+// Note is what BackupNote says, or NoticeNote.
 type Note string
 
 const (
@@ -101,6 +107,12 @@ const (
 	NoteDailyOn Note = "daily-on"
 	// NoteDailyOff: none is made every day any more.
 	NoteDailyOff Note = "daily-off"
+
+	// NoteNoticesOn: notices go out by a channel, from now on or to
+	// somewhere else than before.
+	NoteNoticesOn Note = "notices-on"
+	// NoteNoticesOff: none goes out by it any more.
+	NoteNoticesOff Note = "notices-off"
 )
 
 // ErrMessage is returned for a message that is not one this package writes.
@@ -123,6 +135,8 @@ type Request struct {
 	Why       string `json:"why,omitempty"`   // why a backup was not made, in plain words
 	Bytes     int64  `json:"bytes,omitempty"` // how large the backup is that was made
 	Daily     bool   `json:"daily,omitempty"` // it was the day's own, which Borte makes
+	// Channel is the way notices go, turned on or off.
+	Channel notice.Channel `json:"channel,omitempty"`
 }
 
 // Format keeps a request's secrets out of every log and error text.
@@ -226,6 +240,7 @@ const (
 	fNoteWhy
 	fBytes
 	fDaily
+	fChannel
 )
 
 // A reply's fields, besides OK and Why.
@@ -251,7 +266,7 @@ func (r Request) fields() fields {
 		f  fields
 	}{{r.Name != "", fName}, {r.Device.IsValid(), fDevice}, {r.Key != nil, fKey}, {r.PSK, fPSK}, {r.Seed != "", fSeed},
 		{r.Code != "", fCode}, {r.Revoke, fRevoke}, {r.Terms != "", fTerms}, {r.Directory != "", fCA},
-		{r.Note != "", fNote}, {r.Why != "", fNoteWhy}, {r.Bytes != 0, fBytes}, {r.Daily, fDaily}} {
+		{r.Note != "", fNote}, {r.Why != "", fNoteWhy}, {r.Bytes != 0, fBytes}, {r.Daily, fDaily}, {r.Channel != 0, fChannel}} {
 		if set.on {
 			f |= set.f
 		}
@@ -292,6 +307,14 @@ func (r Request) valid() bool {
 			return has&^fDaily == fNote|fBytes && r.Bytes > 0
 		}
 		return has == fNote && (r.Note == NoteCode || r.Note == NoteDailyOn || r.Note == NoteDailyOff)
+	case NoticeNote:
+		switch r.Note {
+		case NoteNoticesOn:
+			return has == fNote|fChannel|fName && r.Channel.Valid() && r.Name == notice.Title(r.Name)
+		case NoteNoticesOff:
+			return has == fNote|fChannel && r.Channel.Valid()
+		}
+		return false
 	case AdminRemove:
 		return has&^fRevoke == fName && line(r.Name, MaxName)
 	case AdminCodes:
@@ -342,7 +365,7 @@ func (r Reply) valid(req Request) bool {
 		return has == fUntil|fSHA256 && r.Until > 0 && len(r.SHA256) == sha256.Size
 	case StoreCopy:
 		return has == fSize && r.Size > 0
-	case CertForget, CertPlacesOwn, BackupNote:
+	case CertForget, CertPlacesOwn, BackupNote, NoticeNote:
 		return has == 0
 	}
 	return false

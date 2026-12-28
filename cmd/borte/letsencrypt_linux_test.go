@@ -174,12 +174,12 @@ func TestRootWaitsOnlyAsLongAsItSaid(t *testing.T) {
 	}
 }
 
-// TestTheCAIsChosenByTheStagingDropInAlone: --staging writes the drop-in,
+// TestKernelTheCAIsChosenByTheStagingDropInAlone: --staging writes the drop-in,
 // root-owned and readable by all as units are; without it, the drop-in
 // goes. Each says whether anything changed, so systemd is reloaded only
 // then.
-func TestTheCAIsChosenByTheStagingDropInAlone(t *testing.T) {
-	if os.Geteuid() != 0 {
+func TestKernelTheCAIsChosenByTheStagingDropInAlone(t *testing.T) {
+	if os.Getenv("BORTE_KERNEL_TESTS") != "1" || os.Geteuid() != 0 {
 		t.Skip("the drop-in is written as root writes units")
 	}
 	top := t.TempDir()
@@ -236,15 +236,15 @@ func TestTheOrderNamesTheCARootRead(t *testing.T) {
 	}
 }
 
-// TestRootsStepPutsTheCAAndTheSocketBackUnlessItOrders: root's step points
+// TestKernelRootsStepPutsTheCAAndTheSocketBackUnlessItOrders: root's step points
 // borte-certd at the CA root chose and turns its sockets on, so root can
 // read that CA's agreement. Leaving before the order puts all back as
 // they were: the staging drop-in's text as it was, or gone, and the
 // sockets off when a certificate of root's own had turned it off. A drop-in
 // root wrote without its last line's end gets one, which systemd reads
 // the same.
-func TestRootsStepPutsTheCAAndTheSocketBackUnlessItOrders(t *testing.T) {
-	if os.Geteuid() != 0 {
+func TestKernelRootsStepPutsTheCAAndTheSocketBackUnlessItOrders(t *testing.T) {
+	if os.Getenv("BORTE_KERNEL_TESTS") != "1" || os.Geteuid() != 0 {
 		t.Skip("the drop-in is written as root writes units")
 	}
 	const handMade = "[Service]\nEnvironment=BORTE_CERTD_DIRECTORY=https://ca.example.org/dir\n"
@@ -309,11 +309,11 @@ func TestRootsStepPutsTheCAAndTheSocketBackUnlessItOrders(t *testing.T) {
 	}
 }
 
-// TestAStepThatFailsPutsTheCAAndTheSocketBack: when one of systemd's steps
+// TestKernelAStepThatFailsPutsTheCAAndTheSocketBack: when one of systemd's steps
 // fails, root's step puts everything back before it says so; putting back
 // takes every step it can, and names each that failed.
-func TestAStepThatFailsPutsTheCAAndTheSocketBack(t *testing.T) {
-	if os.Geteuid() != 0 {
+func TestKernelAStepThatFailsPutsTheCAAndTheSocketBack(t *testing.T) {
+	if os.Getenv("BORTE_KERNEL_TESTS") != "1" || os.Geteuid() != 0 {
 		t.Skip("the drop-in is written as root writes units")
 	}
 	for _, failing := range []string{"daemon-reload", "enable --now borte-certd.socket borte-certd-places.socket", "try-restart borte-certd.service"} {
