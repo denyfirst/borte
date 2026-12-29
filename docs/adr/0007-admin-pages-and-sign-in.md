@@ -555,7 +555,8 @@ protocol and network, so whoever sends grants must send whole port lists.
 - **A copy to keep.** "Download" gives the whole log as JSON Lines, oldest
   first. Each line holds a record's number, time, who, from where, kind,
   outcome and sentence, with its own and the previous record's SHA-256 in
-  hex.
+  hex. `borte audit --check` says whether such a copy is whole
+  ([ADR 0018](0018-a-copy-of-the-audit-log.md)).
   - The copy is taken only from the audit page itself
     (`Sec-Fetch-Site: same-origin`), so a web place under the pages' name
     cannot start one.

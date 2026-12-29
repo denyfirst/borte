@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -102,6 +103,12 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
   borte notices --off [--telegram | --mail]
       Turns notices off, or the ones that go that way.
 
+  borte audit --check FILE...
+      Reads a copy of the audit log, a log server's files or what the page's
+      "Download" gave, and says whether every record is there as it was
+      written. It ends with 1 if not. It changes nothing, needs no root, and
+      works on any Linux machine.
+
   borte restore FILE [--endpoint HOST]
       Brings a gate back from its backup, on a server without Borte. It asks
       for the recovery code, and which devices and admins were lost since and
@@ -139,6 +146,7 @@ const (
 	cmdBackupCheck = "backup --check"
 	cmdBackupDaily = "backup --daily"
 	cmdNotices     = "notices"
+	cmdAuditCheck  = "audit --check"
 	cmdRestore     = "restore"
 	cmdRemove      = "remove"
 	cmdUpgrade     = "upgrade"
@@ -181,6 +189,9 @@ type command struct {
 
 	// backup, and backup --check
 	file string
+
+	// audit --check
+	files []string
 
 	// backup --daily: on, off, or run, as its timer has it
 	daily string
@@ -228,6 +239,8 @@ func parse(args []string) (command, error) {
 		return parseBackup(args[1:])
 	case args[0] == "notices":
 		return parseNotices(args[1:])
+	case args[0] == "audit":
+		return parseAudit(args[1:])
 	case args[0] == "restore":
 		return parseRestore(args[1:])
 	case len(args) == 1 && args[0] == "remove":
@@ -311,6 +324,26 @@ func parseNotices(args []string) (command, error) {
 		c.channel = notice.Telegram
 	case mail:
 		c.channel = notice.Mail
+	}
+	return c, nil
+}
+
+// parseAudit reads --check and the files it is about.
+func parseAudit(args []string) (command, error) {
+	c := command{name: cmdAuditCheck}
+	var check bool
+	fs := flag.NewFlagSet("borte audit", flag.ContinueOnError)
+	fs.SetOutput(io.Discard) // the usage text above is ours
+	fs.BoolVar(&check, "check", false, "say whether a copy of the audit log is whole")
+	if err := fs.Parse(args); err != nil {
+		return command{}, flagError(err)
+	}
+	c.files = fs.Args()
+	switch {
+	case !check:
+		return command{}, fmt.Errorf("%w: borte audit takes --check and the files of a copy, such as borte.log", errUsage)
+	case len(c.files) == 0 || slices.Contains(c.files, ""):
+		return command{}, fmt.Errorf("%w: give the copy's files, such as borte.log", errUsage)
 	}
 	return c, nil
 }

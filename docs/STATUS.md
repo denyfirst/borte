@@ -383,6 +383,40 @@ This ends ADR 0017. *Not tried:* the page on a real phone, `borte check` where a
 router stands in front of the server, how long a read takes on a gate with
 thousands of devices, and large transfers over a real narrow network.
 
+Then a copy of the audit log on another machine, as
+[ADR 0018](adr/0018-a-copy-of-the-audit-log.md) decides:
+
+1. *Done 29 December 2026.* The line, the sender and the check. Nothing sends yet.
+   - "Download" and the log server get a record as the same line, which holds the
+     hash of the one before. No line is longer than 1,300 bytes, and no message
+     longer than the 2,048 every log server has to take.
+   - `internal/logserver` sends records over TLS to a server that is held to one
+     certificate, and says of eleven ends which it was. Records have arrived when
+     the server read them all and ended TLS, or closed as rsyslog does; the two
+     are told apart.
+   - `borte audit --check FILE...` says whether a copy is whole, on any Linux
+     machine and without root. A copy may be shuffled, in several files, among
+     other machines' lines, or sent twice.
+   - Added to the approved design: files packed with gzip, and lines that say they
+     are Borte's and do not fit the log.
+
+   The tests found one fault: Go's TLS takes a connection that just closes for the
+   server's own end. Anybody on the way could have had Borte believe that records
+   had arrived (`TestNothingIsTakenToHaveArrivedThatMayNotHave`).
+
+   The lab tried it with rsyslog and syslog-ng over TLS. Both wrote every record,
+   and `borte audit --check` found their files whole. rsyslog never ends TLS,
+   though, so records had not arrived for the first code. It has a result of its
+   own now, and Linux is asked whether the server's side took every byte
+   (`TestAServerThatClosedFirstHasNotReadTheRecords`). Stopped 50 times while
+   records were on their way, neither server was believed to have more than it had.
+
+   CI has a user without root check a real gate's log, whole and with one word
+   changed (`TestServerTakesOver`).
+
+   Of 69 deliberate breaks the tests first missed four. One was a check that did
+   nothing, and is gone; the others have a test now.
+
 ## The release path — built 24 December 2026
 
 How a release is built, checked, signed and published, from Rootwell's, which

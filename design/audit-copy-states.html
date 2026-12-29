@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The audit log's copy, its other states · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <link rel="stylesheet" href="states.css">
+  <link rel="stylesheet" href="audit-copy.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="states copies">
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">No copy, as every gate begins</figcaption>
+        <section class="card ends" data-copy="none" aria-label="The log, and its copy">
+          <div class="ends-row">
+            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain is whole: 1,284 records, from the first on <time>2 December</time> to now. Checked just now. <a href="#">Check again</a></p></div></div>
+            <span class="ends-way"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span>
+            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">No copy elsewhere</h2><p class="end-say">Whoever takes this server over could write the log anew, and nobody could tell.</p></div></div>
+          </div>
+          <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>If you have a log server, root sends it a copy with <code class="nobr">sudo borte audit --to HOST</code>. It holds names, and when people signed in and unlocked.</span></p>
+        </section>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">It arrives</figcaption>
+        <section class="card ends" data-copy="on" aria-label="The log, and its copy">
+          <div class="ends-row">
+            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain is whole: 1,284 records, from the first on <time>2 December</time> to now. Checked just now. <a href="#">Check again</a></p></div></div>
+            <span class="ends-way"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span>
+            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">logs.example.org</h2><p class="end-say">Has every record. The last one arrived <time>2 minutes ago</time>.</p></div></div>
+          </div>
+        </section>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">It does not arrive</figcaption>
+        <section class="card ends" data-copy="stopped" aria-label="The log, and its copy">
+          <div class="ends-row">
+            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain is whole: 1,284 records, from the first on <time>2 December</time> to now. Checked just now. <a href="#">Check again</a></p></div></div>
+            <span class="ends-way"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span>
+            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">logs.example.org</h2><p class="end-say">Has the records up to 1,272. Nothing arrived since <time>today at 14:20</time>.</p></div></div>
+          </div>
+          <div class="banner warn" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p><strong>logs.example.org does not answer.</strong> Nothing is lost: 12 records wait here, and go once it does. Borte tries again every 15 minutes.</p></div>
+        </section>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">The log server shows another certificate</figcaption>
+        <section class="card ends" data-copy="stopped" aria-label="The log, and its copy">
+          <div class="ends-row">
+            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain is whole: 1,284 records, from the first on <time>2 December</time> to now. Checked just now. <a href="#">Check again</a></p></div></div>
+            <span class="ends-way"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span>
+            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">logs.example.org</h2><p class="end-say">Has the records up to 1,272. Nothing arrived since <time>today at 14:20</time>.</p></div></div>
+          </div>
+          <div class="banner warn" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p><strong>logs.example.org shows another certificate</strong> than the one root said yes to, so Borte sends it nothing. If the server got a new one, root looks at it and says yes with <code class="nobr">sudo borte audit --to logs.example.org</code>.</p></div>
+        </section>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">Somebody changed the log on the gate</figcaption>
+        <section class="card ends" data-copy="on" data-chain="broken" aria-label="The log, and its copy">
+          <div class="ends-row">
+            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain breaks at record 912. <a href="#">Show it</a></p></div></div>
+            <span class="ends-way"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span>
+            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">logs.example.org</h2><p class="end-say">Has every record as it was when it was written.</p></div></div>
+          </div>
+          <div class="banner bad" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p><strong>Record 912 was changed after it was written.</strong> From there on no record on this gate can be trusted. The copy shows what stood there: on the log server, run <code class="nobr">borte audit --check FILE</code>.</p></div>
+        </section>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">Root turns it on</figcaption>
+        <pre class="term"><span class="term-prompt">$ sudo borte audit --to logs.example.org</span>
+
+Your log server gets every record of the audit log, from the first one on, and each new one within
+seconds. They hold people's names, and when they signed in and unlocked.
+
+logs.example.org is 10.20.1.50. On port 6514 it shows this certificate:
+
+  For       logs.example.org
+  Made by   itself
+  Until     12 March 2034
+  SHA-256   4E:1F:9A:07:C2:58:6D:B3:11:E4:7F:20:95:AC:D8:36:
+            0B:72:EF:49:83:1D:C6:5A:F0:27:9E:64:B8:0D:51:AA
+
+See the same on the log server, with its own certificate's file:
+  openssl x509 -in FILE -noout -fingerprint -sha256
+
+Type yes if they are the same: <span class="term-prompt">yes</span>
+
+<span class="term-dim">   1,284 records arrived</span>
+The copy is on. The audit log's page says when the last record arrived.</pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">Root asks how it stands</figcaption>
+        <pre class="term"><span class="term-prompt">$ sudo borte audit</span>
+
+The copy goes to logs.example.org, 10.20.1.50 port 6514, since 29 December 2026.
+It has every record, up to 1,284. The last one arrived 2 minutes ago.
+
+  Send it elsewhere   sudo borte audit --to HOST
+  End it              sudo borte audit --off</pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">The copy is whole</figcaption>
+        <pre class="term"><span class="term-prompt">$ borte audit --check /var/log/borte.log</span>
+
+Records 1 to 1,284 are all there and whole, from 2 December to 29 December 2026.
+
+Record 1,284 is 9f2c 41d0 … 7be3. The audit log's page has to show the same
+beside it. If it does not, the log on the gate was written anew.</pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">A record was changed in the copy</figcaption>
+        <pre class="term"><span class="term-prompt">$ borte audit --check /var/log/borte.log</span>
+
+Records 1 to 911 are there and whole.
+
+Record 912 was changed after it was written. It is line 912 of
+/var/log/borte.log.</pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">The log on the gate was written anew</figcaption>
+        <pre class="term"><span class="term-prompt">$ borte audit --check /var/log/borte.log</span>
+
+Records 1 to 1,284 are there and whole.
+
+Record 1,285, line 1,285 of /var/log/borte.log, does not continue record 1,284.
+The log on the gate was written anew after that one, or record 1,284 was changed
+here and given a new hash.</pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">The gate was brought back from a backup</figcaption>
+        <pre class="term"><span class="term-prompt">$ borte audit --check /var/log/borte.log</span>
+
+Records 1 to 1,310 are all there and whole, from 2 December to 29 December 2026.
+
+There are two logs from record 1,285 on: the gate was brought back from a backup
+on 29 December 2026, 16:40 UTC. The log before that goes up to record 1,297.
+
+If root did that, put this file away as it is, and let the log server begin a
+new one. If nobody did, the log on the gate was written anew.
+
+Record 1,310 is 5c07 e9a1 … 20d4. The audit log's page has to show the same
+beside it. If it does not, the log on the gate was written anew.</pre>
+    </figure>
+
+  </main>
+</body>
+</html>

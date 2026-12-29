@@ -336,6 +336,16 @@ The page and root's terminal tell, and change nothing.
 | [why.html](why.html) | A phone the gate never heard: the five stops, the one it does not reach, what to try, and that the page watches |
 | [why-states.html](why-states.html) | "Why?" on the Devices page; the other stops: silent now, answers that get nowhere, names asked elsewhere, a code that is missing, an end that has passed; which place does not open; and root's terminal, `sudo borte check` and what `borte admin add` says while it waits |
 
+## The audit log's copy
+
+Drawn before it was built ([ADR 0018](../docs/adr/0018-a-copy-of-the-audit-log.md)).
+The page tells where the copy is and changes nothing: root turns it on and off.
+
+| File | What it shows |
+|---|---|
+| [audit-copy.html](audit-copy.html) | The audit log's page with the log's two ends on top: this gate, whose chain is whole, and the log server that has every record |
+| [audit-copy-states.html](audit-copy-states.html) | The other states: no copy, one that does not arrive, a log server with another certificate, a log changed on the gate; and root's terminal, `sudo borte audit` and `borte audit --check` |
+
 ## Rules the mockups keep
 
 - One colour for Borte (blue), and green, amber and red only for how

@@ -168,7 +168,7 @@ func numbers(text string, n int) ([]int, error) {
 func (r *restored) leaveOut(out []comer, now time.Time) error {
 	if err := r.db.Update(func(tx *bolt.Tx) error {
 		say := func(text string) error {
-			_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: "restore", Outcome: audit.Done, Say: text})
+			_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: audit.Restore, Outcome: audit.Done, Say: text})
 			return err
 		}
 		if err := say("Root restored this gate from its backup of " + r.about.Made.UTC().Format("2 January 2006, 15:04 UTC") + ". Everyone begins locked."); err != nil {

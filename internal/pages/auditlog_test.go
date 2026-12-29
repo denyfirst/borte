@@ -375,23 +375,16 @@ func TestACopyOfTheAuditLogHoldsEveryRecordAndItsOwn(t *testing.T) {
 			if got := slices.Sorted(maps.Keys(fields)); !slices.Equal(got, want) {
 				t.Fatalf("line %d holds %v", i+1, got)
 			}
-			var c copied
-			d := json.NewDecoder(strings.NewReader(line))
-			d.DisallowUnknownFields()
-			if err := d.Decode(&c); err != nil {
-				t.Fatal(err)
+			got, err := audit.ReadLine([]byte(line))
+			if r := stored[i]; err != nil || got != r || got.Seq != uint64(i+1) || fields["prev"] != prev || fields["hash"] != hex.EncodeToString(r.Hash[:]) ||
+				fields["time"] != time.Unix(r.Time, 0).UTC().Format(time.RFC3339) || fields["say"] != r.Say {
+				t.Fatalf("line %d: %s\nrecord %+v (%v)", i+1, line, r, err)
 			}
-			r := stored[i]
-			if c != copyOf(r) || c.Record != uint64(i+1) || c.Prev != prev || c.Hash != hex.EncodeToString(r.Hash[:]) ||
-				c.Time != time.Unix(r.Time, 0).UTC().Format(time.RFC3339) || c.Outcome != outcomes[r.Outcome] || c.Say != r.Say {
-				t.Fatalf("line %d: %+v\nrecord %+v", i+1, c, r)
-			}
-			prev = c.Hash
+			prev = fmt.Sprint(fields["hash"])
 		}
 		// The copy ends with its own record, and the next copy holds it.
-		var last copied
-		_ = json.Unmarshal([]byte(lines[len(lines)-1]), &last)
-		if last.Action != "audit-download" || last.Actor != "Leyla Aliyeva" || last.Device != "10.77.0.10" || last.Outcome != "done" ||
+		last, _ := audit.ReadLine([]byte(lines[len(lines)-1]))
+		if last.Action != "audit-download" || last.Actor != "Leyla Aliyeva" || last.Device != leylaAt || last.Outcome != audit.Done ||
 			last.Say != "Leyla Aliyeva took a copy of the audit log, up to this record." {
 			t.Fatalf("the copy's own record: %+v", last)
 		}
@@ -562,8 +555,8 @@ func TestAuditLogWords(t *testing.T) {
 	}
 	for n, want := range map[uint64]string{0: "0", 7: "7", 999: "999", 1000: "1,000", 1284: "1,284", 123456: "123,456", 1234567: "1,234,567",
 		math.MaxUint64: "18,446,744,073,709,551,615"} {
-		if got := thousands(n); got != want {
-			t.Errorf("thousands(%d) = %q", n, got)
+		if got := Thousands(n); got != want {
+			t.Errorf("Thousands(%d) = %q", n, got)
 		}
 	}
 	for raw, want := range map[string]uint64{"": 0, "before=1": 1, "before=151": 151, "before=18446744073709551615": math.MaxUint64} {
