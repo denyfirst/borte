@@ -135,8 +135,7 @@ func (l line) read() (Record, bool) {
 	if !unhex(&r.Prev, l.Prev) || !unhex(&r.Hash, l.Hash) {
 		return Record{}, false
 	}
-	// Only the first record has none before it.
-	return r, r.Seq > 0 && r.formed() && (r.Seq == 1) == (r.Prev == [32]byte{})
+	return r, r.Seq > 0 && r.formed() && r.follows()
 }
 
 // ReadLast reads the line that says how far the log is, and reports whether b

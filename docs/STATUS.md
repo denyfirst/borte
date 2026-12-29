@@ -386,7 +386,7 @@ thousands of devices, and large transfers over a real narrow network.
 Then a copy of the audit log on another machine, as
 [ADR 0018](adr/0018-a-copy-of-the-audit-log.md) decides:
 
-1. *Done 29 December 2026.* The line, the sender and the check. Nothing sends yet.
+1. *Done 29 December 2026.* The line, the sender and the check.
    - "Download" and the log server get a record as the same line, which holds the
      hash of the one before. No line is longer than 1,300 bytes, and no message
      longer than the 2,048 every log server has to take.
@@ -416,13 +416,37 @@ Then a copy of the audit log on another machine, as
 
    Of 69 deliberate breaks the tests first missed four. One was a check that did
    nothing, and is gone; the others have a test now.
+2. *Done 29 December 2026.* `borte-log` on a server, off until root names a log
+   server. No command does that yet, and `borted` sends nothing.
+   - It runs as `borte-lookup` does, as a user systemd makes for it alone. Its
+     unit gives it no network at all. One file beside the unit names the log
+     server, with the certificate it is held to, and opens the way to its address.
+     Without that file it ends at once, and systemd leaves it at that.
+   - `internal/auditsend` is what it and `borted` say to each other. `borted`
+     hands over records as the log keeps them, 100 at most, and `borte-log` takes
+     each only with the hash that covers it. It answers with how the call ended.
+   - `borte install`, `restore`, `upgrade` and `remove` know the eighth program.
+     No system user came with it, and `borte-netd`'s firewall is as it was.
+
+   CI has a restored gate send its own audit log to a log server beside it, asked
+   by `borted`'s user, and `borte audit --check` finds what arrived whole. With
+   another address opened in its place `borte-log` does not get there, and root
+   has nothing sent. Taken off while it was on, Borte leaves nothing of it
+   (`TestServerTakesOver`). A gate of main's is upgraded to the eight programs, and
+   the new one stays off (`TestServerIsUpgraded`).
+
+   That test on a whole server found one fault: `borte install` and `restore` did
+   not say where `borte-log` is, so neither set anything up.
+
+   Of 81 deliberate breaks the tests first missed four. One changes nothing, since
+   another check refuses the same; the others have a test now.
 
 ## The release path — built 24 December 2026
 
 How a release is built, checked, signed and published, from Rootwell's, which
 is the model for every Denyfirst product: [ADR 0013](adr/0013-releases.md),
 [RELEASING.md](RELEASING.md) and [VERIFY.md](VERIFY.md). Nothing has been
-released. A release holds an archive for each processor with the seven programs
+released. A release holds an archive for each processor with the eight programs
 and the licence of everything in them, and each program says which release it
 is. CI builds the same bytes twice on Linux and once on Windows, and runs
 every script and every line a person pastes against good and wrong releases.

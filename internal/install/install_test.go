@@ -36,6 +36,7 @@ func answers() Answers {
 		Lookup:    "/usr/local/bin/borte-lookup",
 		Certd:     "/usr/local/bin/borte-certd",
 		Notice:    "/usr/local/bin/borte-notice",
+		Log:       "/usr/local/bin/borte-log",
 		Proxy:     "/usr/local/bin/borte-proxy",
 		Borte:     "/usr/local/bin/borte",
 		CertdUID:  983,
@@ -91,6 +92,8 @@ func TestPlanWritesExactlyTheseFiles(t *testing.T) {
 		UnitDir + "/borte-notice.socket":        {"root", "root", 0o644},
 		UnitDir + "/borte-notice-root.socket":   {"root", "root", 0o644},
 		UnitDir + "/borte-notice.service":       {"root", "root", 0o644},
+		UnitDir + "/borte-log.socket":           {"root", "root", 0o644},
+		UnitDir + "/borte-log.service":          {"root", "root", 0o644},
 		UnitDir + "/borte-backup.service":       {"root", "root", 0o644},
 		UnitDir + "/borte-backup.timer":         {"root", "root", 0o644},
 	}
@@ -415,7 +418,7 @@ func TestBroughtNamesEverythingAnInstallationWrites(t *testing.T) {
 			}
 		}
 	}
-	if len(plan) == 0 || !slices.Contains(files, TokenPath) || !slices.Contains(files, SealCredential) || !slices.Contains(files, StagingDropIn) || !slices.Contains(dirs, BackupDir) || !slices.Contains(dirs, UpgradeDir) {
+	if len(plan) == 0 || !slices.Contains(files, TokenPath) || !slices.Contains(files, SealCredential) || !slices.Contains(files, StagingDropIn) || !slices.Contains(files, LogDropIn) || !slices.Contains(dirs, BackupDir) || !slices.Contains(dirs, UpgradeDir) {
 		t.Error("a secret or root's change would stay behind")
 	}
 	all := append(slices.Clone(files), dirs...)

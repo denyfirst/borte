@@ -112,6 +112,9 @@ func newStand(t *testing.T, forwards string) *stand {
 				if s.running[install.NoticeSocketUnit] {
 					dirs = append(dirs, "borte-notice")
 				}
+				if s.running[install.LogSocketUnit] {
+					dirs = append(dirs, "borte-log")
+				}
 				for _, d := range dirs {
 					_ = os.MkdirAll(filepath.Join(top, "run", d), 0o755) // #nosec G301 -- as systemd makes them.
 				}
@@ -198,7 +201,7 @@ func setupPlan() plan {
 	return plan{sealing: []byte{0xab, 0xcd}, answers: install.Answers{Endpoint: "vpn.example.org", Name: "gate.example.org", Port: 51820,
 		Ceiling: []ceiling.Rule{{Network: netip.MustParsePrefix("10.20.0.0/16"), Proto: ceiling.TCP, Ports: []ceiling.PortRange{{First: 22, Last: 22}}}},
 		Block:   netip.MustParsePrefix("10.77.0.0/24"), Installed: time.Date(2026, 12, 27, 3, 15, 0, 0, time.UTC),
-		Binary: "/usr/local/bin/borte-netd", Borted: "/usr/local/bin/borted", Lookup: "/usr/local/bin/borte-lookup", Certd: "/usr/local/bin/borte-certd", Notice: "/usr/local/bin/borte-notice", Proxy: "/usr/local/bin/borte-proxy"}}
+		Binary: "/usr/local/bin/borte-netd", Borted: "/usr/local/bin/borted", Lookup: "/usr/local/bin/borte-lookup", Certd: "/usr/local/bin/borte-certd", Notice: "/usr/local/bin/borte-notice", Log: "/usr/local/bin/borte-log", Proxy: "/usr/local/bin/borte-proxy"}}
 }
 
 func TestKernelASetupPutsAWholeGateOnAHost(t *testing.T) {
@@ -235,13 +238,15 @@ func TestKernelASetupPutsAWholeGateOnAHost(t *testing.T) {
 	have := s.everything(t)
 	files, _ := install.Brought()
 	for _, f := range files {
-		later := f == install.StagingDropIn || f == install.TokenPath || f == install.TelegramPath || f == install.MailPath // root's commands put them there
+		// root's commands put these there
+		later := slices.Contains([]string{install.StagingDropIn, install.LogDropIn, install.TokenPath, install.TelegramPath, install.MailPath}, f)
 		if _, there := have[f+"/"]; there == later {
 			t.Errorf("%s is there: %t", f, there)
 		}
 	}
-	// What is root's to turn on stays off, and borte-notice does not run.
-	for _, u := range slices.Concat(install.Optional, []string{install.NoticeUnit, install.BackupUnit}) {
+	// What is root's to turn on stays off, and neither borte-notice nor
+	// borte-log runs.
+	for _, u := range slices.Concat(install.Optional, []string{install.NoticeUnit, install.LogUnit, install.BackupUnit}) {
 		if s.enabled[u] || s.running[u] {
 			t.Errorf("%s is on after an installation", u)
 		}

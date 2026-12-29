@@ -25,16 +25,19 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net"
 	"net/netip"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/denyfirst/borte/internal/appcert"
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/hostname"
 )
 
 // Port is where a log server takes syslog over TLS.
@@ -71,11 +74,91 @@ const (
 // Valid reports whether r is a result.
 func (r Result) Valid() bool { return r >= Arrived && r <= NoEnd }
 
+// Took reports whether the server has every record of the call.
+func (r Result) Took() bool { return r == Arrived || r == Closed }
+
+var results = map[Result]string{
+	Arrived:     "it read everything",
+	Closed:      "it read everything, and closed without ending TLS",
+	Unreachable: "it does not answer",
+	NoTLS:       "it does not speak TLS as it is spoken today",
+	Another:     "it shows another certificate than the one root said yes to",
+	Ended:       "its certificate is outside its dates",
+	NoRoots:     "this server's list of public authorities cannot be read",
+	WantsOurs:   "it did not take the records, and asked for a certificate of the gate's own",
+	Answers:     "it answers, which no log server does",
+	Broke:       "the connection ended before it had read everything",
+	NoEnd:       "it did not end the connection in time",
+}
+
+// String says of the server how the call ended, for the journal.
+func (r Result) String() string { return results[r] }
+
 // Server is the log server root named.
 type Server struct {
 	At   netip.AddrPort
 	Name string       // as root named it: a name, or At's address
 	Cert appcert.Cert // what it is held to
+}
+
+// How String says what a server is held to.
+const (
+	byName   = "name"
+	bySHA256 = "sha256"
+)
+
+// String writes s in one word, as borte-log's unit holds it: the address with
+// its port, the name, and what its certificate is known by, which for a
+// SHA-256 has the time the certificate ends behind it. What the certificate
+// says of itself is not kept.
+func (s Server) String() string {
+	parts := []string{s.At.String(), s.Name, byName, s.Cert.Name}
+	if !s.Cert.Public() {
+		parts = append(parts[:2], bySHA256, hex.EncodeToString(s.Cert.SHA256[:]), strconv.FormatInt(s.Cert.Until, 10))
+	}
+	return strings.Join(parts, ",")
+}
+
+// ErrServer is a log server that cannot be sent to as it is written.
+var ErrServer = errors.New("logserver: this names no log server")
+
+// ParseServer reads what String wrote, and nothing else.
+func ParseServer(text string) (Server, error) {
+	var s Server
+	parts := strings.Split(text, ",")
+	if len(parts) < 4 {
+		return Server{}, ErrServer
+	}
+	at, err := netip.ParseAddrPort(parts[0])
+	if err != nil {
+		return Server{}, ErrServer
+	}
+	s.At, s.Name = at, parts[1]
+	switch {
+	case parts[2] == byName:
+		s.Cert.Name = parts[3]
+	case parts[2] == bySHA256 && len(parts) == 5:
+		sum, err := hex.DecodeString(parts[3])
+		if err != nil || len(sum) != len(s.Cert.SHA256) {
+			return Server{}, ErrServer
+		}
+		s.Cert.SHA256 = [32]byte(sum)
+		if s.Cert.Until, err = strconv.ParseInt(parts[4], 10, 64); err != nil {
+			return Server{}, ErrServer
+		}
+	}
+	if !s.Valid() || s.String() != text {
+		return Server{}, ErrServer
+	}
+	return s, nil
+}
+
+// Valid reports whether s is one server: a plain address and port, the name or
+// the address root gave, and a certificate to hold it to.
+func (s Server) Valid() bool {
+	a := s.At.Addr()
+	return s.At.IsValid() && s.At.Port() != 0 && !a.IsUnspecified() && !a.IsMulticast() && a.Zone() == "" && !a.Is4In6() &&
+		(hostname.Valid(s.Name) || s.Name == a.String()) && s.Cert.Valid()
 }
 
 // Sender sends one gate's records.

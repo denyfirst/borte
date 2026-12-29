@@ -235,7 +235,7 @@ func (r *restored) setUp(ctx context.Context, stdout io.Writer, h *host, c comma
 	_, err = h.setUp(ctx, stdout, plan{
 		sealing: r.small[partSealing],
 		answers: install.Answers{Endpoint: s.Endpoint, Name: s.Name, Port: s.Port, Ceiling: r.limit.Rules(), Block: s.Block,
-			Binary: c.netd, Borted: c.borted, Lookup: c.lookup, Certd: c.certd, Notice: c.notice, Proxy: c.proxy, Installed: s.Installed},
+			Binary: c.netd, Borted: c.borted, Lookup: c.lookup, Certd: c.certd, Notice: c.notice, Log: c.log, Proxy: c.proxy, Installed: s.Installed},
 		change: r.keep,
 		fill: func(ids install.IDs) error {
 			return r.fill(filled{

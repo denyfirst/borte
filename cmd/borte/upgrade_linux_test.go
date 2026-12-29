@@ -25,9 +25,10 @@ const oldRelease, newRelease = "v0.1.0", "v0.2.0"
 const theDB = install.BortedDir + "/borted.db"
 
 // oldGate puts a gate of an older release on the stand, that people use and
-// root changed: another unit's text, one unit fewer, no borte-notice, neither
-// its program nor its units nor its user, a certificate of root's own, a daily
-// backup, a drop-in and a comment in the ceiling.
+// root changed: another unit's text, one unit fewer, no borte-notice and no
+// borte-log, neither their programs nor their units nor the one's user, a
+// certificate of root's own, a daily backup, a drop-in and a comment in the
+// ceiling.
 func oldGate(t *testing.T) *stand {
 	t.Helper()
 	s := newStand(t, "0")
@@ -38,8 +39,9 @@ func oldGate(t *testing.T) *stand {
 	}
 	delete(s.people, "borte-notice")
 	delete(s.groups, "borte-notice")
-	for _, p := range append([]string{"/usr/local/bin/borte-notice", install.UnitDir + "/" + install.NoticeUnit},
-		install.UnitDir+"/"+install.NoticeSocketUnit, install.UnitDir+"/"+install.NoticeRootSocketUnit) {
+	for _, p := range []string{"/usr/local/bin/borte-notice", install.UnitDir + "/" + install.NoticeUnit,
+		install.UnitDir + "/" + install.NoticeSocketUnit, install.UnitDir + "/" + install.NoticeRootSocketUnit,
+		"/usr/local/bin/borte-log", install.UnitDir + "/" + install.LogUnit, install.UnitDir + "/" + install.LogSocketUnit} {
 		if err := os.Remove(s.path(p)); err != nil {
 			t.Fatal(err)
 		}
@@ -182,6 +184,8 @@ func newUnit(t *testing.T, want, got map[string]string) {
 		{install.UnitDir + "/" + install.NoticeUnit, "ExecStart=/usr/local/bin/borte-notice -borted-uid 4101 -name " + theGate + "\n"},
 		{install.UnitDir + "/" + install.NoticeSocketUnit, "SocketGroup=borted\n"},
 		{install.UnitDir + "/" + install.NoticeRootSocketUnit, "SocketMode=0600\n"},
+		{install.UnitDir + "/" + install.LogUnit, "ExecStart=/usr/local/bin/borte-log -borted-uid 4101 -name " + theGate + "\n"},
+		{install.UnitDir + "/" + install.LogSocketUnit, "SocketGroup=borted\n"},
 	} {
 		p := c.path + "/"
 		if !strings.Contains(got[p], c.holds) || !strings.HasSuffix(got[p], " 0:0 100644") {
@@ -259,7 +263,7 @@ func TestKernelAnUpgradeKeepsTheGate(t *testing.T) {
 // nothing starts it before a certificate is due or something is to be told.
 // Where they are off, they stay off.
 func TestKernelAnUpgradeTriesWhatItsSocketsStart(t *testing.T) {
-	for service, sockets := range map[string][]string{install.CertdUnit: install.CertdSockets, install.NoticeUnit: install.NoticeSockets} {
+	for service, sockets := range map[string][]string{install.CertdUnit: install.CertdSockets, install.NoticeUnit: install.NoticeSockets, install.LogUnit: {install.LogSocketUnit}} {
 		for _, on := range []bool{true, false} {
 			s := oldGate(t)
 			if on {
@@ -271,8 +275,13 @@ func TestKernelAnUpgradeTriesWhatItsSocketsStart(t *testing.T) {
 			if err := s.upgrade(context.Background(), &bytes.Buffer{}, unpacked(t, s, works)); err != nil {
 				t.Fatal(err)
 			}
-			if slices.Contains(s.ran, "systemctl start "+service) != on || s.enabled[sockets[0]] != on || s.enabled[sockets[1]] != on {
-				t.Errorf("%s, with its sockets on: %t: %v\n%q", service, on, s.enabled, s.ran)
+			if slices.Contains(s.ran, "systemctl start "+service) != on {
+				t.Errorf("%s, with its sockets on: %t: %q", service, on, s.ran)
+			}
+			for _, u := range sockets {
+				if s.enabled[u] != on {
+					t.Errorf("%s was on: %t, and is after an upgrade: %t", u, on, s.enabled[u])
+				}
 			}
 		}
 	}

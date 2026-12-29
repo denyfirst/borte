@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -362,5 +363,52 @@ func TestAfterReadsWhatIsNewer(t *testing.T) {
 	}
 	if seqs, last := read(0); !equal(seqs, []uint64{1, 3, 5}) || last != 5 {
 		t.Errorf("over damaged records: %v, %d", seqs, last)
+	}
+}
+
+// Between two of Borte's processes a record goes as the log keeps it. What
+// comes out is what the log took, with the hash that covers it.
+func TestARecordReadsBackFromItsBytes(t *testing.T) {
+	s := open(t)
+	long := rec(1)
+	long.Device, long.Action = netip.MustParseAddr("fd77::5"), strings.Repeat("a", 32)
+	long.Actor, long.Say = strings.Repeat("Leyla ", 99)[:MaxActor], strings.Repeat("did it ", 99)[:MaxSay]
+	var all []Record
+	for _, r := range []Record{rec(0), long, rec(2)} {
+		if err := s.Update(func(tx *bolt.Tx) (err error) { r, err = Append(tx, r); return err }); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := ReadBytes(r.Bytes()); !ok || got != r {
+			t.Errorf("%+v reads back as %+v (%v)", r, got, ok)
+		}
+		all = append(all, r)
+	}
+	if n := len(all[1].Bytes()); n != MaxBytes {
+		t.Errorf("the longest record has %d bytes, and MaxBytes is %d", n, MaxBytes)
+	}
+	touched := func(change func(*Record), again bool) []byte {
+		r := all[2]
+		change(&r)
+		if again {
+			r.Hash = r.hash()
+		}
+		return r.Bytes()
+	}
+	whole := all[2].Bytes()
+	for name, b := range map[string][]byte{
+		"nothing":                 nil,
+		"cut short":               whole[:len(whole)-1],
+		"more behind it":          append(slices.Clone(whole), 0),
+		"another sentence":        touched(func(r *Record) { r.Say = "Nothing happened." }, false),
+		"another hash":            touched(func(r *Record) { r.Hash[0]++ }, false),
+		"none before it":          touched(func(r *Record) { r.Prev = [32]byte{} }, true),
+		"a first one after one":   touched(func(r *Record) { r.Seq = 1 }, true),
+		"number 0":                touched(func(r *Record) { r.Seq = 0 }, true),
+		"a sentence of two lines": touched(func(r *Record) { r.Say = "One.\nTwo." }, true),
+		"a secret":                touched(func(r *Record) { r.Say = "It is " + strings.Repeat("Zm9v", 11) + "=" }, true),
+	} {
+		if got, ok := ReadBytes(b); ok {
+			t.Errorf("%s: taken for %+v", name, got)
+		}
 	}
 }
