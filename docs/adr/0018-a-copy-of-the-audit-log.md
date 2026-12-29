@@ -71,10 +71,18 @@ does not arrive.
 - **"Arrived" means that the server read it.** Syslog has no answer to a message.
   So `borte-log` sends what there is, ends its side of TLS, and waits until the
   server ends the other, which it has to do once it has read everything
-  ([RFC 5425](https://www.rfc-editor.org/rfc/rfc5425#section-4.4), 4.4). A
-  connection that just breaks says nothing, since anybody on the way can break
-  one. Tried on 29 December 2026 with rsyslog 8.2312, over TCP without TLS: 2,004
-  records, all there, and it ended its side within 7 ms.
+  ([RFC 5425](https://www.rfc-editor.org/rfc/rfc5425#section-4.4), 4.4). Nobody
+  on the way can make that end up.
+- **rsyslog reads everything too, but closes without ending TLS.** Borte takes
+  that for "arrived" only when Linux says that the other side took every byte and
+  sent no reset. No record is lost by it. But somebody who holds the network in
+  between could keep the records and close in the server's place. So a server that
+  ended TLS once has to do it every time, and for one that never did
+  `sudo borte audit` says what is not known.
+- Measured on 29 December 2026 over TLS, with rsyslog 8.2312 (its GnuTLS module)
+  and syslog-ng 4.3.1: 2,000 records arrived in 13 and 30 ms, whole on both.
+  Each server was then stopped 25 times while records were on their way, 20 ms
+  away. Not once were they said to have arrived when they had not.
 - When a try fails, the same records go again after 10 seconds, 1, 5 and 15
   minutes, then every 15 minutes. One may arrive twice; its number says so.
 - An upgrade sends nothing until the new release has proved itself, or records
@@ -127,6 +135,9 @@ does not arrive.
   says yes to it.
 - What the log server read it can still lose, as when its disk is full. Then a
   record is missing, and `--check` says which.
+- With rsyslog, somebody who holds the network between the two can keep records
+  from arriving without the gate's page saying so. `--check` on the log server
+  shows it: records are missing, or its last one is older than the page's.
 
 ## Rejected
 
@@ -145,10 +156,13 @@ does not arrive.
 - **A choice of what is sent.** A copy with holes cannot be checked.
 - **A certificate of the gate's own, to prove itself.** One more secret to make,
   keep and renew. The chain shows a false line already.
+- **Taking only servers that end TLS.** rsyslog is what most Linux machines have,
+  and Borte could then not send to it at all.
 
 ## Steps
 
-1. *Built 29 December 2026.* The line, the sender and `borte audit --check`.
+1. *Built 29 December 2026.* The line, the sender and `borte audit --check`,
+   tried with rsyslog and syslog-ng.
 2. `borte-log` on a server: its units, for `install`, `upgrade`, `restore` and
    `remove`, with the lab.
 3. `sudo borte audit --to`, `--off` and how it stands, and `borted` sending: when,

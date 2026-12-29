@@ -190,8 +190,9 @@ func TestAMessageFitsEveryLogServer(t *testing.T) {
 	}
 }
 
-// "Arrived" is said only when the server read everything. Whatever else it
-// does, the records go again.
+// "Arrived" is said only when the server read everything and ended TLS, and
+// "Closed" when it read everything and closed. Whatever else it does, the
+// records go again.
 func TestNothingIsTakenToHaveArrivedThatMayNotHave(t *testing.T) {
 	t.Parallel()
 	cert := made(t, "logs.example.org", soon, nil)
@@ -200,7 +201,7 @@ func TestNothingIsTakenToHaveArrivedThatMayNotHave(t *testing.T) {
 		serve func(raw net.Conn, s *tls.Conn)
 		want  Result
 	}{
-		"it closes without ending its side": {func(raw net.Conn, s *tls.Conn) { _, _ = io.Copy(io.Discard, s); _ = raw.Close() }, Broke},
+		"it closes without ending its side": {func(raw net.Conn, s *tls.Conn) { _, _ = io.Copy(io.Discard, s); _ = raw.Close() }, Closed},
 		"it closes with only half a record of TLS said": {func(raw net.Conn, s *tls.Conn) {
 			_, _ = io.Copy(io.Discard, s)
 			_, _ = raw.Write([]byte{21, 3, 3})
@@ -221,7 +222,12 @@ func TestNothingIsTakenToHaveArrivedThatMayNotHave(t *testing.T) {
 					return
 				}
 			}
-		}, NoEnd},
+		}, Answers},
+		"it is a web site": {func(_ net.Conn, s *tls.Conn) {
+			_, _ = s.Write([]byte("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"))
+			_, _ = io.Copy(io.Discard, s)
+			_ = s.Close()
+		}, Answers},
 		"it ends its side and holds the connection": {func(raw net.Conn, s *tls.Conn) {
 			_, _ = io.Copy(io.Discard, s)
 			_ = s.CloseWrite()

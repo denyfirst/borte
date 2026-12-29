@@ -391,25 +391,31 @@ Then a copy of the audit log on another machine, as
      hash of the one before. No line is longer than 1,300 bytes, and no message
      longer than the 2,048 every log server has to take.
    - `internal/logserver` sends records over TLS to a server that is held to one
-     certificate, and says of nine ends which it was. Records have arrived only
-     when the server ended its side of TLS.
+     certificate, and says of eleven ends which it was. Records have arrived when
+     the server read them all and ended TLS, or closed as rsyslog does; the two
+     are told apart.
    - `borte audit --check FILE...` says whether a copy is whole, on any Linux
      machine and without root. A copy may be shuffled, in several files, among
      other machines' lines, or sent twice.
    - Added to the approved design: files packed with gzip, and lines that say they
      are Borte's and do not fit the log.
 
-   The tests found one fault: Go's TLS takes a connection that just breaks for the
+   The tests found one fault: Go's TLS takes a connection that just closes for the
    server's own end. Anybody on the way could have had Borte believe that records
    had arrived (`TestNothingIsTakenToHaveArrivedThatMayNotHave`).
+
+   The lab tried it with rsyslog and syslog-ng over TLS. Both wrote every record,
+   and `borte audit --check` found their files whole. rsyslog never ends TLS,
+   though, so records had not arrived for the first code. It has a result of its
+   own now, and Linux is asked whether the server's side took every byte
+   (`TestAServerThatClosedFirstHasNotReadTheRecords`). Stopped 50 times while
+   records were on their way, neither server was believed to have more than it had.
 
    CI has a user without root check a real gate's log, whole and with one word
    changed (`TestServerTakesOver`).
 
-   Of 56 deliberate breaks the tests first missed four. One was a check that did
+   Of 69 deliberate breaks the tests first missed four. One was a check that did
    nothing, and is gone; the others have a test now.
-
-   *Not tried yet:* the sender with a real log server over TLS.
 
 ## The release path — built 24 December 2026
 

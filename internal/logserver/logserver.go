@@ -8,9 +8,13 @@
 // Syslog has no answer to a message. But whoever ends its side of a TLS
 // connection gets the other side's end back once that side has read
 // everything (RFC 5425, 4.4). So every call opens a connection, says what it
-// has, ends its side and waits for the server's end: only then has it arrived.
-// Nobody on the way can make that end up, as they could a connection that just
-// closes.
+// has, ends its side and waits for the server's end: then it has arrived, and
+// nobody on the way can make that end up.
+//
+// rsyslog reads everything too, but then it closes the connection without
+// ending TLS. This system still knows that the server's took every byte and
+// that no reset came back, so nothing is lost. But a server that is not there
+// could be played by somebody on the way, and so that is a result of its own.
 //
 // Nothing the server says is kept or passed on.
 //
@@ -41,11 +45,9 @@ const (
 	reach = 10 * time.Second
 	// within is how long a whole call may take.
 	within = time.Minute
-	// linger is how long a server that ended its side may take to close.
+	// linger is how long the connection may take to close once the server has
+	// ended its side.
 	linger = 2 * time.Second
-	// maxSaid is the most a server may say before its end. A log server says
-	// nothing.
-	maxSaid = 64 << 10
 )
 
 // Result is how a call ended. The numbers go between processes, so one is
@@ -53,15 +55,17 @@ const (
 type Result uint8
 
 const (
-	Arrived     Result = 1 // the server read everything
-	Unreachable Result = 2 // nothing answers there
-	NoTLS       Result = 3 // what answers does not speak TLS as it is spoken today, or says nothing
-	Another     Result = 4 // it shows another certificate than the one it is held to
-	Ended       Result = 5 // its public certificate is outside its dates
-	NoRoots     Result = 6 // this server's list of public authorities cannot be read
-	WantsOurs   Result = 7 // it asks for a certificate of the gate's own, which it has not
-	Broke       Result = 8 // the connection ended before the server had read everything
-	NoEnd       Result = 9 // it did not end its side in time, so nobody knows
+	Arrived     Result = 1  // the server read everything, and ended TLS
+	Closed      Result = 2  // it read everything and closed, as rsyslog does: true unless somebody on the way plays it
+	Unreachable Result = 3  // nothing answers there
+	NoTLS       Result = 4  // what answers does not speak TLS as it is spoken today, or says nothing
+	Another     Result = 5  // it shows another certificate than the one it is held to
+	Ended       Result = 6  // its public certificate is outside its dates
+	NoRoots     Result = 7  // this server's list of public authorities cannot be read
+	WantsOurs   Result = 8  // it asks for a certificate of the gate's own, which it has not, and did not take the records
+	Answers     Result = 9  // it answers, which no log server does
+	Broke       Result = 10 // the connection ended before the server had read everything
+	NoEnd       Result = 11 // it did not end its side in time, so nobody knows
 )
 
 // Valid reports whether r is a result.
@@ -133,7 +137,7 @@ func frame(b, m []byte) []byte {
 
 // watched knows whether the connection itself is over. crypto/tls takes that
 // for the server's end of TLS as well, for the sake of web sites that never
-// say it, and then anybody on the way could say that everything was read.
+// say it.
 type watched struct {
 	net.Conn
 	over bool
@@ -195,20 +199,22 @@ func (s *Sender) give(ctx context.Context, b []byte) Result {
 	if err := c.CloseWrite(); err != nil {
 		return broke()
 	}
-	switch n, err := io.Copy(io.Discard, io.LimitReader(c, maxSaid)); {
-	case n == maxSaid, errors.Is(err, os.ErrDeadlineExceeded):
+	switch n, err := c.Read(make([]byte, 1)); {
+	case n > 0:
+		return Answers
+	case errors.Is(err, os.ErrDeadlineExceeded):
 		return NoEnd
-	case err != nil, w.over:
+	case !errors.Is(err, io.EOF):
 		return broke()
 	}
 	// A server that is being stopped ends its side as well, whatever it has
-	// not read yet. Its system then resets the connection.
-	if half, ok := conn.(interface{ CloseWrite() error }); ok {
-		_ = half.CloseWrite()
-	}
-	_ = conn.SetReadDeadline(time.Now().Add(linger))
-	if _, err := io.Copy(io.Discard, io.LimitReader(conn, maxSaid)); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
-		return Broke
+	// not read yet, and one that wants a certificate may just close. Their
+	// system then resets the connection.
+	switch {
+	case !settled(conn):
+		return broke()
+	case w.over:
+		return Closed
 	}
 	return Arrived
 }
