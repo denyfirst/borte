@@ -38,6 +38,22 @@ func TestAServerIsOneWordAndReadsBack(t *testing.T) {
 	}
 }
 
+// Root types it back into sudo borte audit --to as it is shown.
+func TestAServerIsNamedAsRootTypesIt(t *testing.T) {
+	for want, s := range map[string]Server{
+		"logs.example.org":      {At: netip.MustParseAddrPort("10.20.0.9:6514"), Name: "logs.example.org"},
+		"logs.example.org:7000": {At: netip.MustParseAddrPort("10.20.0.9:7000"), Name: "logs.example.org"},
+		"10.20.0.9":             {At: netip.MustParseAddrPort("10.20.0.9:6514"), Name: "10.20.0.9"},
+		"10.20.0.9:7000":        {At: netip.MustParseAddrPort("10.20.0.9:7000"), Name: "10.20.0.9"},
+		"2001:db8::9":           {At: netip.MustParseAddrPort("[2001:db8::9]:6514"), Name: "2001:db8::9"},
+		"[2001:db8::9]:7000":    {At: netip.MustParseAddrPort("[2001:db8::9]:7000"), Name: "2001:db8::9"},
+	} {
+		if got := s.Host(); got != want {
+			t.Errorf("%s is named %q, not %q", s.At, got, want)
+		}
+	}
+}
+
 func TestWhatNamesNoServerIsRefused(t *testing.T) {
 	const byName, bySum = "10.20.0.9:6514,logs.example.org,name,logs.example.org", "10.20.0.9:6514,logs.example.org,sha256," + theSum + ",1830000000"
 	for _, good := range []string{byName, bySum} {

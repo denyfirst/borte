@@ -14,6 +14,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/auditcopy"
 )
 
 // The audit log's page and its copy ([ADR 0007], "The audit log page").
@@ -60,6 +61,7 @@ var kinds = map[string]kind{
 	"backup":            {"i-backup", "Backup"},
 	"backup-code":       {"i-key", "Backup"},
 	"notices":           {"i-bell", "Notices"},
+	auditcopy.Action:    {"i-send", "Copy"},
 	audit.Restore:       {"i-backup", "Restore"},
 	"upgrade":           {"i-download", "Upgrade"},
 	"certificate":       {"i-lock", "Certificate"},
@@ -186,7 +188,7 @@ func eventOf(r audit.Record, at uint64) auditEvent {
 		k = kind{"i-info", r.Action}
 	}
 	t := time.Unix(r.Time, 0).UTC()
-	e := auditEvent{Seq: r.Seq, Number: Thousands(r.Seq), At: t, Clock: t.Format("15:04"), Icon: k.icon, Kind: k.word,
+	e := auditEvent{Seq: r.Seq, Number: audit.Thousands(r.Seq), At: t, Clock: t.Format("15:04"), Icon: k.icon, Kind: k.word,
 		Hash: hex.EncodeToString(r.Hash[:]), Short: audit.Short(r.Hash)}
 	switch r.Outcome {
 	case audit.Refused:
@@ -235,19 +237,6 @@ func dayLabel(t, now time.Time) string {
 	return t.UTC().Format("Monday 2 January 2006")
 }
 
-// Thousands writes n with a comma between each three digits.
-func Thousands(n uint64) string {
-	s := strconv.FormatUint(n, 10)
-	var b strings.Builder
-	for i, c := range s {
-		if i > 0 && (len(s)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(c)
-	}
-	return b.String()
-}
-
 // chainFound is what a check of the chain found.
 type chainFound struct {
 	audit.Check
@@ -279,13 +268,13 @@ func chainSays(f chainFound) chainView {
 	case f.Whole && f.Records == 1:
 		v.Records = "1 record"
 	case f.Whole:
-		v.Records = Thousands(f.Records) + " records"
+		v.Records = audit.Thousands(f.Records) + " records"
 	case f.At <= 1:
 		v.Hold = "No record can be trusted."
 	case f.At == 2:
 		v.Hold = "The record before it holds; from it on, none can be trusted."
 	default:
-		v.Hold = "The " + Thousands(f.At-1) + " records before it hold; from it on, none can be trusted."
+		v.Hold = "The " + audit.Thousands(f.At-1) + " records before it hold; from it on, none can be trusted."
 	}
 	if f.At > 0 {
 		v.Show = "/audit?before=" + strconv.FormatUint(f.At+1, 10) + "#record-" + strconv.FormatUint(f.At, 10)

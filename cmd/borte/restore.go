@@ -16,10 +16,12 @@ import (
 
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/auditcopy"
 	"github.com/denyfirst/borte/internal/backup"
 	"github.com/denyfirst/borte/internal/daily"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/issuer"
+	"github.com/denyfirst/borte/internal/logserver"
 	"github.com/denyfirst/borte/internal/netd"
 	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/people"
@@ -35,9 +37,10 @@ type restored struct {
 	*gate
 	about backup.About
 	db    *store.Store
-	yes   issuer.Yes       // what root had said yes to: the zero Yes for no CA
-	daily bool             // the old gate made a backup every day
-	told  []notice.Channel // the ways the old gate's notices went
+	yes   issuer.Yes        // what root had said yes to: the zero Yes for no CA
+	daily bool              // the old gate made a backup every day
+	told  []notice.Channel  // the ways the old gate's notices went
+	copy  *logserver.Server // where its audit log's copy went, or nil
 }
 
 // openStore makes the backup's store a database in dir, and reads all of it
@@ -181,6 +184,9 @@ func (r *restored) leaveOut(out []comer, now time.Time) error {
 		if r.told, err = telling.Restored(tx); err != nil {
 			return err
 		}
+		if r.copy, err = auditcopy.Restored(tx); err != nil {
+			return err
+		}
 		for _, c := range out {
 			if c.device != "" {
 				if _, err := people.Forget(tx, c.device); err != nil {
@@ -283,6 +289,9 @@ func (r *restored) next(w io.Writer, all []comer, moved bool, names []string) {
 		for _, c := range r.told {
 			fmt.Fprintf(w, "      borte notices --%s\n", strings.ToLower(c.String()))
 		}
+	}
+	if r.copy != nil {
+		fmt.Fprintf(w, "  The audit log's copy is off here. Turn it on again, once the log server has begun a new file for this gate:\n      borte audit --to %s\n", r.copy.Host())
 	}
 	fmt.Fprint(w, "  Passkeys are not in a backup either: people and admins add theirs again.\n")
 	fmt.Fprint(w, "  Look over People and Places: what was changed after the backup is as it was before.\n")

@@ -31,6 +31,19 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// What a child writes is held to its cap by what runs children, too: os/exec
+// copies as io.Copy does, by whatever method is there.
+func TestNothingAChildWritesGoesPastItsCap(t *testing.T) {
+	for n, fits := range map[int]bool{0: true, 4096: true, 4097: false, 1 << 20: false} {
+		out := &capped{max: 4096}
+		cmd := exec.Command("/bin/sh", "-c", "head -c "+strconv.Itoa(n)+" /dev/zero") // #nosec G204 -- a number of the test's.
+		cmd.Stdout = out
+		if err := cmd.Run(); (err == nil) != fits || len(out.Bytes()) > 4096 || fits && len(out.String()) != n {
+			t.Errorf("of %d bytes %d are held: %v", n, len(out.Bytes()), err)
+		}
+	}
+}
+
 const nobody = 65534
 
 // relayAsNobody runs the test binary as the relay, as user nobody.

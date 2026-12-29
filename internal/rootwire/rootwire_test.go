@@ -20,6 +20,7 @@ var (
 	terms = "https://letsencrypt.org/documents/LE-SA-v1.5-February-24-2025.pdf"
 	dir   = "https://acme-v02.api.letsencrypt.org/directory"
 	sum   = bytes.Repeat([]byte{9}, 32)
+	logs  = "10.20.1.50:6514,logs.example.org,name,logs.example.org"
 )
 
 func requests() map[string]Request {
@@ -46,6 +47,10 @@ func requests() map[string]Request {
 		"notices off": {Verb: NoticeNote, Note: NoteNoticesOff, Channel: notice.Mail},
 		"check":       {Verb: DeviceCheck},
 		"check one":   {Verb: DeviceCheck, Device: dev},
+		"the copy":    {Verb: AuditCopy},
+		"copy to":     {Verb: AuditCopy, Note: NoteCopyTo},
+		"copy back":   {Verb: AuditCopy, Note: NoteCopyBack},
+		"copy off":    {Verb: AuditCopy, Note: NoteCopyOff},
 	}
 }
 
@@ -142,6 +147,9 @@ func TestARequestOutOfShapeIsRefused(t *testing.T) {
 		"places own with terms":  {Verb: CertPlacesOwn, Terms: terms},
 		"places own with a name": {Verb: CertPlacesOwn, Name: "Leyla"},
 		"list with a CA":         {Verb: AdminList, Directory: dir},
+		"a copy to a name":       {Verb: AuditCopy, Note: NoteCopyTo, Name: "logs.example.org"},
+		"a copy, of a backup":    {Verb: AuditCopy, Note: NoteMade},
+		"a copy and why":         {Verb: AuditCopy, Why: "no"},
 		"check with a name":      {Verb: DeviceCheck, Name: "Leyla"},
 		"check with a key":       {Verb: DeviceCheck, Device: dev, Key: key},
 		"check with a zone":      {Verb: DeviceCheck, Device: netip.MustParseAddr("fe80::1%wg0")},
@@ -223,6 +231,11 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		"reached, no time": {reqs["check"], Reply{OK: true, Check: &Check{Reached: true}}},
 		"checked one":      {reqs["check one"], Reply{OK: true, Check: &Check{Devices: []Checked{{Called: "a device", Addr: dev, Say: "nothing heard, ever"}}}}},
 		"not known yet":    {reqs["check one"], Reply{OK: true, Check: &Check{}}},
+		"no copy is on":    {reqs["the copy"], Reply{OK: true}},
+		"a copy is on":     {reqs["the copy"], Reply{OK: true, Copy: &Copy{Server: logs, Since: 5, Sent: 7, Last: 8, Arrived: 9, Unsure: true}}},
+		"a copy fails": {reqs["the copy"], Reply{OK: true, Copy: &Copy{Server: logs, Trial: true, Since: 5, Last: 8, Tries: 2, Failing: 6,
+			Wrong: "logs.example.org does not answer.", Waiting: "Borte tries again."}}},
+		"the copy goes there": {reqs["copy to"], Reply{OK: true}},
 	}
 	for name, pair := range good {
 		req, r := pair[0].(Request), pair[1].(Reply)
@@ -296,6 +309,18 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		"forgotten with a fingerprint":   {reqs["forget"], Reply{OK: true, SHA256: sum}},
 		"own noted with the terms":       {reqs["places own"], Reply{OK: true, Terms: terms}},
 		"a check that says nothing":      {reqs["check"], Reply{OK: true}},
+		"a copy told of":                 {reqs["copy off"], Reply{OK: true, Copy: &Copy{Server: logs, Since: 5}}},
+		"a copy in a list":               {reqs["list"], Reply{OK: true, Copy: &Copy{Server: logs, Since: 5}}},
+		"a copy to nowhere":              {reqs["the copy"], Reply{OK: true, Copy: &Copy{Since: 5}}},
+		"a copy since never":             {reqs["the copy"], Reply{OK: true, Copy: &Copy{Server: logs}}},
+		"a copy that arrived in 1969":    {reqs["the copy"], Reply{OK: true, Copy: &Copy{Server: logs, Since: 5, Arrived: -1}}},
+		"a copy that fails, not why":     {reqs["the copy"], Reply{OK: true, Copy: &Copy{Server: logs, Since: 5, Tries: 1, Failing: 6, Waiting: "W."}}},
+		"a copy that fails since never":  {reqs["the copy"], Reply{OK: true, Copy: &Copy{Server: logs, Since: 5, Tries: 1, Wrong: "No.", Waiting: "W."}}},
+		"a copy with less than no tries": {reqs["the copy"], Reply{OK: true, Copy: &Copy{Server: logs, Since: 5, Tries: -1, Failing: 6, Wrong: "No.", Waiting: "W."}}},
+		"a copy that waits in two lines": {reqs["the copy"], Reply{OK: true, Copy: &Copy{Server: logs, Since: 5, Tries: 1, Failing: 6, Wrong: "No.", Waiting: "a\nb"}}},
+		"a copy that arrives and is bad": {reqs["the copy"], Reply{OK: true, Copy: &Copy{Server: logs, Since: 5, Wrong: "No."}}},
+		"a copy that arrives and waits":  {reqs["the copy"], Reply{OK: true, Copy: &Copy{Server: logs, Since: 5, Waiting: "No."}}},
+		"a copy that fails, and did not": {reqs["the copy"], Reply{OK: true, Copy: &Copy{Server: logs, Since: 5, Failing: 6}}},
 		"a check with admins":            {reqs["check"], Reply{OK: true, Check: &Check{}, Admins: []Admin{}}},
 		"a check in a list":              {reqs["list"], Reply{OK: true, Check: &Check{}}},
 		"a check of less than none":      {reqs["check"], Reply{OK: true, Check: &Check{More: -1}}},

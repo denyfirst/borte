@@ -366,6 +366,71 @@ func TestAfterReadsWhatIsNewer(t *testing.T) {
 	}
 }
 
+// What a copy is sent from: a number of records at a time, whole ones, and how
+// far that went. One that is damaged is passed and never holds the rest up.
+func TestNextReadsSoManyRecords(t *testing.T) {
+	s := open(t)
+	read := func(after uint64, limit int) (seqs []uint64, upto uint64) {
+		_ = s.View(func(tx *bolt.Tx) error {
+			var rs []Record
+			rs, upto = Next(tx, after, limit)
+			for _, r := range rs {
+				seqs = append(seqs, r.Seq)
+				if r.Hash != HashAt(tx, r.Seq) || r.Hash == [32]byte{} {
+					t.Errorf("record %d has hash %x, and the log says %x", r.Seq, r.Hash, HashAt(tx, r.Seq))
+				}
+			}
+			return nil
+		})
+		return seqs, upto
+	}
+	if seqs, upto := read(0, 100); len(seqs) != 0 || upto != 0 {
+		t.Errorf("an empty log: %v, %d", seqs, upto)
+	}
+	appendN(t, s, 5)
+	for _, c := range []struct {
+		after uint64
+		limit int
+		want  []uint64
+		upto  uint64
+	}{
+		{0, 100, []uint64{1, 2, 3, 4, 5}, 5}, {0, 2, []uint64{1, 2}, 2}, {2, 2, []uint64{3, 4}, 4}, {4, 2, []uint64{5}, 5},
+		{5, 2, nil, 5}, {9, 2, nil, 9}, // which says nothing of records there are not
+	} {
+		if seqs, upto := read(c.after, c.limit); !equal(seqs, c.want) || upto != c.upto {
+			t.Errorf("%d after %d: %v up to %d; want %v up to %d", c.limit, c.after, seqs, upto, c.want, c.upto)
+		}
+	}
+	if err := s.Update(func(tx *bolt.Tx) error {
+		for _, seq := range []uint64{0, 6} {
+			if got := HashAt(tx, seq); got != [32]byte{} {
+				t.Errorf("record %d, which is not there, has hash %x", seq, got)
+			}
+		}
+		put(t, tx, key(2), []byte("not a record"))
+		put(t, tx, key(5), bytes.Clone(tx.Bucket(store.Audit).Get(key(4)))) // under another's number
+		_ = HashAt(tx, 2)                                                   // shorter than a hash
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if seqs, upto := read(0, 2); !equal(seqs, []uint64{1, 3}) || upto != 3 {
+		t.Errorf("over a damaged record: %v up to %d", seqs, upto)
+	}
+	if seqs, upto := read(3, 100); !equal(seqs, []uint64{4}) || upto != 5 {
+		t.Errorf("a damaged one at the end: %v up to %d", seqs, upto)
+	}
+}
+
+func TestNumbersAreWrittenWithCommas(t *testing.T) {
+	for n, want := range map[uint64]string{0: "0", 7: "7", 999: "999", 1000: "1,000", 1284: "1,284", 123456: "123,456", 1234567: "1,234,567",
+		math.MaxUint64: "18,446,744,073,709,551,615"} {
+		if got := Thousands(n); got != want {
+			t.Errorf("%d is written %q, not %q", n, got, want)
+		}
+	}
+}
+
 // Between two of Borte's processes a record goes as the log keeps it. What
 // comes out is what the log took, with the hash that covers it.
 func TestARecordReadsBackFromItsBytes(t *testing.T) {

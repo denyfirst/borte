@@ -186,12 +186,23 @@ func (h *host) upgrade(ctx context.Context, stdout io.Writer, next newer) error 
 		if err := h.readUnits(); err != nil {
 			return err
 		}
-		if err := h.start(slices.DeleteFunc(slices.Clone(units), func(u string) bool { return u == install.BackupTimer })); err != nil {
+		// What borted writes in the audit log now goes with it if the old
+		// release comes back, and must not stand in the log's copy then. So
+		// borte-log shows that it starts before borted does, and then waits.
+		if slices.Contains(units, install.LogSocketUnit) {
+			if err := h.start([]string{install.LogUnit}); err != nil {
+				return err
+			}
+			if err := h.run("systemctl", "stop", install.LogSocketUnit, install.LogUnit); err != nil {
+				return err
+			}
+		}
+		if err := h.start(slices.DeleteFunc(slices.Clone(units), func(u string) bool { return u == install.BackupTimer || u == install.LogSocketUnit })); err != nil {
 			return err
 		}
 		// Their sockets would start these when a certificate is due, or
-		// something is to be told or sent, weeks from now.
-		for socket, service := range map[string]string{install.CertdSocketUnit: install.CertdUnit, install.NoticeSocketUnit: install.NoticeUnit, install.LogSocketUnit: install.LogUnit} {
+		// something is to be told, weeks from now.
+		for socket, service := range map[string]string{install.CertdSocketUnit: install.CertdUnit, install.NoticeSocketUnit: install.NoticeUnit} {
 			if slices.Contains(units, socket) {
 				if err := h.start([]string{service}); err != nil {
 					return err
@@ -212,7 +223,7 @@ func (h *host) upgrade(ctx context.Context, stdout io.Writer, next newer) error 
 	if err := h.settle(n); err != nil {
 		return fmt.Errorf("%s runs Borte %s now, but it does not start at a boot yet: %w\nRun this command once more: it goes on with that", gate, next.release, err)
 	}
-	if err := h.start(units); err != nil { // the daily backup's timer too
+	if err := h.start(units); err != nil { // the daily backup's timer too, and the audit log's copy
 		return fmt.Errorf("%s runs Borte %s now, but not all of it runs: %w", gate, next.release, err)
 	}
 	fmt.Fprintf(stdout, "\n%s runs Borte %s now.\n", gate, next.release)

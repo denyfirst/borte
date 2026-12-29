@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -15,12 +17,15 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/denyfirst/borte/internal/admins"
+	"github.com/denyfirst/borte/internal/appcert"
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/auditcopy"
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/daily"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/issuer"
+	"github.com/denyfirst/borte/internal/logserver"
 	"github.com/denyfirst/borte/internal/netd"
 	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/people"
@@ -362,6 +367,78 @@ func TestRootsYesToTheCAComesBack(t *testing.T) {
 	if r.yes != yes {
 		t.Errorf("%+v", r.yes)
 	}
+}
+
+// Root's file that lets borte-log send is in no backup, so the restored gate
+// sends nothing, and root is told how to turn the copy on again.
+func TestARestoredGateSaysThatItsAuditCopyIsOff(t *testing.T) {
+	for host, port := range map[string]string{"": "", "logs.example.org": "6514", "logs.example.org:1514": "1514"} {
+		s := must[*store.Store](t)(store.Open(storetest.Dir(t)))
+		defer s.Close()
+		to := logserver.Server{Name: "logs.example.org", Cert: appcert.Cert{Name: "logs.example.org"}}
+		c := auditcopy.Copier{Store: s, Now: func() time.Time { return backupMade }, Log: slog.New(slog.DiscardHandler)}
+		if host != "" {
+			to.At = netip.MustParseAddrPort("10.20.1.50:" + port)
+			ctx, cancel := context.WithCancel(t.Context())
+			c.Sender = takes{to, cancel}
+			if err := errors.Join(s.Update(func(tx *bolt.Tx) error {
+				_, err := audit.Append(tx, audit.Record{Time: 1, Actor: "root", Action: "lock", Outcome: audit.Done, Say: "Root did something."})
+				return err
+			}), c.Begin(ctx)); err != nil {
+				t.Fatal(err)
+			}
+			c.Run(ctx)
+		}
+		var b bytes.Buffer
+		if err := s.Update(func(tx *bolt.Tx) error {
+			if st, err := auditcopy.Read(tx); err != nil || (st.On != nil) != (host != "") {
+				t.Fatalf("%q: %+v, %v", host, st, err)
+			}
+			return store.WriteCopy(tx, &b, func(_, _, v []byte) ([]byte, error) { return v, nil })
+		}); err != nil {
+			t.Fatal(err)
+		}
+		g := fixture(t)
+		r := must[*restored](t)(openStore(g.file(t, b.Bytes()), g, storetest.Dir(t)))
+		defer r.db.Close()
+		if err := r.leaveOut(nil, backupMade.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.db.View(func(tx *bolt.Tx) error {
+			st, err := auditcopy.Read(tx)
+			if st != (auditcopy.State{}) {
+				t.Errorf("%q: the copy is on: %+v", host, st)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var say strings.Builder
+		r.next(&say, nil, false, nil)
+		if got := say.String(); strings.Contains(got, "audit log") != (host != "") || host != "" && !strings.Contains(got, "new file for this gate:\n      borte audit --to "+host+"\n") {
+			t.Errorf("%q:\n%s", host, got)
+		}
+	}
+}
+
+// takes is a borte-log whose log server takes everything. The second call,
+// which has the record that the copy is on, is the last.
+type takes struct {
+	to   logserver.Server
+	last func()
+}
+
+func (l takes) Where(context.Context) (logserver.Server, error) { return l.to, nil }
+
+func (l takes) Send(_ context.Context, rs []audit.Record) (logserver.Result, error) {
+	if rs[0].Seq > 1 {
+		l.last()
+	}
+	return logserver.Arrived, nil
+}
+
+func (l takes) SendLast(context.Context, uint64, [32]byte) (logserver.Result, error) {
+	return logserver.Arrived, nil
 }
 
 // What notices went with is in no backup, so the restored gate has none on,

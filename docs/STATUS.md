@@ -440,6 +440,38 @@ Then a copy of the audit log on another machine, as
 
    Of 81 deliberate breaks the tests first missed four. One changes nothing, since
    another check refuses the same; the others have a test now.
+3. *Done 29 December 2026.* `sudo borte audit --to HOST` turns the copy on,
+   `--off` ends it, and `sudo borte audit` alone says how it stands.
+   - Root sees the log server's certificate on the terminal and types yes. A
+     child that runs as `nobody` looks the name up and at the certificate, so
+     root's own process reads nothing from the network. The gate itself and a
+     device are refused as log servers.
+   - The copy is on once the whole log arrived. Until then, and whatever stops
+     that, the copy goes where it went before.
+   - `borted` sends each new record within seconds, and once an hour how far the
+     log is. `internal/auditcopy` keeps the last record that arrived, with its
+     hash. A call that fails is made again after 10 seconds, 1, 5 and 15 minutes,
+     then every 15. A log that was written anew goes whole once more.
+   - An upgrade shows that `borte-log` starts, then keeps it off until the new
+     release holds. A restored gate has no copy on, and the terminal says how to
+     turn it on again.
+
+   CI types the command on a restored gate's terminal, says no and then yes, and
+   holds the log server's own file to `borte audit --check`. With another address
+   opened for `borte-log` the records wait, and go by themselves once it is the
+   right one. `--off` leaves nothing of it (`TestServerTakesOver`). An upgrade
+   keeps the copy on (`TestServerIsUpgraded`), and sends nothing before the new
+   release holds (`TestKernelAnUpgradeSendsNothingBeforeItHolds`).
+
+   Of 131 deliberate breaks the tests first missed 29. Three were checks that
+   never mattered, and those are gone; the others have a test now. Closing them
+   showed two faults:
+   - On a gate without a single record the command waited three minutes for
+     nothing. It says now that the log is empty.
+   - `borte` holds what its child processes write to a number of bytes, and until
+     now that never worked: Go filled the buffer past the check. A child that was
+     taken over could have made root's process take up memory until its time was
+     over (`TestNothingAChildWritesGoesPastItsCap`).
 
 ## The release path — built 24 December 2026
 

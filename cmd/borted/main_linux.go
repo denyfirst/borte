@@ -29,6 +29,8 @@ import (
 	"github.com/denyfirst/borte/internal/version"
 
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/auditcopy"
+	"github.com/denyfirst/borte/internal/auditsend"
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/certclient"
 	"github.com/denyfirst/borte/internal/credential"
@@ -73,8 +75,8 @@ func main() {
 var (
 	// netdUID, lookupUID, certdUID and proxyUID are the users that made
 	// borte-netd's main socket, borte-lookup's socket, borte-certd's socket,
-	// borte-proxy's socket and borte-notice's: systemd, as root.
-	netdUID, lookupUID, certdUID, proxyUID, noticeUID uint32
+	// borte-proxy's socket, borte-notice's and borte-log's: systemd, as root.
+	netdUID, lookupUID, certdUID, proxyUID, noticeUID, logUID uint32
 	// httpsPort is the port both pages' listeners must be bound to, and
 	// dnsPort the resolver's.
 	httpsPort uint16 = install.HTTPSPort
@@ -209,6 +211,8 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	teller := &telling.Teller{Store: db, Notices: noticeclient.New(cfg.Notice, noticeUID), Certificates: cards.urgent,
 		Now: time.Now, Log: log.With("part", "notices")}
+	// The audit log's copy on another machine, while root has it on.
+	copier := &auditcopy.Copier{Store: db, Sender: auditsend.NewClient(cfg.Log, logUID), Now: time.Now, Log: log.With("part", "audit copy")}
 	// Between borted's own reads of the devices, those for a page that
 	// watches one. A read that fails is told by the next of borted's own.
 	watching := &watch{read: func() { _, _, _ = adminSet.read(ctx, netd) }, now: time.Now}
@@ -248,7 +252,7 @@ func run(cfg config, log *slog.Logger) error {
 	go func() { stopped <- dns.ServeTCP(ctx, sockets.TCP[install.DNSStream]) }()
 	// Root's socket stops with ctx too, after root's certificate requests.
 	rootSide := &root{cfg: cfg, db: db, keys: keys, netd: netd, set: adminSet, grants: syncer, sessions: sessions, renewer: renewer,
-		devices: admin, leaf: func() *x509.Certificate { return leafOf(certs.Current()) }, log: log.With("part", "root"), now: time.Now}
+		devices: admin, leaf: func() *x509.Certificate { return leafOf(certs.Current()) }, copier: copier, log: log.With("part", "root"), now: time.Now}
 	if certd != nil {
 		rootSide.certd = certd
 	}
@@ -263,6 +267,7 @@ func run(cfg config, log *slog.Logger) error {
 	log.Info("borted is ready", "name", cfg.Name, "admin", cfg.Admin.String(), "pages", cfg.Pages.String(), "places", cfg.Places.String())
 	go adminSet.keep(ctx, netd, peersEvery, log)
 	bg.Go(func() { teller.Run(ctx) })
+	bg.Go(func() { copier.Run(ctx) })
 	if renewer != nil {
 		bg.Go(func() { renewer.Run(ctx) })
 	}

@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -358,6 +359,43 @@ func After(tx *bolt.Tx, after uint64, f func(Record)) uint64 {
 		}
 	}
 	return last
+}
+
+// Next returns up to limit records after the one numbered after that hold by
+// themselves, oldest first, and the number of the last one it looked at, which
+// is after when there is none. One that does not hold is Verify's to say, and
+// does not hold up those behind it.
+func Next(tx *bolt.Tx, after uint64, limit int) (rs []Record, upto uint64) {
+	upto = after
+	c := tx.Bucket(store.Audit).Cursor()
+	for k, v := c.Seek(key(after + 1)); k != nil && len(rs) < limit; k, v = c.Next() {
+		if len(k) != 8 {
+			continue
+		}
+		upto = binary.BigEndian.Uint64(k)
+		if r, ok := ReadBytes(v); ok && r.Seq == upto {
+			rs = append(rs, r)
+		}
+	}
+	return rs, upto
+}
+
+// HashAt is the hash the log holds for the record numbered seq, and zero when
+// it holds none.
+func HashAt(tx *bolt.Tx, seq uint64) (hash [32]byte) {
+	v := tx.Bucket(store.Audit).Get(key(seq))
+	copy(hash[:], v[max(0, len(v)-len(hash)):])
+	return hash
+}
+
+// Thousands writes a record's number, or how many there are, with a comma
+// between each three digits.
+func Thousands(n uint64) string {
+	s := strconv.FormatUint(n, 10)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }
 
 // Last is the number of the log's last record, 0 for an empty log.

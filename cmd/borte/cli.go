@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,7 +15,9 @@ import (
 	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/daily"
 	"github.com/denyfirst/borte/internal/devices"
+	"github.com/denyfirst/borte/internal/hostname"
 	"github.com/denyfirst/borte/internal/install"
+	"github.com/denyfirst/borte/internal/logserver"
 	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/pages"
 )
@@ -103,6 +106,14 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
   borte notices --off [--telegram | --mail]
       Turns notices off, or the ones that go that way.
 
+  borte audit --to HOST[:PORT]
+      Sends a copy of the audit log to your log server, as syslog over TLS,
+      port 6514 unless you name another. You see its certificate here and say
+      yes to it. It is on once the whole log arrived there.
+  borte audit
+      Says where the copy goes and how far it is.
+  borte audit --off
+      Ends it.
   borte audit --check FILE...
       Reads a copy of the audit log, a log server's files or what the page's
       "Download" gave, and says whether every record is there as it was
@@ -146,6 +157,7 @@ const (
 	cmdBackupCheck = "backup --check"
 	cmdBackupDaily = "backup --daily"
 	cmdNotices     = "notices"
+	cmdAudit       = "audit"
 	cmdAuditCheck  = "audit --check"
 	cmdRestore     = "restore"
 	cmdRemove      = "remove"
@@ -194,10 +206,14 @@ type command struct {
 	// audit --check
 	files []string
 
+	// audit --to, with port; "" for the other two
+	host string
+
 	// backup --daily: on, off, or run, as its timer has it
 	daily string
 
-	// notices: the one way they go that is meant, or 0; and what to do
+	// notices: the one way they go that is meant, or 0; and what to do, as
+	// audit --off has it too
 	channel  notice.Channel
 	off, try bool
 
@@ -329,24 +345,59 @@ func parseNotices(args []string) (command, error) {
 	return c, nil
 }
 
-// parseAudit reads --check and the files it is about.
+// parseAudit reads --check and the files it is about; or --to and a log
+// server; or --off; or nothing, to say how the copy stands.
 func parseAudit(args []string) (command, error) {
-	c := command{name: cmdAuditCheck}
-	var check bool
+	c := command{name: cmdAudit}
+	var check, to bool
 	fs := flag.NewFlagSet("borte audit", flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // the usage text above is ours
 	fs.BoolVar(&check, "check", false, "say whether a copy of the audit log is whole")
+	fs.BoolVar(&c.off, "off", false, "end the copy")
+	fs.Func("to", "the log server the copy goes to", func(s string) (err error) {
+		to = true
+		c.host, c.port, err = logHost(s)
+		return err
+	})
 	if err := fs.Parse(args); err != nil {
 		return command{}, flagError(err)
 	}
 	c.files = fs.Args()
 	switch {
-	case !check:
-		return command{}, fmt.Errorf("%w: borte audit takes --check and the files of a copy, such as borte.log", errUsage)
-	case len(c.files) == 0 || slices.Contains(c.files, ""):
+	case check && (to || c.off) || to && c.off:
+		return command{}, fmt.Errorf("%w: --to, --off and --check go one at a time", errUsage)
+	case check && (len(c.files) == 0 || slices.Contains(c.files, "")):
 		return command{}, fmt.Errorf("%w: give the copy's files, such as borte.log", errUsage)
+	case check:
+		c.name = cmdAuditCheck
+	case len(c.files) != 0:
+		return command{}, fmt.Errorf("%w: unexpected argument %q: borte audit takes --to HOST, --off, or --check and the files of a copy", errUsage, c.files[0])
 	}
 	return c, nil
+}
+
+// logHost reads a log server's name or address, with or without a port.
+func logHost(text string) (host string, port int, err error) {
+	host, port = strings.ToLower(text), logserver.Port
+	if at, err := netip.ParseAddrPort(host); err == nil {
+		host, port = at.Addr().String(), int(at.Port())
+	} else if name, p, ok := strings.Cut(host, ":"); ok && !strings.Contains(p, ":") {
+		n, err := strconv.ParseUint(p, 10, 16)
+		if err != nil {
+			n = 0
+		}
+		host, port = name, int(n) // #nosec G115 -- ParseUint with bit size 16 bounds it.
+	}
+	host = strings.TrimSuffix(host, ".") // as a sentence's end, or a full name's
+	if a, err := netip.ParseAddr(host); err == nil && a.Zone() == "" && !a.Is4In6() && !a.IsUnspecified() && !a.IsMulticast() {
+		host = a.String()
+	} else if !hostname.Valid(host) {
+		return "", 0, fmt.Errorf("%q is not a log server: give its name or its address, such as logs.example.org", text)
+	}
+	if port == 0 {
+		return "", 0, fmt.Errorf("%q does not name a port", text)
+	}
+	return host, port, nil
 }
 
 // parseRestore reads a backup's file, a new name or address for the gate, and
