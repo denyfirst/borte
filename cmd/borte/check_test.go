@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/rootwire"
+	"github.com/denyfirst/borte/internal/why"
 )
 
 var (
@@ -188,6 +191,80 @@ func TestCheckSaysHowTheGateStands(t *testing.T) {
 				t.Errorf("it says\n%s\nand not\n%s", out.String(), said)
 			}
 		})
+	}
+}
+
+// TestTheGuideSaysWhatCheckSays: what docs/INSTALL.md shows of borte check is
+// what it prints, and what the guide has a stop say is what a device that
+// stops there gets, and all of it.
+func TestTheGuideSaysWhatCheckSays(t *testing.T) {
+	file, err := os.ReadFile(filepath.Join("..", "..", "docs", "INSTALL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, guide, _ := strings.Cut(strings.ReplaceAll(string(file), "\r\n", "\n"), "\n## When a device does not connect\n")
+	guide, _, _ = strings.Cut(guide, "\n## ")
+
+	s, here := gateSettings, netip.MustParseAddr("203.0.113.7")
+	s.Endpoint = here.String()
+	l, _ := wellAt(atNoon, &rootwire.Check{CertEnds: noon.Add(90 * 24 * time.Hour).Unix(),
+		Devices: []rootwire.Checked{{Called: "Leyla's admin device", Addr: leylaAt, Say: "nothing heard, ever"}}})
+	l.here = func() ([]netip.Addr, error) { return []netip.Addr{here}, nil }
+	var out strings.Builder
+	l.check(t.Context(), &out, s, false)
+	if !strings.Contains(guide, "\n```text"+out.String()+"```\n") {
+		t.Errorf("the guide does not show what borte check prints:\n%s", out.String())
+	}
+
+	ago := func(d time.Duration) time.Time { return noon.Add(-d) }
+	for stop, stopped := range map[why.Stop][]func(*why.Facts){
+		why.LetIn: {
+			func(f *why.Facts) { f.Person = "" },
+			func(f *why.Facts) { f.End = ago(time.Hour) },
+			func(f *why.Facts) { f.Opens = 0 },
+		},
+		why.Heard: {
+			func(f *why.Facts) { f.Called, f.Heard, f.Handshake = false, time.Time{}, time.Time{} },
+			func(f *why.Facts) { f.Heard, f.Handshake = ago(3*time.Hour), ago(3*time.Hour) },
+		},
+		why.Tunnel: {func(f *why.Facts) { f.Handshake = time.Time{} }},
+		why.Names:  {func(f *why.Facts) { f.Asked = time.Time{} }},
+		why.Unlocked: {
+			func(f *why.Facts) { f.Until = time.Time{} },
+			func(f *why.Facts) { f.Until, f.Code = time.Time{}, false },
+			func(f *why.Facts) { f.Until, f.Closed = time.Time{}, noon.Add(time.Minute) },
+		},
+	} {
+		var want []string
+		for _, change := range stopped {
+			f := why.Facts{Now: noon, Noun: "phone", Person: "Aysel", Name: s.Name, Opens: 1, Inside: 1, Called: true, NeedsNames: true,
+				Signs:     why.Signs{Since: ago(24 * time.Hour), Read: noon, Heard: noon, Asked: ago(time.Minute)},
+				Handshake: ago(time.Minute), Coded: []string{"Wiki"}, Until: noon.Add(time.Hour), Code: true}
+			change(&f)
+			if at := why.Of(f).At; at != stop {
+				t.Fatalf("a device meant to stop at %s stops at %s", stop, at)
+			}
+			switch x := why.LineOf(f); {
+			case x.More != "":
+				want = append(want, x.More)
+			case x.At.IsZero():
+				want = append(want, x.Say)
+			default:
+				want = append(want, l.line(rootwire.Checked{Say: x.Say, At: x.At.Unix()}))
+			}
+		}
+		_, item, _ := strings.Cut(guide, "\n- **"+stop.String()+":** ")
+		item, _, _ = strings.Cut(item, "\n- ")
+		item, _, _ = strings.Cut(item, "\n\n")
+		var says []string
+		for i, part := range strings.Split(item, "`") {
+			if i%2 == 1 {
+				says = append(says, strings.Join(strings.Fields(part), " "))
+			}
+		}
+		if !slices.Equal(says, want) {
+			t.Errorf("at %s the guide says %q, and borte check %q", stop, says, want)
+		}
 	}
 }
 

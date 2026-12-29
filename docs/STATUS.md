@@ -366,10 +366,22 @@ decides:
    (`TestKernelTakesNoOldAnswerForANewOne`).
 
    Every one of 18 deliberate breaks was caught.
+5. *Done 28 December 2026.* The guide
+   ([INSTALL.md](INSTALL.md#when-a-device-does-not-connect)): where to look with
+   the pages and without them, what `borte check` prints, what helps at each of
+   the five stops, how to add a device again, and the tunnel's "MTU" for devices
+   added before.
 
-*Not tried:* the page on a real phone, `borte check` where a router stands in
-front of the server, how long a read takes on a gate with thousands of devices,
-and large transfers over a real narrow network.
+   A test holds the guide's example to what `borte check` prints, and its words
+   for each stop to those a device that stops there gets
+   (`TestTheGuideSaysWhatCheckSays`). On a whole gate root adds an admin, removes
+   them with their device and adds them again under the same name, as the guide
+   has it, and the admin signs in from the new device
+   (`TestServerIsBackedUpAndLost`).
+
+This ends ADR 0017. *Not tried:* the page on a real phone, `borte check` where a
+router stands in front of the server, how long a read takes on a gate with
+thousands of devices, and large transfers over a real narrow network.
 
 ## The release path — built 24 December 2026
 

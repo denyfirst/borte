@@ -198,4 +198,5 @@ packet every 25 seconds while its tunnel is on, so silence means something too.
    `borte admin add` and `borte device add`, with the lab.
 4. *Built 28 December 2026.* The tunnel's packets, measured again on a whole gate,
    and TCP held to them.
-5. The guide.
+5. *Written 28 December 2026.* The guide
+   ([INSTALL.md](../INSTALL.md#when-a-device-does-not-connect)).
