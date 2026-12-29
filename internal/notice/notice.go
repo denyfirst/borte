@@ -39,6 +39,7 @@ const (
 	NoBackup      Kind = 24 // no daily backup for N days
 	PlaceStopped  Kind = 25 // a web place's app shows another certificate
 	AuditBroken   Kind = 26 // the audit log's chain does not hold
+	NoCopy        Kind = 27 // the audit log's copy did not arrive for N days
 )
 
 const (
@@ -48,13 +49,15 @@ const (
 	// MaxCertDays is how many days before its end a certificate is told.
 	MaxCertDays = 14
 	// MaxEvents is the most things one message tells: each kind once.
-	MaxEvents = 15
+	MaxEvents = 16
 )
 
 // kind is how one Kind is told.
 type kind struct {
 	// yours is set for "Was it you?".
 	yours bool
+	// log is set when the audit log's page says more, and not the gate's.
+	log bool
 	// least and most bound N.
 	least, most uint8
 	// short is for a mail's subject, and say the sentence.
@@ -62,24 +65,26 @@ type kind struct {
 }
 
 var kinds = map[Kind]kind{
-	Admin:        {true, 1, MaxTimes, is("new admin"), counted("A new admin was added.", "new admins were added.")},
-	AdminCodes:   {true, 1, MaxTimes, is("new recovery codes"), times("An admin got new recovery codes")},
-	RecoveryUsed: {true, 1, MaxTimes, is("recovery code used"), times("An admin signed in with a recovery code")},
-	AdminClosed:  {true, 1, MaxTimes, is("wrong codes closed a way in"), times("Wrong codes closed an admin's sign-in")},
-	PersonClosed: {true, 1, MaxTimes, is("wrong codes closed a way in"), times("Wrong codes closed someone's unlocking")},
-	Device:       {true, 1, MaxTimes, is("new device"), counted("A new device joined.", "new devices joined.")},
-	Outside:      {true, 1, MaxTimes, is("asked for a place outside the ceiling"), times("Somebody asked for a place outside the networks root allows")},
-	EveryoneOut:  {true, 1, MaxTimes, is("everyone out"), times("Everyone is out: every device left, and the server has a new key")},
+	Admin:        {true, true, 1, MaxTimes, is("new admin"), counted("A new admin was added.", "new admins were added.")},
+	AdminCodes:   {true, true, 1, MaxTimes, is("new recovery codes"), times("An admin got new recovery codes")},
+	RecoveryUsed: {true, true, 1, MaxTimes, is("recovery code used"), times("An admin signed in with a recovery code")},
+	AdminClosed:  {true, true, 1, MaxTimes, is("wrong codes closed a way in"), times("Wrong codes closed an admin's sign-in")},
+	PersonClosed: {true, true, 1, MaxTimes, is("wrong codes closed a way in"), times("Wrong codes closed someone's unlocking")},
+	Device:       {true, true, 1, MaxTimes, is("new device"), counted("A new device joined.", "new devices joined.")},
+	Outside:      {true, true, 1, MaxTimes, is("asked for a place outside the ceiling"), times("Somebody asked for a place outside the networks root allows")},
+	EveryoneOut:  {true, true, 1, MaxTimes, is("everyone out"), times("Everyone is out: every device left, and the server has a new key")},
 
-	PagesCert:     {false, 0, MaxCertDays, ends("the pages' certificate"), renews("The certificate of the gate's pages")},
-	PagesOwnCert:  {false, 0, MaxCertDays, ends("the pages' certificate"), owned("The certificate of the gate's pages")},
-	PlacesCert:    {false, 0, MaxCertDays, ends("the web places' certificate"), renews("The certificate of the web places")},
-	PlacesOwnCert: {false, 0, MaxCertDays, ends("the web places' certificate"), owned("The certificate of the web places")},
-	NoBackup: {false, 1, MaxTimes, func(n uint8) string { return "no backup for " + days(n) },
+	PagesCert:     {false, false, 0, MaxCertDays, ends("the pages' certificate"), renews("The certificate of the gate's pages")},
+	PagesOwnCert:  {false, false, 0, MaxCertDays, ends("the pages' certificate"), owned("The certificate of the gate's pages")},
+	PlacesCert:    {false, false, 0, MaxCertDays, ends("the web places' certificate"), renews("The certificate of the web places")},
+	PlacesOwnCert: {false, false, 0, MaxCertDays, ends("the web places' certificate"), owned("The certificate of the web places")},
+	NoBackup: {false, false, 1, MaxTimes, func(n uint8) string { return "no backup for " + days(n) },
 		func(n uint8) string { return "The gate made no backup for " + days(n) + "." }},
-	PlaceStopped: {false, 1, MaxTimes, is("web place stopped"), counted("A web place was stopped, because its app shows another certificate.",
+	PlaceStopped: {false, false, 1, MaxTimes, is("web place stopped"), counted("A web place was stopped, because its app shows another certificate.",
 		"web places were stopped, because their apps show other certificates.")},
-	AuditBroken: {false, 1, 1, is("the audit log does not hold together"), is("The audit log does not hold together.")},
+	AuditBroken: {false, true, 1, 1, is("the audit log does not hold together"), is("The audit log does not hold together.")},
+	NoCopy: {false, true, 1, MaxTimes, func(n uint8) string { return "no copy of the audit log for " + days(n) },
+		func(n uint8) string { return "The audit log's copy has not arrived for " + days(n) + "." }},
 }
 
 // Event is one thing that happened, N times. For a certificate N is the days
@@ -152,6 +157,8 @@ const late = 10 * time.Minute
 const (
 	askYou  = "Was it one of you? The audit log says who, and from which device."
 	askGate = "The gate's page says why."
+	askLog  = "The audit log's page says why."
+	askBoth = "The gate's page and the audit log's page say why."
 	sayMore = "There is more. The audit log has all of it."
 	// Never is what every reader should know of a notice.
 	Never = "They hold no link and never ask for a code. One that does is not from Borte."
@@ -160,11 +167,11 @@ const (
 // Say writes m, which is Valid, for the gate of that name.
 func Say(m Message, gate string, now time.Time) Text {
 	t := Text{Gate: gate, Subject: subject(m.Events)}
-	yours, needs := false, false
+	yours, gates, logs := false, false, false
 	for _, e := range m.Events {
 		k := kinds[e.Kind]
 		t.Lines = append(t.Lines, Line{Text: k.say(e.N), Strong: true})
-		yours, needs = yours || k.yours, needs || !k.yours
+		yours, gates, logs = yours || k.yours, gates || !k.log, logs || k.log && !k.yours
 	}
 	if now.Sub(m.Since) >= late {
 		t.Lines = append(t.Lines, Line{Text: "This is from " + m.Since.UTC().Format("15:04 UTC on 2 January") + ". It did not get through sooner."})
@@ -172,8 +179,13 @@ func Say(m Message, gate string, now time.Time) Text {
 	if yours {
 		t.Lines = append(t.Lines, Line{Text: askYou})
 	}
-	if needs {
+	switch {
+	case gates && logs:
+		t.Lines = append(t.Lines, Line{Text: askBoth})
+	case gates:
 		t.Lines = append(t.Lines, Line{Text: askGate})
+	case logs:
+		t.Lines = append(t.Lines, Line{Text: askLog})
 	}
 	if m.More {
 		t.Lines = append(t.Lines, Line{Text: sayMore})

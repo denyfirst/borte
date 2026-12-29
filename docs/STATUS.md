@@ -472,6 +472,36 @@ Then a copy of the audit log on another machine, as
      now that never worked: Go filled the buffer past the check. A child that was
      taken over could have made root's process take up memory until its time was
      over (`TestNothingAChildWritesGoesPastItsCap`).
+4. *Done 29 December 2026.* The audit log's page shows both ends of the log: this
+   gate with its chain, and the log server with what it has, or that there is no
+   copy.
+   - While nothing arrives the page says since when, why, what helps and how many
+     records wait, and the menu marks it. An open page keeps up with it.
+   - When the chain breaks, the page says that the copy shows what stood there,
+     but only if that record had arrived.
+   - After a day without the copy a notice tells it, and every seven days from
+     then on.
+   - [INSTALL.md](INSTALL.md#10-a-copy-of-the-audit-log) has the log server's side
+     for rsyslog, the daily check of the file, and what to do after a restore.
+   - Added to the approved design: of a server that closes without ending TLS the
+     page says that the records went there, not that it has them. A notice sends
+     the reader to the audit log's page, where the reason is; the one for a broken
+     log pointed to the gate's page until now.
+
+   CI holds the page to the log server in the office: without a copy, with it,
+   while its address is shut off and once it is open again (`TestServerTakesOver`).
+
+   The guide's lines were walked on the lab's Ubuntu, with its own rsyslog, its
+   AppArmor profile and records sent to it as `borte-log` sends them. All arrived,
+   and the check found them whole, also once the file was packed and a new one
+   begun. The walk showed that rsyslog let every user of that server read the
+   file. The guide's settings now let only root and rsyslog.
+
+   Of 42 deliberate breaks the tests first missed one, a copy that was away for
+   more than 99 days, and the same for the daily backup. Both have a test now.
+
+This ends ADR 0018. *Not tried:* `borte-log` and `borte audit --to` on Debian and
+on ARM, and a log server that is a real one of an organisation.
 
 ## The release path — built 24 December 2026
 

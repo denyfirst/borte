@@ -10,21 +10,33 @@
           <h1>Audit log</h1>
           <div class="actions"><a class="btn secondary" href="/audit/download">Download</a></div>
         </div>
+        <section class="card log-ends" data-copy="{{.Copy.Draw}}"{{if not .Chain.Whole}} data-chain="broken"{{end}} aria-label="The log, and its copy">
+          <div class="ends-row">
 {{- with .Chain}}
-{{- if .Whole}}
-        <div class="banner ok" role="status">
-          <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-chain"/></svg>
-          <p><strong>The chain is whole:</strong> {{.Records}}{{if not .First.IsZero}}, from the first on <time datetime="{{iso .First}}" data-local="date">{{date .First}}</time> to now{{end}}. Checked <span data-checked>just now</span>.</p>
-          <a class="btn secondary small" href="{{$.Here}}">Check again</a>
-        </div>
-{{- else}}
-        <div class="banner bad" role="alert">
-          <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg>
-          <p><strong>{{if .At}}The chain breaks at record {{.At}}.{{else}}The chain cannot be checked.{{end}}</strong> {{.Why}} {{.Hold}}{{with .Show}} <a href="{{.}}">Show record {{$.Chain.At}}</a>{{end}}</p>
-          <a class="btn secondary small" href="{{$.Here}}">Check again</a>
-        </div>
+            <div class="log-end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-{{if .Whole}}shield{{else}}alert{{end}}"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">
+{{- if .Whole}}The chain is whole: {{.Records}}{{if not .First.IsZero}}, from the first on <time datetime="{{iso .First}}" data-local="date">{{date .First}}</time> to now{{end}}. Checked <span data-checked>just now</span>.
+{{- else if .At}}The chain breaks at record {{.At}}.
+{{- else}}The chain cannot be checked.
+{{- end}} <a href="{{or .Show $.Here}}">{{if .Show}}Show it{{else}}Check again{{end}}</a></p></div></div>
 {{- end}}
+            <span class="ends-way"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-chain"/></svg></span>
+{{- with .Copy}}
+            <div class="log-end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-database"/></svg></span><div><h2 class="end-name">{{or .Name "No copy elsewhere"}}</h2><p class="end-say">{{.Say}}
+{{- if .Ago}} <time datetime="{{iso .At}}" title="{{when .At}}" data-ticks>{{.Ago}}</time>.
+{{- else if not .At.IsZero}} <time datetime="{{iso .At}}" data-local="at">{{when .At}}</time>.{{end}}</p></div></div>
 {{- end}}
+          </div>
+{{- if not .Chain.Whole}}
+          <div class="banner bad" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p><strong>{{.Chain.Why}}</strong> {{.Chain.Hold}}{{if .Copy.Shows}} The copy shows what stood there: on the log server, run <code class="nobr">borte audit --check FILE</code>.{{end}}</p></div>
+{{- end}}
+{{- if .Copy.Wrong}}
+          <div class="banner warn" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>
+{{- range .Copy.Wrong}}{{if .Strong}}<strong>{{.Text}}</strong>{{else if .Code}}<code{{if $.Copy.Short .Text}} class="nobr"{{end}}>{{.Text}}</code>{{else}}{{.Text}}{{end}}{{end}} {{.Copy.Waiting}}</p></div>
+{{- end}}
+{{- if not .Copy.Name}}
+          <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span>If you have a log server, root sends it a copy with <code class="nobr">sudo borte audit --to HOST</code>. It holds names, and when people signed in and unlocked.</span></p>
+{{- end}}
+        </section>
         <div class="log" data-log>
 {{- range .Days}}
           <section class="day">

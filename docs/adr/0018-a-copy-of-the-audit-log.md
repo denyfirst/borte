@@ -100,8 +100,11 @@ does not arrive.
 
 - The audit log's page says where the copy goes and when the last record arrived,
   or since when none does and why. The menu marks the page meanwhile.
+- The page names the log server and gives nothing more of it, neither its address
+  nor its certificate. It says that a server has the records only when that server
+  ended TLS. Of one that closes instead it says that they went there.
 - After a day the gate tells it as a notice, for those who turned those on
-  ([ADR 0016](0016-notices.md)).
+  ([ADR 0016](0016-notices.md)), and every seven days from then on.
 
 ### Checking the copy
 
@@ -175,5 +178,6 @@ does not arrive.
    `upgrade`, `restore` and `remove`, with the lab.
 3. *Built 29 December 2026.* `sudo borte audit --to`, `--off` and how it stands,
    and `borted` sending: when, how far, and the tries, with the lab.
-4. The audit log's page, the menu's mark, the notice, and the guide with a log
-   server's side of it.
+4. *Built 29 December 2026.* The audit log's page, the menu's mark, the notice,
+   and the guide with a log server's side of it
+   ([INSTALL.md](../INSTALL.md#10-a-copy-of-the-audit-log)).

@@ -79,20 +79,21 @@ var kinds = map[string]kind{
 type auditView struct {
 	shell
 	Chain chainView
+	Copy  copyEnd
 	Days  []auditDay
 	Older uint64 // the next page holds the records before this one; 0 for none
 	Newer bool   // this is not the newest page
 	Here  string // this page's address, to check again
 }
 
-// chainView is the banner over the log.
+// chainView is this gate's end of the log, over the records.
 type chainView struct {
 	Whole   bool
 	Records string    // "1,284 records"
 	First   time.Time // the first record's time; zero for none
-	At      uint64    // the first record that does not hold; 0 when whole or unknown
+	At      string    // the first record that does not hold, "1,272"; "" when whole or unknown
 	Why     string
-	Hold    string // what can still be trusted
+	Hold    string // what cannot be trusted
 	Show    string // the page that holds record At
 }
 
@@ -139,6 +140,8 @@ func (a *adminPages) auditLog(w http.ResponseWriter, r *http.Request, in signedI
 		v.shell = a.shellFor(r, tx, in, "audit", "Audit log")
 		// One more than a page says whether an older page has any.
 		rs, unread = audit.Newest(tx, before, auditPage+1)
+		s, lost := a.copyOf(tx)
+		v.Copy = endOf(s, lost, audit.Last(tx), found, a.Now())
 		return nil
 	}); err != nil {
 		a.Log.Error("reading the audit log", "why", err.Error())
@@ -259,9 +262,9 @@ func (a *adminPages) walkChain() chainFound {
 	return f
 }
 
-// chainSays is the banner for what a check found.
+// chainSays is this gate's end for what a check found.
 func chainSays(f chainFound) chainView {
-	v := chainView{Whole: f.Whole, First: f.First, At: f.At, Why: f.Why}
+	v := chainView{Whole: f.Whole, First: f.First, Why: f.Why}
 	switch {
 	case f.Whole && f.Records == 0:
 		v.Records, v.First = "no records yet", time.Time{}
@@ -270,13 +273,12 @@ func chainSays(f chainFound) chainView {
 	case f.Whole:
 		v.Records = audit.Thousands(f.Records) + " records"
 	case f.At <= 1:
-		v.Hold = "No record can be trusted."
-	case f.At == 2:
-		v.Hold = "The record before it holds; from it on, none can be trusted."
+		v.Hold = "No record on this gate can be trusted."
 	default:
-		v.Hold = "The " + audit.Thousands(f.At-1) + " records before it hold; from it on, none can be trusted."
+		v.Hold = "From there on no record on this gate can be trusted."
 	}
 	if f.At > 0 {
+		v.At = audit.Thousands(f.At)
 		v.Show = "/audit?before=" + strconv.FormatUint(f.At+1, 10) + "#record-" + strconv.FormatUint(f.At, 10)
 	}
 	return v
