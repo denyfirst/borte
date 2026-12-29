@@ -119,6 +119,18 @@ func (s Server) String() string {
 	return strings.Join(parts, ",")
 }
 
+// Host is the server as root's command takes it: its name, with the port only
+// where that is another than Port.
+func (s Server) Host() string {
+	switch {
+	case s.At.Port() == Port:
+		return s.Name
+	case s.Name == s.At.Addr().String():
+		return s.At.String()
+	}
+	return s.Name + ":" + strconv.Itoa(int(s.At.Port()))
+}
+
 // ErrServer is a log server that cannot be sent to as it is written.
 var ErrServer = errors.New("logserver: this names no log server")
 

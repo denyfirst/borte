@@ -287,6 +287,35 @@ func TestKernelAnUpgradeTriesWhatItsSocketsStart(t *testing.T) {
 	}
 }
 
+// Until the new release holds, borted finds no borte-log: what it writes in the
+// audit log goes with the release if the old one comes back.
+func TestKernelAnUpgradeSendsNothingBeforeItHolds(t *testing.T) {
+	s := oldGate(t)
+	if err := errors.Join(s.run("systemctl", "enable", install.LogSocketUnit), s.run("systemctl", "start", install.LogSocketUnit, install.LogUnit)); err != nil {
+		t.Fatal(err)
+	}
+	next, looks := unpacked(t, s, works), 0
+	s.fail = func(call string) error {
+		if strings.HasPrefix(call, "systemctl start") && strings.Contains(call, "borted.") && (s.running[install.LogSocketUnit] || s.running[install.LogUnit]) {
+			t.Errorf("borted is started with borte-log there: %s", call)
+		}
+		return nil
+	}
+	look := next.look
+	next.look = func(borte string) error {
+		if looks++; s.running[install.LogSocketUnit] || s.running[install.LogUnit] {
+			t.Error("borte-log is there while the new release is tried")
+		}
+		return look(borte)
+	}
+	if err := s.upgrade(context.Background(), &bytes.Buffer{}, next); err != nil || looks != 1 {
+		t.Fatalf("%v, after %d looks", err, looks)
+	}
+	if !s.enabled[install.LogSocketUnit] || !s.running[install.LogSocketUnit] {
+		t.Errorf("the copy stays off: %v, %v", s.enabled, s.running)
+	}
+}
+
 // Whichever step fails, once: the old release is back and runs, or the new one
 // holds and the next upgrade ends what is left.
 func TestKernelAnUpgradeThatFailsPutsTheOldReleaseBack(t *testing.T) {

@@ -155,15 +155,20 @@ func lookupGroup(name string) (uint32, error) {
 	return uint32(gid), nil // #nosec G115 -- ParseUint with bit size 32 bounds it.
 }
 
-// capped keeps at most max bytes and fails past them.
+// capped keeps at most max bytes of what a child writes, and fails past them.
+// The buffer is not embedded: io.Copy, which os/exec fills this with, would
+// find its ReadFrom and pass Write by.
 type capped struct {
-	bytes.Buffer
-	max int
+	held bytes.Buffer
+	max  int
 }
 
 func (c *capped) Write(p []byte) (int, error) {
-	if c.Len()+len(p) > c.max {
+	if c.held.Len()+len(p) > c.max {
 		return 0, errors.New("too much output")
 	}
-	return c.Buffer.Write(p)
+	return c.held.Write(p)
 }
+
+func (c *capped) Bytes() []byte  { return c.held.Bytes() }
+func (c *capped) String() string { return c.held.String() }

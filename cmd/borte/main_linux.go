@@ -3,10 +3,12 @@
 // Command borte is root's command line on a Borte gate: it installs Borte,
 // puts the pages' certificate in place, enrols, lists and revokes devices,
 // adds, lists and removes admins, says why a device does not connect, makes
-// backups, turns notices on, checks a copy of the audit log, brings a gate
-// back from a backup, upgrades it, and takes Borte off again. It talks to borte-netd as borted through a child
-// that holds borted's UID alone, because borte-netd refuses root, and to
-// borted and borte-notice on root's own sockets.
+// backups, turns notices on, sends a copy of the audit log to a log server and
+// checks one, brings a gate back from a backup, upgrades it, and takes Borte
+// off again. It talks to borte-netd as borted through a child that holds
+// borted's UID alone, because borte-netd refuses root, and to borted and
+// borte-notice on root's own sockets. What a log server says is read by a child
+// too, which holds nothing.
 package main
 
 import (
@@ -24,6 +26,9 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == relayCommand {
 		os.Exit(relay(os.Stdin, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) == 2 && os.Args[1] == lookCommand {
+		os.Exit(lookAsNobody(os.Stdin, os.Stdout, os.Stderr))
 	}
 	c, err := parse(os.Args[1:])
 	if err != nil {
@@ -66,6 +71,8 @@ func main() {
 		err = runBackupCheck(c, os.Stdout)
 	case cmdNotices:
 		err = runNotices(c, os.Stdout)
+	case cmdAudit:
+		err = runAudit(c, os.Stdout)
 	case cmdAuditCheck:
 		err = runAuditCheck(c, os.Stdout)
 	case cmdRestore:

@@ -16,6 +16,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/auditcopy"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/netwire"
@@ -28,8 +29,9 @@ import (
 
 // root answers root's requests on its socket ([ADR 0007]): adding, listing
 // and removing admins, the pages' certificate from Let's Encrypt
-// ([ADR 0009]), the store's copy for a backup ([ADR 0014]), and how far each
-// device gets ([ADR 0017]). Root's terminal is the only way to add the first
+// ([ADR 0009]), the store's copy for a backup ([ADR 0014]), how far each device
+// gets ([ADR 0017]), and the audit log's copy on another machine ([ADR 0018],
+// see auditCopy). Root's terminal is the only way to add the first
 // admin, and the way back in when every admin is lost. It is also the only
 // place root says yes to the CA's subscriber agreement, or takes the yes back.
 //
@@ -43,6 +45,7 @@ import (
 // [ADR 0009]: https://github.com/denyfirst/borte/blob/main/docs/adr/0009-borte-certd.md
 // [ADR 0014]: https://github.com/denyfirst/borte/blob/main/docs/adr/0014-backup-and-restore.md
 // [ADR 0017]: https://github.com/denyfirst/borte/blob/main/docs/adr/0017-why-it-does-not-connect.md
+// [ADR 0018]: https://github.com/denyfirst/borte/blob/main/docs/adr/0018-a-copy-of-the-audit-log.md
 type root struct {
 	cfg  config
 	db   *store.Store
@@ -65,8 +68,10 @@ type root struct {
 	// certificate in use, nil while there is none.
 	devices checker
 	leaf    func() *x509.Certificate
-	log     *slog.Logger
-	now     func() time.Time
+	// copier sends the audit log's copy while root has it on.
+	copier *auditcopy.Copier
+	log    *slog.Logger
+	now    func() time.Time
 
 	// certBusy is held while root's terms or order runs beside root's
 	// other requests, and copyBusy while a copy of the store does; long
@@ -115,6 +120,8 @@ func (r *root) handle(ctx context.Context, req rootwire.Request) rootwire.Reply 
 		return r.backupNote(req)
 	case rootwire.NoticeNote:
 		return r.noticeNote(req)
+	case rootwire.AuditCopy:
+		return r.auditCopy(ctx, req)
 	case rootwire.DeviceCheck:
 		return r.check(ctx, req)
 	}

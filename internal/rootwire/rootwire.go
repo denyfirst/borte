@@ -27,6 +27,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/denyfirst/borte/internal/issuer"
+	"github.com/denyfirst/borte/internal/logserver"
 	"github.com/denyfirst/borte/internal/notice"
 )
 
@@ -93,12 +94,17 @@ const (
 	//
 	// [ADR 0017]: https://github.com/denyfirst/borte/blob/main/docs/adr/0017-why-it-does-not-connect.md
 	DeviceCheck Verb = "device-check"
+	// AuditCopy asks how the audit log's copy stands ([ADR 0018]), or tells
+	// with a Note what root did with it.
+	//
+	// [ADR 0018]: https://github.com/denyfirst/borte/blob/main/docs/adr/0018-a-copy-of-the-audit-log.md
+	AuditCopy Verb = "audit-copy"
 )
 
 // MaxPacket bounds each packet of a copy.
 const MaxPacket = 64 << 10
 
-// Note is what BackupNote says, or NoticeNote.
+// Note is what BackupNote says, NoticeNote or AuditCopy.
 type Note string
 
 const (
@@ -118,6 +124,14 @@ const (
 	NoteNoticesOn Note = "notices-on"
 	// NoteNoticesOff: none goes out by it any more.
 	NoteNoticesOff Note = "notices-off"
+
+	// NoteCopyTo: borte-log sends to a log server that root named, so the
+	// whole log goes there. The copy is on once all of it arrived.
+	NoteCopyTo Note = "copy-to"
+	// NoteCopyBack: root took that log server back before all of it arrived.
+	NoteCopyBack Note = "copy-back"
+	// NoteCopyOff: nothing is sent any more.
+	NoteCopyOff Note = "copy-off"
 )
 
 // ErrMessage is returned for a message that is not one this package writes.
@@ -172,6 +186,9 @@ type Reply struct {
 	Size int64 `json:"size,omitempty"`
 	// Check is how far the devices get (DeviceCheck).
 	Check *Check `json:"check,omitempty"`
+	// Copy is how the audit log's copy stands, and nil when there is none
+	// (AuditCopy).
+	Copy *Copy `json:"copy,omitempty"`
 }
 
 // Staged reports whether r tells a stage of an order, so more follow.
@@ -242,8 +259,44 @@ type Checked struct {
 	On     bool       `json:"on,omitempty"`
 }
 
-// maxSaid bounds each sentence of a device's.
-const maxSaid = 256
+// Copy is how the audit log's copy stands. Each time is in Unix seconds, and 0
+// when there is none.
+type Copy struct {
+	Server string `json:"server"`          // as borte-log's file has it
+	Trial  bool   `json:"trial,omitempty"` // it is on once the whole log arrived
+	Since  int64  `json:"since"`           // when it was on, or for a trial begun
+	Sent   uint64 `json:"sent,omitempty"`  // the last record that arrived
+	Last   uint64 `json:"last,omitempty"`  // the log's last record
+	// Arrived is when a record arrived last. Unsure is that the log server
+	// never confirmed that it read what it got.
+	Arrived int64 `json:"arrived,omitempty"`
+	Unsure  bool  `json:"unsure,omitempty"`
+	// Tries is how many calls failed since something was taken last, Failing
+	// when the first did, Wrong why the last one did, and Waiting what becomes
+	// of the records meanwhile.
+	Tries   int    `json:"tries,omitempty"`
+	Failing int64  `json:"failing,omitempty"`
+	Wrong   string `json:"wrong,omitempty"`
+	Waiting string `json:"waiting,omitempty"`
+}
+
+func (c *Copy) valid() bool {
+	if _, err := logserver.ParseServer(c.Server); err != nil || c.Since <= 0 || c.Arrived < 0 {
+		return false
+	}
+	if c.Tries == 0 {
+		return c.Failing == 0 && c.Wrong == "" && c.Waiting == ""
+	}
+	return c.Tries > 0 && c.Failing > 0 && line(c.Wrong, maxTrouble) && line(c.Waiting, maxTrouble)
+}
+
+const (
+	// maxSaid bounds each sentence of a device's.
+	maxSaid = 256
+	// maxTrouble bounds what is said of a copy's trouble, which names the log
+	// server.
+	maxTrouble = 1024
+)
 
 // Hold puts as many of all into c as one reply has room for, in their order,
 // and counts the others.
@@ -319,6 +372,7 @@ const (
 	fSHA256
 	fSize
 	fCheck
+	fCopy
 )
 
 func (r Request) fields() fields {
@@ -343,7 +397,8 @@ func (r Reply) fields() fields {
 		f  fields
 	}{{r.ServerKey != nil, fServerKey}, {r.PSK != nil, fReplyPSK}, {r.Recovery != nil, fRecovery}, {r.Device.IsValid(), fReplyDevice},
 		{r.Fate != "", fFate}, {r.Admins != nil, fAdmins}, {r.Terms != "", fReplyTerms}, {r.Directory != "", fDirectory},
-		{r.Stage != 0, fStage}, {r.Until != 0, fUntil}, {r.SHA256 != nil, fSHA256}, {r.Size != 0, fSize}, {r.Check != nil, fCheck}} {
+		{r.Stage != 0, fStage}, {r.Until != 0, fUntil}, {r.SHA256 != nil, fSHA256}, {r.Size != 0, fSize}, {r.Check != nil, fCheck},
+		{r.Copy != nil, fCopy}} {
 		if set.on {
 			f |= set.f
 		}
@@ -379,6 +434,8 @@ func (r Request) valid() bool {
 			return has == fNote|fChannel && r.Channel.Valid()
 		}
 		return false
+	case AuditCopy:
+		return has == 0 || has == fNote && (r.Note == NoteCopyTo || r.Note == NoteCopyBack || r.Note == NoteCopyOff)
 	case AdminRemove:
 		return has&^fRevoke == fName && line(r.Name, MaxName)
 	case AdminCodes:
@@ -431,6 +488,8 @@ func (r Reply) valid(req Request) bool {
 		return has == fSize && r.Size > 0
 	case DeviceCheck:
 		return has == fCheck && r.Check.valid(req.Device)
+	case AuditCopy:
+		return has == 0 || req.Note == "" && has == fCopy && r.Copy.valid()
 	case CertForget, CertPlacesOwn, BackupNote, NoticeNote:
 		return has == 0
 	}

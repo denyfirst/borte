@@ -10,7 +10,6 @@ import (
 
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/auditcheck"
-	"github.com/denyfirst/borte/internal/pages"
 )
 
 // errSaid ends a command with 1 that has said why already.
@@ -26,7 +25,7 @@ func sayCopy(w io.Writer, r auditcheck.Report, files int) error {
 	if files > 1 {
 		here = "these files"
 	}
-	n, date := pages.Thousands, func(at int64) string { return time.Unix(at, 0).UTC().Format(day) }
+	n, date := audit.Thousands, func(at int64) string { return time.Unix(at, 0).UTC().Format(day) }
 	line := func(p auditcheck.Place) string { return fmt.Sprintf("line %s of %s", n(uint64(p.Line)), p.File) } // #nosec G115 -- lines are counted from 1.
 	say := func(format string, args ...any) { fmt.Fprintf(w, "\n%s", paragraph(fmt.Sprintf(format, args...))) }
 

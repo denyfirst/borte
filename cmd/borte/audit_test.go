@@ -16,16 +16,57 @@ func TestAuditTakesTheFilesOfACopy(t *testing.T) {
 		t.Fatalf("parsed %+v, %v", c, err)
 	}
 	for name, args := range map[string][]string{
-		"nothing":            {},
 		"files alone":        {"borte.log"},
 		"no file":            {"--check"},
 		"an empty name":      {"--check", "borte.log", ""},
 		"check behind files": {"borte.log", "--check"},
 		"an unknown flag":    {"--check", "--fix", "borte.log"},
+		"to and off":         {"--to", "logs.example.org", "--off"},
+		"to and check":       {"--to", "logs.example.org", "--check", "borte.log"},
+		"off and check":      {"--off", "--check", "borte.log"},
+		"off, and a file":    {"--off", "borte.log"},
+		"to two":             {"--to", "logs.example.org", "old.example.org"},
+		"to nowhere":         {"--to"},
+		"to an empty name":   {"--to", ""},
+		"to a short name":    {"--to", "logs"},
+		"to a page":          {"--to", "https://logs.example.org"},
+		"to port zero":       {"--to", "logs.example.org:0"},
+		"to a port too high": {"--to", "logs.example.org:65536"},
+		"to a port of words": {"--to", "logs.example.org:syslog"},
+		"to no port":         {"--to", "logs.example.org:"},
+		"to everywhere":      {"--to", "0.0.0.0"},
+		"to a crowd":         {"--to", "224.0.0.1"},
+		"to a zone":          {"--to", "fe80::1%eth0"},
+		"to a mapped one":    {"--to", "::ffff:10.20.1.50"},
+		"to a line's end":    {"--to", "logs.example.org\nx"},
 	} {
 		if c, err := parse(append([]string{"audit"}, args...)); !errors.Is(err, errUsage) || err == errUsage {
 			t.Errorf("%s: parsed %+v, %v", name, c, err)
 		}
+	}
+}
+
+func TestAuditTakesOneLogServer(t *testing.T) {
+	for to, want := range map[string]command{
+		"logs.example.org":       {host: "logs.example.org", port: 6514},
+		"Logs.Example.org.":      {host: "logs.example.org", port: 6514},
+		"logs.example.org:1514":  {host: "logs.example.org", port: 1514},
+		"logs.example.org.:1514": {host: "logs.example.org", port: 1514},
+		"10.20.1.50":             {host: "10.20.1.50", port: 6514},
+		"10.20.1.50:1514":        {host: "10.20.1.50", port: 1514},
+		"2001:DB8::50":           {host: "2001:db8::50", port: 6514},
+		"[2001:db8:0::50]:1514":  {host: "2001:db8::50", port: 1514},
+	} {
+		want.name = cmdAudit
+		if c, err := parse([]string{"audit", "--to", to}); err != nil || c.name != want.name || c.host != want.host || c.port != want.port || c.off {
+			t.Errorf("%s: %+v, %v", to, c, err)
+		}
+	}
+	if c, err := parse([]string{"audit"}); err != nil || c.name != cmdAudit || c.host != "" || c.off {
+		t.Errorf("borte audit: %+v, %v", c, err)
+	}
+	if c, err := parse([]string{"audit", "--off"}); err != nil || c.name != cmdAudit || c.host != "" || !c.off {
+		t.Errorf("borte audit --off: %+v, %v", c, err)
 	}
 }
 

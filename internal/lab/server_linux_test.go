@@ -909,6 +909,9 @@ func TestServerIsUpgraded(t *testing.T) {
 	own.must(t, "/api/unlock", map[string]string{"code": h.Person.read(t)}, nil)
 	own.reachesPlaces(t, s)
 	open := talk(t, own.device, s.world.svc["ssh"], netip.AddrPortFrom(host1, 22))
+	// Root's file has borte-log send to a log server, and an upgrade keeps it.
+	log := s.logServer(t)
+	log.leads(t, host1.String())
 
 	// A release whose borted does not start: the old one comes back, and the
 	// phone notices nothing.
@@ -958,11 +961,10 @@ func TestServerIsUpgraded(t *testing.T) {
 			}
 		}
 	}
-	// Notices and the audit log's copy stay off until root turns them on, and
-	// systemd can start what sends notices: as its own user, in its sandbox,
-	// with no secret yet.
+
+	// Notices stay off until root turns them on, and systemd can start what
+	// sends them: as its own user, in its sandbox, with no secret yet.
 	off(t, "borte-notice", "borte-notice.socket", "borte-notice-root.socket")
-	off(t, "borte-log", "borte-log.socket")
 	if said, err := exec.Command("systemctl", "start", "borte-notice.service").CombinedOutput(); err != nil {
 		log, _ := exec.Command("journalctl", "-u", "borte-notice", "-n", "20", "--no-pager").Output()
 		t.Errorf("borte-notice does not start: %v, %s%s", err, said, log)
@@ -997,6 +999,9 @@ func TestServerIsUpgraded(t *testing.T) {
 	if _, log := laptop.open(t, "https://"+gateName+"/audit"); strings.Count(log, said) != 1 || strings.Count(log, " runs this gate now.") != 1 {
 		t.Errorf("the audit log says %d times: %s", strings.Count(log, said), said)
 	}
+	log.whole(t, "after the upgrade")
+	borte(t, "audit", "--off")
+	off(t, "borte-log", "borte-log.socket")
 	s.noticesOnAndOff(t, laptop)
 }
 

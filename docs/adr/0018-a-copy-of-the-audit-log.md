@@ -35,8 +35,12 @@ does not arrive.
   server that shows another one later gets nothing.
 - A name is looked up then, and the address kept, so nobody who answers for names
   later can move the copy. When the server moves, root runs the command again.
+- Root's process reads nothing the log server says. A child of it that runs as
+  `nobody` looks the name up and sees the certificate.
+- It refuses this server and a device: a copy there is none.
 - It is on once the whole log arrived there. The audit log says when root turned
-  it on, where it goes, and when root turned it off.
+  it on, where it goes, and when root turned it off. When something stops that,
+  the copy goes where it went before.
 - **Off until then.** Borte has no address of its own to send to, and nothing
   reaches denyfirst.
 
@@ -88,6 +92,9 @@ does not arrive.
   minutes, then every 15 minutes. One may arrive twice; its number says so.
 - An upgrade sends nothing until the new release has proved itself, or records
   that are taken back with it would stand in the copy.
+- When the record that arrived last is another one in the log now, somebody put
+  an older log back or wrote a new one. Then all of it goes again, and the copy
+  shows two logs.
 
 ### Somebody hears when it stops
 
@@ -166,7 +173,7 @@ does not arrive.
    tried with rsyslog and syslog-ng.
 2. *Built 29 December 2026.* `borte-log` on a server: its units, for `install`,
    `upgrade`, `restore` and `remove`, with the lab.
-3. `sudo borte audit --to`, `--off` and how it stands, and `borted` sending: when,
-   how far, and the tries, with the lab.
+3. *Built 29 December 2026.* `sudo borte audit --to`, `--off` and how it stands,
+   and `borted` sending: when, how far, and the tries, with the lab.
 4. The audit log's page, the menu's mark, the notice, and the guide with a log
    server's side of it.

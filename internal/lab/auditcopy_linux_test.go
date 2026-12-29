@@ -5,9 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
-	"encoding/pem"
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
@@ -19,14 +19,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/denyfirst/borte/internal/appcert"
-	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/auditsend"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/logserver"
@@ -105,74 +103,137 @@ func off(t *testing.T, service string, sockets ...string) {
 	}
 }
 
-// logServer is a log server in the office, held to its certificate's SHA-256
-// as root would who said yes to it. What a gate sent comes through the
-// channel, one line for each message, once the gate ended the connection.
-func (s *site) logServer(t *testing.T) (logserver.Server, <-chan []string) {
+const logsName = "logs.example.org"
+
+// logs is a log server in the office.
+type logs struct {
+	where logserver.Server // held to its certificate's SHA-256, as root said yes to it
+
+	mu  sync.Mutex
+	got strings.Builder // one line for each message, as rsyslog's file has them
+}
+
+func (l *logs) file() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.got.String()
+}
+
+// logServer puts a log server in the office, where the gate finds it by its
+// name until the test ends.
+func (s *site) logServer(t *testing.T) *logs {
 	t.Helper()
-	_, files := certificates(t, "logs.example.org")
+	_, files := certificates(t, logsName)
 	pair, err := tls.LoadX509KeyPair(files[0][0], files[0][1])
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := os.ReadFile(files[0][0])
+	l := &logs{where: logserver.Server{At: netip.AddrPortFrom(host1, logserver.Port), Name: logsName,
+		Cert: appcert.Cert{SHA256: sha256.Sum256(pair.Certificate[0]), Until: pair.Leaf.NotAfter.Unix()}}}
+	var in net.Listener
+	if err := s.office.in(func() (err error) { in, err = net.Listen("tcp4", l.where.At.String()); return err }); err != nil {
+		t.Fatal(err)
+	}
+	hosts, err := os.ReadFile("/etc/hosts")
 	if err != nil {
 		t.Fatal(err)
 	}
-	block, _ := pem.Decode(text)
-	where := logserver.Server{At: netip.AddrPortFrom(host1, logserver.Port), Name: "logs.example.org",
-		Cert: appcert.Cert{SHA256: sha256.Sum256(block.Bytes), Until: time.Now().AddDate(0, 0, 60).Unix()}}
-	var l net.Listener
-	if err := s.office.in(func() (err error) { l, err = net.Listen("tcp4", where.At.String()); return err }); err != nil {
+	t.Cleanup(func() {
+		if err := errors.Join(in.Close(), os.WriteFile("/etc/hosts", hosts, 0o644)); err != nil { // #nosec G306 -- everybody reads it.
+			t.Error(err)
+		}
+	})
+	if err := os.WriteFile("/etc/hosts", []byte(string(hosts)+"\n"+host1.String()+" "+logsName+"\n"), 0o644); err != nil { // #nosec G306 -- as above.
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = l.Close() })
-	got := make(chan []string, 16)
-	take := func(c net.Conn) (lines []string) {
+	take := func(c net.Conn) {
 		defer c.Close() // which ends TLS
 		_ = c.SetDeadline(time.Now().Add(20 * time.Second))
-		in := bufio.NewReader(c)
+		b := bufio.NewReader(c)
 		for {
-			size, err := in.ReadString(' ')
+			size, err := b.ReadString(' ')
 			n, bad := strconv.Atoi(strings.TrimSuffix(size, " "))
 			if err != nil || bad != nil || n > 2048 {
-				return lines
+				return
 			}
-			b := make([]byte, n)
-			if _, err := io.ReadFull(in, b); err != nil {
-				return lines
+			m := make([]byte, n)
+			if _, err := io.ReadFull(b, m); err != nil {
+				return
 			}
-			lines = append(lines, string(b)+"\n")
+			l.mu.Lock()
+			l.got.WriteString(string(m) + "\n")
+			l.mu.Unlock()
 		}
 	}
 	go func() {
 		for {
-			c, err := l.Accept()
+			c, err := in.Accept()
 			if err != nil {
 				return
 			}
-			got <- take(tls.Server(c, &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS13}))
+			take(tls.Server(c, &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS13}))
 		}
 	}()
-	return where, got
+	return l
 }
 
-// copyIsSent has borte-log send this gate's audit log to a log server in the
-// office ([ADR 0018]), as borted asks for it, and leaves it on. borte-log and
-// systemd are the gate's own; the test writes root's file, and asks as borted.
+// whole waits until borte audit says that the log server has every record, and
+// holds the server's own file to it. It returns the last record's number.
+func (l *logs) whole(t *testing.T, when string) string {
+	t.Helper()
+	last := match(t, copyStands(t, when, "It has every record, up to "), `, up to ([0-9,]+)\. The last one arrived `)
+	said, code := checked(t, l.file())
+	if code != 0 || !strings.Contains(said, "Records 1 to ") || !strings.Contains(said, " are all there and whole, from ") || !strings.Contains(said, "\nRecord "+last+" is ") {
+		t.Errorf("%s: the gate says that every record arrived, up to %s, and borte audit --check on the log server ends with %d:\n%s", when, last, code, said)
+	}
+	return last
+}
+
+// copyStands waits until borte audit says want, wherever its lines end.
+func copyStands(t *testing.T, when, want string) (said string) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(300 * time.Millisecond) {
+		if said = strings.Join(strings.Fields(borte(t, "audit")), " "); strings.Contains(said, want) {
+			return said
+		}
+	}
+	journal, _ := exec.Command("journalctl", "-u", "borte-log", "-u", "borted", "-n", "20", "--no-pager").Output()
+	t.Fatalf("%s: borte audit does not come to say %q:\n%s\n%s", when, want, said, journal)
+	return ""
+}
+
+func systemctl(args ...string) error {
+	if said, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil { // #nosec G204 -- the test's own words.
+		return errors.New(strings.Join(args, " ") + ": " + strings.TrimSpace(string(said)))
+	}
+	return nil
+}
+
+// leads has root's file name l, as root's command writes it, with reach for
+// the one address that systemd lets borte-log reach.
+func (l *logs) leads(t *testing.T, reach string) {
+	t.Helper()
+	f, err := install.LogTo(l.where)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(f.Content, "\nIPAddressAllow="+l.where.At.Addr().String()+"\n", "\nIPAddressAllow="+reach+"\n", 1)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(f.Path), 0o755), os.WriteFile(f.Path, []byte(text), 0o644), // #nosec G301 G306 -- as systemd's others are.
+		systemctl("daemon-reload"), systemctl("enable", "--now", "borte-log.socket"), systemctl("restart", "borte-log.service")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// copyIsSent is root at the gate's terminal, who has the audit log go to a log
+// server in the office ([ADR 0018]), ends that, and turns it on again. It goes
+// on being sent.
 //
 // [ADR 0018]: https://github.com/denyfirst/borte/blob/main/docs/adr/0018-a-copy-of-the-audit-log.md
 func (s *site) copyIsSent(t *testing.T, admin *phone) {
 	t.Helper()
 	const service, socket = "borte-log.service", "borte-log.socket"
-	systemctl := func(args ...string) error {
-		if said, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil { // #nosec G204 -- the test's own words.
-			return errors.New(strings.Join(args, " ") + ": " + strings.TrimSpace(string(said)))
-		}
-		return nil
-	}
 	show := func(property string) string {
-		out, err := exec.Command("systemctl", "show", "--value", "-p", property, service).Output() // #nosec G204 -- as above.
+		out, err := exec.Command("systemctl", "show", "--value", "-p", property, service).Output() // #nosec G204 -- one of three.
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -182,110 +243,62 @@ func (s *site) copyIsSent(t *testing.T, admin *phone) {
 	// A gate that was restored sends nowhere until root says where. Started
 	// all the same, borte-log ends at once, and systemd leaves it at that.
 	off(t, "borte-log", socket)
+	if said := borte(t, "audit"); !strings.HasPrefix(said, "There is no copy of the audit log on another machine.") {
+		t.Errorf("without a copy borte audit says: %s", said)
+	}
 	if err := systemctl("start", service); err == nil {
 		t.Error("borte-log runs without a log server")
 	}
 	if n, status := show("NRestarts"), show("ExecMainStatus"); n != "0" || status != "2" {
 		t.Errorf("without a log server borte-log ended with %s, and was started again %s times", status, n)
 	}
-
-	where, got := s.logServer(t)
-	names := func(server logserver.Server, reach string) {
-		t.Helper()
-		f, err := install.LogTo(server)
-		if err != nil {
-			t.Fatal(err)
-		}
-		text := strings.Replace(f.Content, "\nIPAddressAllow="+server.At.Addr().String()+"\n", "\nIPAddressAllow="+reach+"\n", 1)
-		if err := errors.Join(os.MkdirAll(filepath.Dir(f.Path), 0o755), os.WriteFile(f.Path, []byte(text), 0o644), // #nosec G301 G306 -- as systemd's others are.
-			systemctl("daemon-reload"), systemctl("stop", service), systemctl("enable", "--now", socket)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	borted, err := user.Lookup("borted")
-	if err != nil {
-		t.Fatal(err)
-	}
-	uid, err1 := strconv.ParseUint(borted.Uid, 10, 32)
-	gid, err2 := strconv.ParseUint(borted.Gid, 10, 32)
-	if err := errors.Join(err1, err2); err != nil {
-		t.Fatal(err)
-	}
-	asBorted := func(ask func(*auditsend.Client) error) error {
-		return onThread(func() error {
-			// The bare calls change this thread, which ends with the ask.
-			// Those of package unix would change the whole test.
-			for _, c := range [][2]uintptr{{unix.SYS_SETRESGID, uintptr(gid)}, {unix.SYS_SETRESUID, uintptr(uid)}} {
-				if _, _, errno := unix.RawSyscall(c[0], c[1], c[1], c[1]); errno != 0 {
-					return errno
-				}
-			}
-			return ask(auditsend.NewClient(install.LogSocket, 0))
-		})
-	}
-	var records []audit.Record
-	for line := range strings.Lines(theLog(t, admin)) {
-		if r, err := audit.ReadLine([]byte(line)); err == nil {
-			records = append(records, r)
-		}
-	}
-	slices.SortFunc(records, func(a, b audit.Record) int { return int(a.Seq) - int(b.Seq) }) // #nosec G115 -- a small log.
-	records = records[:min(len(records), auditsend.MaxRecords)]
-	last := records[len(records)-1]
-	send := func(want logserver.Result) {
-		t.Helper()
-		if err := asBorted(func(c *auditsend.Client) error {
-			r, err := c.Send(context.Background(), records)
-			if err == nil && r != want {
-				err = errors.New("it ended so: " + r.String())
-			}
-			return err
-		}); err != nil {
-			journal, _ := exec.Command("journalctl", "-u", "borte-log", "-n", "20", "--no-pager").Output()
-			t.Errorf("sending %d records: %v, not: %s\n%s", len(records), err, want, journal)
-		}
-	}
-
-	// systemd lets borte-log reach one address. Named another one there, it
-	// does not get to the log server, which is there.
-	names(where, "192.0.2.9")
-	send(logserver.Unreachable)
-	names(where, where.At.Addr().String())
-	send(logserver.Arrived)
-	select {
-	case lines := <-got:
-		if said, code := checked(t, strings.Join(lines, "")); len(lines) != len(records) || code != 0 || !strings.Contains(said, " are all there and whole, from ") {
-			t.Errorf("of %d records %d came, and borte audit --check ends with %d:\n%s", len(records), len(lines), code, said)
-		}
-	case <-time.After(patience):
-		t.Error("the log server got nothing")
-	}
-	if err := asBorted(func(c *auditsend.Client) error {
-		s, err := c.Where(context.Background())
-		if err == nil && s != where {
-			err = errors.New("it sends to " + s.String())
-		}
-		r, err2 := c.SendLast(context.Background(), last.Seq, last.Hash)
-		if err2 == nil && r != logserver.Arrived {
-			err2 = errors.New("the last record's number: " + r.String())
-		}
-		return errors.Join(err, err2)
-	}); err != nil {
+	if err := errors.Join(systemctl("stop", socket), systemctl("reset-failed", service)); err != nil {
 		t.Error(err)
 	}
-	select {
-	case lines := <-got:
-		if len(lines) != 1 || !strings.Contains(lines[0], string(audit.LastLine(last.Seq, last.Hash))) {
-			t.Errorf("the log server got %q for the last record's number", lines)
+
+	l := s.logServer(t)
+	on := func(answer string) *terminal {
+		t.Helper()
+		c := types(t, "audit", "--to", logsName)
+		shown := c.until("Type yes if they are the same: ")
+		if sum := l.where.Cert.Fingerprint(); !strings.Contains(shown, logsName+" is "+host1.String()+". On port 6514 it shows this certificate:") ||
+			!strings.Contains(shown, "    SHA-256   "+sum[:48]+"\n") || !strings.Contains(shown, "\n              "+sum[48:]+"\n") {
+			t.Errorf("the terminal shows another certificate than the log server's, %s:\n%s", sum, shown)
 		}
-	case <-time.After(patience):
-		t.Error("the log server did not get the last record's number")
+		c.answer(answer)
+		return c
 	}
-	// Nobody else has a record sent, not even root.
-	if r, err := auditsend.NewClient(install.LogSocket, 0).Send(context.Background(), records[:1]); err == nil {
-		t.Errorf("root had a record sent: %s", r)
+	no := on("no")
+	no.until("you did not type yes: nothing changed")
+	<-no.over
+	off(t, "borte-log", socket)
+	yes := on("yes")
+	yes.until(" records arrived")
+	yes.until("The copy is on.")
+	yes.done()
+	l.whole(t, "turned on")
+	admin.find(t, "/audit", `(<strong>Root</strong> turned on the audit log&#39;s copy, to `+regexp.QuoteMeta(logsName)+", "+regexp.QuoteMeta(host1.String())+` port 6514,)`)
+
+	// systemd lets borte-log reach one address. With another one there it does
+	// not get to the log server, which is there. What happens meanwhile waits,
+	// and goes by itself once it can.
+	before := l.file()
+	l.leads(t, "192.0.2.9")
+	theLog(t, admin) // which the audit log has, too
+	copyStands(t, "with another address let through", logsName+" does not answer. Nothing is lost: ")
+	if l.file() != before {
+		t.Error("borte-log reached an address that systemd does not let it reach")
+	}
+	l.leads(t, host1.String())
+	last := l.whole(t, "with its address let through again")
+	if !strings.Contains(l.file(), `"action":"audit-download"`) {
+		t.Errorf("up to record %s the log server has, and no download is among them", last)
 	}
 
+	// Nobody but borted has a record sent, not even root.
+	if r, err := auditsend.NewClient(install.LogSocket, 0).SendLast(context.Background(), 1, [32]byte{1}); err == nil {
+		t.Errorf("root had something sent: %s", r)
+	}
 	// It runs as a user of its own that no file names, with no capability.
 	pid := show("MainPID")
 	status, err := os.ReadFile("/proc/" + pid + "/status")
@@ -297,9 +310,25 @@ func (s *site) copyIsSent(t *testing.T, admin *phone) {
 			t.Errorf("borte-log's process does not have %q:\n%s", line, status)
 		}
 	}
+	borted, err := user.Lookup("borted")
+	if err != nil {
+		t.Fatal(err)
+	}
 	runs := strings.Fields(match(t, string(status), `(?m)^Uid:\t(.*)$`))
 	passwd, err := os.ReadFile("/etc/passwd")
 	if err != nil || slices.Contains(runs, "0") || slices.Contains(runs, borted.Uid) || len(slices.Compact(runs)) != 1 || strings.Contains(string(passwd), "borte-log") {
 		t.Errorf("borte-log runs as %v (%v)", runs, err)
 	}
+
+	// Root ends it, and nothing is left of it. Then it goes there again, whole.
+	borte(t, "audit", "--off")
+	off(t, "borte-log", socket)
+	if _, err := os.Lstat(filepath.Dir(install.LogDropIn)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the folder of root's file stays: %v", err)
+	}
+	admin.find(t, "/audit", `(<strong>Root</strong> turned off the audit log&#39;s copy, which went to `+regexp.QuoteMeta(logsName)+`\.)`)
+	yes = on("yes")
+	yes.until("The copy is on.")
+	yes.done()
+	l.whole(t, "turned on again")
 }

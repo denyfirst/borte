@@ -553,12 +553,7 @@ func TestAuditLogWords(t *testing.T) {
 			t.Errorf("whoSaid(%q, %q) = %q, %q", c.actor, c.say, who, rest)
 		}
 	}
-	for n, want := range map[uint64]string{0: "0", 7: "7", 999: "999", 1000: "1,000", 1284: "1,284", 123456: "123,456", 1234567: "1,234,567",
-		math.MaxUint64: "18,446,744,073,709,551,615"} {
-		if got := Thousands(n); got != want {
-			t.Errorf("Thousands(%d) = %q", n, got)
-		}
-	}
+
 	for raw, want := range map[string]uint64{"": 0, "before=1": 1, "before=151": 151, "before=18446744073709551615": math.MaxUint64} {
 		if got, ok := beforeOf(raw); !ok || got != want {
 			t.Errorf("beforeOf(%q) = %d, %v", raw, got, ok)
