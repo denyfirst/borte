@@ -491,6 +491,12 @@ Then a copy of the audit log on another machine, as
    CI holds the page to the log server in the office: without a copy, with it,
    while its address is shut off and once it is open again (`TestServerTakesOver`).
 
+   The guide's lines were walked on the lab's Ubuntu, with its own rsyslog, its
+   AppArmor profile and records sent to it as `borte-log` sends them. All arrived,
+   and the check found them whole, also once the file was packed and a new one
+   begun. The walk showed that rsyslog let every user of that server read the
+   file. The guide's settings now let only root and rsyslog.
+
    Of 42 deliberate breaks the tests first missed one, a copy that was away for
    more than 99 days, and the same for the daily backup. Both have a test now.
 

@@ -457,7 +457,7 @@ which Ubuntu and Debian bring:
 ```sh
 sudo apt install rsyslog-gnutls
 sudo openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 -subj "/CN=$(hostname)" -keyout /etc/rsyslog.d/borte.key -out /etc/rsyslog.d/borte.pem
-getent group syslog && sudo chgrp syslog /etc/rsyslog.d/borte.key && sudo chmod 640 /etc/rsyslog.d/borte.key
+getent group syslog > /dev/null && sudo chgrp syslog /etc/rsyslog.d/borte.key && sudo chmod 640 /etc/rsyslog.d/borte.key
 ```
 
 Write this into `/etc/rsyslog.d/borte.conf`:
@@ -469,11 +469,12 @@ input(type="imtcp" port="6514" ruleset="borte"
       streamDriver.certFile="/etc/rsyslog.d/borte.pem"
       streamDriver.keyFile="/etc/rsyslog.d/borte.key")
 ruleset(name="borte") {
-  if $app-name == "borte" then action(type="omfile" file="/var/log/borte.log")
+  if $app-name == "borte" then action(type="omfile" file="/var/log/borte.log" fileCreateMode="0600")
 }
 ```
 
-Then start it, and see the certificate's fingerprint:
+Nobody but root and rsyslog reads that file. Then start it, and see the
+certificate's fingerprint:
 
 ```sh
 sudo systemctl restart rsyslog
