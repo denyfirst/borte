@@ -425,7 +425,7 @@ func (w *world) startWith(t *testing.T, before func()) {
 	t.Helper()
 	err := w.gate.in(func() (err error) {
 		w.fw, err = firewall.New(firewall.Config{Interface: "wg0", MTU: wgconf.MTU, Block: block, Pages: pages, Admin: admin, Places: places,
-			ProxyUID: 981, CertdUID: 983, NoticeUID: 984, ForwardOnlyTunnel: w.o.forwardOnlyTunnel}, time.Now)
+			ProxyUID: 981, CertdUID: 983, NoticeUID: 984, UpdatesUID: 985, ForwardOnlyTunnel: w.o.forwardOnlyTunnel}, time.Now)
 		if err != nil {
 			return err
 		}

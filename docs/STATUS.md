@@ -525,12 +525,38 @@ Then hearing of a newer release, as
    a check that another made needless and is gone, and two changed nothing, since
    a second check holds the same.
 
+2. *Done 30 December 2026.* `borte-updates`, the ninth program, on a server. Its
+   socket is there from the start, and nothing asks on it yet but the lab: root's
+   command and the page come with the next two steps.
+   - It runs as a user of its own, in `borte-notice`'s sandbox and behind its
+     fence, with no capability, file or secret. The firewall lets it out on port
+     443 of the internet and to the host's resolvers, and nowhere else.
+   - It answers `borted` and root alone, each with places of its own, so a
+     `borted` that holds all of its own does not keep root out
+     (`TestKernelBortedCannotKeepRootOut`).
+   - It asks GitHub once a minute at most and gives its last answer until then. It
+     ends when nobody has asked for three minutes, and systemd starts it again
+     for the next one.
+   - `install`, `upgrade`, `restore` and `remove` know it. An upgrade that is
+     undone now takes away the folder of a socket the old release did not have,
+     too. Until now such a folder stayed, empty.
+   - On the lab a gate of main's was upgraded to the nine programs. There root
+     asked, three times within the minute, and the lab's GitHub heard of it once.
+     With a release there that a stranger had signed, root heard that denyfirst did
+     not sign it (`TestServerIsUpgraded`). What a release signed by denyfirst gives
+     is held by the first step's tests: no lab can sign with that key.
+
+   57 deliberate breaks. The tests first missed six. A new gate that fenced one
+   user by another's number has a test now, two were checks that others made
+   needless and are gone, and one has a comment. The last two changed nothing that
+   is promised: a bound's size, and a name that both sides take from one place.
+
 ## The release path — built 24 December 2026
 
 How a release is built, checked, signed and published, from Rootwell's, which
 is the model for every Denyfirst product: [ADR 0013](adr/0013-releases.md),
 [RELEASING.md](RELEASING.md) and [VERIFY.md](VERIFY.md). Nothing has been
-released. A release holds an archive for each processor with the eight programs
+released. A release holds an archive for each processor with the nine programs
 and the licence of everything in them, and each program says which release it
 is. CI builds the same bytes twice on Linux and once on Windows, and runs
 every script and every line a person pastes against good and wrong releases.

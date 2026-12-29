@@ -903,7 +903,7 @@ func TestServerIsUpgraded(t *testing.T) {
 	}
 
 	hasUser := func(name string) bool { return exec.Command("getent", "passwd", name).Run() == nil } // #nosec G204 -- one of Borte's.
-	notices := hasUser("borte-notice")                                                               // no release before the notices had it
+	newUsers := map[string]bool{"borte-notice": hasUser("borte-notice"), "borte-updates": hasUser("borte-updates")}
 
 	own := s.bring(t, "phone", h.Phone, h.Roots)
 	own.must(t, "/api/unlock", map[string]string{"code": h.Person.read(t)}, nil)
@@ -933,8 +933,13 @@ func TestServerIsUpgraded(t *testing.T) {
 	if got := release(program); got != was || backups() != had+1 {
 		t.Errorf("the gate runs %s again, not %s, and has %d backups, not %d", got, was, backups(), had+1)
 	}
-	if got := hasUser("borte-notice"); got != notices {
-		t.Errorf("borte-notice is a user: %t before the upgrade that was undone, %t after", notices, got)
+	for name, was := range newUsers {
+		if got := hasUser(name); got != was {
+			t.Errorf("%s is a user: %t before the upgrade that was undone, %t after", name, was, got)
+		}
+		if _, err := os.Lstat("/run/" + name); !was && !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the upgrade that was undone left the folder of %s's sockets: %v", name, err)
+		}
 	}
 
 	// And one that does, begun on a terminal that then goes away.
@@ -945,7 +950,7 @@ func TestServerIsUpgraded(t *testing.T) {
 	own.reachesPlaces(t, s) // still unlocked, with no new code
 	own.movesLarge(t, s)    // its app holds the configuration main's gate gave it
 	programs, err := filepath.Glob(program + "*")
-	if err != nil || len(programs) != 8 {
+	if err != nil || len(programs) != 9 {
 		t.Fatalf("the gate's programs: %v, %v", programs, err)
 	}
 	for _, p := range programs {
@@ -954,9 +959,9 @@ func TestServerIsUpgraded(t *testing.T) {
 		}
 	}
 	// One unit at a time: for several, systemctl is content with one of them.
-	for _, unit := range []string{"borted.service", "borte-netd.service", "borte-proxy.service", "borte-lookup.socket", "borte-forwarding.service", "borte-backup.timer"} {
+	for _, unit := range []string{"borted.service", "borte-netd.service", "borte-proxy.service", "borte-lookup.socket", "borte-updates.socket", "borte-forwarding.service", "borte-backup.timer"} {
 		for _, is := range []string{"is-active", "is-enabled"} {
-			if said, err := exec.Command("systemctl", is, unit).Output(); err != nil { // #nosec G204 -- one of twelve.
+			if said, err := exec.Command("systemctl", is, unit).Output(); err != nil { // #nosec G204 -- one of fourteen.
 				t.Errorf("systemctl %s %s: %s, %v", is, unit, bytes.TrimSpace(said), err)
 			}
 		}
@@ -1003,7 +1008,9 @@ func TestServerIsUpgraded(t *testing.T) {
 	laptop.copyShows(t, "after the upgrade", "on", `<h2 class="end-name">`+logsName+`</h2>`)
 	borte(t, "audit", "--off")
 	off(t, "borte-log", "borte-log.socket")
-	s.noticesOnAndOff(t, laptop)
+	internet := s.tellers(t)
+	internet.hub.isAsked(t)
+	s.noticesOnAndOff(t, laptop, internet)
 }
 
 // whatIsThere is all of this server that Borte touches: its own files by their

@@ -25,10 +25,10 @@ const oldRelease, newRelease = "v0.1.0", "v0.2.0"
 const theDB = install.BortedDir + "/borted.db"
 
 // oldGate puts a gate of an older release on the stand, that people use and
-// root changed: another unit's text, one unit fewer, no borte-notice and no
-// borte-log, neither their programs nor their units nor the one's user, a
-// certificate of root's own, a daily backup, a drop-in and a comment in the
-// ceiling.
+// root changed: another unit's text, one unit fewer, no borte-notice, no
+// borte-log and no borte-updates, neither their programs nor their units nor
+// their users, a certificate of root's own, a daily backup, a drop-in and a
+// comment in the ceiling.
 func oldGate(t *testing.T) *stand {
 	t.Helper()
 	s := newStand(t, "0")
@@ -37,16 +37,20 @@ func oldGate(t *testing.T) *stand {
 	if err != nil {
 		t.Fatal(err)
 	}
-	delete(s.people, "borte-notice")
-	delete(s.groups, "borte-notice")
-	for _, p := range []string{"/usr/local/bin/borte-notice", install.UnitDir + "/" + install.NoticeUnit,
+	for _, u := range []string{"borte-notice", "borte-updates"} {
+		delete(s.people, u)
+		delete(s.groups, u)
+	}
+	for _, p := range []string{"/usr/local/bin/borte-updates", install.UnitDir + "/" + install.UpdatesUnit, install.UnitDir + "/" + install.UpdatesSocketUnit, "/run/borte-updates",
+		"/usr/local/bin/borte-notice", install.UnitDir + "/" + install.NoticeUnit,
 		install.UnitDir + "/" + install.NoticeSocketUnit, install.UnitDir + "/" + install.NoticeRootSocketUnit,
 		"/usr/local/bin/borte-log", install.UnitDir + "/" + install.LogUnit, install.UnitDir + "/" + install.LogSocketUnit} {
 		if err := os.Remove(s.path(p)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for path, new := range map[string]string{install.SysusersPath: "u borte-notice - \"Borte notices\" - /usr/sbin/nologin\n", install.UnitDir + "/borte-netd.service": " -notice-uid 4104"} {
+	for path, new := range map[string]string{install.SysusersPath: "u borte-notice - \"Borte notices\" - /usr/sbin/nologin\nu borte-updates - \"Borte updates\" - /usr/sbin/nologin\n",
+		install.UnitDir + "/borte-netd.service": " -notice-uid 4104 -updates-uid 4105"} {
 		b, err := os.ReadFile(s.path(path))
 		if err != nil || strings.Count(string(b), new) != 1 {
 			t.Fatalf("%s: %v\n%s", path, err, b)
@@ -79,7 +83,7 @@ func oldGate(t *testing.T) *stand {
 		t.Fatal(err)
 	}
 	put(t, s.path(install.CeilingPath), append(limit, "# the wiki\nallow 10.21.0.0/16 tcp 443\n"...), 0o640)
-	off := append(slices.Clone(install.CertdSockets), install.ProxyHTTPUnit)
+	off := append(slices.Clone(install.CertdSockets), install.ProxyHTTPUnit, install.UpdatesSocketUnit)
 	if err := errors.Join(os.Remove(s.path(install.UnitDir+"/"+install.ProxyHTTPUnit)), s.run("systemctl", append([]string{"disable"}, off...)...),
 		s.run("systemctl", append([]string{"stop", install.CertdUnit}, off...)...),
 		s.run("systemctl", "enable", install.BackupTimer), s.run("systemctl", "start", install.BackupTimer), s.run("systemctl", "stop", install.CertdUnit)); err != nil {
@@ -166,7 +170,9 @@ func upgraded(t *testing.T, was map[string]string) map[string]string {
 	for _, p := range install.Programs {
 		out["/usr/local/bin/"+p+"/"] = "new " + p + " 0:0 100755"
 	}
-	out["the user borte-notice"], out["the group borte-notice"] = "there", "there"
+	for _, u := range []string{"borte-notice", "borte-updates"} {
+		out["the user "+u], out["the group "+u] = "there", "there"
+	}
 	out[install.DocDir+"/LICENSE/"] = "AGPL, and more 0:0 100644"
 	unit := install.UnitDir + "/" + install.BortedUnit + "/"
 	out[unit] = strings.TrimPrefix(out[unit], "# as the older release wrote it\n")
@@ -180,7 +186,10 @@ func newUnit(t *testing.T, want, got map[string]string) {
 	t.Helper()
 	for _, c := range []struct{ path, holds string }{
 		{install.SysusersPath, "\nu borte-notice "},
-		{install.UnitDir + "/borte-netd.service", " -notice-uid 4104 "}, // the number it really has
+		{install.SysusersPath, "\nu borte-updates "},
+		{install.UnitDir + "/borte-netd.service", " -notice-uid 4104 -updates-uid 4105 "}, // the numbers they really have
+		{install.UnitDir + "/" + install.UpdatesUnit, "ExecStart=/usr/local/bin/borte-updates -borted-uid 4101\n"},
+		{install.UnitDir + "/" + install.UpdatesSocketUnit, "SocketGroup=borted\n"},
 		{install.UnitDir + "/" + install.NoticeUnit, "ExecStart=/usr/local/bin/borte-notice -borted-uid 4101 -name " + theGate + "\n"},
 		{install.UnitDir + "/" + install.NoticeSocketUnit, "SocketGroup=borted\n"},
 		{install.UnitDir + "/" + install.NoticeRootSocketUnit, "SocketMode=0600\n"},
@@ -205,6 +214,7 @@ func newUnit(t *testing.T, want, got map[string]string) {
 		t.Errorf("the new release's unit is %q", got[p])
 	}
 	want[p] = got[p]
+	want["/run/borte-updates/"] = got["/run/borte-updates/"]
 }
 
 func TestKernelAnUpgradeKeepsTheGate(t *testing.T) {
@@ -216,7 +226,8 @@ func TestKernelAnUpgradeKeepsTheGate(t *testing.T) {
 		if len(s.enabled) != 0 {
 			t.Errorf("a power cut now would start %v", s.enabled)
 		}
-		if s.running[install.BackupTimer] || s.running[install.CertdSocketUnit] || !s.running[install.ProxyHTTPUnit] || !s.running[install.BortedUnit] {
+		if s.running[install.BackupTimer] || s.running[install.CertdSocketUnit] || !s.running[install.ProxyHTTPUnit] || !s.running[install.BortedUnit] ||
+			!s.running[install.UpdatesSocketUnit] || !s.running[install.UpdatesUnit] { // nobody may ask it for weeks
 			t.Errorf("on trial run %v", s.running)
 		}
 		if info, err := os.Stat(s.path(install.UpgradeDir)); err != nil || info.Mode().Perm() != 0o700 {
@@ -246,8 +257,11 @@ func TestKernelAnUpgradeKeepsTheGate(t *testing.T) {
 	got, want := s.asItWas(t), upgraded(t, was)
 	newUnit(t, want, got)
 	differs(t, "upgraded", got, want)
-	enabled[install.ProxyHTTPUnit], running[install.ProxyHTTPUnit] = true, true
-	delete(s.running, install.CertdUnit) // the stand's start has it run
+	for _, u := range []string{install.ProxyHTTPUnit, install.UpdatesSocketUnit} { // the old release had none
+		enabled[u], running[u] = true, true
+	}
+	delete(s.running, install.CertdUnit)   // the stand's start has it run
+	delete(s.running, install.UpdatesUnit) // it ends by itself when nobody asks
 	if !maps.Equal(s.enabled, enabled) || !maps.Equal(s.running, running) {
 		t.Errorf("enabled: %v\nrun: %v", s.enabled, s.running)
 	}

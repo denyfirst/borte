@@ -21,7 +21,7 @@ func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
 	if c.name != cmdInstall || c.endpoint != "gate.example.com" || c.port != 51820 || len(c.allow) != 2 ||
 		c.block.IsValid() || c.netd != "/usr/local/bin/borte-netd" || c.pagesName != "borte.example.org" || c.borted != "/usr/local/bin/borted" ||
 		c.lookup != "/usr/local/bin/borte-lookup" || c.certd != "/usr/local/bin/borte-certd" ||
-		c.notice != "/usr/local/bin/borte-notice" || c.log != "/usr/local/bin/borte-log" || c.proxy != "/usr/local/bin/borte-proxy" {
+		c.notice != "/usr/local/bin/borte-notice" || c.log != "/usr/local/bin/borte-log" || c.updates != "/usr/local/bin/borte-updates" || c.proxy != "/usr/local/bin/borte-proxy" {
 		t.Fatalf("parsed %+v", c)
 	}
 	with := func(extra ...string) []string { return append(append([]string(nil), good...), extra...) }
@@ -58,6 +58,9 @@ func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
 		"a relative borte-log":         with("--log", "borte-log"),
 		"a borte-log with a flag":      with("--log", "/usr/local/bin/borte-log -borted-uid 0"),
 		"borte-log as borte-lookup":    with("--log", "/usr/local/bin/borte-lookup"),
+		"a relative borte-updates":     with("--updates", "borte-updates"),
+		"a borte-updates with a flag":  with("--updates", "/usr/local/bin/borte-updates -borted-uid 0"),
+		"borte-updates as borted":      with("--updates", "/usr/local/bin/borted"),
 		"a relative borte-proxy":       with("--proxy", "borte-proxy"),
 		"a borte-proxy with a flag":    with("--proxy", "/usr/local/bin/borte-proxy -borted /tmp/s"),
 		"a block inside the ceiling":   with("--block", "10.20.5.0/24"),
@@ -134,6 +137,7 @@ func TestInstallSaysWhichAnswerIsWrong(t *testing.T) {
 		"--certd":    with("--certd", "borte-certd"),
 		"--notice":   with("--notice", "borte-notice"),
 		"--log":      with("--log", "borte-log"),
+		"--updates":  with("--updates", "borte-updates"),
 		"--proxy":    with("--proxy", "borte-proxy"),
 	} {
 		_, err := parse(args)
@@ -143,7 +147,7 @@ func TestInstallSaysWhichAnswerIsWrong(t *testing.T) {
 		}
 	}
 	// One file for two programs is said as such, whichever two they are.
-	programs := []string{"netd", "borted", "lookup", "certd", "notice", "proxy"}
+	programs := []string{"netd", "borted", "lookup", "certd", "notice", "log", "updates", "proxy"}
 	for i, p := range programs {
 		for _, other := range programs[:i] {
 			_, err := parse(with("--"+p, "/opt/one", "--"+other, "/opt/one"))
@@ -412,7 +416,7 @@ func TestUpgradeTakesOneFlag(t *testing.T) {
 func TestRestoreTakesOneFileAndPerhapsANewAddress(t *testing.T) {
 	plain := command{name: cmdRestore, file: "/root/gate.backup", netd: "/usr/local/bin/borte-netd", borted: "/usr/local/bin/borted",
 		lookup: "/usr/local/bin/borte-lookup", certd: "/usr/local/bin/borte-certd", notice: "/usr/local/bin/borte-notice", log: "/usr/local/bin/borte-log",
-		proxy: "/usr/local/bin/borte-proxy"}
+		updates: "/usr/local/bin/borte-updates", proxy: "/usr/local/bin/borte-proxy"}
 	moved, other := plain, plain
 	moved.endpoint, other.netd = "new.example.org", "/opt/borte-netd"
 	for name, tt := range map[string]struct {

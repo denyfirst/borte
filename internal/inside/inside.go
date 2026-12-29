@@ -1,11 +1,11 @@
 // Package inside names the networks that are not the public internet.
 //
-// borte-certd and borte-notice are the two Borte processes that talk to the
-// internet beyond the host's resolvers, and they must never reach anything
-// inside: not the host, not the networks behind the gate, not a cloud's
-// metadata service, not the tunnel. Both fences of each take this one list,
-// systemd's IPAddressDeny and borte-netd's output chain, so neither can drift
-// from the other.
+// borte-certd, borte-notice and borte-updates are the three Borte processes that
+// talk to the internet beyond the host's resolvers, and they must never reach
+// anything inside: not the host, not the networks behind the gate, not a
+// cloud's metadata service, not the tunnel. Both fences of each take this one
+// list, systemd's IPAddressDeny and borte-netd's output chain, so neither can
+// drift from the other.
 package inside
 
 import "net/netip"

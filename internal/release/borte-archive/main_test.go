@@ -43,7 +43,7 @@ func pack(out io.Writer, dir string) error {
 	return write(out, filepath.Join(dir, "programs"), filepath.Join(dir, "LICENSE"), filepath.Join(dir, "others"))
 }
 
-// Unpacked by root in /usr/local, the archive puts eight programs in bin and the
+// Unpacked by root in /usr/local, the archive puts nine programs in bin and the
 // licences beside the documents, each root's, and touches nothing else. Every
 // text of the others is there whole, under the name of what it belongs to.
 func TestAnArchiveHoldsTheProgramsAndTheLicences(t *testing.T) {

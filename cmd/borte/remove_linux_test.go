@@ -68,7 +68,7 @@ func TestKernelRemoveLeavesNothingOfBorte(t *testing.T) {
 				put(t, s.path(p), []byte("sealed"), 0o600)
 			}
 			if err := errors.Join(s.run("systemctl", append([]string{"enable", install.LogSocketUnit}, install.NoticeSockets...)...),
-				s.run("systemctl", append([]string{"start", install.NoticeUnit, install.LogUnit, install.LogSocketUnit}, install.NoticeSockets...)...)); err != nil {
+				s.run("systemctl", append([]string{"start", install.NoticeUnit, install.LogUnit, install.LogSocketUnit, install.UpdatesUnit}, install.NoticeSockets...)...)); err != nil {
 				t.Fatal(err)
 			}
 			for _, p := range []string{install.StagingDropIn, install.LogDropIn} {
@@ -295,7 +295,7 @@ func TestKernelOnlyBortesProgramsGo(t *testing.T) {
 	got := s.programs()
 	slices.Sort(got)
 	// borte itself is found beside borted: no unit names it here.
-	if want := []string{"/opt/borte/borte-certd", "/usr/local/bin/borte", "/usr/local/bin/borte-log", "/usr/local/bin/borte-netd", "/usr/local/bin/borte-notice", "/usr/local/bin/borted"}; !slices.Equal(got, want) {
+	if want := []string{"/opt/borte/borte-certd", "/usr/local/bin/borte", "/usr/local/bin/borte-log", "/usr/local/bin/borte-netd", "/usr/local/bin/borte-notice", "/usr/local/bin/borte-updates", "/usr/local/bin/borted"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }

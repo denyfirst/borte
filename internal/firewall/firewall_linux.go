@@ -181,15 +181,16 @@ func (f *Firewall) install() error {
 	rule(out, skuid(f.cfg.ProxyUID), nfproto(unix.NFPROTO_IPV4), l4(tcp), backendKey4(), f.lookup(setLooks4, reg32), v(accept))
 	rule(out, skuid(f.cfg.ProxyUID), nfproto(unix.NFPROTO_IPV6), l4(tcp), backendKey6(), f.lookup(setLooks6, reg32), v(accept))
 	rule(out, skuid(f.cfg.ProxyUID), v(drop))
-	// borte-certd and borte-notice reach the internet on a few ports each, and
-	// nothing inside. borte-certd asks the name servers of the zone it writes
-	// in too; borte-notice asks the host's resolvers alone.
+	// borte-certd, borte-notice and borte-updates reach the internet on a few
+	// ports each, and nothing inside. borte-certd asks the name servers of the
+	// zone it writes in too; the other two ask the host's resolvers alone.
 	for _, u := range []struct {
 		uid      uint32
 		tcp, udp []uint16
 	}{
 		{f.cfg.CertdUID, []uint16{443, 53}, []uint16{53}},
 		{f.cfg.NoticeUID, []uint16{443, 465, 587}, nil},
+		{f.cfg.UpdatesUID, []uint16{443}, nil},
 	} {
 		// The resolvers come first: the host's own may live on the gateway
 		// itself, as systemd-resolved's stub does, or inside.

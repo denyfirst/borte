@@ -77,7 +77,7 @@ public.
 borte --version
 ```
 
-Each of Borte's eight programs answers with its release. One that says
+Each of Borte's nine programs answers with its release. One that says
 `development` was built some other way.
 
 ## What this does not cover

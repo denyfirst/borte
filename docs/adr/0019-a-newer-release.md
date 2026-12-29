@@ -41,7 +41,11 @@ believes, and what the admin is to do then.
   releases, and reads a bounded answer.
 - **It asks GitHub at most once a minute,** whoever asks it, and gives the last
   answer again until then. So a `borted` that was taken over cannot have the gate
-  knock without end.
+  knock without end. It ends by itself once nobody has asked for three minutes:
+  the next one, which knows of no answer, asks no sooner than that.
+- **One socket, for `borted` and root,** there from the start. Each of the two has
+  places of its own at it, so a `borted` that was taken over cannot hold them all
+  and keep root from hearing of the release that would cure it.
 - **The request holds nothing about the gate:** no version, no name, no cookie.
   GitHub sees the server's address and the time, and the resolver that somebody
   asked for GitHub. denyfirst sees nothing.
@@ -125,8 +129,9 @@ believes, and what the admin is to do then.
 
 1. *Done 29 December 2026.* The list's signature and what it names, and the
    asking, against servers of the tests' own.
-2. `borte-updates` on a server: its user, socket, unit and firewall rule, for
-   `install`, `upgrade`, `restore` and `remove`, with the lab.
+2. *Done 30 December 2026.* `borte-updates` on a server: its user, socket, unit
+   and firewall rule, for `install`, `upgrade`, `restore` and `remove`, with the
+   lab.
 3. `sudo borte updates` with its lines, the daily look, and what `borted` keeps of
    it, with the lab.
 4. The gate's page with the button and the switch, the menu's mark, the notice,
