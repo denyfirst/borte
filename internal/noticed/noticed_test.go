@@ -21,6 +21,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/noticewire"
+	"github.com/denyfirst/borte/internal/outside"
 )
 
 const (
@@ -453,30 +454,20 @@ func TestATryEndsWithItsContext(t *testing.T) {
 }
 
 // The real dial goes to the internet alone, on three ports, whatever the name
-// leads to.
+// leads to. The networks inside are TestOnlyTheInternetIsDialled's.
 func TestNoticesGoToTheInternetAlone(t *testing.T) {
-	for address, want := range map[string]error{
-		"203.0.113.5:465": nil, "[2001:db8::5]:465": nil,
-		"203.0.113.5:25": errPort, "203.0.113.5": errPort, "mail.example.org:465": errPort,
-		"127.0.0.1:465": errInside, "10.20.0.5:465": errInside, "172.16.4.4:465": errInside, "100.64.0.1:465": errInside,
-		"169.254.169.254:465": errInside, "0.0.0.0:465": errInside, "[::1]:465": errInside, "[fd00::5]:465": errInside,
-		"[fe80::1%eth0]:465": errInside, "[::ffff:10.20.0.5]:465": errInside, "[::ffff:203.0.113.5]:465": errInside,
-		"[64:ff9b::a14:5]:465": errInside,
-	} {
-		if err := outside(address, 465); err != want {
-			t.Errorf("%s: %v, not %v", address, err, want)
-		}
-	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.Close()
 	s := NewSender(nil)
-	if _, err := s.dial(t.Context(), "localhost", 465); !errors.Is(err, errInside) || failed(err) != notice.Inside {
-		t.Errorf("a name that leads inside: %v", err)
+	for _, port := range []uint16{443, 465, 587} {
+		if _, err := s.dial(t.Context(), "localhost", port, maxHeard); !errors.Is(err, outside.ErrInside) || failed(err) != notice.Inside {
+			t.Errorf("a name that leads inside, port %d: %v", port, err)
+		}
 	}
-	if _, err := s.dial(t.Context(), "203.0.113.5", uint16(l.Addr().(*net.TCPAddr).Port)); !errors.Is(err, errPort) {
+	if _, err := s.dial(t.Context(), "203.0.113.5", uint16(l.Addr().(*net.TCPAddr).Port), maxHeard); !errors.Is(err, errPort) {
 		t.Errorf("another port: %v", err)
 	}
 }

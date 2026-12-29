@@ -66,3 +66,22 @@ func TestWhichReleaseIsOlder(t *testing.T) {
 		t.Error("one number written two ways is two releases")
 	}
 }
+
+func TestACandidateIsNoRelease(t *testing.T) {
+	for _, s := range []string{"v0.1.0", "v1.0.0", "v10.20.30", "v0.0.0", "v999999999.0.0"} {
+		if !Final(s) {
+			t.Errorf("%q is no release", s)
+		}
+	}
+	for _, s := range []string{
+		"", "development", "v0.1.0-rc1", "0.1.0", "v0.1", "v0.1.0.0", "V0.1.0", " v0.1.0", "v0.1.0 ", "v0.1.0\n", "v01.1.0", "v0.01.0", "v0.1.00",
+		"v0.1.-1", "v0.1.0+x", "v1234567890.0.0", "v0..0", "v0.1.0\nv0.2.0", "v٠.1.0",
+	} {
+		if Final(s) {
+			t.Errorf("%q is a release", s)
+		}
+	}
+	if Final(Development) {
+		t.Error("a program built from source is a release")
+	}
+}

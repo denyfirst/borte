@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Updates, the other states · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <link rel="stylesheet" href="states.css">
+  <link rel="stylesheet" href="notices.css">
+  <link rel="stylesheet" href="updates.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="states cards">
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Off, as every gate begins</figcaption>
+          <div class="card cert" data-tone="wait">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-newer"/></svg></span>
+            <div class="cert-body">
+              <h3>Nobody has looked for a newer Borte</h3>
+              <p class="releases"><span class="release"><b>v0.1.0</b>runs here</span></p>
+              <p class="updates-say">A newer one may close a hole that this one has.</p>
+              <button class="daily" type="button" role="switch" aria-checked="false"><span class="daily-track" aria-hidden="true"></span>Look every day</button>
+            </div>
+            <div class="actions">
+              <button class="btn secondary small" type="button">Check now</button>
+            </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg><span>Borte asks GitHub, which sees this server's address and the time and nothing else. This gate checks that denyfirst signed the answer.</span></p>
+          </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">The newest runs here</figcaption>
+          <div class="card cert" data-tone="ok">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-newer"/></svg></span>
+            <div class="cert-body">
+              <h3>This gate runs the newest Borte<span class="cert-left">looked 3 hours ago</span></h3>
+              <p class="releases"><span class="release newest"><b>v0.2.0</b>runs here, and is the newest</span></p>
+
+              <button class="daily" type="button" role="switch" aria-checked="true"><span class="daily-track" aria-hidden="true"></span>Look every day</button>
+            </div>
+            <div class="actions">
+              <button class="btn secondary small" type="button">Check now</button>
+            </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg><span>Borte asks GitHub, which sees this server's address and the time and nothing else. This gate checks that denyfirst signed the answer.</span></p>
+          </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Nobody answers for three days</figcaption>
+          <div class="card cert" data-tone="warn">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-newer"/></svg></span>
+            <div class="cert-body">
+              <h3>Borte could not look since 16 December<span class="cert-left">3 days ago</span></h3>
+              <p class="releases"><span class="release"><b>v0.1.0</b>runs here, the newest on 16 December</span></p>
+              <div class="banner warn" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p><strong>GitHub could not be reached.</strong> Borte tries again every hour. If it stays so, look at what the server may reach.</p></div>
+              <button class="daily" type="button" role="switch" aria-checked="true"><span class="daily-track" aria-hidden="true"></span>Look every day</button>
+            </div>
+            <div class="actions">
+              <button class="btn secondary small" type="button">Check now</button>
+            </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg><span>Borte asks GitHub, which sees this server's address and the time and nothing else. This gate checks that denyfirst signed the answer.</span></p>
+          </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">The list is not signed by denyfirst</figcaption>
+          <div class="card cert" data-tone="bad">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
+            <div class="cert-body">
+              <h3>Do not upgrade now<span class="cert-left">since today at 09:12</span></h3>
+              <p class="releases"><span class="release"><b>v0.1.0</b>runs here</span></p>
+              <div class="banner bad" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p><strong>denyfirst did not sign what GitHub gave.</strong> Somebody may have changed the release there. This gate took nothing from it, and looks again every hour.</p></div>
+              <button class="daily" type="button" role="switch" aria-checked="true"><span class="daily-track" aria-hidden="true"></span>Look every day</button>
+            </div>
+            <div class="actions">
+              <button class="btn secondary small" type="button">Check now</button>
+            </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg><span>Borte asks GitHub, which sees this server's address and the time and nothing else. This gate checks that denyfirst signed the answer.</span></p>
+          </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">GitHub names an older one than before</figcaption>
+          <div class="card cert" data-tone="warn">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-newer"/></svg></span>
+            <div class="cert-body">
+              <h3>v0.3.0 is no longer the newest on GitHub<span class="cert-left">since today at 09:12</span></h3>
+              <p class="releases"><span class="release"><b>v0.2.0</b>runs here</span></p>
+              <div class="banner warn" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p><strong>GitHub names v0.2.0 now, and named v0.3.0 before.</strong> denyfirst signed both. Either v0.3.0 was taken back, or somebody keeps the newest from this gate. <a href="#">See the releases</a> before you upgrade.</p></div>
+              <button class="daily" type="button" role="switch" aria-checked="true"><span class="daily-track" aria-hidden="true"></span>Look every day</button>
+            </div>
+            <div class="actions">
+              <button class="btn secondary small" type="button">Check now</button>
+            </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg><span>Borte asks GitHub, which sees this server's address and the time and nothing else. This gate checks that denyfirst signed the answer.</span></p>
+          </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Built from source</figcaption>
+          <div class="card cert" data-tone="ok">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-newer"/></svg></span>
+            <div class="cert-body">
+              <h3>The newest Borte is v0.2.0<span class="cert-left">looked 3 hours ago</span></h3>
+              <p class="releases"><span class="release">runs here: built from source</span><span class="release newest"><b>v0.2.0</b>the newest</span></p>
+              <p class="updates-say">Of a Borte you built yourself only you know whether it is older.</p>
+              <button class="daily" type="button" role="switch" aria-checked="true"><span class="daily-track" aria-hidden="true"></span>Look every day</button>
+            </div>
+            <div class="actions">
+              <button class="btn secondary small" type="button">Check now</button>
+            </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg><span>Borte asks GitHub, which sees this server's address and the time and nothing else. This gate checks that denyfirst signed the answer.</span></p>
+          </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">The notice, where notices are on</figcaption>
+        <div class="chat">
+          <blockquote class="notice-last">
+            <p class="notice-from">borte · gate.example.org</p>
+            <p class="notice-what">A newer Borte is out.</p>
+            <p class="notice-ask">Upgrade this gate soon. Its own page says how.</p>
+            <p class="notice-time">09:14</p>
+          </blockquote>
+        </div>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">Root looks, and a newer one is out</figcaption>
+        <pre class="term"><span class="term-prompt">$ sudo borte updates</span>
+
+<span class="term-dim">   Asking GitHub</span>
+Borte v0.2.0 is out, signed by denyfirst. This gate runs v0.1.0.
+What is new: github.com/denyfirst/borte/releases/tag/v0.2.0
+
+Paste these lines to upgrade. They check the signature once more, and Borte
+makes a backup first. If anything fails, v0.1.0 comes back.
+
+<span class="term-prompt">V=v0.2.0
+F="borte_${V}_linux_$(dpkg --print-architecture).tar.gz"
+mkdir -p "borte-${V}" &amp;&amp; cd "borte-${V}"
+for f in "${F}" SHA256SUMS SHA256SUMS.sig; do for try in 1 2 3; do curl -fsSLO …</span>
+<span class="term-dim">   … the lines of the guide's "Upgrading", with the release filled in</span></pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">Root looks, and there is none</figcaption>
+        <pre class="term"><span class="term-prompt">$ sudo borte updates</span>
+
+<span class="term-dim">   Asking GitHub</span>
+This gate runs v0.2.0, the newest release.</pre>
+    </figure>
+
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">denyfirst did not sign the list</figcaption>
+        <pre class="term"><span class="term-prompt">$ sudo borte updates</span>
+
+<span class="term-dim">   Asking GitHub</span>
+borte: denyfirst did not sign what GitHub gave. Do not upgrade now: somebody may
+have changed the release there.</pre>
+    </figure>
+  </main>
+</body>
+</html>

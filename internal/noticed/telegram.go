@@ -14,6 +14,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/noticewire"
+	"github.com/denyfirst/borte/internal/outside"
 )
 
 // telegramHost is the one host the bot is reached at.
@@ -50,10 +51,10 @@ func (s *Sender) telegram(ctx context.Context, token, method string, ask, into a
 		Proxy: nil,
 		// Whatever address this is given, the way goes to Telegram.
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return s.connect(ctx, telegramHost, 443, maxAnswer+maxHeard)
+			return s.dial(ctx, telegramHost, 443, maxAnswer+maxHeard)
 		},
 		TLSClientConfig:        s.tls(telegramHost, tls.VersionTLS13),
-		TLSHandshakeTimeout:    dialWait,
+		TLSHandshakeTimeout:    outside.Wait,
 		ResponseHeaderTimeout:  pollWait + 15*time.Second,
 		MaxResponseHeaderBytes: 16 << 10,
 		DisableKeepAlives:      true,

@@ -503,6 +503,28 @@ Then a copy of the audit log on another machine, as
 This ends ADR 0018. *Not tried:* `borte-log` and `borte audit --to` on Debian and
 on ARM, and a log server that is a real one of an organisation.
 
+Then hearing of a newer release, as
+[ADR 0019](adr/0019-a-newer-release.md) decides. It is the last of Phase 5's.
+
+1. *Done 29 December 2026.* What is believed of a release's list, and the asking.
+   No gate has it yet: nothing runs it.
+   - `internal/sshsig` checks what `ssh-keygen` signed, for one key and
+     one namespace. Its tests hold it to signatures that OpenSSH made.
+   - `internal/updates` has denyfirst's release key and reads a list only once its
+     signature holds. It is named after the archives on it, of one release that
+     is no candidate, and has to be the one GitHub said it was.
+   - `internal/github` asks with three plain requests that hold nothing of the
+     gate. It connects to three names of GitHub's alone, follows nothing by
+     itself, and says of eight ends which it was.
+   - Asked on 29 December, GitHub said that Borte has no release yet. Pointed at
+     Porch, the same code found its newest one, and refused it: it is signed for
+     Porch.
+   - `borte-notice` connects through the same `internal/outside` now.
+
+   80 deliberate breaks. The tests first missed nine: six have a test now, one was
+   a check that another made needless and is gone, and two changed nothing, since
+   a second check holds the same.
+
 ## The release path — built 24 December 2026
 
 How a release is built, checked, signed and published, from Rootwell's, which
