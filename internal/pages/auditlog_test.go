@@ -179,9 +179,8 @@ func TestTheAuditLogShowsTheNewestRecordsAndTheWholeChain(t *testing.T) {
 	has(t, body,
 		`<a href="/audit" data-tip="Audit log" aria-current="page">`,
 		`<a class="btn secondary" href="/audit/download">Download</a>`,
-		`<div class="banner ok" role="status">`,
-		`<strong>The chain is whole:</strong> 7 records, from the first on <time datetime="2027-01-12T08:00:45Z" data-local="date">12 January 2027</time> to now. Checked <span data-checked>just now</span>.`,
-		`<a class="btn secondary small" href="/audit">Check again</a>`,
+		`<section class="card log-ends" data-copy="none" aria-label="The log, and its copy">`,
+		`<h2 class="end-name">This gate</h2><p class="end-say">The chain is whole: 7 records, from the first on <time datetime="2027-01-12T08:00:45Z" data-local="date">12 January 2027</time> to now. Checked <span data-checked>just now</span>. <a href="/audit">Check again</a></p>`,
 		// The days, newest first, in UTC until the script names them again.
 		`<h2 class="eyebrow">Today</h2>`, `<h2 class="eyebrow">Yesterday</h2>`, `<h2 class="eyebrow">Tuesday 12 January 2027</h2>`,
 		`<time datetime="2027-01-15T08:00:45Z" data-local="clock" title="15 Jan 2027, 08:00 UTC">08:00</time>`,
@@ -230,7 +229,7 @@ func TestTheAuditLogShowsTheNewestRecordsAndTheWholeChain(t *testing.T) {
 	// A log of one record says so.
 	one := newLab(t)
 	token, _ = one.signIn("Leyla Aliyeva", leylaAt)
-	has(t, one.auditPage(token, "").Body.String(), `<strong>The chain is whole:</strong> 1 record, from the first on `)
+	has(t, one.auditPage(token, "").Body.String(), `The chain is whole: 1 record, from the first on `)
 }
 
 func TestTheAuditLogPagesBackByRecordNumber(t *testing.T) {
@@ -259,7 +258,7 @@ func TestTheAuditLogPagesBackByRecordNumber(t *testing.T) {
 				t.Errorf("%q: the links to other pages, want %q", p.query, want)
 			}
 		}
-		has(t, body, `<strong>The chain is whole:</strong> 250 records`, `href="/audit`+p.query+`">Check again</a>`)
+		has(t, body, `The chain is whole: 250 records`, `href="/audit`+p.query+`">Check again</a>`)
 	}
 	has(t, l.auditPage(token, "?before=1").Body.String(), "No records before these.")
 	// The page's one query is before=N, in digits and nothing else.
@@ -283,22 +282,23 @@ func TestTheAuditLogSaysWhereTheChainBreaks(t *testing.T) {
 			i := bytes.Index(v, []byte("number"))
 			copy(v[i:], "NUMBER")
 			_ = log.Put(seq(3), v)
-		}, []string{`<strong>The chain breaks at record 3.</strong> Record 3 was changed after it was written. The 2 records before it hold; from it on, none can be trusted. <a href="/audit?before=4#record-3">Show record 3</a>`,
+		}, []string{`<p class="end-say">The chain breaks at record 3. <a href="/audit?before=4#record-3">Show it</a></p>`,
+			`<p><strong>Record 3 was changed after it was written.</strong> From there on no record on this gate can be trusted.</p>`,
 			`<li class="event broken" id="record-3">`, `<span class="badge bad">Breaks here</span>`}, numbered(5, 1)},
 		"the second record changed": {func(log, _ *bolt.Bucket) {
 			v := bytes.Clone(log.Get(seq(2)))
 			v[len(v)-1] ^= 1
 			_ = log.Put(seq(2), v)
-		}, []string{`<strong>The chain breaks at record 2.</strong> Record 2 was changed after it was written. The record before it holds; from it on, none can be trusted.`,
+		}, []string{`The chain breaks at record 2. `, `<strong>Record 2 was changed after it was written.</strong> From there on no record on this gate can be trusted.</p>`,
 			`<li class="event broken" id="record-2">`}, numbered(5, 1)},
 		"the first record removed": {func(log, _ *bolt.Bucket) { _ = log.Delete(seq(1)) },
-			[]string{`<strong>The chain breaks at record 1.</strong> Record 1 is missing. No record can be trusted. <a href="/audit?before=2#record-1">Show record 1</a>`}, numbered(5, 2)},
+			[]string{`The chain breaks at record 1. <a href="/audit?before=2#record-1">Show it</a>`, `<strong>Record 1 is missing.</strong> No record on this gate can be trusted.</p>`}, numbered(5, 2)},
 		"the last record cut off": {func(log, _ *bolt.Bucket) { _ = log.Delete(seq(5)) },
-			[]string{`<strong>The chain breaks at record 5.</strong> The log ends at record 4, but 5 were written. The 4 records before it hold;`}, numbered(4, 1)},
+			[]string{`The chain breaks at record 5. `, `<strong>The log ends at record 4, but 5 were written.</strong> From there on`}, numbered(4, 1)},
 		"the head garbled": {func(_, meta *bolt.Bucket) { _ = meta.Put([]byte("audit-head"), []byte("nonsense")) },
-			[]string{`<strong>The chain cannot be checked.</strong> The log&#39;s head cannot be read. No record can be trusted.</p>`}, numbered(5, 1)},
+			[]string{`The chain cannot be checked. <a href="/audit">Check again</a></p>`, `<strong>The log&#39;s head cannot be read.</strong> No record on this gate can be trusted.</p>`}, numbered(5, 1)},
 		"a record that cannot be read": {func(log, _ *bolt.Bucket) { _ = log.Put(seq(4), []byte("not a record")) },
-			[]string{`<strong>The chain breaks at record 4.</strong> Record 4 cannot be read.`}, []int{5}},
+			[]string{`The chain breaks at record 4. `, `<strong>Record 4 cannot be read.</strong>`}, []int{5}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newLab(t)
@@ -310,11 +310,11 @@ func TestTheAuditLogSaysWhereTheChainBreaks(t *testing.T) {
 			if w.Code != http.StatusOK || strings.Contains(body, "The chain is whole") || strings.Contains(body, "Older records") {
 				t.Fatalf("%d\n%s", w.Code, body)
 			}
-			has(t, body, append(c.says, `<div class="banner bad" role="alert">`, `href="/audit">Check again</a>`)...)
+			has(t, body, append(c.says, `<section class="card log-ends" data-copy="none" data-chain="broken" `, `<div class="banner bad" role="alert">`)...)
 			if got := ids(body); !slices.Equal(got, c.lists) {
 				t.Errorf("the records listed: %v, want %v", got, c.lists)
 			}
-			if strings.Count(body, "Breaks here") > 1 || strings.Count(body, "Show record") > 1 || name == "the head garbled" && strings.Contains(body, "Show record") {
+			if strings.Count(body, "Breaks here") > 1 || strings.Count(body, "Show it") > 1 || name == "the head garbled" && strings.Contains(body, "Show it") {
 				t.Error("the page marks more than where the chain breaks")
 			}
 		})

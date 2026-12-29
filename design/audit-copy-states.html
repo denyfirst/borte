@@ -14,11 +14,11 @@
   <main class="states copies">
     <figure class="state-shot wide">
       <figcaption class="eyebrow">No copy, as every gate begins</figcaption>
-        <section class="card ends" data-copy="none" aria-label="The log, and its copy">
+        <section class="card log-ends" data-copy="none" aria-label="The log, and its copy">
           <div class="ends-row">
-            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain is whole: 1,284 records, from the first on <time>2 December</time> to now. Checked just now. <a href="#">Check again</a></p></div></div>
+            <div class="log-end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain is whole: 1,284 records, from the first on <time>2 December</time> to now. Checked just now. <a href="#">Check again</a></p></div></div>
             <span class="ends-way"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span>
-            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">No copy elsewhere</h2><p class="end-say">Whoever takes this server over could write the log anew, and nobody could tell.</p></div></div>
+            <div class="log-end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">No copy elsewhere</h2><p class="end-say">Whoever takes this server over could write the log anew, and nobody could tell.</p></div></div>
           </div>
           <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>If you have a log server, root sends it a copy with <code class="nobr">sudo borte audit --to HOST</code>. It holds names, and when people signed in and unlocked.</span></p>
         </section>
@@ -26,22 +26,22 @@
 
     <figure class="state-shot wide">
       <figcaption class="eyebrow">It arrives</figcaption>
-        <section class="card ends" data-copy="on" aria-label="The log, and its copy">
+        <section class="card log-ends" data-copy="on" aria-label="The log, and its copy">
           <div class="ends-row">
-            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain is whole: 1,284 records, from the first on <time>2 December</time> to now. Checked just now. <a href="#">Check again</a></p></div></div>
+            <div class="log-end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain is whole: 1,284 records, from the first on <time>2 December</time> to now. Checked just now. <a href="#">Check again</a></p></div></div>
             <span class="ends-way"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span>
-            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">logs.example.org</h2><p class="end-say">Has every record. The last one arrived <time>2 minutes ago</time>.</p></div></div>
+            <div class="log-end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">logs.example.org</h2><p class="end-say">Has every record. The last one arrived <time>2 minutes ago</time>.</p></div></div>
           </div>
         </section>
     </figure>
 
     <figure class="state-shot wide">
       <figcaption class="eyebrow">It does not arrive</figcaption>
-        <section class="card ends" data-copy="stopped" aria-label="The log, and its copy">
+        <section class="card log-ends" data-copy="stopped" aria-label="The log, and its copy">
           <div class="ends-row">
-            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain is whole: 1,284 records, from the first on <time>2 December</time> to now. Checked just now. <a href="#">Check again</a></p></div></div>
+            <div class="log-end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain is whole: 1,284 records, from the first on <time>2 December</time> to now. Checked just now. <a href="#">Check again</a></p></div></div>
             <span class="ends-way"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span>
-            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">logs.example.org</h2><p class="end-say">Has the records up to 1,272. Nothing arrived since <time>today at 14:20</time>.</p></div></div>
+            <div class="log-end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">logs.example.org</h2><p class="end-say">Has the records up to 1,272. Nothing arrived since <time>today at 14:20</time>.</p></div></div>
           </div>
           <div class="banner warn" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p><strong>logs.example.org does not answer.</strong> Nothing is lost: 12 records wait here, and go once it does. Borte tries again every 15 minutes.</p></div>
         </section>
@@ -49,11 +49,11 @@
 
     <figure class="state-shot wide">
       <figcaption class="eyebrow">The log server shows another certificate</figcaption>
-        <section class="card ends" data-copy="stopped" aria-label="The log, and its copy">
+        <section class="card log-ends" data-copy="stopped" aria-label="The log, and its copy">
           <div class="ends-row">
-            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain is whole: 1,284 records, from the first on <time>2 December</time> to now. Checked just now. <a href="#">Check again</a></p></div></div>
+            <div class="log-end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-shield"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain is whole: 1,284 records, from the first on <time>2 December</time> to now. Checked just now. <a href="#">Check again</a></p></div></div>
             <span class="ends-way"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span>
-            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">logs.example.org</h2><p class="end-say">Has the records up to 1,272. Nothing arrived since <time>today at 14:20</time>.</p></div></div>
+            <div class="log-end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">logs.example.org</h2><p class="end-say">Has the records up to 1,272. Nothing arrived since <time>today at 14:20</time>.</p></div></div>
           </div>
           <div class="banner warn" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p><strong>logs.example.org shows another certificate</strong> than the one root said yes to, so Borte sends it nothing. If the server got a new one, root looks at it and says yes with <code class="nobr">sudo borte audit --to logs.example.org</code>.</p></div>
         </section>
@@ -61,11 +61,11 @@
 
     <figure class="state-shot wide">
       <figcaption class="eyebrow">Somebody changed the log on the gate</figcaption>
-        <section class="card ends" data-copy="on" data-chain="broken" aria-label="The log, and its copy">
+        <section class="card log-ends" data-copy="on" data-chain="broken" aria-label="The log, and its copy">
           <div class="ends-row">
-            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain breaks at record 912. <a href="#">Show it</a></p></div></div>
+            <div class="log-end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span><div><h2 class="end-name">This gate</h2><p class="end-say">The chain breaks at record 912. <a href="#">Show it</a></p></div></div>
             <span class="ends-way"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-chain"/></svg></span>
-            <div class="end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">logs.example.org</h2><p class="end-say">Has every record as it was when it was written.</p></div></div>
+            <div class="log-end"><span class="end-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div><h2 class="end-name">logs.example.org</h2><p class="end-say">Has every record as it was when it was written.</p></div></div>
           </div>
           <div class="banner bad" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p><strong>Record 912 was changed after it was written.</strong> From there on no record on this gate can be trusted. The copy shows what stood there: on the log server, run <code class="nobr">borte audit --check FILE</code>.</p></div>
         </section>

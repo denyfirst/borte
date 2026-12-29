@@ -3,8 +3,10 @@ package telling
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,8 +16,11 @@ import (
 
 	bolt "go.etcd.io/bbolt"
 
+	"github.com/denyfirst/borte/internal/appcert"
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/auditcopy"
 	"github.com/denyfirst/borte/internal/daily"
+	"github.com/denyfirst/borte/internal/logserver"
 	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/noticeclient"
 	"github.com/denyfirst/borte/internal/store"
@@ -186,7 +191,7 @@ func TestWhatTheAuditLogRecordsIsToldTogetherAndOnce(t *testing.T) {
 // action and its outcome alone.
 func TestEveryNoticeHasItsSource(t *testing.T) {
 	from := map[notice.Kind]bool{notice.PagesCert: true, notice.PagesOwnCert: true, notice.PlacesCert: true, notice.PlacesOwnCert: true,
-		notice.NoBackup: true, notice.AuditBroken: true} // looked at
+		notice.NoBackup: true, notice.AuditBroken: true, notice.NoCopy: true} // looked at
 	for action, as := range told {
 		for _, o := range []audit.Outcome{audit.Done, audit.Refused, audit.Failed} {
 			k, ok := KindOf(audit.Record{Action: action, Outcome: o})
@@ -461,10 +466,89 @@ func TestThreeDaysWithoutABackupAreTold(t *testing.T) {
 	if got := days(3); !slices.Equal(got, []uint8{3}) {
 		t.Fatalf("three days later: %v", got)
 	}
+	// A notice says no more than 99 days, however long it was.
+	s.do(func(tx *bolt.Tx) error { return daily.Turn(tx, false, s.now) })
+	s.do(func(tx *bolt.Tx) error { return daily.Turn(tx, true, s.now.Add(-300*24*time.Hour)) })
+	s.do(func(tx *bolt.Tx) error { return daily.Made(tx, 5, s.now.Add(-300*24*time.Hour)) })
+	if got := days(1); !slices.Equal(got, []uint8{notice.MaxTimes}) {
+		t.Fatalf("after 300 days: %v", got)
+	}
 	s.do(func(tx *bolt.Tx) error { return daily.Turn(tx, false, s.now) })
 	if got := days(20); len(got) != 0 {
 		t.Fatalf("with none made every day: %v", got)
 	}
+}
+
+// A copy of the audit log that does not arrive for a day is told, and every
+// seven days from then on; one that arrives again and stops anew is told anew.
+func TestADayWithoutTheAuditLogsCopyIsTold(t *testing.T) {
+	s := newStand(t, notice.Telegram)
+	to := logserver.Server{At: netip.MustParseAddrPort("10.20.1.50:6514"), Name: "logs.example.org", Cert: appcert.Cert{Name: "logs.example.org"}}
+	keep := func(on, trial *auditcopy.Copy) {
+		t.Helper()
+		b, err := json.Marshal(auditcopy.State{On: on, Trial: trial})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.do(func(tx *bolt.Tx) error {
+			if err := tx.Bucket(store.Meta).Put([]byte("audit-copy"), b); err != nil {
+				return err
+			}
+			_, err := auditcopy.Read(tx)
+			return err
+		})
+	}
+	hours := func(n int) (said []uint8) {
+		t.Helper()
+		for range n {
+			for _, g := range s.after(time.Hour) {
+				if len(g.m.Events) != 1 || g.m.Events[0].Kind != notice.NoCopy {
+					t.Fatalf("%+v", g)
+				}
+				said = append(said, g.m.Events[0].N)
+			}
+		}
+		return said
+	}
+	well := auditcopy.Copy{Server: to.String(), Since: s.now.Unix()}
+	fails := well
+	keep(&well, nil)
+	if got := hours(50); len(got) != 0 {
+		t.Fatalf("a copy that arrives: %v", got)
+	}
+	fails.Failing, fails.Tries, fails.Why = s.now.Unix(), 3, logserver.Unreachable
+	keep(&fails, nil)
+	if got := hours(23); len(got) != 0 {
+		t.Fatalf("within a day: %v", got)
+	}
+	if got := hours(24*20 - 23); !slices.Equal(got, []uint8{1, 8, 15}) {
+		t.Fatalf("in twenty days: %v", got)
+	}
+	keep(&well, nil)
+	if got := hours(50); len(got) != 0 {
+		t.Fatalf("once it arrives again: %v", got)
+	}
+	// One that root named and that never came on fails as one that is on does.
+	fails.Failing = s.now.Unix()
+	keep(&well, &fails)
+	if got := hours(30); !slices.Equal(got, []uint8{1}) {
+		t.Fatalf("a new one that stops: %v", got)
+	}
+	// A notice says no more than 99 days, however long it was.
+	fails.Failing = s.now.Add(-300 * 24 * time.Hour).Unix()
+	keep(&fails, nil)
+	if got := hours(2); !slices.Equal(got, []uint8{notice.MaxTimes}) {
+		t.Fatalf("after 300 days: %v", got)
+	}
+	s.do(func(tx *bolt.Tx) error { return auditcopy.End(tx, s.now) })
+	if got := hours(24 * 9); len(got) != 0 {
+		t.Fatalf("with the copy off: %v", got)
+	}
+	// What cannot be read holds nothing up.
+	s.do(func(tx *bolt.Tx) error { return tx.Bucket(store.Meta).Put([]byte("audit-copy"), []byte("nonsense")) })
+	s.happens("device-add", audit.Done)
+	tells(t, s.after(time.Minute), notice.Telegram, notice.Event{Kind: notice.Device, N: 1})
+	none(t, "with a state that cannot be read", s.after(time.Hour))
 }
 
 func TestABrokenAuditLogIsToldOnceAndHoldsNothingUp(t *testing.T) {

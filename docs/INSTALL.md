@@ -430,7 +430,8 @@ the bot with @BotFather, and close the account or change its password.
   admin's sign-in or a person's unlocking; a place asked for outside the ceiling;
   everyone out. And what needs you: a certificate that ends soon and is not
   renewed, no daily backup for three days, a web place stopped because its app
-  shows another certificate, and an audit log that does not hold together.
+  shows another certificate, an audit log that does not hold together, and one
+  whose [copy](#10-a-copy-of-the-audit-log) has not arrived for a day.
   Ordinary sign-ins, unlocks and changes are in the audit log only.
 - **What a notice never holds.** A name, an address, a place or a link, and it
   never asks for a code. One that does is not from Borte. It does name the gate.
@@ -439,6 +440,91 @@ the bot with @BotFather, and close the account or change its password.
   what is wrong and the menu marks the page.
 - **A gate that is down tells nobody.** Watch the server itself from somewhere
   else.
+
+## 10. A copy of the audit log
+
+The gate keeps who did what and when, and its page shows it when a record was
+changed. But whoever takes the whole server over could write all of it anew, and
+nobody could tell. With a copy on another machine somebody can. The gate sends it
+every record within seconds, over TLS, in the form log servers take: syslog.
+
+The copy holds people's names, and when they signed in and unlocked. Let only
+those read it who may know that.
+
+**On your log server,** make a certificate for this. These lines are for rsyslog,
+which Ubuntu and Debian bring:
+
+```sh
+sudo apt install rsyslog-gnutls
+sudo openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 -subj "/CN=$(hostname)" -keyout /etc/rsyslog.d/borte.key -out /etc/rsyslog.d/borte.pem
+getent group syslog && sudo chgrp syslog /etc/rsyslog.d/borte.key && sudo chmod 640 /etc/rsyslog.d/borte.key
+```
+
+Write this into `/etc/rsyslog.d/borte.conf`:
+
+```text
+module(load="imtcp" streamDriver.name="gtls" streamDriver.mode="1" streamDriver.authMode="anon")
+input(type="imtcp" port="6514" ruleset="borte"
+      streamDriver.caFile="/etc/rsyslog.d/borte.pem"
+      streamDriver.certFile="/etc/rsyslog.d/borte.pem"
+      streamDriver.keyFile="/etc/rsyslog.d/borte.key")
+ruleset(name="borte") {
+  if $app-name == "borte" then action(type="omfile" file="/var/log/borte.log")
+}
+```
+
+Then start it, and see the certificate's fingerprint:
+
+```sh
+sudo systemctl restart rsyslog
+sudo openssl x509 -in /etc/rsyslog.d/borte.pem -noout -fingerprint -sha256
+```
+
+Let this server's firewall take TCP port 6514 from the gate's address alone.
+
+**On the gate,** give the log server's name or address:
+
+```sh
+sudo borte audit --to logs.example.org
+```
+
+It shows the certificate it finds there. Type yes if the fingerprint is the one
+you saw on the log server. Then the whole log goes there from its first record
+on, and the copy is on once all of it arrived.
+
+**See how it stands:**
+
+```sh
+sudo borte audit
+```
+
+`sudo borte audit --off` ends it.
+
+**Have the log server check the copy.** Put the `borte` program from the
+[release](#1-get-it) there. It needs nothing else:
+
+```sh
+sudo borte audit --check /var/log/borte.log*
+```
+
+It says up to where the records are there and whole, and which one is missing or
+was changed. Run it each day from a timer: it ends with 1 unless the copy is
+whole. The hash it ends with stands on the audit log's page too, beside that
+record. If it does not, the log on the gate was written anew.
+
+- **When nothing arrives,** the audit log's page says why, the menu marks it, and
+  after a day a [notice](#9-notices) tells you. Nothing is lost: the gate keeps
+  all of it, and sends what is missing once it can.
+- **When the log server gets a new certificate,** run `sudo borte audit --to`
+  again and say yes to it. Until then Borte sends it nothing. One that a public
+  authority made for the server's name is renewed without that.
+- **rsyslog never says that it read everything.** Whoever holds the network
+  between the two could keep records from it, and the gate would not know. The
+  check on the log server shows it: compare the last record it names with the
+  newest one on the audit log's page. syslog-ng does say it.
+- **Decide how long you keep it.** The file grows until something ends it, such
+  as `logrotate`. The check reads the older files too, also those packed with
+  gzip, and says from which record on they go.
 
 ## When a device does not connect
 
@@ -557,6 +643,10 @@ are not in a backup, and Borte ends with a list of what is left to do:
 - **Passkeys.** People and admins add theirs again.
 - **Notices.** Turn them on again with `sudo borte notices --telegram` or
   `--mail`. Borte names those the old gate had.
+- **The audit log's copy.** First move the log server's files of this gate into
+  another folder and restart rsyslog, so that it begins a new one. Then turn the
+  copy on again with `sudo borte audit --to`. Borte says where the old gate sent
+  it.
 - **What was changed after the backup was made.** Look over People and Places.
 
 The same recovery code opens the restored gate's next backups. If the old server
@@ -608,9 +698,9 @@ everything as it was, and Borte says why.
 
 - **The pages and web places are away for some seconds.** Open connections to
   Direct places go on.
-- **Your settings stay:** the ceiling, the certificate, the daily backup and your
-  drop-ins for Borte's units. What you changed in the units themselves is written
-  anew.
+- **Your settings stay:** the ceiling, the certificate, the daily backup, the
+  notices, the audit log's copy and your drop-ins for Borte's units. What you
+  changed in the units themselves is written anew.
 - **It needs a [recovery code](#8-backups) for the backup.** A gate without one is
   upgraded all the same, and Borte says so. When the backup fails, nothing is
   upgraded; `borte upgrade --no-backup` goes on without one.

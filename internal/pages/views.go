@@ -201,6 +201,9 @@ type shell struct {
 	// notices need a look, which the menu marks beside the gate; "" otherwise.
 	// GateSay names it.
 	Gate, GateSay string
+	// CopyLost says that the audit log's copy does not arrive, which the menu
+	// marks beside the log.
+	CopyLost bool
 	// Own is "open" or "locked" while the session's device reaches a place
 	// that needs its person's code, and "" otherwise. OwnUntil is when an
 	// open window ends; OwnWindow is how long an unlock lasts.
@@ -223,6 +226,7 @@ func (a *adminPages) shellFor(r *http.Request, tx *bolt.Tx, in signedIn, page, t
 		Me:   adminRow{Name: in.admin.Name, Initials: initials(in.admin.Name), Tint: tint(in.admin.ID), Device: in.admin.Device.String()},
 		Ends: ends.Unix(), Left: int((ends.Sub(a.Now()) + time.Minute - 1) / time.Minute), Counts: counts{People: tx.Bucket(store.People).Stats().KeyN, Devices: tx.Bucket(store.Devices).Stats().KeyN, Places: tx.Bucket(store.Places).Stats().KeyN}}
 	s.Gate, s.GateSay = marked(a.certificates(tx), a.backups(tx), a.notices(tx))
+	_, s.CopyLost = a.copyOf(tx)
 	if kept, err := passkey.List(tx, passkey.Admin(in.admin.ID)); err == nil {
 		s.Passkeys = len(kept) > 0
 	}

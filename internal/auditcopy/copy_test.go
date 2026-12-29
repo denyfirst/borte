@@ -684,14 +684,14 @@ func TestAStopWhileACallIsOnItsWay(t *testing.T) {
 // fail has any.
 func TestEveryTroubleHasItsWords(t *testing.T) {
 	c := &Copy{Server: next.String(), Since: 1, Sent: 1272}
-	if c.Wrong()+c.Waiting(1284) != "" {
-		t.Errorf("a copy that arrives: %q", c.Wrong()+c.Waiting(1284))
+	if len(c.Wrong()) != 0 || c.Waiting(1284) != "" {
+		t.Errorf("a copy that arrives: %q", c.Wrong().String()+c.Waiting(1284))
 	}
 	c.Failing = 1
 	seen := map[string]bool{"": true}
 	for r := logserver.Result(0); r == 0 || r.Valid(); r++ {
 		c.Why = r
-		if say := c.Wrong(); r != logserver.Arrived && (seen[say] || strings.Contains(say, "HOST") || !strings.HasSuffix(say, ".")) {
+		if say := c.Wrong().String(); r != logserver.Arrived && (seen[say] || strings.Contains(say, "HOST") || !strings.HasSuffix(say, ".")) {
 			t.Errorf("result %d: %q", r, say)
 		} else {
 			seen[say] = true
@@ -709,8 +709,56 @@ func TestEveryTroubleHasItsWords(t *testing.T) {
 		{logserver.Another, 3272, "next.example.org shows another certificate than the one root said yes to, so Borte sends it nothing. If the server got a new one, " +
 			"root looks at it and says yes with sudo borte audit --to next.example.org. Nothing is lost: 2,000 records wait here. Borte tries again every 15 minutes."},
 	} {
-		if c.Why = tt.why; c.Wrong()+" "+c.Waiting(tt.last) != tt.want {
+		if c.Why = tt.why; c.Wrong().String()+" "+c.Waiting(tt.last) != tt.want {
 			t.Errorf("%s %s", c.Wrong(), c.Waiting(tt.last))
+		}
+	}
+}
+
+// A page shows what is wrong and what root types apart, and a terminal says
+// the same words: no mark is left in them, also not one a name might hold.
+func TestAPageShowsPartsOfTheWords(t *testing.T) {
+	c := &Copy{Server: logs.String(), Since: 1, Failing: 1, Why: logserver.Another}
+	want := Text{{Text: "logs.example.org shows another certificate", Strong: true}, {Text: " than the one root said yes to, so Borte sends it nothing. If the server got a new one, root looks at it and says yes with "},
+		{Text: "sudo borte audit --to logs.example.org", Code: true}, {Text: "."}}
+	if got := c.Wrong(); !slices.Equal(got, want) {
+		t.Errorf("%+v", got)
+	}
+	for r, say := range says {
+		if got := parts(say, "a*b`c"); strings.Count(got.String(), "a*b`c") != strings.Count(say, "HOST") || strings.Count(got.String(), "*")+strings.Count(got.String(), "`") != 2*strings.Count(say, "HOST") {
+			t.Errorf("result %d: %q", r, got)
+		}
+		strong, at := 0, 0
+		for i, p := range parts(say, "h") {
+			if p.Strong {
+				strong, at = strong+1, i
+			}
+			if p.Strong && p.Code || p.Text == "" {
+				t.Errorf("result %d: %+v", r, p)
+			}
+		}
+		if strong != 1 || at != 0 {
+			t.Errorf("result %d does not begin with the one thing that is wrong", r)
+		}
+	}
+}
+
+func TestTheDaysACopyDoesNotArrive(t *testing.T) {
+	const day = 24 * time.Hour
+	fails := func(since time.Time) *Copy {
+		return &Copy{Server: logs.String(), Since: 1, Failing: since.Unix(), Tries: 1}
+	}
+	for name, tt := range map[string]struct {
+		s    State
+		want int
+	}{
+		"no copy": {State{}, 0}, "one that arrives": {State{On: &Copy{Server: logs.String(), Since: 1}}, 0},
+		"less than a day": {State{On: fails(t0.Add(-day + time.Second))}, 0}, "a day": {State{On: fails(t0.Add(-day))}, 1},
+		"nearly nine": {State{On: fails(t0.Add(-9*day + time.Second))}, 8}, "a clock put back": {State{On: fails(t0.Add(30 * day))}, 0},
+		"the one on trial": {State{On: fails(t0.Add(-9 * day)), Trial: fails(t0.Add(-2 * day))}, 2},
+	} {
+		if got := tt.s.Days(t0); got != tt.want {
+			t.Errorf("%s: %d days, want %d", name, got, tt.want)
 		}
 	}
 }

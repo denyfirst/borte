@@ -69,7 +69,7 @@ A fixed list, with nothing to choose. Each one asks somebody to do something.
 | An admin signed in with a recovery code | No daily backup for three days |
 | Wrong codes closed an admin's sign-in or a person's unlocking | A web place was stopped, because its app shows another certificate |
 | A new device | The audit log does not hold together |
-| A place outside the ceiling was asked for | |
+| A place outside the ceiling was asked for | The audit log's copy has not arrived for a day ([ADR 0018](0018-a-copy-of-the-audit-log.md)) |
 | Everyone out | |
 
 Ordinary sign-ins, unlocks and changes are not told. The audit log has them, and
@@ -81,9 +81,10 @@ own: a wrong try that closed somebody's sign-in or unlocking is another one than
 a wrong try.
 
 What stays wrong is told again, or one missed message would be the only one: a
-certificate at each of those days, and a daily backup every seven days, from the
-third day on. A channel that was just turned on hears at once what is wrong
-then, and nothing of what happened before.
+certificate at each of those days, a daily backup every seven days from the third
+day on, and the audit log's copy every seven days from the first. A channel that
+was just turned on hears at once what is wrong then, and nothing of what happened
+before.
 
 ### What a notice says
 

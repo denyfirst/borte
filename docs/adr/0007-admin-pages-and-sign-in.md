@@ -546,7 +546,8 @@ protocol and network, so whoever sends grants must send whole port lists.
   every record from the first. For each one it checks the hash and the
   place after the record before, and at the end it checks the log's head.
   One check runs at a time; a page asked for while one runs takes its
-  answer. The banner says one of two things:
+  answer. The page says one of two things over the records, beside where a copy
+  of the log is ([ADR 0018](0018-a-copy-of-the-audit-log.md)):
   - the chain is whole, with how many records it holds since the first;
   - or the record where it breaks, why in plain words, and that from there
     on no record can be trusted. That record is marked in the list.

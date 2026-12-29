@@ -1000,6 +1000,7 @@ func TestServerIsUpgraded(t *testing.T) {
 		t.Errorf("the audit log says %d times: %s", strings.Count(log, said), said)
 	}
 	log.whole(t, "after the upgrade")
+	laptop.copyShows(t, "after the upgrade", "on", `<h2 class="end-name">`+logsName+`</h2>`)
 	borte(t, "audit", "--off")
 	off(t, "borte-log", "borte-log.socket")
 	s.noticesOnAndOff(t, laptop)

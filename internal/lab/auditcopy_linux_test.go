@@ -202,6 +202,27 @@ func copyStands(t *testing.T, when, want string) (said string) {
 	return ""
 }
 
+// copyShows waits until the audit log's page draws the log's copy as draw and
+// says want of it, and holds the menu to marking the log only while nothing
+// arrives.
+func (p *phone) copyShows(t *testing.T, when, draw, want string) {
+	t.Helper()
+	page := ""
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(300 * time.Millisecond) {
+		var status int
+		if status, page = p.open(t, "https://"+gateName+"/audit"); status != http.StatusOK {
+			t.Fatalf("%s: the audit log's page: %d", when, status)
+		}
+		if strings.Contains(page, `<section class="card log-ends" data-copy="`+draw+`" aria-label=`) && strings.Contains(page, want) {
+			if strings.Contains(page, ">: the audit log's copy does not arrive</span>") != (draw == "stopped") {
+				t.Errorf("%s: the menu marks the log, or does not", when)
+			}
+			return
+		}
+	}
+	t.Fatalf("%s: the audit log's page does not come to say %q:\n%s", when, want, tail(page))
+}
+
 func systemctl(args ...string) error {
 	if said, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil { // #nosec G204 -- the test's own words.
 		return errors.New(strings.Join(args, " ") + ": " + strings.TrimSpace(string(said)))
@@ -246,6 +267,7 @@ func (s *site) copyIsSent(t *testing.T, admin *phone) {
 	if said := borte(t, "audit"); !strings.HasPrefix(said, "There is no copy of the audit log on another machine.") {
 		t.Errorf("without a copy borte audit says: %s", said)
 	}
+	admin.copyShows(t, "before", "none", `<h2 class="end-name">No copy elsewhere</h2>`)
 	if err := systemctl("start", service); err == nil {
 		t.Error("borte-log runs without a log server")
 	}
@@ -277,6 +299,7 @@ func (s *site) copyIsSent(t *testing.T, admin *phone) {
 	yes.until("The copy is on.")
 	yes.done()
 	l.whole(t, "turned on")
+	admin.copyShows(t, "turned on", "on", `<h2 class="end-name">`+logsName+`</h2><p class="end-say">Has every record. The last one arrived <time `)
 	admin.find(t, "/audit", `(<strong>Root</strong> turned on the audit log&#39;s copy, to `+regexp.QuoteMeta(logsName)+", "+regexp.QuoteMeta(host1.String())+` port 6514,)`)
 
 	// systemd lets borte-log reach one address. With another one there it does
@@ -286,11 +309,13 @@ func (s *site) copyIsSent(t *testing.T, admin *phone) {
 	l.leads(t, "192.0.2.9")
 	theLog(t, admin) // which the audit log has, too
 	copyStands(t, "with another address let through", logsName+" does not answer. Nothing is lost: ")
+	admin.copyShows(t, "with another address let through", "stopped", `<p><strong>`+logsName+` does not answer.</strong> Nothing is lost: `)
 	if l.file() != before {
 		t.Error("borte-log reached an address that systemd does not let it reach")
 	}
 	l.leads(t, host1.String())
 	last := l.whole(t, "with its address let through again")
+	admin.copyShows(t, "with its address let through again", "on", `Has every record. The last one arrived <time `)
 	if !strings.Contains(l.file(), `"action":"audit-download"`) {
 		t.Errorf("up to record %s the log server has, and no download is among them", last)
 	}
@@ -327,6 +352,7 @@ func (s *site) copyIsSent(t *testing.T, admin *phone) {
 		t.Errorf("the folder of root's file stays: %v", err)
 	}
 	admin.find(t, "/audit", `(<strong>Root</strong> turned off the audit log&#39;s copy, which went to `+regexp.QuoteMeta(logsName)+`\.)`)
+	admin.copyShows(t, "turned off", "none", `<h2 class="end-name">No copy elsewhere</h2>`)
 	yes = on("yes")
 	yes.until("The copy is on.")
 	yes.done()

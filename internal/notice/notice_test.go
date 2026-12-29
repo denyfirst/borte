@@ -46,7 +46,13 @@ func TestWhatANoticeSays(t *testing.T) {
 		{[]Event{{PlaceStopped, 2}}, "The gate needs you: web place stopped",
 			[]string{"Two web places were stopped, because their apps show other certificates.", askGate}},
 		{[]Event{{RecoveryUsed, 1}, {Device, 1}, {AuditBroken, 1}}, "Was it you? Recovery code used, and 2 more",
-			[]string{"An admin signed in with a recovery code.", "A new device joined.", "The audit log does not hold together.", askYou, askGate}},
+			[]string{"An admin signed in with a recovery code.", "A new device joined.", "The audit log does not hold together.", askYou, askLog}},
+		{[]Event{{NoCopy, 1}}, "The gate needs you: no copy of the audit log for 1 day", []string{"The audit log's copy has not arrived for 1 day.", askLog}},
+		{[]Event{{AuditBroken, 1}, {NoCopy, 8}}, "The gate needs you: the audit log does not hold together, and 1 more",
+			[]string{"The audit log does not hold together.", "The audit log's copy has not arrived for 8 days.", askLog}},
+		{[]Event{{Device, 1}, {NoBackup, 3}, {NoCopy, 99}}, "Was it you? New device, and 2 more",
+			[]string{"A new device joined.", "The gate made no backup for 3 days.", "The audit log's copy has not arrived for 99 days.", askYou, askBoth}},
+		{[]Event{{Device, 1}, {NoBackup, 3}}, "Was it you? New device, and 1 more", []string{"A new device joined.", "The gate made no backup for 3 days.", askYou, askGate}},
 	} {
 		m := Message{Events: x.events, Since: noon}
 		if !m.Valid() {
@@ -193,7 +199,7 @@ func TestWhichNoticesAddUp(t *testing.T) {
 			t.Errorf("kind %d does not add up", k)
 		}
 	}
-	for _, k := range []Kind{0, PagesCert, PagesOwnCert, PlacesCert, PlacesOwnCert, NoBackup, AuditBroken, 99} {
+	for _, k := range []Kind{0, PagesCert, PagesOwnCert, PlacesCert, PlacesOwnCert, NoBackup, AuditBroken, NoCopy, 99} {
 		if k.Adds() {
 			t.Errorf("kind %d adds up", k)
 		}

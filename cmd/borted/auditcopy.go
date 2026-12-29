@@ -58,6 +58,6 @@ func (r *root) copyStands() rootwire.Reply {
 		return rootwire.Reply{OK: true}
 	}
 	out := &rootwire.Copy{Server: c.Server, Trial: s.Trial != nil, Since: c.Since, Sent: c.Sent, Last: last,
-		Arrived: c.Arrived, Unsure: c.Arrived != 0 && !c.Ends, Tries: c.Tries, Failing: c.Failing, Wrong: c.Wrong(), Waiting: c.Waiting(last)}
+		Arrived: c.Arrived, Unsure: c.Arrived != 0 && !c.Ends, Tries: c.Tries, Failing: c.Failing, Wrong: c.Wrong().String(), Waiting: c.Waiting(last)}
 	return rootwire.Reply{OK: true, Copy: out}
 }

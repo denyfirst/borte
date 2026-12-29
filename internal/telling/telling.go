@@ -12,6 +12,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/auditcopy"
 	"github.com/denyfirst/borte/internal/daily"
 	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/noticeclient"
@@ -59,11 +60,12 @@ const (
 	pace = time.Second
 )
 
-// noBackup is after how many days without a backup it is told, and
-// noBackupAgain how many more days until it is told again.
+// After how many days without a backup, or without the audit log's copy, it is
+// told, and how many more days until it is told again.
 const (
-	noBackup      = 3
-	noBackupAgain = 7
+	noBackup  = 3
+	noCopy    = 1
+	daysAgain = 7
 )
 
 // told is what a record of the audit log is told as. Only its action and its
@@ -263,7 +265,13 @@ func (t *Teller) look(ctx context.Context, now time.Time) []trouble {
 		if b, err := daily.Read(tx); err == nil {
 			if n := b.Without(now); n >= noBackup {
 				wrong = append(wrong, trouble{notice.NoBackup, uint8(min(n, notice.MaxTimes)), // #nosec G115 -- at most MaxTimes.
-					Said{strconv.FormatInt(max(b.Made, b.Since), 10), 1 + (n-noBackup)/noBackupAgain}})
+					Said{strconv.FormatInt(max(b.Made, b.Since), 10), 1 + (n-noBackup)/daysAgain}})
+			}
+		}
+		if c, err := auditcopy.Read(tx); err == nil {
+			if n := c.Days(now); n >= noCopy {
+				wrong = append(wrong, trouble{notice.NoCopy, uint8(min(n, notice.MaxTimes)), // #nosec G115 -- at most MaxTimes.
+					Said{strconv.FormatInt(c.Now().Failing, 10), 1 + (n-noCopy)/daysAgain}})
 			}
 		}
 		if c := audit.Verify(tx); !c.Whole {
