@@ -26,6 +26,7 @@ import (
 	"github.com/denyfirst/borte/internal/daily"
 	"github.com/denyfirst/borte/internal/inside"
 	"github.com/denyfirst/borte/internal/issuer"
+	"github.com/denyfirst/borte/internal/logserver"
 	"github.com/denyfirst/borte/internal/lookup"
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/seal"
@@ -50,6 +51,7 @@ type Answers struct {
 	CertdUID  uint32         // from the system users Plan creates
 	Notice    string         // where borte-notice is installed
 	NoticeUID uint32         // from the system users Plan creates
+	Log       string         // where borte-log is installed
 	Proxy     string         // where borte-proxy is installed
 	Borte     string         // where borte, root's own program, is installed
 	Directory string         // the CA's ACME directory, LetsEncrypt in every installation
@@ -172,6 +174,29 @@ const (
 	MailPath           = "/etc/credstore.encrypted/" + MailCredential
 )
 
+// borte-log's one listener: systemd makes it at LogSocket and passes it by
+// this name.
+const (
+	LogListener = "log"
+	LogSocket   = "/run/borte-log/log.sock"
+)
+
+// borte-log's units. An installation writes them, and neither runs until
+// root's command names a log server for the audit log's copy: a gate without
+// one has no such process and no such socket.
+const (
+	LogSocketUnit = "borte-log.socket"
+	LogUnit       = "borte-log.service"
+)
+
+// borte-log takes the log server from this variable. LogDropIn, which root's
+// command writes, sets it and lets borte-log reach that address: without the
+// file it knows of no server and reaches none.
+const (
+	LogServerVariable = "BORTE_LOG_SERVER"
+	LogDropIn         = UnitDir + "/" + LogUnit + ".d/server.conf"
+)
+
 // CertdSockets are borte-certd's socket units. Root's commands turn both on
 // and off together: borte-certd takes no start with one of them missing.
 var CertdSockets = []string{CertdSocketUnit, CertdPlacesSocketUnit}
@@ -224,10 +249,10 @@ const (
 
 // Optional are the units an installation writes and leaves off: root's
 // commands enable them. Started are the services no command ever enables:
-// their sockets start two of them, and a timer the third.
+// their sockets start three of them, and a timer the fourth.
 var (
-	Optional = append([]string{BackupTimer}, NoticeSockets...)
-	Started  = []string{CertdUnit, NoticeUnit, BackupUnit}
+	Optional = append([]string{BackupTimer, LogSocketUnit}, NoticeSockets...)
+	Started  = []string{CertdUnit, NoticeUnit, LogUnit, BackupUnit}
 )
 
 // LookupUnit is borte-lookup's service.
@@ -328,7 +353,7 @@ func (s Settings) Peer() string { return net.JoinHostPort(s.Endpoint, strconv.It
 func Plan(a Answers) ([]File, error) {
 	if a.Port < 1 || a.Port > 65535 || a.BortedUID == 0 || a.ProxyUID == 0 || a.BortedUID == a.ProxyUID ||
 		!a.Block.IsValid() || a.Block.Masked() != a.Block || a.Block.Bits() > a.Block.Addr().BitLen()-3 || ceiling.Refused(a.Block) ||
-		!plainPrograms(a.Binary, a.Borted, a.Lookup, a.Certd, a.Notice, a.Proxy, a.Borte) || !plainPath(a.Sysctl) || !plainPath(a.Kill) ||
+		!plainPrograms(a.Binary, a.Borted, a.Lookup, a.Certd, a.Notice, a.Log, a.Proxy, a.Borte) || !plainPath(a.Sysctl) || !plainPath(a.Kill) ||
 		!plainEndpointHost(a.Endpoint) || len(a.Ceiling) == 0 || !pages.ValidName(a.Name) || !validUpstreams(a.Upstreams, a.Block) ||
 		a.CertdUID == 0 || a.CertdUID == a.BortedUID || a.CertdUID == a.ProxyUID || !plainDirectory(a.Directory) ||
 		a.NoticeUID == 0 || a.NoticeUID == a.BortedUID || a.NoticeUID == a.ProxyUID || a.NoticeUID == a.CertdUID ||
@@ -394,6 +419,9 @@ func Plan(a Answers) ([]File, error) {
 		{UnitDir + "/" + NoticeRootSocketUnit, "root", "root", 0o644,
 			askSocketUnit("Borte notices: root's socket", NoticeRootSocket, NoticeRootListener, "root", NoticeUnit)},
 		{UnitDir + "/" + NoticeUnit, "root", "root", 0o644, noticeUnit(a)},
+		{UnitDir + "/" + LogSocketUnit, "root", "root", 0o644,
+			askSocketUnit("Borte audit log's copy: borted's socket", LogSocket, LogListener, "borted", LogUnit)},
+		{UnitDir + "/" + LogUnit, "root", "root", 0o644, logUnit(a)},
 		{UnitDir + "/" + BackupUnit, "root", "root", 0o644, backupUnit(a)},
 		{UnitDir + "/" + BackupTimer, "root", "root", 0o644, backupTimer},
 		// Last: the settings file marks a finished installation.
@@ -409,7 +437,7 @@ func SettingsFile(s Settings) (File, error) {
 
 // Programs are Borte's own, by name, and DocDir is where a release's archive
 // puts its licences. The archive goes into /usr/local.
-var Programs = []string{"borte", "borte-certd", "borte-lookup", "borte-netd", "borte-notice", "borte-proxy", "borted"}
+var Programs = []string{"borte", "borte-certd", "borte-log", "borte-lookup", "borte-netd", "borte-notice", "borte-proxy", "borted"}
 
 const DocDir = "/usr/local/share/doc/borte"
 
@@ -426,7 +454,7 @@ const UpgradeDir = "/var/lib/borte-upgrade"
 // Plan's files, what root's commands add to them, and the programs'
 // directories. A server without Borte has none of them.
 func Brought() (files, dirs []string) {
-	files = []string{SysusersPath, CeilingPath, ModulesPath, StagingDropIn, SealCredential, TokenPath, TelegramPath, MailPath, SettingsPath}
+	files = []string{SysusersPath, CeilingPath, ModulesPath, StagingDropIn, LogDropIn, SealCredential, TokenPath, TelegramPath, MailPath, SettingsPath}
 	for _, u := range slices.Concat(Units, Optional, Started) {
 		files = append(files, UnitDir+"/"+u)
 	}
@@ -760,9 +788,9 @@ func validUpstreams(ups []netip.AddrPort, block netip.Prefix) bool {
 	return true
 }
 
-// askSocketUnit makes one of the sockets borte-certd and borte-notice answer
-// on: root's, and only group may connect to it. The service admits that
-// user's UID alone on it.
+// askSocketUnit makes one of the sockets borte-certd, borte-notice and
+// borte-log answer on: root's, and only group may connect to it. The service
+// admits that user's UID alone on it.
 func askSocketUnit(what, path, name, group, service string) string {
 	mode := "0660"
 	if group == "root" {
@@ -929,6 +957,82 @@ SystemCallErrorNumber=EPERM
 Restart=on-failure
 RestartSec=2
 `
+}
+
+// logUnit runs borte-log, which sends the audit log's copy, as borte-lookup
+// runs: a user systemd makes for it alone, no capability, no file and no
+// secret. It starts when borted has something to send. By itself it has no
+// network at all: LogDropIn names the one address it may reach, and the server
+// there.
+//
+// As borte-notice it may start as often as it has to, but not without a server:
+// then it ends with 2, and trying again would not help.
+func logUnit(a Answers) string {
+	return `[Unit]
+Description=Borte audit log's copy: sends it to the organisation's log server
+StartLimitIntervalSec=0
+Requires=` + LogSocketUnit + `
+After=` + LogSocketUnit + ` network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+DynamicUser=yes
+ExecStart=` + a.Log + ` -borted-uid ` + strconv.FormatUint(uint64(a.BortedUID), 10) + ` -name ` + a.Name + `
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+PrivateIPC=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+Restart=on-failure
+RestartSec=2
+RestartPreventExitStatus=2
+`
+}
+
+// LogTo is the drop-in at LogDropIn that has borte-log send to s, and to no
+// other address.
+func LogTo(s logserver.Server) (File, error) {
+	if !s.Valid() {
+		return File{}, logserver.ErrServer
+	}
+	family := "AF_INET"
+	if s.At.Addr().Is6() {
+		family = "AF_INET6"
+	}
+	return File{LogDropIn, "root", "root", 0o644, `# Written by: borte audit --to
+# borte-log sends the audit log's copy there, and may reach no other address.
+# borte audit --off removes this file.
+[Service]
+Environment=` + LogServerVariable + `=` + s.String() + `
+RestrictAddressFamilies=` + family + `
+IPAddressAllow=` + s.At.Addr().String() + `
+`}, nil
 }
 
 // resolvers are the addresses of the host's resolvers, each once.

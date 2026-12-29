@@ -23,7 +23,7 @@ sudo chmod 0755 /usr/local /usr/local/bin
 
 programs="${RUNNER_TEMP}/programs"
 mkdir "${programs}"
-CGO_ENABLED=0 go build -trimpath -o "${programs}/" ./cmd/borte ./cmd/borte-certd ./cmd/borte-lookup \
-    ./cmd/borte-netd ./cmd/borte-notice ./cmd/borte-proxy ./cmd/borted
+CGO_ENABLED=0 go build -trimpath -o "${programs}/" ./cmd/borte ./cmd/borte-certd ./cmd/borte-log \
+    ./cmd/borte-lookup ./cmd/borte-netd ./cmd/borte-notice ./cmd/borte-proxy ./cmd/borted
 CGO_ENABLED=0 go test -c -o "${RUNNER_TEMP}/lab.test" ./internal/lab
 sudo install -m 0755 -o root -g root -t /usr/local/bin "${programs}"/*

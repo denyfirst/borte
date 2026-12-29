@@ -194,6 +194,23 @@ func decode(v []byte) (Record, bool) {
 	return r, r.Seq > 0 && r.valid()
 }
 
+// MaxBytes is the most bytes a record has as Bytes writes it.
+const MaxBytes = 1 + 8 + 8 + 1 + 1 + 16 + 1 + MaxActor + 1 + 32 + 2 + MaxSay + 32 + 32
+
+// Bytes is r as the log keeps it, for another of Borte's processes.
+func (r Record) Bytes() []byte { return append(r.encode(), r.Hash[:]...) }
+
+// ReadBytes reads what Bytes wrote. It takes only a record Append can have
+// written, with the hash that covers what it says.
+func ReadBytes(b []byte) (Record, bool) {
+	r, ok := decode(b)
+	return r, ok && r.follows() && r.Hash == r.hash()
+}
+
+// follows reports whether r names the record before it, which only the first
+// has none of.
+func (r Record) follows() bool { return (r.Seq == 1) == (r.Prev == [32]byte{}) }
+
 func key(seq uint64) []byte { return binary.BigEndian.AppendUint64(nil, seq) }
 
 // Append writes r as the log's next record and returns it with its number
@@ -209,7 +226,7 @@ func Append(tx *bolt.Tx, r Record) (Record, error) {
 	}
 	r.Seq, r.Prev = seq+1, last
 	r.Hash = r.hash()
-	if err := tx.Bucket(store.Audit).Put(key(r.Seq), append(r.encode(), r.Hash[:]...)); err != nil {
+	if err := tx.Bucket(store.Audit).Put(key(r.Seq), r.Bytes()); err != nil {
 		return Record{}, err
 	}
 	return r, tx.Bucket(store.Meta).Put(keyHead, append(key(r.Seq), r.Hash[:]...))

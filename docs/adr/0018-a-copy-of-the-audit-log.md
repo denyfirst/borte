@@ -57,8 +57,9 @@ does not arrive.
 
 - **`borte-log`** is built as `borte-lookup` is: a user systemd makes for it
   alone, no capability, no file, no secret. systemd lets it reach the log
-  server's address and nothing else. It starts when `borted` has something to
-  send, so a gate without a copy has no such process.
+  server's address and nothing else, and until root names one it has no network
+  at all. It starts when `borted` has something to send, so a gate without a copy
+  has no such process.
 - **`borted` still reaches no network.** It hands over records, not text, and
   `borte-log` takes only what the audit log takes: one printable line with no
   secret in it. Where they go stands in a file of root's that `borted` cannot
@@ -163,8 +164,8 @@ does not arrive.
 
 1. *Built 29 December 2026.* The line, the sender and `borte audit --check`,
    tried with rsyslog and syslog-ng.
-2. `borte-log` on a server: its units, for `install`, `upgrade`, `restore` and
-   `remove`, with the lab.
+2. *Built 29 December 2026.* `borte-log` on a server: its units, for `install`,
+   `upgrade`, `restore` and `remove`, with the lab.
 3. `sudo borte audit --to`, `--off` and how it stands, and `borted` sending: when,
    how far, and the tries, with the lab.
 4. The audit log's page, the menu's mark, the notice, and the guide with a log

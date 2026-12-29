@@ -62,7 +62,7 @@ func lookAtHost(c command, stdout io.Writer) (*host, error) {
 	}
 	for _, p := range []struct{ name, path string }{
 		{"borte-netd", c.netd}, {"borted", c.borted}, {"borte-lookup", c.lookup}, {"borte-certd", c.certd}, {"borte-notice", c.notice},
-		{"borte-proxy", c.proxy},
+		{"borte-log", c.log}, {"borte-proxy", c.proxy},
 	} {
 		if err := install.RootOnly(p.path); err != nil {
 			return nil, fmt.Errorf("%s at %s: %w. Install it with: install -m 0755 -o root -g root %s /usr/local/bin/", p.name, p.path, err, p.name)
@@ -443,9 +443,11 @@ func (h *host) takeAway(was before) error {
 	for _, f := range files {
 		do(h.gone(f))
 	}
-	_ = os.Remove(h.path(filepath.Dir(install.StagingDropIn))) // stays if root keeps a drop-in of their own there
+	for _, p := range []string{install.StagingDropIn, install.LogDropIn} {
+		_ = os.Remove(h.path(filepath.Dir(p))) // stays if root keeps a drop-in of their own there
+	}
 	// systemd leaves the folders its sockets were in.
-	for _, s := range []string{install.MainSocket, install.RootSocket, install.LookupSocket, install.CertdSocket, install.NoticeSocket, install.ProxySocket} {
+	for _, s := range []string{install.MainSocket, install.RootSocket, install.LookupSocket, install.CertdSocket, install.NoticeSocket, install.LogSocket, install.ProxySocket} {
 		dirs = append(dirs, filepath.Dir(s))
 	}
 	for _, d := range dirs {

@@ -43,8 +43,8 @@ func TestEveryProgramAnswersItsVersionFirst(t *testing.T) {
 		}
 		asked++
 	}
-	if asked != 14 {
-		t.Errorf("%d main files were read, not two for each of the seven programs", asked)
+	if asked != 16 {
+		t.Errorf("%d main files were read, not two for each of the eight programs", asked)
 	}
 }
 

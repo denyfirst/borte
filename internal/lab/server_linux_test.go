@@ -825,6 +825,7 @@ func TestServerTakesOver(t *testing.T) {
 	}
 
 	copyIsWhole(t, laptop)
+	s.copyIsSent(t, laptop) // and goes on being sent
 
 	// The code on root's paper opens this gate's own backup.
 	made, err := filepath.Glob(backupsDir + "/*")
@@ -941,7 +942,7 @@ func TestServerIsUpgraded(t *testing.T) {
 	own.reachesPlaces(t, s) // still unlocked, with no new code
 	own.movesLarge(t, s)    // its app holds the configuration main's gate gave it
 	programs, err := filepath.Glob(program + "*")
-	if err != nil || len(programs) != 7 {
+	if err != nil || len(programs) != 8 {
 		t.Fatalf("the gate's programs: %v, %v", programs, err)
 	}
 	for _, p := range programs {
@@ -957,16 +958,11 @@ func TestServerIsUpgraded(t *testing.T) {
 			}
 		}
 	}
-	// Notices stay off until root turns them on, and systemd can start what
-	// sends them: as its own user, in its sandbox, with no secret yet.
-	for _, unit := range []string{"borte-notice.socket", "borte-notice-root.socket", "borte-notice.service"} {
-		if exec.Command("systemctl", "is-active", "--quiet", unit).Run() == nil { // #nosec G204 -- one of three.
-			t.Errorf("%s runs, and nobody asked for it", unit)
-		}
-		if unit != "borte-notice.service" && exec.Command("systemctl", "is-enabled", "--quiet", unit).Run() == nil { // #nosec G204 -- one of two.
-			t.Errorf("%s starts at a boot, and nobody asked for it", unit)
-		}
-	}
+	// Notices and the audit log's copy stay off until root turns them on, and
+	// systemd can start what sends notices: as its own user, in its sandbox,
+	// with no secret yet.
+	off(t, "borte-notice", "borte-notice.socket", "borte-notice-root.socket")
+	off(t, "borte-log", "borte-log.socket")
 	if said, err := exec.Command("systemctl", "start", "borte-notice.service").CombinedOutput(); err != nil {
 		log, _ := exec.Command("journalctl", "-u", "borte-notice", "-n", "20", "--no-pager").Output()
 		t.Errorf("borte-notice does not start: %v, %s%s", err, said, log)

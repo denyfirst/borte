@@ -62,19 +62,21 @@ func TestKernelRemoveLeavesNothingOfBorte(t *testing.T) {
 	for _, forwards := range []string{"0", "1"} {
 		s := newStand(t, forwards)
 		was := gateOn(t, s)
-		token := forwards == "0" // and a certificate from the staging service, and notices
+		token := forwards == "0" // and a certificate from the staging service, notices, and the audit log's copy
 		if token {
 			for _, p := range []string{install.TokenPath, install.TelegramPath, install.MailPath} {
 				put(t, s.path(p), []byte("sealed"), 0o600)
 			}
-			if err := errors.Join(s.run("systemctl", append([]string{"enable"}, install.NoticeSockets...)...),
-				s.run("systemctl", append([]string{"start", install.NoticeUnit}, install.NoticeSockets...)...)); err != nil {
+			if err := errors.Join(s.run("systemctl", append([]string{"enable", install.LogSocketUnit}, install.NoticeSockets...)...),
+				s.run("systemctl", append([]string{"start", install.NoticeUnit, install.LogUnit, install.LogSocketUnit}, install.NoticeSockets...)...)); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Mkdir(filepath.Dir(s.path(install.StagingDropIn)), 0o755); err != nil { // #nosec G301 -- as Borte makes it.
-				t.Fatal(err)
+			for _, p := range []string{install.StagingDropIn, install.LogDropIn} {
+				if err := os.Mkdir(filepath.Dir(s.path(p)), 0o755); err != nil { // #nosec G301 -- as Borte makes it.
+					t.Fatal(err)
+				}
+				put(t, s.path(p), []byte("root's command put it there"), 0o644)
 			}
-			put(t, s.path(install.StagingDropIn), []byte("staging"), 0o644)
 		}
 		in, out := person(t, types(theGate))
 		if err := s.remove(out, in); err != nil {
@@ -252,8 +254,9 @@ func mapWith(m map[string]string, k, v string) map[string]string {
 func TestKernelRootsOwnFilesStayAtARemoval(t *testing.T) {
 	s := newStand(t, "0")
 	gateOn(t, s)
-	own := []string{install.UnitDir + "/borted.service.d/mine.conf", install.UnitDir + "/borte-certd.service.d/mine.conf", "/etc/borte/notes.txt"}
-	for _, p := range append(slices.Clone(own), install.StagingDropIn) {
+	own := []string{install.UnitDir + "/borted.service.d/mine.conf", install.UnitDir + "/borte-certd.service.d/mine.conf",
+		install.UnitDir + "/borte-log.service.d/mine.conf", "/etc/borte/notes.txt"}
+	for _, p := range append(slices.Clone(own), install.StagingDropIn, install.LogDropIn) {
 		if err := os.MkdirAll(filepath.Dir(s.path(p)), 0o755); err != nil { // #nosec G301 -- as root makes it.
 			t.Fatal(err)
 		}
@@ -268,8 +271,10 @@ func TestKernelRootsOwnFilesStayAtARemoval(t *testing.T) {
 			t.Errorf("%s: there %t, in:\n%s", p, s.there(p), out.String())
 		}
 	}
-	if s.there(install.StagingDropIn) || strings.Contains(out.String(), "staging.conf") {
-		t.Error("Borte's own drop-in stays")
+	for _, p := range []string{install.StagingDropIn, install.LogDropIn} {
+		if s.there(p) || strings.Contains(out.String(), filepath.Base(p)) {
+			t.Errorf("%s, Borte's own, stays", p)
+		}
 	}
 }
 
@@ -290,7 +295,7 @@ func TestKernelOnlyBortesProgramsGo(t *testing.T) {
 	got := s.programs()
 	slices.Sort(got)
 	// borte itself is found beside borted: no unit names it here.
-	if want := []string{"/opt/borte/borte-certd", "/usr/local/bin/borte", "/usr/local/bin/borte-netd", "/usr/local/bin/borte-notice", "/usr/local/bin/borted"}; !slices.Equal(got, want) {
+	if want := []string{"/opt/borte/borte-certd", "/usr/local/bin/borte", "/usr/local/bin/borte-log", "/usr/local/bin/borte-netd", "/usr/local/bin/borte-notice", "/usr/local/bin/borted"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }

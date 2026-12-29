@@ -9,7 +9,7 @@ and `govulncheck` runs on every pull request and every night.
 [licences/](licences) holds the licence texts of everything here, and of Go,
 whose standard library is in every program. A release carries them all in one
 file, `THIRD-PARTY-LICENSES.txt`. `TestAReleaseCarriesEveryLicence` asks Go
-what the seven programs contain, compares each text with the one the module
+what the eight programs contain, compares each text with the one the module
 comes with, and checks the versions and licences below. Some of Go's files
 were written by others and carry a notice of their own: those are in
 [licences/go/NOTICES](licences/go/NOTICES)

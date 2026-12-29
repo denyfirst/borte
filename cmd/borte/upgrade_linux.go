@@ -189,9 +189,9 @@ func (h *host) upgrade(ctx context.Context, stdout io.Writer, next newer) error 
 		if err := h.start(slices.DeleteFunc(slices.Clone(units), func(u string) bool { return u == install.BackupTimer })); err != nil {
 			return err
 		}
-		// Their sockets would start these when a certificate is due or
-		// something is to be told, weeks from now.
-		for socket, service := range map[string]string{install.CertdSocketUnit: install.CertdUnit, install.NoticeSocketUnit: install.NoticeUnit} {
+		// Their sockets would start these when a certificate is due, or
+		// something is to be told or sent, weeks from now.
+		for socket, service := range map[string]string{install.CertdSocketUnit: install.CertdUnit, install.NoticeSocketUnit: install.NoticeUnit, install.LogSocketUnit: install.LogUnit} {
 			if slices.Contains(units, socket) {
 				if err := h.start([]string{service}); err != nil {
 					return err
@@ -269,7 +269,7 @@ func (h *host) present() (present, error) {
 	g := present{at: at, answers: install.Answers{Endpoint: s.Endpoint, Name: s.Name, Port: s.Port, Block: s.Block, Installed: s.Installed,
 		Ceiling: limit.Rules(), Directory: install.LetsEncrypt, Upstreams: h.upstreams, ForwardOnlyTunnel: h.forwarded() != "",
 		Kill: h.tools["kill"], Sysctl: h.tools["sysctl"], Borte: at["borte"], Binary: at["borte-netd"], Borted: at["borted"],
-		Lookup: at["borte-lookup"], Certd: at["borte-certd"], Notice: at["borte-notice"], Proxy: at["borte-proxy"]}}
+		Lookup: at["borte-lookup"], Certd: at["borte-certd"], Notice: at["borte-notice"], Log: at["borte-log"], Proxy: at["borte-proxy"]}}
 	for _, name := range install.Users {
 		// One the gate had and lost is no new one: what it owns names a user
 		// nobody has, and the upgrade stops at that.
@@ -395,7 +395,7 @@ func (h *host) canKeep(paths []string, at map[string]string, dir string) error {
 
 // enabled are Borte's units that start at every boot. Root's commands turn
 // borte-certd's sockets off for a certificate of root's own, and the daily
-// backup's timer and borte-notice's sockets on.
+// backup's timer and the sockets of borte-notice and borte-log on.
 func (h *host) enabled() (out []string) {
 	for _, u := range slices.Concat(install.Units, install.Optional) {
 		if h.run("systemctl", "is-enabled", "--quiet", u) == nil {
