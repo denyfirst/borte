@@ -24,6 +24,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/denyfirst/borte/internal/outside"
 )
 
 // authority signs the certificates of one test's servers.
@@ -82,7 +84,7 @@ type way struct {
 }
 
 func (w *way) sender(roots *x509.CertPool) *Sender {
-	return &Sender{roots: roots, dial: func(ctx context.Context, host string, port uint16) (net.Conn, error) {
+	return &Sender{roots: roots, dial: func(ctx context.Context, host string, port uint16, most int) (net.Conn, error) {
 		at := net.JoinHostPort(host, strconv.Itoa(int(port)))
 		w.mu.Lock()
 		w.asked = append(w.asked, at)
@@ -92,7 +94,11 @@ func (w *way) sender(roots *x509.CertPool) *Sender {
 			return nil, &net.DNSError{Name: host, IsNotFound: true}
 		}
 		var d net.Dialer
-		return d.DialContext(ctx, "tcp", to)
+		c, err := d.DialContext(ctx, "tcp", to)
+		if err != nil {
+			return nil, err
+		}
+		return outside.Bound(c, most), nil
 	}}
 }
 

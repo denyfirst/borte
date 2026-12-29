@@ -346,6 +346,16 @@ The page tells where the copy is and changes nothing: root turns it on and off.
 | [audit-copy.html](audit-copy.html) | The audit log's page with the log's two ends on top: this gate, whose chain is whole, and the log server that has every record |
 | [audit-copy-states.html](audit-copy-states.html) | The other states: no copy, one that does not arrive, a log server with another certificate, a log changed on the gate; and root's terminal, `sudo borte audit` and `borte audit --check` |
 
+## Updates
+
+Drawn before it is built ([ADR 0019](../docs/adr/0019-a-newer-release.md)). An
+admin looks and has the gate look every day; root upgrades.
+
+| File | What it shows |
+|---|---|
+| [updates.html](updates.html) | The gate's page while a newer release is out: "Runs" at the top, the menu's mark, and the Updates card with "Check now" and the switch for every day |
+| [updates-states.html](updates-states.html) | The card in its other states: nobody looked yet, the newest runs here, no answer for days, a list denyfirst did not sign, an older release than before, a Borte built from source; the notice; and root's terminal, `sudo borte updates` |
+
 ## Rules the mockups keep
 
 - One colour for Borte (blue), and green, amber and red only for how

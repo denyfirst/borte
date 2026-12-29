@@ -31,6 +31,13 @@ func Print(out io.Writer, program string, args []string) bool {
 // candidate of it.
 var tag = regexp.MustCompile(`^v([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9})(?:-rc([0-9]{1,9}))?$`)
 
+// final is a release's tag that is no candidate's, each number written in its
+// one way.
+var final = regexp.MustCompile(`^v(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})$`)
+
+// Final says whether s is a release's tag, and not a candidate's.
+func Final(s string) bool { return final.MatchString(s) }
+
 // Older says whether release a came before release b. Of a program built any
 // other way nobody can say, so it is not older than any.
 func Older(a, b string) bool {

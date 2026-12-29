@@ -32,7 +32,7 @@ func (s *Sender) Mail(ctx context.Context, a notice.Account, t notice.Text) noti
 	}
 	ctx, cancel := context.WithTimeout(ctx, sendWait)
 	defer cancel()
-	conn, err := s.connect(ctx, a.Host, a.Port, maxHeard)
+	conn, err := s.dial(ctx, a.Host, a.Port, maxHeard)
 	if err != nil {
 		return failed(err)
 	}
