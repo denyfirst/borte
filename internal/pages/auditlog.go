@@ -3,8 +3,6 @@ package pages
 import (
 	"bytes"
 	"encoding/hex"
-	"encoding/json"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -62,7 +60,7 @@ var kinds = map[string]kind{
 	"backup":            {"i-backup", "Backup"},
 	"backup-code":       {"i-key", "Backup"},
 	"notices":           {"i-bell", "Notices"},
-	"restore":           {"i-backup", "Restore"},
+	audit.Restore:       {"i-backup", "Restore"},
 	"upgrade":           {"i-download", "Upgrade"},
 	"certificate":       {"i-lock", "Certificate"},
 	"certificate-renew": {"i-lock", "Certificate"},
@@ -188,8 +186,8 @@ func eventOf(r audit.Record, at uint64) auditEvent {
 		k = kind{"i-info", r.Action}
 	}
 	t := time.Unix(r.Time, 0).UTC()
-	e := auditEvent{Seq: r.Seq, Number: thousands(r.Seq), At: t, Clock: t.Format("15:04"), Icon: k.icon, Kind: k.word,
-		Hash: hex.EncodeToString(r.Hash[:]), Short: fmt.Sprintf("%x %x … %x", r.Hash[:2], r.Hash[2:4], r.Hash[30:])}
+	e := auditEvent{Seq: r.Seq, Number: Thousands(r.Seq), At: t, Clock: t.Format("15:04"), Icon: k.icon, Kind: k.word,
+		Hash: hex.EncodeToString(r.Hash[:]), Short: audit.Short(r.Hash)}
 	switch r.Outcome {
 	case audit.Refused:
 		e.Mark, e.Word, e.Lit, e.Badge = "i-ban", "Refused", "refused", "bad"
@@ -237,8 +235,8 @@ func dayLabel(t, now time.Time) string {
 	return t.UTC().Format("Monday 2 January 2006")
 }
 
-// thousands writes n with a comma between each three digits.
-func thousands(n uint64) string {
+// Thousands writes n with a comma between each three digits.
+func Thousands(n uint64) string {
 	s := strconv.FormatUint(n, 10)
 	var b strings.Builder
 	for i, c := range s {
@@ -281,13 +279,13 @@ func chainSays(f chainFound) chainView {
 	case f.Whole && f.Records == 1:
 		v.Records = "1 record"
 	case f.Whole:
-		v.Records = thousands(f.Records) + " records"
+		v.Records = Thousands(f.Records) + " records"
 	case f.At <= 1:
 		v.Hold = "No record can be trusted."
 	case f.At == 2:
 		v.Hold = "The record before it holds; from it on, none can be trusted."
 	default:
-		v.Hold = "The " + thousands(f.At-1) + " records before it hold; from it on, none can be trusted."
+		v.Hold = "The " + Thousands(f.At-1) + " records before it hold; from it on, none can be trusted."
 	}
 	if f.At > 0 {
 		v.Show = "/audit?before=" + strconv.FormatUint(f.At+1, 10) + "#record-" + strconv.FormatUint(f.At, 10)
@@ -327,21 +325,6 @@ func (c *chainCheck) check(walk func() chainFound) chainFound {
 	r.found = walk()
 	return r.found
 }
-
-// copied is one line of a copy of the log.
-type copied struct {
-	Record  uint64 `json:"record"`
-	Time    string `json:"time"`
-	Actor   string `json:"actor"`
-	Device  string `json:"device,omitempty"`
-	Action  string `json:"action"`
-	Outcome string `json:"outcome"`
-	Say     string `json:"say"`
-	Prev    string `json:"prev"`
-	Hash    string `json:"hash"`
-}
-
-var outcomes = map[audit.Outcome]string{audit.Done: "done", audit.Refused: "refused", audit.Failed: "failed"}
 
 // auditCopy gives the whole log as JSON Lines, oldest first. It is taken
 // only from the audit log's page, and the log records who took it before
@@ -384,8 +367,7 @@ func (a *adminPages) auditCopy(w http.ResponseWriter, r *http.Request, in signed
 			if rec.Seq > last {
 				break
 			}
-			line, _ := json.Marshal(copyOf(rec))
-			b.Write(append(line, '\n'))
+			b.Write(append(rec.Line(), '\n'))
 		}
 		_ = rc.SetWriteDeadline(time.Now().Add(partWithin))
 		if _, err := w.Write(b.Bytes()); err != nil {
@@ -401,13 +383,4 @@ func (a *adminPages) auditCopy(w http.ResponseWriter, r *http.Request, in signed
 		}
 		from = part[len(part)-1].Seq + 1
 	}
-}
-
-func copyOf(r audit.Record) copied {
-	c := copied{Record: r.Seq, Time: time.Unix(r.Time, 0).UTC().Format(time.RFC3339), Actor: r.Actor, Action: r.Action,
-		Outcome: outcomes[r.Outcome], Say: r.Say, Prev: hex.EncodeToString(r.Prev[:]), Hash: hex.EncodeToString(r.Hash[:])}
-	if r.Device.IsValid() {
-		c.Device = r.Device.String()
-	}
-	return c
 }

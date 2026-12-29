@@ -824,6 +824,8 @@ func TestServerTakesOver(t *testing.T) {
 		laptop.find(t, "/audit", "("+regexp.QuoteMeta(said)+")")
 	}
 
+	copyIsWhole(t, laptop)
+
 	// The code on root's paper opens this gate's own backup.
 	made, err := filepath.Glob(backupsDir + "/*")
 	if err != nil || len(made) != 1 {

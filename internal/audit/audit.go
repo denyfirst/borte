@@ -12,8 +12,8 @@
 // there is never a change without its record.
 //
 // The chain shows what someone changed without care for it. Whoever can
-// write borted's database can also write a new, consistent chain, which is
-// why Phase 5 sends the log to the organisation's own syslog as well.
+// write borted's database can also write a new, consistent chain, which only a
+// copy on another machine shows ([Record.Line]).
 //
 // [ADR 0007]: https://github.com/denyfirst/borte/blob/main/docs/adr/0007-admin-pages-and-sign-in.md
 package audit
@@ -51,6 +51,10 @@ const (
 	MaxSay   = 400
 )
 
+// Restore is the action of the record that root brought the gate back from a
+// backup, the first one after those the backup held.
+const Restore = "restore"
+
 // Record is one line of the log.
 type Record struct {
 	Seq     uint64     // 1 for the first record, then one more each time
@@ -72,9 +76,14 @@ var action = regexp.MustCompile(`^[a-z][a-z-]{0,31}$`)
 // valid reports whether r says something the log takes: a known outcome, an
 // action word, one line of printable text with no secret in it.
 func (r Record) valid() bool {
+	return r.formed() && !logsafe.Secret(r.Actor) && !logsafe.Secret(r.Say)
+}
+
+// formed is valid without the look for secrets. A copy is read by it: what
+// Borte takes for a secret may change, and an old record is none the worse.
+func (r Record) formed() bool {
 	return r.Time > 0 && r.Outcome >= Done && r.Outcome <= Failed && action.MatchString(r.Action) &&
 		plain(r.Actor, MaxActor) && plain(r.Say, MaxSay) && r.Say != "" && r.Actor != "" &&
-		!logsafe.Secret(r.Actor) && !logsafe.Secret(r.Say) &&
 		(r.Device == netip.Addr{} || (r.Device.IsValid() && r.Device.Zone() == "" && !r.Device.Is4In6()))
 }
 

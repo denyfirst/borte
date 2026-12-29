@@ -3,8 +3,8 @@
 // Command borte is root's command line on a Borte gate: it installs Borte,
 // puts the pages' certificate in place, enrols, lists and revokes devices,
 // adds, lists and removes admins, says why a device does not connect, makes
-// backups, turns notices on, brings a gate back from a backup, upgrades it,
-// and takes Borte off again. It talks to borte-netd as borted through a child
+// backups, turns notices on, checks a copy of the audit log, brings a gate
+// back from a backup, upgrades it, and takes Borte off again. It talks to borte-netd as borted through a child
 // that holds borted's UID alone, because borte-netd refuses root, and to
 // borted and borte-notice on root's own sockets.
 package main
@@ -33,7 +33,7 @@ func main() {
 		fmt.Fprint(os.Stderr, "\n"+usage)
 		os.Exit(2)
 	}
-	if os.Geteuid() != 0 && c.name != cmdBackupCheck {
+	if os.Geteuid() != 0 && c.name != cmdBackupCheck && c.name != cmdAuditCheck {
 		fmt.Fprintln(os.Stderr, "borte: run it as root: sudo borte", strings.Join(os.Args[1:], " "))
 		os.Exit(2)
 	}
@@ -66,6 +66,8 @@ func main() {
 		err = runBackupCheck(c, os.Stdout)
 	case cmdNotices:
 		err = runNotices(c, os.Stdout)
+	case cmdAuditCheck:
+		err = runAuditCheck(c, os.Stdout)
 	case cmdRestore:
 		err = runRestore(c, os.Stdout)
 	case cmdRemove:
@@ -74,6 +76,9 @@ func main() {
 		err = runUpgrade(c, os.Stdout)
 	case cmdCheck:
 		err = runCheck(os.Stdout)
+	}
+	if errors.Is(err, errSaid) {
+		os.Exit(1)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "borte:", err)

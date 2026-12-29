@@ -75,8 +75,10 @@ held by code and tests, and grows as code lands.
 - The audit log's hash chain shows a record changed, removed or cut off by
   someone who did not also rewrite the chain. Whoever can write `borted`'s
   database, a compromised `borted` included, can write a new consistent
-  chain; Phase 5 sends the log to the organisation's own syslog as well, so a
-  copy lives where `borted` cannot reach.
+  chain. Only a copy somewhere else shows that: one an admin downloaded, or,
+  once Phase 5 sends the log to the organisation's own log server
+  ([ADR 0018](adr/0018-a-copy-of-the-audit-log.md)), the one there.
+  `borte audit --check` says whether a copy is whole.
 
 ## Lessons this model is built on
 

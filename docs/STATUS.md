@@ -383,6 +383,34 @@ This ends ADR 0017. *Not tried:* the page on a real phone, `borte check` where a
 router stands in front of the server, how long a read takes on a gate with
 thousands of devices, and large transfers over a real narrow network.
 
+Then a copy of the audit log on another machine, as
+[ADR 0018](adr/0018-a-copy-of-the-audit-log.md) decides:
+
+1. *Done 29 December 2026.* The line, the sender and the check. Nothing sends yet.
+   - "Download" and the log server get a record as the same line, which holds the
+     hash of the one before. No line is longer than 1,300 bytes, and no message
+     longer than the 2,048 every log server has to take.
+   - `internal/logserver` sends records over TLS to a server that is held to one
+     certificate, and says of nine ends which it was. Records have arrived only
+     when the server ended its side of TLS.
+   - `borte audit --check FILE...` says whether a copy is whole, on any Linux
+     machine and without root. A copy may be shuffled, in several files, among
+     other machines' lines, or sent twice.
+   - Added to the approved design: files packed with gzip, and lines that say they
+     are Borte's and do not fit the log.
+
+   The tests found one fault: Go's TLS takes a connection that just breaks for the
+   server's own end. Anybody on the way could have had Borte believe that records
+   had arrived (`TestNothingIsTakenToHaveArrivedThatMayNotHave`).
+
+   CI has a user without root check a real gate's log, whole and with one word
+   changed (`TestServerTakesOver`).
+
+   Of 56 deliberate breaks the tests first missed four. One was a check that did
+   nothing, and is gone; the others have a test now.
+
+   *Not tried yet:* the sender with a real log server over TLS.
+
 ## The release path — built 24 December 2026
 
 How a release is built, checked, signed and published, from Rootwell's, which
