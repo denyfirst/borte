@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/x509"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/rootwire"
 	"github.com/denyfirst/borte/internal/telling"
+	"github.com/denyfirst/borte/internal/version"
 )
 
 func TestTheAuditLogSaysThatRootTurnedNoticesOnOrOff(t *testing.T) {
@@ -105,5 +107,12 @@ func TestTheCertificatesToldOfAreThoseTheGatesPageShowsRed(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: %+v, not %+v", name, got, want)
 		}
+	}
+}
+
+// A newer Borte is told of only by a teller that knows which one runs.
+func TestTheTellerKnowsWhichReleaseRuns(t *testing.T) {
+	if got := tellerOf(nil, nil, nil, slog.New(slog.DiscardHandler)); got.Running == "" || got.Running != version.Release() {
+		t.Errorf("the teller takes %q for the release that runs, not %q", got.Running, version.Release())
 	}
 }

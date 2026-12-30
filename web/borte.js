@@ -1217,6 +1217,28 @@
     return ask(path, body);
   };
 
+  // The Updates card: Check now, and the switch for the daily look, which asks
+  // for a fresh code either way. The look they ask for goes on by itself, and
+  // the page, loaded anew, follows it.
+  for (const b of document.querySelectorAll("[data-look-now], [data-look-daily]")) {
+    const said = b.closest(".cert").querySelector("[data-look-say]");
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      said.hidden = true;
+      const r = b.matches("[data-look-now]") ? await ask("/api/updates/look")
+        : await change("/api/updates/daily", { daily: b.getAttribute("aria-checked") === "true" ? "off" : "on" }, b);
+      if (moveOn(r)) return;
+      if (r.status === 200) {
+        location.reload();
+        return;
+      }
+      b.disabled = false;
+      if (r.cancelled) return;
+      said.querySelector("span").textContent = r.say || "Borte could not do that. Try again.";
+      said.hidden = false;
+    });
+  }
+
   // The admin's own device: a code typed here opens its places again for
   // its person's window from now (ADR 0010). A wrong code counts, as a
   // fresh code's does; closed, the boxes wait until Borte takes codes again.

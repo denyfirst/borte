@@ -81,7 +81,7 @@ func TestBortedLooksForANewerReleaseOnceTurnedOn(t *testing.T) {
 		t.Errorf("a new gate asked %d times, and knows %+v", asked.Load(), know())
 	}
 	in(func(db *store.Store) error {
-		return db.Update(func(tx *bolt.Tx) error { return newest.Turn(tx, true) })
+		return db.Update(func(tx *bolt.Tx) error { _, err := newest.Turn(tx, true); return err })
 	})
 	run("part=updates names=v0.2.0")
 	knows := know()

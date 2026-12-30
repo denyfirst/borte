@@ -404,8 +404,9 @@ func TestThePagesNeedNoInlineStyleOrScriptAndNoHTMLSink(t *testing.T) {
 	}
 	// The only addresses a page may spell out, each whole and once: the link
 	// to a web place under the gate's own name, on the Places page and on an
-	// unlocked device's, and what the add form shows of an app's address.
-	// None makes the browser fetch anything.
+	// unlocked device's, what the add form shows of an app's address, and the
+	// links to Borte's releases, which tell GitHub nothing of where an admin
+	// came from. None makes the browser fetch anything.
 	spelled := map[string][]string{"places.html": {
 		`<a href="https://{{.Web}}">`,
 		`People open https://<span class="nobr" data-web-label></span>`,
@@ -413,6 +414,9 @@ func TestThePagesNeedNoInlineStyleOrScriptAndNoHTMLSink(t *testing.T) {
 		`<span class="mono">http://</span> or <span class="mono">https://</span>, an address inside the ceiling`,
 	}, "unlock.html": {
 		`<a class="chip ok" href="https://{{.Go}}" title="Opens {{.Go}}">`,
+	}, "gate.html": {
+		`<a href="https://github.com/denyfirst/borte/releases" target="_blank" rel="noopener noreferrer">`,
+		`<a href="https://github.com/denyfirst/borte/releases/tag/{{.Newest}}" target="_blank" rel="noopener noreferrer">`,
 	}}
 	script := regexp.MustCompile(`<script\b[^>]*>`)
 	for _, f := range files {

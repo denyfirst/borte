@@ -20,7 +20,11 @@ believes, and what the admin is to do then.
 - **"Check now"** looks once. **A switch has the gate look every day.** It is off
   until an admin turns it on, and turning it either way takes a fresh code or
   passkey and stands in the audit log. So a stolen admin session cannot end it
-  quietly, as it could end notices if those were on a page.
+  quietly, as it could end notices if those were on a page. "Check now" changes
+  nothing on the gate, so it takes no fresh code and is not in the audit log.
+- **The page never waits for GitHub.** `borted` keeps that a look is asked for and
+  does it as soon as it can, also when it was restarted meanwhile. The page says
+  that it asks, and shows by itself what came of it.
 - Unlike notices and the audit log's copy it needs no secret and no address, and
   it sends nothing of the gate's. That is why it may be on a page and they may
   not. Porch, Keybash and Mohur have it there too.
@@ -72,7 +76,8 @@ believes, and what the admin is to do then.
   `borted` that was taken over cannot hide one from root.
 - The gate's page says which release runs here, which is the newest, since when
   that is known, and when Borte last looked. The menu marks the page while a
-  newer one is out.
+  newer one is out. A look counts for four days: after that the page says what was
+  the newest, and no longer what is.
 - **A notice says "A newer Borte is out",** for those who turned notices on, and
   again every seven days until the gate runs it. It names no release.
 
@@ -138,6 +143,6 @@ believes, and what the admin is to do then.
    and firewall rule, for `install`, `upgrade`, `restore` and `remove`, with the
    lab.
 3. *Done 30 December 2026.* `sudo borte updates` with its lines, the daily look,
-   and what `borted` keeps of it. No page turns the daily look on yet.
-4. The gate's page with the button and the switch, the menu's mark, the notice,
-   and the guide.
+   and what `borted` keeps of it. No page turned the daily look on yet.
+4. *Done 30 December 2026.* The gate's page with the button and the switch, the
+   menu's mark, the notice, and the guide.

@@ -69,6 +69,10 @@ type AdminConfig struct {
 	// Gate is what the gate's page says of the gate itself, from the same
 	// settings.
 	Gate Gate
+	// Release is the release that runs here, or version.Development. The
+	// gate's page says what the gate knows of a newer one; "" shows nothing
+	// of it.
+	Release string
 	// Certificate is what borted says of the pages' certificate, read in
 	// the page's transaction. The gate's page shows it, and the menu marks
 	// the gate when it needs a look. Nil shows no certificate.
@@ -225,6 +229,8 @@ func (a *adminPages) routes() []route {
 		a.change("POST /api/places/remove", a.removePlace),
 		a.change("POST /api/certificate/renew", a.renewNow),
 		a.change("POST /api/certificate/places/renew", a.renewPlaces),
+		a.change("POST /api/updates/look", a.lookNow),
+		a.change("POST /api/updates/daily", a.lookDaily),
 		a.change("POST /api/passkeys/add/begin", a.beginOwnAdd),
 		a.change("POST /api/passkeys/add", a.addOwn),
 		a.change("POST /api/passkeys/remove", a.removeOwn),

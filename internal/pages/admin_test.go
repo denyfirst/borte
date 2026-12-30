@@ -108,6 +108,8 @@ type lab struct {
 	// look offers places Borte opens, and looks at their apps' certificates,
 	// which borted does not yet.
 	look func(ctx context.Context, at netip.AddrPort, name string) (appcert.Cert, error)
+	// release is the one that runs here; "" says nothing of newer ones.
+	release string
 	// signs is what borted remembers of each device, by its address and
 	// key; a device not here was read a moment ago, and never heard. fresh
 	// counts how often the pages had the devices read anew.
@@ -236,7 +238,7 @@ func (l *lab) config(host, origin string) AdminConfig {
 			slices.SortFunc(l.peers, func(p, q netwire.PeerInfo) int { return p.Addr.Compare(q.Addr) })
 		},
 		Ceiling: l.ceiling, Grants: l.syncer, Windows: l.windows, Peers: func() []netwire.PeerInfo { return l.peers },
-		Enrol: l.enrolment, Gate: l.gate, Certificate: l.cert, RenewNow: l.renew, PlacesCertificate: l.placesCert, RenewPlaces: l.renewPlaces, Look: l.look, Now: now, Log: l.log, Passkeys: l.passkeys,
+		Enrol: l.enrolment, Gate: l.gate, Release: l.release, Certificate: l.cert, RenewNow: l.renew, PlacesCertificate: l.placesCert, RenewPlaces: l.renewPlaces, Look: l.look, Now: now, Log: l.log, Passkeys: l.passkeys,
 		Signs: func(a netip.Addr, k [32]byte) why.Signs {
 			if s, ok := l.signs[signsOf{a, k}]; ok {
 				return s

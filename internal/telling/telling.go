@@ -14,6 +14,7 @@ import (
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/auditcopy"
 	"github.com/denyfirst/borte/internal/daily"
+	"github.com/denyfirst/borte/internal/newest"
 	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/noticeclient"
 	"github.com/denyfirst/borte/internal/store"
@@ -38,6 +39,8 @@ type Teller struct {
 	Notices Notices
 	// Certificates are those that need somebody, as the gate's page says.
 	Certificates func(tx *bolt.Tx, now time.Time) []Certificate
+	// Running is the release that runs here.
+	Running string
 	// Now is the server's clock, in the server's own zone.
 	Now func() time.Time
 	Log *slog.Logger
@@ -61,7 +64,8 @@ const (
 )
 
 // After how many days without a backup, or without the audit log's copy, it is
-// told, and how many more days until it is told again.
+// told, and how many more days until it is told again. A newer Borte is told
+// from the first day.
 const (
 	noBackup  = 3
 	noCopy    = 1
@@ -273,6 +277,10 @@ func (t *Teller) look(ctx context.Context, now time.Time) []trouble {
 				wrong = append(wrong, trouble{notice.NoCopy, uint8(min(n, notice.MaxTimes)), // #nosec G115 -- at most MaxTimes.
 					Said{strconv.FormatInt(c.Now().Failing, 10), 1 + (n-noCopy)/daysAgain}})
 			}
+		}
+		if n, err := newest.Read(tx); err == nil && n.Newer(t.Running) {
+			since := max(0, int(now.Sub(time.Unix(n.Since, 0))/(24*time.Hour)))
+			wrong = append(wrong, trouble{notice.Newer, 1, Said{n.Newest, 1 + since/daysAgain}})
 		}
 		if c := audit.Verify(tx); !c.Whole {
 			wrong = append(wrong, trouble{notice.AuditBroken, 1, Said{strconv.FormatUint(c.At, 10), 1}})

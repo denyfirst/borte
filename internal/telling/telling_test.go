@@ -21,10 +21,12 @@ import (
 	"github.com/denyfirst/borte/internal/auditcopy"
 	"github.com/denyfirst/borte/internal/daily"
 	"github.com/denyfirst/borte/internal/logserver"
+	"github.com/denyfirst/borte/internal/newest"
 	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/noticeclient"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/store/storetest"
+	"github.com/denyfirst/borte/internal/updates"
 )
 
 var t0 = time.Date(2026, 12, 20, 9, 0, 0, 0, time.FixedZone("", 4*3600))
@@ -85,7 +87,7 @@ func newStand(t *testing.T, on ...notice.Channel) *stand {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	s := &stand{t: t, now: t0, ends: map[notice.Channel]notice.Result{}, onErr: noticeclient.ErrOff}
-	s.Teller = &Teller{Store: db, Notices: s, Now: func() time.Time { return s.now },
+	s.Teller = &Teller{Store: db, Notices: s, Running: "v0.1.0", Now: func() time.Time { return s.now },
 		Certificates: func(*bolt.Tx, time.Time) []Certificate { return s.certs }, Log: slog.New(slog.NewTextHandler(&s.logs, nil))}
 	for _, c := range on {
 		s.do(func(tx *bolt.Tx) error { return TurnOn(tx, c, called(c), s.now) })
@@ -191,7 +193,7 @@ func TestWhatTheAuditLogRecordsIsToldTogetherAndOnce(t *testing.T) {
 // action and its outcome alone.
 func TestEveryNoticeHasItsSource(t *testing.T) {
 	from := map[notice.Kind]bool{notice.PagesCert: true, notice.PagesOwnCert: true, notice.PlacesCert: true, notice.PlacesOwnCert: true,
-		notice.NoBackup: true, notice.AuditBroken: true, notice.NoCopy: true} // looked at
+		notice.NoBackup: true, notice.AuditBroken: true, notice.NoCopy: true, notice.Newer: true} // looked at
 	for action, as := range told {
 		for _, o := range []audit.Outcome{audit.Done, audit.Refused, audit.Failed} {
 			k, ok := KindOf(audit.Record{Action: action, Outcome: o})
@@ -546,6 +548,80 @@ func TestADayWithoutTheAuditLogsCopyIsTold(t *testing.T) {
 	}
 	// What cannot be read holds nothing up.
 	s.do(func(tx *bolt.Tx) error { return tx.Bucket(store.Meta).Put([]byte("audit-copy"), []byte("nonsense")) })
+	s.happens("device-add", audit.Done)
+	tells(t, s.after(time.Minute), notice.Telegram, notice.Event{Kind: notice.Device, N: 1})
+	none(t, "with a state that cannot be read", s.after(time.Hour))
+}
+
+// A newer Borte is told once it is known, and every seven days until the gate
+// runs it; the next one is told anew. One that is no good news is not told.
+func TestANewerBorteIsToldUntilTheGateRunsIt(t *testing.T) {
+	s := newStand(t, notice.Telegram)
+	knows := func(n newest.State) {
+		t.Helper()
+		n.By = updates.ReleaseKey
+		b, err := json.Marshal(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.do(func(tx *bolt.Tx) error {
+			if err := tx.Bucket(store.Meta).Put([]byte("updates"), b); err != nil {
+				return err
+			}
+			_, err := newest.Read(tx)
+			return err
+		})
+	}
+	days := func(what string, n int, want ...int) {
+		t.Helper()
+		var said []int
+		for h := range 24 * n {
+			for _, g := range s.after(time.Hour) {
+				if len(g.m.Events) != 1 || g.m.Events[0] != (notice.Event{Kind: notice.Newer, N: 1}) {
+					t.Fatalf("%s: %+v", what, g)
+				}
+				said = append(said, h/24)
+			}
+		}
+		if !slices.Equal(said, want) {
+			t.Errorf("%s: told on the days %v, not %v", what, said, want)
+		}
+	}
+	known := func(release string) newest.State {
+		return newest.State{Looked: s.now.Unix(), Named: release, Newest: release, Since: s.now.Unix()}
+	}
+	knows(known("v0.1.0"))
+	days("the newest runs here", 9)
+	out := known("v0.2.0")
+	knows(out)
+	days("a newer one", 16, 0, 7, 14)
+	s.start()
+	days("after a restart", 4)
+	out = known("v0.3.0")
+	knows(out)
+	days("the next one", 2, 0)
+	out.Back = s.now.Unix()
+	knows(out)
+	days("taken back", 8)
+	out.Back, out.Unsigned = 0, s.now.Unix()
+	knows(out)
+	days("a list denyfirst did not sign", 9)
+	out.Unsigned, out.Failing = 0, s.now.Unix()
+	knows(out)
+	days("GitHub silent since", 1, 0)
+	s.Running = "v0.3.0"
+	days("the gate runs it", 9)
+	s.Running = "development"
+	days("built from source", 9)
+
+	// First known at a time that is still to come, by a clock put back.
+	s.Running = "v0.1.0"
+	ahead := known("v0.4.0")
+	ahead.Since = s.now.Add(20 * 24 * time.Hour).Unix()
+	knows(ahead)
+	days("from the future", 9, 0)
+	// What cannot be read holds nothing up.
+	s.do(func(tx *bolt.Tx) error { return tx.Bucket(store.Meta).Put([]byte("updates"), []byte("nonsense")) })
 	s.happens("device-add", audit.Done)
 	tells(t, s.after(time.Minute), notice.Telegram, notice.Event{Kind: notice.Device, N: 1})
 	none(t, "with a state that cannot be read", s.after(time.Hour))

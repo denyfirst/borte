@@ -576,6 +576,37 @@ Then hearing of a newer release, as
    Of 60 deliberate breaks the tests missed one: the second that the store gets to
    rest between two readings. Nothing is promised of its length.
 
+4. *Done 30 December 2026.* The gate's page has the Updates card. "Check now" looks
+   once, and a switch has the gate look every day.
+   - The page never waits for GitHub: `borted` keeps that a look is asked for and
+     does it, also when it was restarted meanwhile. The page follows it by itself.
+   - The switch takes a fresh code or passkey either way and stands in the audit
+     log. "Check now" takes none and is no record, since it changes nothing.
+   - The card says which release runs, which is the newest and since when that is
+     known. It names `sudo borte updates` only when a newer one is out that nothing
+     speaks against. It warns of a list denyfirst did not sign, of an older release
+     than before, and of three days without an answer, and the menu marks each.
+   - "A newer Borte is out" is a notice now, at once and then every seven days
+     until the gate runs it. It says that the gate's page tells how.
+   - Added to the approved design: a look that goes on, one that had no answer, one
+     older than four days, which no longer says what is the newest, and no release
+     at all. At the top of the page the day of the installation stands under the
+     release that runs.
+   - On the lab an admin did both on a gate that was upgraded: "Check now" found the
+     list that a stranger had signed, and the switch found no release where one
+     runs. The lab's GitHub was asked once for each (`TestServerIsUpgraded`). A
+     browser does the same on a laptop's and a phone's screen
+     (`TestBrowserTheUpdatesCardLooksAndFollows`).
+
+   The tests noticed all of 57 deliberate breaks. Reading found two things that no
+   test held: that what sends the notices knows which release runs, and that the
+   card said of a candidate, long after a look, that it was put in place since. Both
+   have a test now.
+
+This ends ADR 0019, and with it what Phase 5 set out to build. *Not tried:* a newer
+release that denyfirst really signed, since there is none yet, and the notice of it
+on a real phone.
+
 ## The release path — built 24 December 2026
 
 How a release is built, checked, signed and published, from Rootwell's, which

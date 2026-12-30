@@ -1010,6 +1010,7 @@ func TestServerIsUpgraded(t *testing.T) {
 	off(t, "borte-log", "borte-log.socket")
 	internet := s.tellers(t)
 	internet.hub.isAsked(t, is)
+	internet.hub.isAskedFromThePage(t, laptop, is)
 	s.noticesOnAndOff(t, laptop, internet)
 }
 

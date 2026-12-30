@@ -40,6 +40,7 @@ const (
 	PlaceStopped  Kind = 25 // a web place's app shows another certificate
 	AuditBroken   Kind = 26 // the audit log's chain does not hold
 	NoCopy        Kind = 27 // the audit log's copy did not arrive for N days
+	Newer         Kind = 28 // a newer Borte than the one that runs is out
 )
 
 const (
@@ -49,15 +50,22 @@ const (
 	// MaxCertDays is how many days before its end a certificate is told.
 	MaxCertDays = 14
 	// MaxEvents is the most things one message tells: each kind once.
-	MaxEvents = 16
+	MaxEvents = 17
+)
+
+// asks is what a notice wants of whoever reads it.
+type asks uint8
+
+const (
+	askedYou  asks = iota // "Was it you?", and the audit log's page says more
+	askedGate             // to look at the gate's page
+	askedLog              // to look at the audit log's page
+	askedNew              // to upgrade the gate
 )
 
 // kind is how one Kind is told.
 type kind struct {
-	// yours is set for "Was it you?".
-	yours bool
-	// log is set when the audit log's page says more, and not the gate's.
-	log bool
+	asks asks
 	// least and most bound N.
 	least, most uint8
 	// short is for a mail's subject, and say the sentence.
@@ -65,26 +73,27 @@ type kind struct {
 }
 
 var kinds = map[Kind]kind{
-	Admin:        {true, true, 1, MaxTimes, is("new admin"), counted("A new admin was added.", "new admins were added.")},
-	AdminCodes:   {true, true, 1, MaxTimes, is("new recovery codes"), times("An admin got new recovery codes")},
-	RecoveryUsed: {true, true, 1, MaxTimes, is("recovery code used"), times("An admin signed in with a recovery code")},
-	AdminClosed:  {true, true, 1, MaxTimes, is("wrong codes closed a way in"), times("Wrong codes closed an admin's sign-in")},
-	PersonClosed: {true, true, 1, MaxTimes, is("wrong codes closed a way in"), times("Wrong codes closed someone's unlocking")},
-	Device:       {true, true, 1, MaxTimes, is("new device"), counted("A new device joined.", "new devices joined.")},
-	Outside:      {true, true, 1, MaxTimes, is("asked for a place outside the ceiling"), times("Somebody asked for a place outside the networks root allows")},
-	EveryoneOut:  {true, true, 1, MaxTimes, is("everyone out"), times("Everyone is out: every device left, and the server has a new key")},
+	Admin:        {askedYou, 1, MaxTimes, is("new admin"), counted("A new admin was added.", "new admins were added.")},
+	AdminCodes:   {askedYou, 1, MaxTimes, is("new recovery codes"), times("An admin got new recovery codes")},
+	RecoveryUsed: {askedYou, 1, MaxTimes, is("recovery code used"), times("An admin signed in with a recovery code")},
+	AdminClosed:  {askedYou, 1, MaxTimes, is("wrong codes closed a way in"), times("Wrong codes closed an admin's sign-in")},
+	PersonClosed: {askedYou, 1, MaxTimes, is("wrong codes closed a way in"), times("Wrong codes closed someone's unlocking")},
+	Device:       {askedYou, 1, MaxTimes, is("new device"), counted("A new device joined.", "new devices joined.")},
+	Outside:      {askedYou, 1, MaxTimes, is("asked for a place outside the ceiling"), times("Somebody asked for a place outside the networks root allows")},
+	EveryoneOut:  {askedYou, 1, MaxTimes, is("everyone out"), times("Everyone is out: every device left, and the server has a new key")},
 
-	PagesCert:     {false, false, 0, MaxCertDays, ends("the pages' certificate"), renews("The certificate of the gate's pages")},
-	PagesOwnCert:  {false, false, 0, MaxCertDays, ends("the pages' certificate"), owned("The certificate of the gate's pages")},
-	PlacesCert:    {false, false, 0, MaxCertDays, ends("the web places' certificate"), renews("The certificate of the web places")},
-	PlacesOwnCert: {false, false, 0, MaxCertDays, ends("the web places' certificate"), owned("The certificate of the web places")},
-	NoBackup: {false, false, 1, MaxTimes, func(n uint8) string { return "no backup for " + days(n) },
+	PagesCert:     {askedGate, 0, MaxCertDays, ends("the pages' certificate"), renews("The certificate of the gate's pages")},
+	PagesOwnCert:  {askedGate, 0, MaxCertDays, ends("the pages' certificate"), owned("The certificate of the gate's pages")},
+	PlacesCert:    {askedGate, 0, MaxCertDays, ends("the web places' certificate"), renews("The certificate of the web places")},
+	PlacesOwnCert: {askedGate, 0, MaxCertDays, ends("the web places' certificate"), owned("The certificate of the web places")},
+	NoBackup: {askedGate, 1, MaxTimes, func(n uint8) string { return "no backup for " + days(n) },
 		func(n uint8) string { return "The gate made no backup for " + days(n) + "." }},
-	PlaceStopped: {false, false, 1, MaxTimes, is("web place stopped"), counted("A web place was stopped, because its app shows another certificate.",
+	PlaceStopped: {askedGate, 1, MaxTimes, is("web place stopped"), counted("A web place was stopped, because its app shows another certificate.",
 		"web places were stopped, because their apps show other certificates.")},
-	AuditBroken: {false, true, 1, 1, is("the audit log does not hold together"), is("The audit log does not hold together.")},
-	NoCopy: {false, true, 1, MaxTimes, func(n uint8) string { return "no copy of the audit log for " + days(n) },
+	AuditBroken: {askedLog, 1, 1, is("the audit log does not hold together"), is("The audit log does not hold together.")},
+	NoCopy: {askedLog, 1, MaxTimes, func(n uint8) string { return "no copy of the audit log for " + days(n) },
 		func(n uint8) string { return "The audit log's copy has not arrived for " + days(n) + "." }},
+	Newer: {askedNew, 1, 1, is("a newer Borte is out"), is("A newer Borte is out.")},
 }
 
 // Event is one thing that happened, N times. For a certificate N is the days
@@ -103,7 +112,10 @@ func (e Event) Valid() bool {
 // Adds reports whether two of k are one with both counts, as two new devices
 // are. The others say how something stands, so the newer one takes the
 // older one's place.
-func (k Kind) Adds() bool { return kinds[k].yours || k == PlaceStopped }
+func (k Kind) Adds() bool { return k.yours() || k == PlaceStopped }
+
+// yours reports whether k is one of "Was it you?".
+func (k Kind) yours() bool { known, ok := kinds[k]; return ok && known.asks == askedYou }
 
 // Message is what goes out at one time. It holds nothing but which things
 // happened, how often, and when.
@@ -159,6 +171,7 @@ const (
 	askGate = "The gate's page says why."
 	askLog  = "The audit log's page says why."
 	askBoth = "The gate's page and the audit log's page say why."
+	askNew  = "Upgrade this gate soon. Its own page says how."
 	sayMore = "There is more. The audit log has all of it."
 	// Never is what every reader should know of a notice.
 	Never = "They hold no link and never ask for a code. One that does is not from Borte."
@@ -167,25 +180,28 @@ const (
 // Say writes m, which is Valid, for the gate of that name.
 func Say(m Message, gate string, now time.Time) Text {
 	t := Text{Gate: gate, Subject: subject(m.Events)}
-	yours, gates, logs := false, false, false
+	var asked [askedNew + 1]bool
 	for _, e := range m.Events {
 		k := kinds[e.Kind]
 		t.Lines = append(t.Lines, Line{Text: k.say(e.N), Strong: true})
-		yours, gates, logs = yours || k.yours, gates || !k.log, logs || k.log && !k.yours
+		asked[k.asks] = true
 	}
 	if now.Sub(m.Since) >= late {
 		t.Lines = append(t.Lines, Line{Text: "This is from " + m.Since.UTC().Format("15:04 UTC on 2 January") + ". It did not get through sooner."})
 	}
-	if yours {
+	if asked[askedYou] {
 		t.Lines = append(t.Lines, Line{Text: askYou})
 	}
 	switch {
-	case gates && logs:
+	case asked[askedGate] && asked[askedLog]:
 		t.Lines = append(t.Lines, Line{Text: askBoth})
-	case gates:
+	case asked[askedGate]:
 		t.Lines = append(t.Lines, Line{Text: askGate})
-	case logs:
+	case asked[askedLog]:
 		t.Lines = append(t.Lines, Line{Text: askLog})
+	}
+	if asked[askedNew] {
+		t.Lines = append(t.Lines, Line{Text: askNew})
 	}
 	if m.More {
 		t.Lines = append(t.Lines, Line{Text: sayMore})
@@ -210,7 +226,7 @@ func subject(events []Event) string {
 	k := kinds[events[0].Kind]
 	short := k.short(events[0].N)
 	s := "The gate needs you: " + short
-	if k.yours {
+	if k.asks == askedYou {
 		s = "Was it you? " + strings.ToUpper(short[:1]) + short[1:]
 	}
 	if rest := len(events) - 1; rest > 0 {

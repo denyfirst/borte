@@ -66,7 +66,22 @@ func newStand(t *testing.T, running string) *stand {
 
 func (s *stand) turn(daily bool) {
 	s.t.Helper()
-	if err := s.Store.Update(func(tx *bolt.Tx) error { return Turn(tx, daily) }); err != nil {
+	was := s.state().Daily
+	if err := s.Store.Update(func(tx *bolt.Tx) error {
+		changed, err := Turn(tx, daily)
+		if changed != (daily != was) {
+			s.t.Errorf("turned from %t to %t, and that changed something: %t", was, daily, changed)
+		}
+		return err
+	}); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// ask is an admin's Check now.
+func (s *stand) ask() {
+	s.t.Helper()
+	if err := s.Store.Update(Ask); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -242,6 +257,10 @@ func TestTheReleaseThatRunsCountsAsHeardOf(t *testing.T) {
 // and the gate looks at once.
 func TestWhatAnotherKeySignedIsForgotten(t *testing.T) {
 	s := newStand(t, "v0.4.0")
+	s.keeps(`{"daily":true,"asked":true,"by":"another"}`)
+	if got := s.state(); got != (State{Daily: true, Asked: true}) {
+		t.Errorf("another key's, and a look is asked for: %+v", got)
+	}
 	s.keeps(`{"daily":true,"by":"another","tried":` + number(t0.Add(-time.Minute).Unix()) + `,"looked":1,"named":"v99.0.0","newest":"v99.0.0","since":1,"back":1,"failing":1,"why":8,"unsigned":1}`)
 	if got := s.state(); got != (State{Daily: true}) {
 		t.Errorf("another key's: %+v", got)
@@ -253,10 +272,90 @@ func TestWhatAnotherKeySignedIsForgotten(t *testing.T) {
 	}
 }
 
+// Check now has the gate look once, whether it looks every day or not, and
+// starts the day anew.
+func TestCheckNowLooksOnce(t *testing.T) {
+	const day = 24 * time.Hour
+	s := newStand(t, "v0.1.0")
+	s.says = found("v0.2.0")
+	s.ask()
+	s.ask() // somebody else, before the first look ended
+	if got := s.state(); got != (State{Asked: true, By: updates.ReleaseKey}) || s.asked != 0 {
+		t.Fatalf("asked: %+v, after %d looks", got, s.asked)
+	}
+	s.step(t.Context())
+	want := State{By: updates.ReleaseKey, Tried: at(0), Looked: at(0), Named: "v0.2.0", Newest: "v0.2.0", Since: at(0)}
+	if got := s.state(); got != want || s.asked != 1 {
+		t.Fatalf("after %d looks: %+v, not %+v", s.asked, got, want)
+	}
+	s.now = s.now.Add(30 * day)
+	if s.step(t.Context()); s.asked != 1 {
+		t.Errorf("not asked again, and looked %d times", s.asked)
+	}
+	// One that has no answer ends it too: nobody is asked again for it.
+	s.ask()
+	s.says = updates.Answer{Result: updates.Unreachable}
+	s.step(t.Context())
+	s.now = s.now.Add(2 * time.Hour)
+	if s.step(t.Context()); s.asked != 2 || s.state().Asked || s.state().Why != updates.Unreachable {
+		t.Errorf("without an answer it looked %d times, and knows %+v", s.asked, s.state())
+	}
+
+	// The daily look begins at once, and forgets that single looks failed.
+	s.turn(true)
+	if got := s.state(); !got.Asked || got.Failing != 0 || got.Why != 0 || got.Newest != "v0.2.0" {
+		t.Errorf("turned on: %+v", got)
+	}
+	s.says = found("v0.2.0")
+	s.step(t.Context())
+	s.now = s.now.Add(20 * time.Hour)
+	s.ask()
+	s.step(t.Context())
+	if wait := s.state().wait(s.now); s.asked != 4 || wait != day {
+		t.Errorf("within the day it looked %d times, and then waits %v", s.asked, wait)
+	}
+	// Turned off before it looked: it looks no more.
+	s.ask()
+	s.turn(false)
+	if s.step(t.Context()); s.asked != 4 || s.state().Asked {
+		t.Errorf("turned off, it looked %d times: %+v", s.asked, s.state())
+	}
+	// Turning it to what it is changes nothing.
+	was := s.state()
+	if s.turn(false); s.state() != was {
+		t.Errorf("turned off twice: %+v, not %+v", s.state(), was)
+	}
+}
+
+// A newer one is good news only while GitHub still names it and denyfirst's
+// signature holds.
+func TestWhatIsANewerRelease(t *testing.T) {
+	for _, c := range []struct {
+		runs string
+		s    State
+		want bool
+	}{
+		{"v0.1.0", State{Newest: "v0.2.0"}, true},
+		{"v0.9.0", State{Newest: "v0.10.0"}, true},
+		{"v0.2.0-rc1", State{Newest: "v0.2.0"}, true},
+		{"v0.1.0", State{Newest: "v0.2.0", Failing: 1}, true},
+		{"v0.1.0", State{}, false},
+		{"v0.2.0", State{Newest: "v0.2.0"}, false},
+		{"v0.3.0", State{Newest: "v0.2.0"}, false},
+		{"v0.1.0", State{Newest: "v0.2.0", Back: 1}, false},
+		{"v0.1.0", State{Newest: "v0.2.0", Unsigned: 1}, false},
+		{"development", State{Newest: "v0.2.0"}, false},
+	} {
+		if got := c.s.Newer(c.runs); got != c.want {
+			t.Errorf("%s runs, and %+v: newer %t", c.runs, c.s, got)
+		}
+	}
+}
+
 func number(n int64) string { b, _ := json.Marshal(n); return string(b) }
 
 func TestAStateThatIsNoneIsNotTaken(t *testing.T) {
-	whole := State{Daily: true, By: updates.ReleaseKey, Tried: 7, Looked: 6, Named: "v0.1.0", Newest: "v0.2.0", Since: 5, Back: 4, Failing: 3, Why: updates.NotSigned, Unsigned: 2}
+	whole := State{Daily: true, Asked: true, By: updates.ReleaseKey, Tried: 7, Looked: 6, Named: "v0.1.0", Newest: "v0.2.0", Since: 5, Back: 4, Failing: 3, Why: updates.NotSigned, Unsigned: 2}
 	for i := range reflect.TypeFor[State]().NumField() {
 		if reflect.ValueOf(whole).Field(i).IsZero() {
 			t.Fatalf("the test's state has no %s", reflect.TypeFor[State]().Field(i).Name)
@@ -293,8 +392,18 @@ func TestAStateThatIsNoneIsNotTaken(t *testing.T) {
 		}
 	}
 	// The page begins it anew.
-	if s.turn(true); s.state() != (State{Daily: true, By: updates.ReleaseKey}) {
-		t.Errorf("begun anew: %+v", s.state())
+	for what, begin := range map[string]func(*bolt.Tx) error{
+		"on":  func(tx *bolt.Tx) error { _, err := Turn(tx, true); return err },
+		"off": func(tx *bolt.Tx) error { _, err := Turn(tx, false); return err },
+		"ask": Ask,
+	} {
+		s.keeps(`{`)
+		if err := s.Store.Update(begin); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := s.state(), (State{Daily: what == "on", Asked: what != "off", By: updates.ReleaseKey}); got != want {
+			t.Errorf("%s, begun anew: %+v", what, got)
+		}
 	}
 }
 
@@ -303,6 +412,9 @@ func TestALookThatAStopCutsOffIsNotKept(t *testing.T) {
 	s := newStand(t, "v0.1.0")
 	s.turn(true)
 	was := s.state()
+	if !was.Asked {
+		t.Fatal("no look is asked for")
+	}
 	ctx, stop := context.WithCancel(t.Context())
 	s.while, s.err = stop, context.Canceled
 	s.step(ctx)

@@ -159,11 +159,12 @@ func TestTheNoticesCardSaysHowTheyGo(t *testing.T) {
 
 // The menu has one mark for the gate: the worst thing there names it.
 func TestTheMenuMarksTheWorstOfTheGate(t *testing.T) {
-	for _, tt := range []struct{ cert, backup, notices, tone, say string }{
-		{"bad", "warn", "warn", "bad", "certificate"}, {"warn", "bad", "warn", "bad", "backup"}, {"warn", "warn", "bad", "bad", "notices"},
-		{"ok", "warn", "warn", "warn", "backup"}, {"ok", "ok", "warn", "warn", "notices"}, {"ok", "wait", "wait", "", ""},
+	for _, tt := range []struct{ cert, backup, notices, updates, tone, say string }{
+		{"bad", "warn", "warn", "warn", "bad", "certificate"}, {"warn", "bad", "warn", "warn", "bad", "backup"}, {"warn", "warn", "bad", "bad", "bad", "notices"},
+		{"warn", "warn", "warn", "bad", "bad", "newer"}, {"ok", "warn", "warn", "warn", "warn", "backup"}, {"ok", "ok", "warn", "warn", "warn", "notices"},
+		{"ok", "wait", "wait", "warn", "warn", "newer"}, {"ok", "wait", "wait", "wait", "", ""}, {"ok", "wait", "wait", "ok", "", ""},
 	} {
-		tone, say := marked([]*certView{{Tone: tt.cert}}, &backupView{Tone: tt.backup, Daily: true}, &noticesView{Tone: tt.notices})
+		tone, say := marked([]*certView{{Tone: tt.cert}}, &backupView{Tone: tt.backup, Daily: true}, &noticesView{Tone: tt.notices}, &updatesView{Tone: tt.updates, Mark: "A newer one"})
 		if tone != tt.tone || !strings.Contains(say, tt.say) || (say == "") != (tt.say == "") {
 			t.Errorf("%+v: %q, %q", tt, tone, say)
 		}
