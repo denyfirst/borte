@@ -668,6 +668,17 @@ is the server's own and yours to keep from the internet.
 
 ## Upgrading
 
+To see whether a newer release is out:
+
+```sh
+sudo borte updates
+```
+
+It asks GitHub, checks that denyfirst signed what it gets, and shows the lines
+below with that release filled in. It changes nothing, and GitHub sees this
+server's address and nothing of the gate. If it says **do not upgrade now,** don't:
+somebody may have changed the release at GitHub.
+
 The new release comes beside the one that runs, and its own `borte upgrade` puts
 it in place. Paste the lines on the server, **once there is a release.** But for
 the last they are those of [step 1](#1-get-it), and stop at the same things:

@@ -79,13 +79,18 @@ believes, and what the admin is to do then.
 ### What it does not take for good news
 
 - **A list that denyfirst did not sign** is a warning in red: do not upgrade now.
-  Nothing in it is read.
-- **An older release than one seen before.** A signature says who made a release,
-  not that it is the newest. So `borted` keeps the newest it has heard of, with
-  the key that signed it. When GitHub names an older one, the page says that the
-  newer was taken back, or that somebody keeps it from this gate. With another
-  release key the memory counts for nothing: whoever stole the old one could have
-  put a release there that is newer than all of ours.
+  Nothing in it is read. GitHub falling silent does not end the warning, only a
+  look that hears of a release denyfirst signed, or that there is none.
+- **An older release than one seen before,** or none at all. A signature says who
+  made a release, not that it is the newest. So `borted` keeps the newest it has
+  heard of, and the one that runs here counts as heard of. When GitHub names an
+  older one, the page says that the newer was taken back, or that somebody keeps
+  it from this gate. Root's command keeps nothing, and compares with the one that
+  runs.
+- **What another release key signed.** `borted` keeps which key it held all that
+  to. With another one the memory counts for nothing, and the gate looks at once:
+  whoever stole the old key could have put a release there that is newer than all
+  of ours.
 - **No answer** is tried again every hour. After three days the page and the menu
   say so.
 - A Borte built from source is not said to be older or newer.
@@ -132,7 +137,7 @@ believes, and what the admin is to do then.
 2. *Done 30 December 2026.* `borte-updates` on a server: its user, socket, unit
    and firewall rule, for `install`, `upgrade`, `restore` and `remove`, with the
    lab.
-3. `sudo borte updates` with its lines, the daily look, and what `borted` keeps of
-   it, with the lab.
+3. *Done 30 December 2026.* `sudo borte updates` with its lines, the daily look,
+   and what `borted` keeps of it. No page turns the daily look on yet.
 4. The gate's page with the button and the switch, the menu's mark, the notice,
    and the guide.

@@ -42,6 +42,7 @@ import (
 	"github.com/denyfirst/borte/internal/lookup"
 	"github.com/denyfirst/borte/internal/netclient"
 	"github.com/denyfirst/borte/internal/netwire"
+	"github.com/denyfirst/borte/internal/newest"
 	"github.com/denyfirst/borte/internal/noticeclient"
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/passkey"
@@ -52,6 +53,7 @@ import (
 	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/telling"
+	"github.com/denyfirst/borte/internal/updates"
 	"github.com/denyfirst/borte/internal/window"
 )
 
@@ -73,10 +75,10 @@ func main() {
 
 // Only this package's tests change these; nothing at run time can.
 var (
-	// netdUID, lookupUID, certdUID and proxyUID are the users that made
-	// borte-netd's main socket, borte-lookup's socket, borte-certd's socket,
-	// borte-proxy's socket, borte-notice's and borte-log's: systemd, as root.
-	netdUID, lookupUID, certdUID, proxyUID, noticeUID, logUID uint32
+	// These are the users that made borte-netd's main socket, borte-lookup's
+	// socket, borte-certd's, borte-proxy's, borte-notice's, borte-log's and
+	// borte-updates': systemd, as root.
+	netdUID, lookupUID, certdUID, proxyUID, noticeUID, logUID, updatesUID uint32
 	// httpsPort is the port both pages' listeners must be bound to, and
 	// dnsPort the resolver's.
 	httpsPort uint16 = install.HTTPSPort
@@ -213,6 +215,8 @@ func run(cfg config, log *slog.Logger) error {
 		Now: time.Now, Log: log.With("part", "notices")}
 	// The audit log's copy on another machine, while root has it on.
 	copier := &auditcopy.Copier{Store: db, Sender: auditsend.NewClient(cfg.Log, logUID), Now: time.Now, Log: log.With("part", "audit copy")}
+	// A look for a newer release each day, once an admin turned that on.
+	looker := &newest.Looker{Store: db, Updates: updates.NewClient(cfg.Updates, updatesUID), Running: version.Release(), Now: time.Now, Log: log.With("part", "updates")}
 	// Between borted's own reads of the devices, those for a page that
 	// watches one. A read that fails is told by the next of borted's own.
 	watching := &watch{read: func() { _, _, _ = adminSet.read(ctx, netd) }, now: time.Now}
@@ -268,6 +272,7 @@ func run(cfg config, log *slog.Logger) error {
 	go adminSet.keep(ctx, netd, peersEvery, log)
 	bg.Go(func() { teller.Run(ctx) })
 	bg.Go(func() { copier.Run(ctx) })
+	bg.Go(func() { looker.Run(ctx) })
 	if renewer != nil {
 		bg.Go(func() { renewer.Run(ctx) })
 	}

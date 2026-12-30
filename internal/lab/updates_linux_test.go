@@ -66,10 +66,12 @@ func (h *hub) heard() []string {
 // starts borte-updates for it, as its own user in its sandbox, GitHub is asked
 // once however often root asks, and a list that denyfirst did not sign is no
 // release. What a signed one gives is held by the unit tests of packages
-// github and updates: no lab can sign with denyfirst's key.
+// github and updates, and what root's command makes of it by cmd/borte's: no
+// lab can sign with denyfirst's key. The gate runs release runs, which this
+// GitHub never had.
 //
 // [ADR 0019]: https://github.com/denyfirst/borte/blob/main/docs/adr/0019-a-newer-release.md
-func (h *hub) isAsked(t *testing.T) {
+func (h *hub) isAsked(t *testing.T, runs string) {
 	t.Helper()
 	const service = "borte-updates.service"
 	// stopped ends the one that runs, as the minutes without a question do. The
@@ -90,6 +92,14 @@ func (h *hub) isAsked(t *testing.T) {
 			}
 		}
 	}
+	// rootReads has root type the command, which fails when root has to look.
+	rootReads := func(want string) {
+		t.Helper()
+		out, err := exec.Command(program, "updates").CombinedOutput()
+		if err == nil || string(out) != "   Asking GitHub\n\nborte: "+want+"\n" {
+			t.Errorf("borte updates (%v):\n%s\nnot\n%s", err, out, want)
+		}
+	}
 	if said, err := exec.Command("stat", "-c", "%U:%G %a", install.UpdatesSocket).Output(); err != nil || strings.TrimSpace(string(said)) != "root:borted 660" {
 		t.Errorf("borte-updates' socket is %s (%v)", said, err)
 	}
@@ -98,6 +108,7 @@ func (h *hub) isAsked(t *testing.T) {
 
 	const at = gitHubName + "/denyfirst/borte/releases/"
 	asks(updates.Answer{Result: updates.NoRelease}, 3)
+	rootReads("GitHub has no release of Borte, and this gate runs " + runs + ". Either that one was taken back, or somebody keeps the newest from this gate. See the releases: https://github.com/denyfirst/borte/releases")
 	if got, want := h.heard(), []string{"GET " + at + "latest/download/SHA256SUMS"}; !slices.Equal(got, want) {
 		t.Errorf("GitHub was asked %q, not %q", got, want)
 	}
@@ -137,6 +148,7 @@ func (h *hub) isAsked(t *testing.T) {
 	}
 	stopped()
 	asks(updates.Answer{Result: updates.NotSigned}, 2)
+	rootReads("denyfirst did not sign what GitHub gave. Do not upgrade now: somebody may have changed the release there")
 	if got, want := h.heard(), []string{"GET " + at + "latest/download/SHA256SUMS", "GET " + at + "download/v99.0.0/SHA256SUMS", "GET " + storeName + "/list",
 		"GET " + at + "download/v99.0.0/SHA256SUMS.sig", "GET " + storeName + "/signature"}; !slices.Equal(got, want) {
 		t.Errorf("GitHub was asked %q, not %q", got, want)

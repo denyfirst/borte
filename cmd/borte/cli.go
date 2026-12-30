@@ -127,6 +127,10 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
       cannot reach it at the old one. It takes install's flags for the
       programs too.
 
+  borte updates
+      Asks GitHub for the newest release, and shows the lines that upgrade
+      this gate if it is a newer one. GitHub sees this server's address and
+      nothing of the gate. It changes nothing.
   borte upgrade [--no-backup]
       Puts the release this borte is from in place of the one on the gate:
       unpack the new release beside it, and run its own borte upgrade. It
@@ -163,6 +167,7 @@ const (
 	cmdRemove      = "remove"
 	cmdUpgrade     = "upgrade"
 	cmdCheck       = "check"
+	cmdUpdates     = "updates"
 )
 
 // command is one parsed command line.
@@ -265,6 +270,8 @@ func parse(args []string) (command, error) {
 		return command{name: cmdRemove}, nil
 	case len(args) == 1 && args[0] == "check":
 		return command{name: cmdCheck}, nil
+	case len(args) == 1 && args[0] == "updates":
+		return command{name: cmdUpdates}, nil
 	case args[0] == "upgrade" && (len(args) == 1 || len(args) == 2 && args[1] == "--no-backup"):
 		return command{name: cmdUpgrade, noBackup: len(args) == 2}, nil
 	}

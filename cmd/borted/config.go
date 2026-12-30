@@ -29,6 +29,7 @@ type config struct {
 	Root     string       // root's socket, which systemd passes; it must be at this path
 	Notice   string       // borte-notice's socket, there only while root has notices on
 	Log      string       // borte-log's socket, there only while root has the audit log's copy on
+	Updates  string       // borte-updates' socket, asked only once an admin had the gate look for a newer release
 	Certd    string       // borte-certd's socket, or "" when the pages' certificate is not from Let's Encrypt
 	Proxy    string       // borte-proxy's socket, or "" when Borte opens no web places
 }
@@ -58,6 +59,7 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&c.Root, "root", install.RootSocket, "root's socket, which systemd passes")
 	fs.StringVar(&c.Notice, "notice", install.NoticeSocket, "borte-notice's socket, there only while root has notices on")
 	fs.StringVar(&c.Log, "log", install.LogSocket, "borte-log's socket, there only while root has the audit log's copy on")
+	fs.StringVar(&c.Updates, "updates", install.UpdatesSocket, "borte-updates' socket, asked only once an admin had the gate look for a newer release")
 	fs.StringVar(&c.Certd, "certd", "", "borte-certd's socket, when the pages' certificate comes from Let's Encrypt")
 	fs.StringVar(&c.Proxy, "proxy", "", "borte-proxy's socket, when Borte opens web places; it needs -certd")
 	if err := fs.Parse(args); err != nil {
@@ -86,15 +88,15 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	if c.Block, err = netip.ParsePrefix(block); err != nil || c.names().Check() != nil {
 		return config{}, fmt.Errorf("%w: -block must be the devices' network, holding the gateway's three addresses", errUsage)
 	}
-	for _, p := range []struct{ flag, path string }{{"state-dir", c.StateDir}, {"netd", c.Netd}, {"lookup", c.Lookup}, {"root", c.Root}, {"notice", c.Notice}, {"log", c.Log}} {
+	for _, p := range []struct{ flag, path string }{{"state-dir", c.StateDir}, {"netd", c.Netd}, {"lookup", c.Lookup}, {"root", c.Root}, {"notice", c.Notice}, {"log", c.Log}, {"updates", c.Updates}} {
 		if !path.IsAbs(p.path) || path.Clean(p.path) != p.path {
 			return config{}, fmt.Errorf("%w: -%s must be an absolute, clean path", errUsage, p.flag)
 		}
 	}
-	sockets := []string{c.Netd, c.Lookup, c.Root, c.Notice, c.Log}
+	sockets := []string{c.Netd, c.Lookup, c.Root, c.Notice, c.Log, c.Updates}
 	for i, s := range sockets {
 		if slices.Contains(sockets[:i], s) {
-			return config{}, fmt.Errorf("%w: -netd, -lookup, -root, -notice and -log are five sockets", errUsage)
+			return config{}, fmt.Errorf("%w: -netd, -lookup, -root, -notice, -log and -updates are six sockets", errUsage)
 		}
 	}
 	if c.Certd != "" {
