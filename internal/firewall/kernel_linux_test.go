@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -526,10 +527,11 @@ func TestKernelLetsBorteProxyReachItsAppsAndALookForAWhile(t *testing.T) {
 }
 
 // borte-notice's UID reaches the ports Telegram and mail servers take on the
-// internet, and asks the host's resolvers alone for names: not a name server
-// of its own choice, for a query can carry something out. Nothing inside takes
-// a word from it, but a resolver there.
-func TestKernelLetsBorteNoticeReachOnlyTheServicesItSendsBy(t *testing.T) {
+// internet, and borte-updates' GitHub's alone. Both ask the host's resolvers
+// alone for names: not a name server of their own choice, for a query can
+// carry something out. Nothing inside takes a word from them, but a resolver
+// there.
+func TestKernelLetsBorteNoticeAndBorteUpdatesReachOnlyTheirServices(t *testing.T) {
 	kernel(t)
 	internet(t)
 	cfg := good
@@ -542,8 +544,8 @@ func TestKernelLetsBorteNoticeReachOnlyTheServicesItSendsBy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	sender, root := cfg.NoticeUID, uint32(0)
-	past := pastBortesChain(t, sender, root)
+	root := uint32(0)
+	past := pastBortesChain(t, cfg.NoticeUID, cfg.UpdatesUID, root)
 	for _, c := range []struct {
 		to   string
 		tcp  bool
@@ -584,15 +586,19 @@ func TestKernelLetsBorteNoticeReachOnlyTheServicesItSendsBy(t *testing.T) {
 		{"[64:ff9b::a00:1]:587", true, false}, // 10.0.0.1 through NAT64
 		{"[::ffff:10.0.0.1]:465", true, false},
 	} {
-		before := past(sender)
-		err := send(t, int(sender), c.to, c.tcp)
-		if gone := past(sender) > before; gone != c.pass {
-			t.Errorf("borte-notice to %s (TCP %v): it left: %v (%v), want %v", c.to, c.tcp, gone, err, c.pass)
+		mail := strings.HasSuffix(c.to, ":465") || strings.HasSuffix(c.to, ":587")
+		for who, uid := range map[string]uint32{"borte-notice": cfg.NoticeUID, "borte-updates": cfg.UpdatesUID} {
+			want := c.pass && !(mail && who == "borte-updates")
+			before := past(uid)
+			err := send(t, int(uid), c.to, c.tcp)
+			if gone := past(uid) > before; gone != want {
+				t.Errorf("%s to %s (TCP %v): it left: %v (%v), want %v", who, c.to, c.tcp, gone, err, want)
+			}
 		}
-		before = past(root)
+		before := past(root)
 		_ = send(t, int(root), c.to, c.tcp)
 		if past(root) == before {
-			t.Errorf("root to %s (TCP %v) was held; only borte-notice is", c.to, c.tcp)
+			t.Errorf("root to %s (TCP %v) was held; only Borte's own are", c.to, c.tcp)
 		}
 	}
 }

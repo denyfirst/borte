@@ -41,9 +41,10 @@ licence texts of everything else the programs contain, laid out for
 (`internal/release/borte-archive`), because `tar` and `gzip` differ from one
 machine to the next and so would the bytes. Every file is root's, with a fixed
 mode and time (`TestAnArchiveFollowsFromItsFilesAlone`), and an archive can
-hold nothing but those eight files (`TestAnArchiveOfAnythingElseIsRefused`).
-The [third-party page](../third-party/README.md) says where the texts come
-from and what checks that none is missing.
+hold nothing but those nine programs and two files
+(`TestAnArchiveOfAnythingElseIsRefused`). The [third-party
+page](../third-party/README.md) says where the texts come from and what checks
+that none is missing.
 
 ### The same bytes on every machine
 

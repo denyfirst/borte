@@ -47,11 +47,11 @@ func goTool(t *testing.T, arch string, args ...string) string {
 	return string(out)
 }
 
-// packages lists what go puts into the eight programs, on both processors.
+// packages lists what go puts into the nine programs, on both processors.
 func packages(t *testing.T) []compiled {
 	t.Helper()
 	programs := regexp.MustCompile(`\./cmd/[a-z-]+`).FindAllString(code(file(t, "scripts/build.sh")), -1)
-	if len(programs) != 8 {
+	if len(programs) != 9 {
 		t.Fatalf("scripts/build.sh builds %q", programs)
 	}
 	var all []compiled

@@ -9,6 +9,9 @@
 // A signature says who made a release, not that it is the newest. Whoever has
 // the key is believed, too.
 //
+// borte-updates is the one process that looks. It serves this package's
+// protocol, and borted and root's command are its clients.
+//
 // [ADR 0019]: https://github.com/denyfirst/borte/blob/main/docs/adr/0019-a-newer-release.md
 package updates
 
@@ -48,6 +51,29 @@ const (
 
 	lastResult = NotSigned
 )
+
+// String is how a look ended in words, for the journal and for root.
+func (r Result) String() string {
+	switch r {
+	case Found:
+		return "denyfirst signed the newest release"
+	case NoRelease:
+		return "there is no release yet"
+	case NoName:
+		return "the name github.com cannot be looked up"
+	case Inside:
+		return "github.com leads to an address that is not on the internet"
+	case Unreachable:
+		return "GitHub does not answer"
+	case Untrusted:
+		return "what answers has no certificate for GitHub's name"
+	case Odd:
+		return "GitHub answers in a way this Borte does not know"
+	case NotSigned:
+		return "denyfirst did not sign what GitHub gave"
+	}
+	return "an unknown result"
+}
 
 // Answer is what a look found. Release is set with Found alone.
 type Answer struct {

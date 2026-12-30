@@ -90,7 +90,7 @@ func newStand(t *testing.T, forwards string) *stand {
 				}
 			case name == "userdel":
 				delete(s.people, args[0])
-				if args[0] != "borte-certd" && args[0] != "borte-notice" { // as where USERGROUPS_ENAB is no
+				if !slices.Contains([]string{"borte-certd", "borte-notice", "borte-updates"}, args[0]) { // as where USERGROUPS_ENAB is no
 					delete(s.groups, args[0])
 				}
 			case name == "groupdel":
@@ -114,6 +114,9 @@ func newStand(t *testing.T, forwards string) *stand {
 				}
 				if s.running[install.LogSocketUnit] {
 					dirs = append(dirs, "borte-log")
+				}
+				if s.running[install.UpdatesSocketUnit] {
+					dirs = append(dirs, "borte-updates")
 				}
 				for _, d := range dirs {
 					_ = os.MkdirAll(filepath.Join(top, "run", d), 0o755) // #nosec G301 -- as systemd makes them.
@@ -201,7 +204,7 @@ func setupPlan() plan {
 	return plan{sealing: []byte{0xab, 0xcd}, answers: install.Answers{Endpoint: "vpn.example.org", Name: "gate.example.org", Port: 51820,
 		Ceiling: []ceiling.Rule{{Network: netip.MustParsePrefix("10.20.0.0/16"), Proto: ceiling.TCP, Ports: []ceiling.PortRange{{First: 22, Last: 22}}}},
 		Block:   netip.MustParsePrefix("10.77.0.0/24"), Installed: time.Date(2026, 12, 27, 3, 15, 0, 0, time.UTC),
-		Binary: "/usr/local/bin/borte-netd", Borted: "/usr/local/bin/borted", Lookup: "/usr/local/bin/borte-lookup", Certd: "/usr/local/bin/borte-certd", Notice: "/usr/local/bin/borte-notice", Log: "/usr/local/bin/borte-log", Proxy: "/usr/local/bin/borte-proxy"}}
+		Binary: "/usr/local/bin/borte-netd", Borted: "/usr/local/bin/borted", Lookup: "/usr/local/bin/borte-lookup", Certd: "/usr/local/bin/borte-certd", Notice: "/usr/local/bin/borte-notice", Log: "/usr/local/bin/borte-log", Updates: "/usr/local/bin/borte-updates", Proxy: "/usr/local/bin/borte-proxy"}}
 }
 
 func TestKernelASetupPutsAWholeGateOnAHost(t *testing.T) {
@@ -245,8 +248,12 @@ func TestKernelASetupPutsAWholeGateOnAHost(t *testing.T) {
 		}
 	}
 	// What is root's to turn on stays off, and neither borte-notice nor
-	// borte-log runs.
-	for _, u := range slices.Concat(install.Optional, []string{install.NoticeUnit, install.LogUnit, install.BackupUnit}) {
+	// borte-log runs. Nobody looked for a newer release, so borte-updates does
+	// not either; its socket waits for that.
+	if !s.enabled[install.UpdatesSocketUnit] || !s.running[install.UpdatesSocketUnit] {
+		t.Error("nobody can look for a newer release")
+	}
+	for _, u := range slices.Concat(install.Optional, []string{install.NoticeUnit, install.LogUnit, install.UpdatesUnit, install.BackupUnit}) {
 		if s.enabled[u] || s.running[u] {
 			t.Errorf("%s is on after an installation", u)
 		}
@@ -259,6 +266,18 @@ func TestKernelASetupPutsAWholeGateOnAHost(t *testing.T) {
 	}
 	if !strings.Contains(have[install.UnitDir+"/borte-netd.service"+"/"], "-forward-only-tunnel") {
 		t.Error("the host forwarded nothing before, and does now for anyone")
+	}
+	// Each user is fenced by the number it really has, not by another's.
+	uids := ""
+	ids, err := s.ids(install.Users)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []string{"borted", "borte-proxy", "borte-certd", "borte-notice", "borte-updates"} {
+		uids += fmt.Sprintf(" -%s-uid %d", strings.TrimPrefix(u, "borte-"), ids.Users[u])
+	}
+	if !strings.Contains(have[install.UnitDir+"/borte-netd.service"+"/"], uids+" ") {
+		t.Errorf("borte-netd does not fence%s", uids)
 	}
 	if i, j := slices.Index(s.ran, "systemctl enable "+strings.Join(install.Units, " ")), slices.Index(s.ran, "systemctl start "+strings.Join(install.Units, " ")); i < 0 || j < i || !slices.Contains(s.ran, "seal abcd") {
 		t.Errorf("%q", s.ran)

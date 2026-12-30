@@ -27,13 +27,13 @@
 //	             borte-proxy's UID: any address of the gateway itself: drop;
 //	             a backend in @backends4 or @backends6: accept; an app
 //	             opened for a look in @looks4 or @looks6: accept; else: drop
-//	             borte-certd's UID and borte-notice's: DNS to the host's
-//	             resolvers: accept; any address of the gateway itself, any
-//	             network inside (package inside) and the tunnel block (an
-//	             IPv4 one in its NAT64 form too): drop; for borte-certd TCP
-//	             443 and DNS on UDP or TCP 53, for borte-notice TCP 443, 465
-//	             and 587: accept; anything else: drop, with no rule for
-//	             replies
+//	             borte-certd's UID, borte-notice's and borte-updates': DNS to
+//	             the host's resolvers: accept; any address of the gateway
+//	             itself, any network inside (package inside) and the tunnel
+//	             block (an IPv4 one in its NAT64 form too): drop; for
+//	             borte-certd TCP 443 and DNS on UDP or TCP 53, for
+//	             borte-notice TCP 443, 465 and 587, for borte-updates TCP 443:
+//	             accept; anything else: drop, with no rule for replies
 //	postrouting: from the tunnel to elsewhere: masquerade
 //	refused:     TCP: answer the sender with a reset, so both sides of a
 //	             connection whose access has ended learn it when they send.
@@ -59,17 +59,19 @@ import (
 
 // Config is what the table is built from.
 type Config struct {
-	Interface string       // the WireGuard interface, "wg0"
-	MTU       int          // its packets' size, which TCP through it is held to
-	Block     netip.Prefix // devices' addresses
-	Pages     netip.Addr   // DNS and the unlock page
-	Admin     netip.Addr   // the admin page, for @admins only
-	Places    netip.Addr   // borte-proxy's web places
-	ProxyUID  uint32       // borte-proxy's UID, held by the output chain
-	CertdUID  uint32       // borte-certd's UID, held by the output chain to the internet
-	NoticeUID uint32       // borte-notice's UID, held to it too
-	// Resolvers are the host's, which borte-certd and borte-notice may ask
-	// even where they live on the gateway itself or inside.
+	Interface  string       // the WireGuard interface, "wg0"
+	MTU        int          // its packets' size, which TCP through it is held to
+	Block      netip.Prefix // devices' addresses
+	Pages      netip.Addr   // DNS and the unlock page
+	Admin      netip.Addr   // the admin page, for @admins only
+	Places     netip.Addr   // borte-proxy's web places
+	ProxyUID   uint32       // borte-proxy's UID, held by the output chain
+	CertdUID   uint32       // borte-certd's UID, held by the output chain to the internet
+	NoticeUID  uint32       // borte-notice's UID, held to it too
+	UpdatesUID uint32       // borte-updates' UID, held to it too
+	// Resolvers are the host's, which borte-certd, borte-notice and
+	// borte-updates may ask even where they live on the gateway itself or
+	// inside.
 	Resolvers []netip.AddrPort
 	// ForwardOnlyTunnel drops every forwarded packet that neither comes from
 	// nor goes to the tunnel. The installer sets it when the host forwarded
@@ -97,9 +99,8 @@ var ErrConfig = errors.New("invalid firewall configuration")
 
 func (c Config) check() error {
 	b := c.Block
-	if c.Interface == "" || len(c.Interface) >= maxIfnameSize || c.MTU < 1280 || c.MTU > 9000 || c.ProxyUID == 0 ||
-		c.CertdUID == 0 || c.CertdUID == c.ProxyUID || len(c.Resolvers) > lookup.MaxUpstreams ||
-		c.NoticeUID == 0 || c.NoticeUID == c.ProxyUID || c.NoticeUID == c.CertdUID ||
+	if c.Interface == "" || len(c.Interface) >= maxIfnameSize || c.MTU < 1280 || c.MTU > 9000 ||
+		!Apart(c.ProxyUID, c.CertdUID, c.NoticeUID, c.UpdatesUID) || len(c.Resolvers) > lookup.MaxUpstreams ||
 		!b.IsValid() || b.Masked() != b || b.Addr().Is4In6() {
 		return ErrConfig
 	}
@@ -122,6 +123,16 @@ func (c Config) check() error {
 		return ErrConfig
 	}
 	return nil
+}
+
+// Apart reports whether uids are each a user of its own, and none is root.
+func Apart(uids ...uint32) bool {
+	for i, u := range uids {
+		if u == 0 || slices.Contains(uids[:i], u) {
+			return false
+		}
+	}
+	return true
 }
 
 // ifname is an interface name as the kernel compares it: NUL-padded.

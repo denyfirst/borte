@@ -1,0 +1,145 @@
+//go:build linux
+
+package lab
+
+import (
+	"context"
+	"crypto/ed25519"
+	"net/http"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/denyfirst/borte/internal/install"
+	"github.com/denyfirst/borte/internal/sshsig/sshsigtest"
+	"github.com/denyfirst/borte/internal/updates"
+)
+
+// The names of GitHub's that borte-updates may ask.
+const (
+	gitHubName = "github.com"
+	storeName  = "release-assets.githubusercontent.com"
+)
+
+// hub is GitHub on the lab's internet. Until pages are put there it has no
+// release of Borte's.
+type hub struct {
+	mu    sync.Mutex
+	pages map[string]string // by name and path; one that begins with https:// is where whoever asks is sent
+	asked []string
+}
+
+func (h *hub) ServeHTTP(out http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	page, there := h.pages[r.Host+r.URL.Path]
+	h.asked = append(h.asked, r.Method+" "+r.Host+r.URL.Path)
+	h.mu.Unlock()
+	switch {
+	case !there:
+		http.NotFound(out, r)
+	case strings.HasPrefix(page, "https://"):
+		http.Redirect(out, r, page, http.StatusFound)
+	default:
+		_, _ = out.Write([]byte(page))
+	}
+}
+
+func (h *hub) put(pages map[string]string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pages = pages
+}
+
+// heard is what GitHub was asked since heard was asked last.
+func (h *hub) heard() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := h.asked
+	h.asked = nil
+	return out
+}
+
+// isAsked has root look for a newer release on the gate ([ADR 0019]): systemd
+// starts borte-updates for it, as its own user in its sandbox, GitHub is asked
+// once however often root asks, and a list that denyfirst did not sign is no
+// release. What a signed one gives is held by the unit tests of packages
+// github and updates: no lab can sign with denyfirst's key.
+//
+// [ADR 0019]: https://github.com/denyfirst/borte/blob/main/docs/adr/0019-a-newer-release.md
+func (h *hub) isAsked(t *testing.T) {
+	t.Helper()
+	const service = "borte-updates.service"
+	// stopped ends the one that runs, as the minutes without a question do. The
+	// next one knows of no look.
+	stopped := func() {
+		t.Helper()
+		if said, err := exec.Command("systemctl", "stop", service).CombinedOutput(); err != nil {
+			t.Fatalf("borte-updates does not stop: %v, %s", err, said)
+		}
+	}
+	asks := func(want updates.Answer, times int) {
+		t.Helper()
+		for range times {
+			got, err := updates.NewClient(install.UpdatesSocket, 0).Newest(context.Background())
+			if err != nil || got != want {
+				journal, _ := exec.Command("journalctl", "-u", "borte-updates", "-n", "20", "--no-pager").Output()
+				t.Fatalf("root hears %q %s (%v), not %q\n%s", got.Result, got.Release, err, want.Result, journal)
+			}
+		}
+	}
+	if said, err := exec.Command("stat", "-c", "%U:%G %a", install.UpdatesSocket).Output(); err != nil || strings.TrimSpace(string(said)) != "root:borted 660" {
+		t.Errorf("borte-updates' socket is %s (%v)", said, err)
+	}
+	h.heard()
+	stopped() // the upgrade tried it, and nobody asked it since
+
+	const at = gitHubName + "/denyfirst/borte/releases/"
+	asks(updates.Answer{Result: updates.NoRelease}, 3)
+	if got, want := h.heard(), []string{"GET " + at + "latest/download/SHA256SUMS"}; !slices.Equal(got, want) {
+		t.Errorf("GitHub was asked %q, not %q", got, want)
+	}
+	pid, err := exec.Command("systemctl", "show", "-P", "MainPID", service).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := os.ReadFile("/proc/" + strings.TrimSpace(string(pid)) + "/status") // #nosec G304 -- the kernel's.
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"CapEff:\t0000000000000000", "CapBnd:\t0000000000000000", "NoNewPrivs:\t1", "Seccomp:\t2"} {
+		if !strings.Contains(string(status), "\n"+line+"\n") {
+			t.Errorf("borte-updates' process does not have %q:\n%s", line, status)
+		}
+	}
+	if said, err := exec.Command("ps", "-o", "user:20=", "-C", "borte-updates").Output(); err != nil || strings.TrimSpace(string(said)) != "borte-updates" {
+		t.Errorf("borte-updates runs as %s (%v)", said, err)
+	}
+
+	// A release that somebody else signed.
+	_, stranger, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := strings.Repeat("0", 64) + "  borte_v99.0.0_linux_amd64.tar.gz\n"
+	h.put(map[string]string{
+		at + "latest/download/SHA256SUMS":      "https://" + at + "download/v99.0.0/SHA256SUMS",
+		at + "download/v99.0.0/SHA256SUMS":     "https://" + storeName + "/list",
+		at + "download/v99.0.0/SHA256SUMS.sig": "https://" + storeName + "/signature",
+		storeName + "/list":                    list,
+		storeName + "/signature":               string(sshsigtest.Sign(stranger, updates.Namespace, []byte(list))),
+	})
+	asks(updates.Answer{Result: updates.NoRelease}, 1) // within the minute
+	if got := h.heard(); len(got) != 0 {
+		t.Errorf("GitHub was asked again within a minute: %q", got)
+	}
+	stopped()
+	asks(updates.Answer{Result: updates.NotSigned}, 2)
+	if got, want := h.heard(), []string{"GET " + at + "latest/download/SHA256SUMS", "GET " + at + "download/v99.0.0/SHA256SUMS", "GET " + storeName + "/list",
+		"GET " + at + "download/v99.0.0/SHA256SUMS.sig", "GET " + storeName + "/signature"}; !slices.Equal(got, want) {
+		t.Errorf("GitHub was asked %q, not %q", got, want)
+	}
+	stopped() // nothing of the lab's is left in it
+}

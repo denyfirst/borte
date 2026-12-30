@@ -132,6 +132,11 @@ func (h *host) upgrade(ctx context.Context, stdout io.Writer, next newer) error 
 			units = append(units, filepath.Base(f.Path)) // the old release had no such unit
 		}
 	}
+	for _, d := range socketDirs() {
+		if _, err := os.Lstat(h.path(d)); errors.Is(err, fs.ErrNotExist) {
+			n.Paths = append(n.Paths, d) // for a socket the old release had none of
+		}
+	}
 	if err := h.canKeep(n.Paths, at, next.dir); err != nil {
 		return fmt.Errorf("nothing changed: %w", err)
 	}
@@ -200,9 +205,9 @@ func (h *host) upgrade(ctx context.Context, stdout io.Writer, next newer) error 
 		if err := h.start(slices.DeleteFunc(slices.Clone(units), func(u string) bool { return u == install.BackupTimer || u == install.LogSocketUnit })); err != nil {
 			return err
 		}
-		// Their sockets would start these when a certificate is due, or
-		// something is to be told, weeks from now.
-		for socket, service := range map[string]string{install.CertdSocketUnit: install.CertdUnit, install.NoticeSocketUnit: install.NoticeUnit} {
+		// Their sockets would start these when a certificate is due, something
+		// is to be told or somebody looks for a newer release, weeks from now.
+		for socket, service := range map[string]string{install.CertdSocketUnit: install.CertdUnit, install.NoticeSocketUnit: install.NoticeUnit, install.UpdatesSocketUnit: install.UpdatesUnit} {
 			if slices.Contains(units, socket) {
 				if err := h.start([]string{service}); err != nil {
 					return err
@@ -280,7 +285,7 @@ func (h *host) present() (present, error) {
 	g := present{at: at, answers: install.Answers{Endpoint: s.Endpoint, Name: s.Name, Port: s.Port, Block: s.Block, Installed: s.Installed,
 		Ceiling: limit.Rules(), Directory: install.LetsEncrypt, Upstreams: h.upstreams, ForwardOnlyTunnel: h.forwarded() != "",
 		Kill: h.tools["kill"], Sysctl: h.tools["sysctl"], Borte: at["borte"], Binary: at["borte-netd"], Borted: at["borted"],
-		Lookup: at["borte-lookup"], Certd: at["borte-certd"], Notice: at["borte-notice"], Log: at["borte-log"], Proxy: at["borte-proxy"]}}
+		Lookup: at["borte-lookup"], Certd: at["borte-certd"], Notice: at["borte-notice"], Log: at["borte-log"], Updates: at["borte-updates"], Proxy: at["borte-proxy"]}}
 	for _, name := range install.Users {
 		// One the gate had and lost is no new one: what it owns names a user
 		// nobody has, and the upgrade stops at that.
@@ -303,7 +308,8 @@ func (h *host) files(g present, lacks []string) ([]install.File, error) {
 		ids.Users[name] = math.MaxUint32 - 1 - uint32(i) // #nosec G115 -- a few users.
 	}
 	a := g.answers
-	a.BortedUID, a.ProxyUID, a.CertdUID, a.NoticeUID = ids.Users["borted"], ids.Users["borte-proxy"], ids.Users["borte-certd"], ids.Users["borte-notice"]
+	a.BortedUID, a.ProxyUID, a.CertdUID = ids.Users["borted"], ids.Users["borte-proxy"], ids.Users["borte-certd"]
+	a.NoticeUID, a.UpdatesUID = ids.Users["borte-notice"], ids.Users["borte-updates"]
 	files, err := install.Plan(a)
 	return slices.DeleteFunc(files, func(f install.File) bool {
 		return f.Path == install.SettingsPath || f.Path == install.CeilingPath

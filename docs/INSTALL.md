@@ -53,7 +53,7 @@ last line has nothing to unpack. A `curl:` error above a good check is a try
 that was repeated. `STOP` below such errors means that a download kept
 failing, or that `V` names no release.
 
-The last line puts Borte's eight programs in `/usr/local/bin`, and in
+The last line puts Borte's nine programs in `/usr/local/bin`, and in
 `/usr/local/share/doc/borte` its licence and those of the code it contains.
 `borte --version` then says which release it is.
 [VERIFY.md](VERIFY.md) says what each part of the check proves, and how to
@@ -70,16 +70,16 @@ On the computer with Go:
 ```sh
 git clone https://github.com/denyfirst/borte
 cd borte
-for p in borte borte-netd borted borte-lookup borte-certd borte-notice borte-log borte-proxy; do
+for p in borte borte-netd borted borte-lookup borte-certd borte-notice borte-log borte-updates borte-proxy; do
   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o out/$p ./cmd/$p
 done
 ```
 
-For an ARM server, use `GOARCH=arm64`. Copy the eight programs in `out` to
+For an ARM server, use `GOARCH=arm64`. Copy the nine programs in `out` to
 the server, then put them in place as root:
 
 ```sh
-sudo install -m 0755 -o root -g root borte borte-netd borted borte-lookup borte-certd borte-notice borte-log borte-proxy /usr/local/bin/
+sudo install -m 0755 -o root -g root borte borte-netd borted borte-lookup borte-certd borte-notice borte-log borte-updates borte-proxy /usr/local/bin/
 ```
 
 ## 2. Install the gate
@@ -684,12 +684,12 @@ rm -f allowed_signers SHA256SUMS SHA256SUMS.sig
 test -f "${F}" && sudo mkdir -p /root/borte-new && sudo tar -xzf "${F}" -C /root/borte-new && sudo /root/borte-new/bin/borte upgrade && sudo rm -r /root/borte-new
 ```
 
-For one [you built yourself](#build-it-yourself), copy the eight programs to the
+For one [you built yourself](#build-it-yourself), copy the nine programs to the
 server, then:
 
 ```sh
 sudo mkdir -p /root/borte-new/bin
-sudo install -m 0755 -o root -g root borte borte-netd borted borte-lookup borte-certd borte-notice borte-log borte-proxy /root/borte-new/bin/
+sudo install -m 0755 -o root -g root borte borte-netd borted borte-lookup borte-certd borte-notice borte-log borte-updates borte-proxy /root/borte-new/bin/
 sudo /root/borte-new/bin/borte upgrade && sudo rm -r /root/borte-new
 ```
 

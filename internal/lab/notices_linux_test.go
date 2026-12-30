@@ -42,8 +42,9 @@ const (
 	chatName     = "Leyla Aliyeva"
 )
 
-// tellers is what Borte writes notices to.
+// tellers is what Borte writes notices to, and GitHub beside it.
 type tellers struct {
+	hub  hub
 	mu   sync.Mutex
 	sent string   // what a phone sent the bot
 	got  []string // each notice that came, by its way
@@ -179,12 +180,17 @@ func (s *site) tellers(t *testing.T) *tellers {
 	internet := newNS(t, "internet")
 	cable(t, s.gate, "lab-internet", []netip.Prefix{here}, internet, "eth0", []netip.Prefix{there})
 	internet.route(t, defaultRoute, here.Addr(), "eth0")
-	roots, files := certificates(t, telegramName, mailName)
-	listen := func(port string, files [2]string) net.Listener {
+	named := []string{telegramName, mailName, gitHubName, storeName}
+	roots, files := certificates(t, named...)
+	listen := func(port string, files ...[2]string) net.Listener {
 		t.Helper()
-		pair, err := tls.LoadX509KeyPair(files[0], files[1])
-		if err != nil {
-			t.Fatal(err)
+		var pairs []tls.Certificate
+		for _, f := range files {
+			pair, err := tls.LoadX509KeyPair(f[0], f[1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			pairs = append(pairs, pair)
 		}
 		var l net.Listener
 		if err := internet.in(func() (err error) {
@@ -193,10 +199,14 @@ func (s *site) tellers(t *testing.T) *tellers {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		return tls.NewListener(l, &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS13})
+		return tls.NewListener(l, &tls.Config{Certificates: pairs, MinVersion: tls.VersionTLS13}) // each name gets its own
 	}
-	telegram := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: w}
-	web, post := listen("443", files[0]), listen("465", files[1])
+	sites := http.NewServeMux()
+	sites.Handle(telegramName+"/", w)
+	sites.Handle(gitHubName+"/", &w.hub)
+	sites.Handle(storeName+"/", &w.hub)
+	telegram := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: sites}
+	web, post := listen("443", files[0], files[2], files[3]), listen("465", files[1])
 	go func() { _ = telegram.Serve(web) }()
 	go func() {
 		for {
@@ -209,24 +219,31 @@ func (s *site) tellers(t *testing.T) *tellers {
 	}()
 	t.Cleanup(func() { _ = errors.Join(telegram.Close(), post.Close()) })
 
-	const ca, dropIn = "/etc/lab-internet-ca.pem", "/etc/systemd/system/borte-notice.service.d"
+	const ca = "/etc/lab-internet-ca.pem"
+	dropIns := []string{"/etc/systemd/system/borte-notice.service.d", "/etc/systemd/system/borte-updates.service.d"}
 	hosts, err := os.ReadFile("/etc/hosts")
 	if err != nil {
 		t.Fatal(err)
 	}
 	reload := func() error { return exec.Command("systemctl", "daemon-reload").Run() }
 	t.Cleanup(func() {
-		if err := errors.Join(os.WriteFile("/etc/hosts", hosts, 0o644), os.Remove(ca), os.RemoveAll(dropIn), reload()); err != nil { // #nosec G306 -- everybody reads it.
+		if err := errors.Join(os.WriteFile("/etc/hosts", hosts, 0o644), os.Remove(ca), os.RemoveAll(dropIns[0]), os.RemoveAll(dropIns[1]), reload()); err != nil { // #nosec G306 -- everybody reads it.
 			t.Error(err)
 		}
 	})
-	names := "\n" + there.Addr().String() + " " + telegramName + " " + mailName + "\n"
+	names := "\n" + there.Addr().String() + " " + strings.Join(named, " ") + "\n"
 	if err := errors.Join(
-		os.WriteFile("/etc/hosts", append(slices.Clone(hosts), names...), 0o644),                         // #nosec G306 -- everybody reads it.
-		os.WriteFile(ca, []byte(roots), 0o644),                                                           // #nosec G306 -- everybody may read it.
-		os.MkdirAll(dropIn, 0o755),                                                                       // #nosec G301 -- as systemd's others are.
-		os.WriteFile(dropIn+"/lab.conf", []byte("[Service]\nEnvironment=SSL_CERT_FILE="+ca+"\n"), 0o644), // #nosec G306 -- as systemd's others are.
-		reload()); err != nil {
+		os.WriteFile("/etc/hosts", append(slices.Clone(hosts), names...), 0o644), // #nosec G306 -- everybody reads it.
+		os.WriteFile(ca, []byte(roots), 0o644)); err != nil {                     // #nosec G306 -- everybody may read it.
+		t.Fatal(err)
+	}
+	for _, d := range dropIns {
+		if err := errors.Join(os.MkdirAll(d, 0o755), // #nosec G301 -- as systemd's others are.
+			os.WriteFile(d+"/lab.conf", []byte("[Service]\nEnvironment=SSL_CERT_FILE="+ca+"\n"), 0o644)); err != nil { // #nosec G306 -- as systemd's others are.
+			t.Fatal(err)
+		}
+	}
+	if err := reload(); err != nil {
 		t.Fatal(err)
 	}
 	return w
@@ -234,14 +251,13 @@ func (s *site) tellers(t *testing.T) *tellers {
 
 // noticesOnAndOff is root at the gate's terminal, on a gate whose notices are
 // off. laptop is an admin's.
-func (s *site) noticesOnAndOff(t *testing.T, laptop *phone) {
+func (s *site) noticesOnAndOff(t *testing.T, laptop *phone, w *tellers) {
 	t.Helper()
 	const (
 		first = "borte · " + gateName + "\n\nNotices from this gate come here.\n\nThey hold no link and never ask for a code. One that does is not from Borte."
 		again = "borte · " + gateName + "\n\nThis is a test: notices from this gate come here.\n\nThey hold no link and never ask for a code. One that does is not from Borte."
 		both  = "Mail to it@example.org and oncall@example.org: "
 	)
-	w := s.tellers(t)
 	files := map[string]string{"/etc/credstore.encrypted/borte-notice.telegram": botToken, "/etc/credstore.encrypted/borte-notice.mail": mailPassword}
 	came := func(when string, want ...string) {
 		t.Helper()

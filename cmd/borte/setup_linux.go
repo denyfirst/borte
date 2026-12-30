@@ -62,7 +62,7 @@ func lookAtHost(c command, stdout io.Writer) (*host, error) {
 	}
 	for _, p := range []struct{ name, path string }{
 		{"borte-netd", c.netd}, {"borted", c.borted}, {"borte-lookup", c.lookup}, {"borte-certd", c.certd}, {"borte-notice", c.notice},
-		{"borte-log", c.log}, {"borte-proxy", c.proxy},
+		{"borte-log", c.log}, {"borte-updates", c.updates}, {"borte-proxy", c.proxy},
 	} {
 		if err := install.RootOnly(p.path); err != nil {
 			return nil, fmt.Errorf("%s at %s: %w. Install it with: install -m 0755 -o root -g root %s /usr/local/bin/", p.name, p.path, err, p.name)
@@ -304,7 +304,8 @@ func (h *host) setUp(ctx context.Context, stdout io.Writer, p plan) (onlyTunnel 
 	})
 	step("Writing the ceiling and the services' units…", func() error {
 		a := p.answers
-		a.BortedUID, a.ProxyUID, a.CertdUID, a.NoticeUID = ids.Users["borted"], ids.Users["borte-proxy"], ids.Users["borte-certd"], ids.Users["borte-notice"]
+		a.BortedUID, a.ProxyUID, a.CertdUID = ids.Users["borted"], ids.Users["borte-proxy"], ids.Users["borte-certd"]
+		a.NoticeUID, a.UpdatesUID = ids.Users["borte-notice"], ids.Users["borte-updates"]
 		a.Kill, a.Sysctl, a.Upstreams, a.ForwardOnlyTunnel, a.Directory = h.tools["kill"], h.tools["sysctl"], h.upstreams, was.Forwarding != "", install.LetsEncrypt
 		a.Borte = h.borte
 		if files, err = install.Plan(a); err != nil {
@@ -420,6 +421,16 @@ func (h *host) now(block netip.Prefix) (before, error) {
 	return was, nil
 }
 
+// socketDirs are the folders systemd makes for Borte's sockets, and leaves
+// when they are gone.
+func socketDirs() (out []string) {
+	for _, s := range []string{install.MainSocket, install.RootSocket, install.LookupSocket, install.CertdSocket, install.NoticeSocket,
+		install.LogSocket, install.UpdatesSocket, install.ProxySocket} {
+		out = append(out, filepath.Dir(s))
+	}
+	return out
+}
+
 // takeAway takes Borte off the host again, so it is as was says. It goes on
 // past a step that fails, and says all that did. The note of an unfinished
 // setup goes last, and only when everything else is gone.
@@ -446,11 +457,7 @@ func (h *host) takeAway(was before) error {
 	for _, p := range []string{install.StagingDropIn, install.LogDropIn} {
 		_ = os.Remove(h.path(filepath.Dir(p))) // stays if root keeps a drop-in of their own there
 	}
-	// systemd leaves the folders its sockets were in.
-	for _, s := range []string{install.MainSocket, install.RootSocket, install.LookupSocket, install.CertdSocket, install.NoticeSocket, install.LogSocket, install.ProxySocket} {
-		dirs = append(dirs, filepath.Dir(s))
-	}
-	for _, d := range dirs {
+	for _, d := range append(dirs, socketDirs()...) {
 		do(os.RemoveAll(h.path(d)))
 	}
 	do(h.run("systemctl", "daemon-reload"))

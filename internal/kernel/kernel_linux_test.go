@@ -36,7 +36,7 @@ func TestKernelRevokesInFourStepsForReal(t *testing.T) {
 	}
 	block := netip.MustParsePrefix("10.77.0.0/24")
 	pages, admin, places := netip.MustParseAddr("10.77.0.1"), netip.MustParseAddr("10.77.0.2"), netip.MustParseAddr("10.77.0.3")
-	fw, err := firewall.New(firewall.Config{Interface: "wg0", MTU: wgconf.MTU, Block: block, Pages: pages, Admin: admin, Places: places, ProxyUID: 981, CertdUID: 983, NoticeUID: 984}, time.Now)
+	fw, err := firewall.New(firewall.Config{Interface: "wg0", MTU: wgconf.MTU, Block: block, Pages: pages, Admin: admin, Places: places, ProxyUID: 981, CertdUID: 983, NoticeUID: 984, UpdatesUID: 985}, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func restarts(t *testing.T, block netip.Prefix) (try func() (*netd.Engine, func(
 	}
 	store = netd.FileStore{Dir: stateDir, Owner: uint32(os.Geteuid())} // #nosec G115 -- a Linux UID fits in uint32.
 	return func() (*netd.Engine, func(), error) {
-		fw, err := firewall.New(firewall.Config{Interface: "wg0", MTU: wgconf.MTU, Block: block, Pages: gateway[0], Admin: gateway[1], Places: gateway[2], ProxyUID: 981, CertdUID: 983, NoticeUID: 984}, time.Now)
+		fw, err := firewall.New(firewall.Config{Interface: "wg0", MTU: wgconf.MTU, Block: block, Pages: gateway[0], Admin: gateway[1], Places: gateway[2], ProxyUID: 981, CertdUID: 983, NoticeUID: 984, UpdatesUID: 985}, time.Now)
 		if err != nil {
 			t.Fatal(err)
 		}

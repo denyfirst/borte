@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/denyfirst/borte/internal/firewall"
 	"github.com/denyfirst/borte/internal/lookup"
 	"github.com/denyfirst/borte/internal/wgconf"
 	"github.com/denyfirst/borte/internal/wireguard"
@@ -30,8 +31,10 @@ type config struct {
 	ProxyUID   uint32
 	CertdUID   uint32
 	NoticeUID  uint32
-	// Resolvers are the host's, which borte-certd and borte-notice may ask
-	// wherever they live; their other traffic goes to the internet alone.
+	UpdatesUID uint32
+	// Resolvers are the host's, which borte-certd, borte-notice and
+	// borte-updates may ask wherever they live; their other traffic goes to
+	// the internet alone.
 	Resolvers   resolvers
 	SweepPeriod int // seconds
 	// ForwardOnlyTunnel: the host forwarded nothing before Borte, so the
@@ -62,7 +65,7 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	fs := flag.NewFlagSet("borte-netd", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	c := config{}
-	var block, pages, admin, places, borted, proxy, certd, notice string
+	var block, pages, admin, places, borted, proxy, certd, notice, updates string
 	fs.StringVar(&c.Interface, "interface", wireguard.Interface, "the WireGuard interface")
 	fs.IntVar(&c.ListenPort, "port", 0, "the one UDP port the internet sees")
 	fs.IntVar(&c.MTU, "mtu", wgconf.MTU, "the tunnel's MTU")
@@ -75,7 +78,8 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&proxy, "proxy-uid", "", "borte-proxy's UID, the only peer of the question socket")
 	fs.StringVar(&certd, "certd-uid", "", "borte-certd's UID, which may reach only HTTPS and DNS on the internet")
 	fs.StringVar(&notice, "notice-uid", "", "borte-notice's UID, which may reach only HTTPS and mail servers on the internet")
-	fs.Var(&c.Resolvers, "resolver", fmt.Sprintf("a resolver borte-certd and borte-notice may ask wherever it lives; up to %d", lookup.MaxUpstreams))
+	fs.StringVar(&updates, "updates-uid", "", "borte-updates' UID, which may reach only HTTPS on the internet")
+	fs.Var(&c.Resolvers, "resolver", fmt.Sprintf("a resolver borte-certd, borte-notice and borte-updates may ask wherever it lives; up to %d", lookup.MaxUpstreams))
 	fs.IntVar(&c.SweepPeriod, "sweep", 1, "seconds between sweeps of what has expired")
 	fs.BoolVar(&c.ForwardOnlyTunnel, "forward-only-tunnel", false, "drop forwarded packets that neither come from nor go to the tunnel")
 	if err := fs.Parse(args); err != nil {
@@ -101,16 +105,16 @@ func parseConfig(args []string, stderr io.Writer) (config, error) {
 		name string
 		text string
 		to   *uint32
-	}{{"borted-uid", borted, &c.BortedUID}, {"proxy-uid", proxy, &c.ProxyUID}, {"certd-uid", certd, &c.CertdUID}, {"notice-uid", notice, &c.NoticeUID}} {
+	}{{"borted-uid", borted, &c.BortedUID}, {"proxy-uid", proxy, &c.ProxyUID}, {"certd-uid", certd, &c.CertdUID},
+		{"notice-uid", notice, &c.NoticeUID}, {"updates-uid", updates, &c.UpdatesUID}} {
 		n, err := strconv.ParseUint(u.text, 10, 32)
 		if err != nil || n == 0 || strconv.FormatUint(n, 10) != u.text {
 			return config{}, fmt.Errorf("%w: -%s must be a UID other than root", errUsage, u.name)
 		}
 		*u.to = uint32(n) // #nosec G115 -- ParseUint with bit size 32 bounds n.
 	}
-	if c.BortedUID == c.ProxyUID || c.CertdUID == c.BortedUID || c.CertdUID == c.ProxyUID ||
-		c.NoticeUID == c.BortedUID || c.NoticeUID == c.ProxyUID || c.NoticeUID == c.CertdUID {
-		return config{}, fmt.Errorf("%w: borted, borte-proxy, borte-certd and borte-notice must be four users", errUsage)
+	if !firewall.Apart(c.BortedUID, c.ProxyUID, c.CertdUID, c.NoticeUID, c.UpdatesUID) {
+		return config{}, fmt.Errorf("%w: borted, borte-proxy, borte-certd, borte-notice and borte-updates must be five users", errUsage)
 	}
 	if c.SweepPeriod < 1 || c.SweepPeriod > 60 {
 		return config{}, fmt.Errorf("%w: -sweep must be 1 to 60 seconds", errUsage)

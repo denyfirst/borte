@@ -98,7 +98,7 @@ compare
 # A program out of the archive says which release it is, as anybody and before
 # it asks for root.
 tar -xzf "$proof/first/output/borte_v0.0.0-ci_linux_amd64.tar.gz" -C "$proof"
-for program in borte borte-certd borte-log borte-lookup borte-netd borte-notice borte-proxy borted; do
+for program in borte borte-certd borte-log borte-lookup borte-netd borte-notice borte-proxy borte-updates borted; do
   if [[ "$("$proof/bin/$program" --version)" != "$program v0.0.0-ci" ]]; then
     echo "$program does not say which release it is" >&2
     exit 1
