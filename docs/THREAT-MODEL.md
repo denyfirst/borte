@@ -70,6 +70,12 @@ held by code and tests, and grows as code lands.
 - On a host that already forwarded packets before Borte (a router, or a
   container host), forwarding that does not involve the tunnel stays the host
   firewall's job: Borte changes nothing there.
+- Root can clear the server's nftables rules, Borte's among them, and so does
+  `nftables.service` when it starts, stops or reloads. `borte-netd` puts its own
+  back at once and starts anew. Until they stand, 10 to 50 ms on the lab's
+  server, a device's packets pass unfiltered. While `borte-netd` is stopped
+  nobody puts them back: stop the tunnel with it (`sudo ip link set wg0 down`).
+  Nor does Borte undo what root changes inside its own table, `inet borte`.
 - Certificate Transparency makes the pages' host name public, and the web
   places' wildcard under it; the places' own names stay private.
 - Borte reads the traffic of the web places it opens. A place the gateway must

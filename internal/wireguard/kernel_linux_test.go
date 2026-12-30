@@ -185,6 +185,46 @@ func TestKernelAddsAndRemovesPeers(t *testing.T) {
 	}
 }
 
+// TestKernelEndsTheTunnelUntilTheNextOpen: Down leaves the interface and its
+// key, and no route into the tunnel; the next Open brings all of it back.
+func TestKernelEndsTheTunnelUntilTheNextOpen(t *testing.T) {
+	cfg := kernel(t)
+	d := open(t, cfg)
+	before := addresses(t, d)
+	up := func() bool {
+		t.Helper()
+		l, err := net.InterfaceByName(cfg.Interface)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l.Flags&net.FlagUp != 0
+	}
+	leads := func() bool {
+		c, err := net.Dial("udp4", "10.77.0.10:9") // sends nothing: only asks for a route
+		if err == nil {
+			_ = c.Close()
+		}
+		return err == nil
+	}
+	if !up() || !leads() {
+		t.Fatal("the tunnel is not up to begin with")
+	}
+	for range 2 { // again is harmless
+		if err := d.Down(); err != nil {
+			t.Fatal(err)
+		}
+		if up() || leads() {
+			t.Fatal("the tunnel is still up")
+		}
+	}
+	key := d.PublicKey()
+	d.Close()
+	d = open(t, cfg)
+	if !up() || !leads() || !slices.Equal(addresses(t, d), before) || d.PublicKey() != key {
+		t.Fatalf("opened again: up %v, leads %v, %v", up(), leads(), addresses(t, d))
+	}
+}
+
 // TestKernelKeepsThePeersAcrossAReopen: borte-netd's next start finds the
 // last run's peers as they were, so their sessions can go on. Setting a
 // peer again changes exactly what the saved state says, its preshared key

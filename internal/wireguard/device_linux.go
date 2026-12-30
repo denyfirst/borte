@@ -76,6 +76,14 @@ func (d *Device) Close() {
 	}
 }
 
+// Down ends the tunnel until the next Open: no packet comes out of it or goes
+// into it.
+func (d *Device) Down() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.rt.Link.Set(&rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Index: d.index, Change: unix.IFF_UP})
+}
+
 // PublicKey is the server's public key, for devices' configurations.
 func (d *Device) PublicKey() [32]byte {
 	d.mu.Lock()

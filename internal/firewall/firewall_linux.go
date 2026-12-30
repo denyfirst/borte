@@ -42,6 +42,8 @@ type Firewall struct {
 	// so refused packets are dropped without a word, until ends.
 	refused *nftables.Chain
 	ends    bool
+	// handle tells the table New made from any later one of its name.
+	handle uint64
 }
 
 // New replaces any `inet borte` table with a fresh one in one atomic
@@ -220,7 +222,11 @@ func (f *Firewall) install() error {
 	post := chain("postrouting", nftables.ChainHookPostrouting, nftables.ChainPriorityNATSource, nftables.ChainTypeNAT)
 	rule(post, oif(wg, false), f.family(), f.inBlock(true), v(&expr.Masq{}))
 
-	return f.conn.Flush()
+	if err := f.conn.Flush(); err != nil {
+		return err
+	}
+	f.handle, err = handleOfTable()
+	return err
 }
 
 func meta(key expr.MetaKey, reg uint32) *expr.Meta { return &expr.Meta{Key: key, Register: reg} }
