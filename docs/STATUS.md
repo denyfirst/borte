@@ -551,6 +551,31 @@ Then hearing of a newer release, as
    needless and are gone, and one has a comment. The last two changed nothing that
    is promised: a bound's size, and a name that both sides take from one place.
 
+3. *Done 30 December 2026.* `sudo borte updates` looks once, and `borted` can look
+   every day. No page turns that on yet, so no gate asks GitHub by itself.
+   - Root's command says which release is the newest and which one runs here, and
+     prints the lines of [INSTALL.md](INSTALL.md#upgrading) with the release filled
+     in. A test holds the two to be the same. It asks `borte-updates` and not
+     `borted`, and compares with the `borte` that the gate's units name.
+   - It fails, and prints no lines, when denyfirst did not sign what GitHub gave,
+     when nobody answers, and when GitHub names an older release than the one that
+     runs, or none.
+   - `internal/newest` has `borted` look once a day while an admin has it so, and
+     once an hour while looks fail. It keeps the newest release the gate ever heard
+     of or ran, since when an older one is named, and since when a list was not
+     signed. Under another release key all of that is forgotten.
+   - On the lab root typed the command on a gate that was upgraded: once with no
+     release at GitHub, and once with one that a stranger had signed
+     (`TestServerIsUpgraded`). CI has a whole `borted` look by itself, with
+     `borte-updates`' own code beside it (`TestBortedLooksForANewerReleaseOnceTurnedOn`).
+   - By hand, on that gate and with its own units, root and `borted` looked within
+     the same minute, the look turned on in the store. GitHub itself was asked once
+     and said that there is no release yet, and `borted` looked no more after a
+     restart.
+
+   Of 60 deliberate breaks the tests missed one: the second that the store gets to
+   rest between two readings. Nothing is promised of its length.
+
 ## The release path — built 24 December 2026
 
 How a release is built, checked, signed and published, from Rootwell's, which

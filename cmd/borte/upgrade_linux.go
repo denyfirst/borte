@@ -63,7 +63,7 @@ type underway struct {
 const upgradeNote = "note.json"
 
 // errNotNewer is a borte upgrade of the release on the gate itself.
-var errNotNewer = errors.New("this borte is the one on the gate. Unpack the new release beside it, and run its own borte upgrade:\n    https://github.com/denyfirst/borte/blob/main/docs/INSTALL.md#upgrading")
+var errNotNewer = errors.New("this borte is the one on the gate. Unpack the new release beside it, and run its own borte upgrade:\n    " + upgradeGuide)
 
 // runUpgrade puts the release this borte is from in place of the one on the
 // gate ([ADR 0015]).

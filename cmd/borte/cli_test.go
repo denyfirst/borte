@@ -400,6 +400,19 @@ func TestCheckTakesNothingElse(t *testing.T) {
 	}
 }
 
+// It has no switch: the gate looks every day once an admin says so on the
+// gate's page.
+func TestUpdatesTakesNothingElse(t *testing.T) {
+	if got, err := parse([]string{"updates"}); err != nil || !reflect.DeepEqual(got, command{name: cmdUpdates}) {
+		t.Errorf("%+v, %v", got, err)
+	}
+	for _, args := range [][]string{{"updates", "--daily"}, {"updates", "v0.2.0"}, {"updates", ""}, {"update"}, {"Updates"}} {
+		if _, err := parse(args); !errors.Is(err, errUsage) {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+}
+
 func TestUpgradeTakesOneFlag(t *testing.T) {
 	for args, want := range map[string]command{"upgrade": {name: cmdUpgrade}, "upgrade --no-backup": {name: cmdUpgrade, noBackup: true}} {
 		if got, err := parse(strings.Fields(args)); err != nil || !reflect.DeepEqual(got, want) {

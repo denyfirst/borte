@@ -65,7 +65,7 @@ func TestBortedChild(t *testing.T) {
 	port, _ = strconv.ParseUint(os.Getenv(childDNSPort), 10, 16)
 	dnsPort = uint16(port)
 	netdUID = uint32(os.Geteuid()) // #nosec G115 -- a Linux UID fits in uint32.
-	lookupUID, proxyUID = netdUID, netdUID
+	lookupUID, proxyUID, updatesUID = netdUID, netdUID, netdUID
 	rootUID = netdUID
 	if uid, err := strconv.ParseUint(os.Getenv(childRootUID), 10, 32); err == nil {
 		rootUID = uint32(uid)

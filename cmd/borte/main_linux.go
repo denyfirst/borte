@@ -4,11 +4,12 @@
 // puts the pages' certificate in place, enrols, lists and revokes devices,
 // adds, lists and removes admins, says why a device does not connect, makes
 // backups, turns notices on, sends a copy of the audit log to a log server and
-// checks one, brings a gate back from a backup, upgrades it, and takes Borte
-// off again. It talks to borte-netd as borted through a child that holds
-// borted's UID alone, because borte-netd refuses root, and to borted and
-// borte-notice on root's own sockets. What a log server says is read by a child
-// too, which holds nothing.
+// checks one, brings a gate back from a backup, says whether a newer release is
+// out, upgrades the gate, and takes Borte off again. It talks to borte-netd as
+// borted through a child that holds borted's UID alone, because borte-netd
+// refuses root, to borted and borte-notice on root's own sockets, and to
+// borte-updates on the one borted asks on too. What a log server says is read
+// by a child as well, which holds nothing.
 package main
 
 import (
@@ -83,6 +84,8 @@ func main() {
 		err = runUpgrade(c, os.Stdout)
 	case cmdCheck:
 		err = runCheck(os.Stdout)
+	case cmdUpdates:
+		err = runUpdates(os.Stdout)
 	}
 	if errors.Is(err, errSaid) {
 		os.Exit(1)
