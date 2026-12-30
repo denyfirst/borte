@@ -739,6 +739,7 @@ func TestServerIsBackedUpAndLost(t *testing.T) {
 	own.reachesPlaces(t, s)
 	own.movesLarge(t, s)
 	laptop.asksAnApp(t, way)
+	own.rulesAreCleared(t, s)
 
 	// Their old phone has another preshared key than the gate at first.
 	wrong, right := anotherKey(t, h.OldPhone)

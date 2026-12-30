@@ -1,5 +1,22 @@
 # Where Borte stands
 
+## Phase 6 — begun 30 December 2026
+
+Borte is tried as the people who will use it do: installed in ten minutes, on
+every system it says it runs on, and used from real phones.
+
+- *Done 30 December 2026.* Whoever clears the server's nftables rules no longer
+  opens the tunnel. `nft flush ruleset` takes every table away, and Debian's and
+  Ubuntu's `nftables.service` does the same whenever it starts, stops or reloads.
+  Borte's table went with them, and nobody put it back before `borte-netd`'s next
+  start: until then a device's packets passed unfiltered, locked or not, to the
+  office's machines, to other devices and to the server's own programs. Now
+  `borte-netd` hears of every change from the kernel, puts a table that opens
+  nothing in place, and starts anew, which brings back what devices may reach. On
+  the lab's server Borte's rules stood again after 10 to 50 ms, and a phone that
+  kept trying meanwhile got to nothing that is open to nobody. With the
+  `borte-netd` of before, the same test sees that nobody put them back.
+
 ## Phase 5 — begun 27 December 2026
 
 Backup and restore come first, as

@@ -48,12 +48,10 @@ func run(cfg config, log *slog.Logger) error {
 	if os.Geteuid() == 0 {
 		return fmt.Errorf("borte-netd must run as its own user with CAP_NET_ADMIN, not as root")
 	}
-	owner := uint32(os.Geteuid()) // #nosec G115 -- a Linux UID fits in uint32.
 	limit, err := ceiling.Load()
 	if err != nil {
 		return fmt.Errorf("the ceiling: %w", err)
 	}
-	gateway := []netip.Addr{cfg.Pages, cfg.Admin, cfg.Places}
 	fw, err := firewall.New(firewall.Config{Interface: cfg.Interface, MTU: cfg.MTU, Block: cfg.Block, Pages: cfg.Pages, Admin: cfg.Admin,
 		Places: cfg.Places, ProxyUID: cfg.ProxyUID, CertdUID: cfg.CertdUID, NoticeUID: cfg.NoticeUID, UpdatesUID: cfg.UpdatesUID, Resolvers: cfg.Resolvers,
 		ForwardOnlyTunnel: cfg.ForwardOnlyTunnel}, time.Now)
@@ -62,18 +60,51 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	defer fw.Close()
 	wg, err := wireguard.Open(wireguard.Config{Interface: cfg.Interface, ListenPort: cfg.ListenPort, MTU: cfg.MTU,
-		Block: cfg.Block, Addresses: gateway, KeyDir: cfg.StateDir})
+		Block: cfg.Block, Addresses: gateway(cfg), KeyDir: cfg.StateDir})
 	if err != nil {
 		return fmt.Errorf("the tunnel: %w", err)
 	}
 	defer wg.Close()
-	engine, err := netd.NewEngine(limit, netd.Tunnel{Block: cfg.Block, Gateway: gateway}, wg.PublicKey(),
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	kept := make(chan error, 1)
+	go func() {
+		kept <- keep(ctx, fw, wg)
+		stop()
+	}()
+	err = serve(ctx, cfg, limit, fw, wg, log)
+	stop()
+	// With an error systemd starts borte-netd anew, which brings back what
+	// devices may reach.
+	return errors.Join(err, <-kept)
+}
+
+// keep watches Borte's table until ctx ends or the table was lost.
+func keep(ctx context.Context, fw *firewall.Firewall, wg *wireguard.Device) error {
+	lost, err := fw.Keep(ctx)
+	if err != nil {
+		// Perhaps no table of Borte's stands, and without one the kernel
+		// holds no device to anything. So the tunnel ends until the next
+		// start has made both.
+		return errors.Join(err, wg.Down())
+	}
+	if lost {
+		return errors.New("somebody cleared this host's nftables rules, Borte's among them: devices reach no place until borte-netd has started anew")
+	}
+	return nil
+}
+
+// serve restores the saved state into the kernel and answers on both sockets
+// until ctx ends.
+func serve(ctx context.Context, cfg config, limit *ceiling.Ceiling, fw *firewall.Firewall, wg *wireguard.Device, log *slog.Logger) error {
+	engine, err := netd.NewEngine(limit, netd.Tunnel{Block: cfg.Block, Gateway: gateway(cfg)}, wg.PublicKey(),
 		&kernel.Kernel{Firewall: fw, WireGuard: wg}, time.Now, log)
 	if err != nil {
 		// The tunnel kept the last run's peers; with nothing to restore
 		// them against, none stays.
 		return fmt.Errorf("the engine: %w", errors.Join(err, wg.RemovePeers()))
 	}
+	owner := uint32(os.Geteuid()) // #nosec G115 -- a Linux UID fits in uint32.
 	store := netd.FileStore{Dir: cfg.StateDir, Owner: owner}
 	if err := engine.Resume(store); err != nil {
 		return fmt.Errorf("restoring the saved state: %w", err)
@@ -84,8 +115,6 @@ func run(cfg config, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("the sockets: %w", err)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
 	go sweep(ctx, engine, time.Duration(cfg.SweepPeriod)*time.Second, log)
 	// The kernel holds the saved state and the sockets are taken: systemd
 	// may now let `systemctl start` return. Requests already wait in the
@@ -98,6 +127,9 @@ func run(cfg config, log *slog.Logger) error {
 	return netd.Serve(ctx, netd.Config{MainUID: cfg.BortedUID, QuestionUID: cfg.ProxyUID, Handler: engine, Log: log},
 		sockets["main"], sockets["question"])
 }
+
+// gateway is the tunnel addresses that are Borte's own.
+func gateway(cfg config) []netip.Addr { return []netip.Addr{cfg.Pages, cfg.Admin, cfg.Places} }
 
 // sweep ends what has expired, every period. The kernel's own timeouts end
 // grants and unlocks without it; sweeping removes expired devices, which
