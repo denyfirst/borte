@@ -19,7 +19,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/seal"
 )
@@ -29,9 +28,25 @@ import (
 var programDirs = []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin"}
 
 func runInstall(c command, stdout io.Writer) error {
+	missing := c.missing()
+	if len(missing) != 0 && (!isTerminal(os.Stdin) || !isTerminal(os.Stdout)) {
+		return errNotTold(missing)
+	}
 	h, err := lookAtHost(c, stdout)
 	if err != nil {
 		return err
+	}
+	l, err := newLookout()
+	if err != nil {
+		return err
+	}
+	var in *console
+	if len(missing) != 0 {
+		in = newConsole()
+		defer in.close()
+		if err := askMissing(&c, in, stdout, l); err != nil {
+			return err
+		}
 	}
 	// The tunnel block: clear of every network this host is on, of the
 	// ceiling and of its resolvers, so no device address hides a real one.
@@ -60,7 +75,8 @@ func runInstall(c command, stdout io.Writer) error {
 	}
 	ctx, cancel := stopContext()
 	defer cancel()
-	onlyTunnel, err := h.setUp(ctx, stdout, plan{sealing: sealing, answers: install.Answers{
+	fmt.Fprintln(stdout)
+	_, err = h.setUp(ctx, stdout, plan{sealing: sealing, answers: install.Answers{
 		Endpoint: c.endpoint, Name: c.pagesName, Port: c.port, Ceiling: c.allow, Block: block,
 		Binary: c.netd, Borted: c.borted, Lookup: c.lookup, Certd: c.certd, Notice: c.notice, Log: c.log, Updates: c.updates, Proxy: c.proxy, Installed: time.Now(),
 	}})
@@ -68,38 +84,92 @@ func runInstall(c command, stdout io.Writer) error {
 		return err
 	}
 
-	pagesAddr, admin, places := install.Gateway(block)
-	fmt.Fprintf(stdout, "\nBorte is installed.\n\n")
-	fmt.Fprintf(stdout, "  Devices reach the gate at   %s, UDP port %d (open only this port to the internet)\n", c.endpoint, c.port)
-	fmt.Fprintf(stdout, "  Devices' addresses          %s (the gate is %s)\n", block, pagesAddr)
-	fmt.Fprintf(stdout, "  Devices may ever reach      ")
-	for i, r := range c.allow {
-		if i > 0 {
-			fmt.Fprintf(stdout, "\n                              ")
+	s, err := loadSettings()
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(stdout, "\nBorte is installed.\n\n")
+	l.server(ctx, stdout, s, false)
+	fmt.Fprint(stdout, broken(sealed(h.tpm)))
+	l.strangers(stdout)
+	fmt.Fprint(stdout, "\n"+wrapped("", fmt.Sprintf(onlyYou, s.Port)))
+	cancel() // from here on Ctrl+C is the console's alone
+	if in == nil {
+		fmt.Fprint(stdout, nextSteps)
+		return nil
+	}
+	return firstAdmin(in, stdout, s)
+}
+
+// What install says once Borte stands.
+const (
+	onlyYou = "One thing only you can do: open UDP port %d in your provider's firewall, if it has one. Nothing else needs to be open for Borte."
+
+	adminNow = "\nNow the first admin. Have a phone at hand, with two apps from its store:\nWireGuard, and an authenticator app.\n" +
+		"Enter: go on.   Ctrl+C: later, with sudo borte admin add "
+	adminLater = "The gate is installed. Add the first admin when you are ready:\n\n    sudo borte admin add\n"
+
+	certificateThen = "\nThe pages need a certificate too, whether or not the device is connected yet:\n\n    " + getCertificate + "\n"
+
+	nextSteps = "\nNext, the first admin, with the device they sign in from:\n\n    sudo borte admin add\n" +
+		"\nThen the pages' certificate, from Let's Encrypt or one of your own:\n\n    " + getCertificate + "\n    sudo borte certificate --chain FILE --key FILE\n"
+)
+
+// sealed says what admins' sign-in keys are sealed with on this server.
+func sealed(tpm bool) (mark, text string) {
+	if tpm {
+		return fine, "Admins' sign-in keys are sealed with a key bound to this server's TPM2."
+	}
+	return also, "Admins' sign-in keys are sealed, but this server has no TPM2 to bind that to: a copy of its whole disk can open them."
+}
+
+// askMissing puts install's questions to root on in, and leaves c whole.
+func askMissing(c *command, in *console, stdout io.Writer, l lookout) error {
+	here, err := around(l)
+	if err != nil {
+		return err
+	}
+	a := questioner{w: stdout, here: here, line: func() (string, error) {
+		typed, w := in.line(writeFor)
+		if w != waitScanned {
+			return "", stopped(w)
 		}
-		fmt.Fprintf(stdout, "%s %s %s", r.Network, r.Proto, portsText(r))
+		return typed, nil
+	}}
+	if l.docker() {
+		fmt.Fprint(stdout, "\n"+broken(look, dockerHere)+"\nEnter: go on all the same.   Ctrl+C: stop; nothing changed. ")
+		if _, err := a.line(); err != nil {
+			fmt.Fprintln(stdout)
+			return err
+		}
+	}
+	if err := a.install(c); err != nil {
+		return err
+	}
+	return c.fits()
+}
+
+// firstAdmin goes on to the first admin. The gate stands whatever becomes of
+// that.
+func firstAdmin(in *console, stdout io.Writer, s install.Settings) error {
+	in.forget() // what was typed while the gate was set up is no answer
+	fmt.Fprint(stdout, adminNow)
+	if _, w := in.line(writeFor); w != waitScanned {
+		fmt.Fprint(stdout, "\n"+adminLater)
+		return nil
 	}
 	fmt.Fprintln(stdout)
-	if onlyTunnel {
-		fmt.Fprintln(stdout, "  This host forwarded nothing before, and still forwards nothing but the tunnel's traffic.")
+	switch got, err := addAdmin(command{}, stdout, in, s); {
+	case errors.Is(err, errCancelled), errors.Is(err, errTooLong), err == nil && got == notAdded:
+		fmt.Fprint(stdout, "\n"+adminLater)
+	case err != nil:
+		if got == notAdded {
+			fmt.Fprint(stdout, "\n"+adminLater)
+		}
+		return fmt.Errorf("the first admin: %w", err)
+	case got == adminAdded:
+		fmt.Fprint(stdout, certificateThen)
 	}
-	fmt.Fprintf(stdout, "  The pages' name             %s (the pages at %s, the admin page at %s)\n", c.pagesName, pagesAddr, admin)
-	fmt.Fprintf(stdout, "  Web places' names           under it, such as wiki.%s (at %s)\n", c.pagesName, places)
-	names := make([]string, len(h.upstreams))
-	for i, u := range h.upstreams {
-		names[i] = u.Addr().String()
-	}
-	fmt.Fprintf(stdout, "  Devices ask for names at    %s, which passes other names to %s\n", pagesAddr, strings.Join(names, ", "))
-	if h.tpm {
-		fmt.Fprintf(stdout, "  Admins' sign-in keys        sealed with a key systemd keeps, bound to this host's TPM2\n")
-	} else {
-		fmt.Fprintf(stdout, "  Admins' sign-in keys        sealed with a key systemd keeps; this host has no TPM2, so a copy of its whole disk can open them\n")
-	}
-	fmt.Fprintf(stdout, "\nNext:\n")
-	fmt.Fprintf(stdout, "  Get the pages' certificate for %s from Let's Encrypt:\n      borte certificate --lets-encrypt\n", c.pagesName)
-	fmt.Fprintf(stdout, "    or give them one of your own:\n      borte certificate --chain FILE --key FILE\n")
-	fmt.Fprintf(stdout, "  Add the first admin, with the device they sign in from:\n      borte admin add\n")
-	fmt.Fprintf(stdout, "  Enrol a device in front of you:\n      borte device add\n")
 	return nil
 }
 
@@ -126,14 +196,6 @@ func encrypt(creds, name string, secret []byte, what string) (string, error) {
 		return "", fmt.Errorf("systemd-creds gave nothing for %s", what)
 	}
 	return text, nil
-}
-
-func portsText(r ceiling.Rule) string {
-	ports := make([]string, len(r.Ports))
-	for i, p := range r.Ports {
-		ports[i] = p.String()
-	}
-	return strings.Join(ports, ",")
 }
 
 // program finds a system program in the fixed directories and checks that

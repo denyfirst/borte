@@ -43,6 +43,19 @@ type restored struct {
 	copy  *logserver.Server // where its audit log's copy went, or nil
 }
 
+// moveTo gives the gate the new address devices find it at, or leaves the one
+// it had when there is none. It refuses one that devices would lose (ADR 0020).
+func (g *gate) moveTo(endpoint string) (moved bool, err error) {
+	if endpoint == "" || endpoint == g.settings.Endpoint {
+		return false, nil // a gate that always had such a name is not refused its way back
+	}
+	if why := underPages(endpoint, g.settings.Name); why != "" {
+		return false, errors.New("the gate cannot be found at " + endpoint + ": with the tunnel on, Borte answers for every name under the pages' name, " + g.settings.Name + ", and devices would lose it. Give another with --endpoint")
+	}
+	g.settings.Endpoint = endpoint
+	return true, nil
+}
+
 // openStore makes the backup's store a database in dir, and reads all of it
 // that a restore needs, so a record this release cannot read is found while
 // nothing has changed yet.
@@ -258,6 +271,7 @@ func (r *restored) next(w io.Writer, all []comer, moved bool, names []string) {
 	fmt.Fprintf(w, "\n%s is back, as it was on %s. Everyone begins locked.\n\n", s.Name, r.about.Made.UTC().Format("2 January 2006, 15:04 UTC"))
 	fmt.Fprint(w, "Keep the old server off from now on: two gates with one key must never both run.\n\nNext:\n")
 	fmt.Fprintf(w, "  %s must lead to this server, and UDP port %d must be open to the internet. No other port.\n", s.Endpoint, s.Port)
+	fmt.Fprint(w, "  See whether anything on this server, such as its own firewall, keeps devices out:\n      borte check\n")
 	if _, err := netip.ParseAddr(s.Endpoint); err != nil && !moved {
 		fmt.Fprint(w, "  A device looks that name up only when its tunnel goes on. Where the tunnel stayed on, turn it off and on once.\n")
 	}

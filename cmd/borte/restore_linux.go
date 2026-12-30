@@ -60,9 +60,9 @@ func runRestore(c command, stdout io.Writer) error {
 	if now.Before(b.About.Made) {
 		return fmt.Errorf("this host's clock says %s, which is before the backup was made. Set the clock right first", now.UTC().Format("2 January 2006, 15:04 UTC"))
 	}
-	moved := c.endpoint != "" && c.endpoint != g.settings.Endpoint
-	if moved {
-		g.settings.Endpoint = c.endpoint
+	moved, err := g.moveTo(c.endpoint)
+	if err != nil {
+		return err
 	}
 	if err := h.clashes(g.settings.Block, g.settings.Port); err != nil {
 		return fmt.Errorf("the gate cannot come back on this host: %w", err)

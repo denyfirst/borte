@@ -83,6 +83,8 @@ type Config struct {
 // Names in the kernel.
 const (
 	TableName     = "borte"
+	chainForward  = "forward"
+	chainInput    = "input"
 	setGrants     = "grants"
 	setLocked     = "grants_locked"
 	setUnlocked   = "unlocked"

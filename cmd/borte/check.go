@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/rootwire"
@@ -41,6 +42,12 @@ type lookout struct {
 	itself  func(name string) bool                                       // this server may answer for name without asking DNS
 	leads   func(ctx context.Context, name string) ([]netip.Addr, error) // where DNS has name lead
 	here    func() ([]netip.Addr, error)                                 // this server's own addresses
+	stands  func() (holds, opens bool, err error)                        // whether Borte's firewall is in the kernel, and opens any place
+	limit   func() ([]ceiling.Rule, error)                               // the ceiling
+	clock   func() (set bool, err error)                                 // whether a time server sets this server's clock
+	ufw     func(port int) (ufw, error)                                  // the server's own firewall, when that is ufw
+	docker  func() bool                                                  // whether Docker runs here
+	others  func() ([]stranger, error)                                   // programs the internet may reach here that are not Borte's
 	ask     func(rootwire.Request) (rootwire.Reply, error)               // borted
 	now     func() time.Time
 	every   time.Duration // how often a watched device is looked at
@@ -82,11 +89,12 @@ func (l lookout) line(d rootwire.Checked) string {
 	return s
 }
 
-// What a line of the gate begins with: all is well there, or it is worth a
-// look.
+// What a line of the gate begins with: all is well there, it is worth a look,
+// or it is no fault and only good to know.
 const (
 	fine = "fine"
 	look = "look"
+	also = "also"
 )
 
 // uncut is a command that stands on one line, so root can copy it: its
@@ -94,51 +102,20 @@ const (
 func uncut(command string) string { return strings.ReplaceAll(command, " ", "\u00a0") }
 
 // broken is one line of the gate, broken where the terminal ends.
-func broken(mark, text string) string {
-	out, line := "", "  "+mark+"  "
-	for word := range strings.FieldsFuncSeq(text, func(r rune) bool { return r == ' ' || r == '\n' }) {
-		word = strings.ReplaceAll(word, "\u00a0", " ")
-		if utf8.RuneCountInString(line)+1+utf8.RuneCountInString(word) > column {
-			out, line = out+line+"\n", strings.Repeat(" ", len(mark)+4)
-		}
-		line += " " + word
-	}
-	return out + line + "\n"
-}
+func broken(mark, text string) string { return wrapped("  "+mark+"   ", text) }
 
 // gate says how the gate stands, and returns what borted knows of the
 // devices, or nil when it does not answer.
 func (l lookout) gate(ctx context.Context, w io.Writer, s install.Settings) *rootwire.Check {
 	say := func(mark, text string) { fmt.Fprint(w, broken(mark, text)) }
-	if shown, err := l.units(); err != nil {
-		say(look, "systemd does not say which parts of Borte run: "+err.Error())
-	} else if off := notRunning(shown); len(off) == 0 {
-		say(fine, "Every part of Borte runs.")
-	} else {
-		for _, u := range off {
-			say(look, u+" does not run. See why: "+uncut("journalctl -b -u "+strings.TrimSuffix(u, ".service")))
-		}
-	}
-
-	switch port, err := l.listens(); {
-	case err != nil:
-		say(look, "The kernel does not say where WireGuard listens: "+err.Error())
-	case port == 0:
-		say(look, "WireGuard does not listen: the tunnel is not up. See why: "+uncut("journalctl -b -u borte-netd"))
-	case port != s.Port:
-		say(look, fmt.Sprintf("WireGuard listens on UDP port %d, and devices call port %d.", port, s.Port))
-	default:
-		say(fine, fmt.Sprintf("WireGuard listens on UDP port %d.", port))
-	}
-
-	say(l.name(ctx, s))
-
 	reply, err := l.ask(rootwire.Request{Verb: rootwire.DeviceCheck})
+	c := reply.Check
+	l.server(ctx, w, s, err == nil && c.Reached)
+	defer l.strangers(w)
 	if err != nil {
 		say(look, "How far devices get is not known: "+err.Error())
 		return nil
 	}
-	c := reply.Check
 	say(l.certificate(c.CertEnds))
 	switch {
 	case len(c.Devices) == 0 && c.More == 0:
@@ -203,7 +180,7 @@ func listed(addrs []netip.Addr) string {
 	for _, a := range addrs {
 		out = append(out, a.String())
 	}
-	return strings.Join(out, " and ")
+	return anded(out)
 }
 
 // shownUnits are the units borte check looks at.
@@ -311,8 +288,9 @@ func (l lookout) rest(ctx context.Context) bool {
 
 // arrives waits until the device at addr, which called names, is connected,
 // or ctx ends, and says each step it takes and how it ended.
-func (l lookout) arrives(ctx context.Context, w io.Writer, s install.Settings, addr netip.Addr, called string, admin bool) {
-	fmt.Fprint(w, "\nSwitch the tunnel on, on that device. Waiting for it (Enter: go on without waiting)\n")
+func (l lookout) arrives(ctx context.Context, w io.Writer, s install.Settings, addr netip.Addr, called string, admin bool) (connected bool) {
+	fmt.Fprint(w, "\nSwitch the tunnel on, on that device. On a phone, turn Wi-Fi off first, so it\n"+
+		"comes in from the internet. Waiting for it (Enter: go on without waiting)\n")
 	var last *rootwire.Checked
 	var ends int64
 	var err error
@@ -334,13 +312,14 @@ func (l lookout) arrives(ctx context.Context, w io.Writer, s install.Settings, a
 			fmt.Fprintf(w, "   its tunnel is on\n%s is connected.", called)
 			if admin {
 				if ends == 0 {
-					fmt.Fprintf(w, " The pages have no certificate yet. Give them one: %s\n", getCertificate)
-					return
+					fmt.Fprint(w, "\n\n"+wrapped("", "What is left is the pages' certificate. Once they have one, that device opens https://"+s.Name+":"))
+					fmt.Fprintf(w, "\n    %s\n", getCertificate)
+					return true
 				}
 				fmt.Fprintf(w, " Now open https://%s on it.", s.Name)
 			}
 			fmt.Fprintln(w)
-			return
+			return true
 		}
 		if !l.rest(ctx) {
 			break
@@ -354,4 +333,5 @@ func (l lookout) arrives(ctx context.Context, w io.Writer, s install.Settings, a
 	default:
 		fmt.Fprint(w, "It is not connected yet. To see what stops it: sudo borte check\n")
 	}
+	return false
 }

@@ -266,7 +266,7 @@ func putDropIn(top, content string, there bool) (bool, error) {
 }
 
 // tokenGuide is where Borte's install guide shows how to make the token.
-const tokenGuide = "https://github.com/denyfirst/borte/blob/main/docs/INSTALL.md#3-the-pages-certificate"
+const tokenGuide = "https://github.com/denyfirst/borte/blob/main/docs/INSTALL.md#4-the-pages-certificate"
 
 // takeToken tells root how to make the narrow deSEC token, then reads the
 // token's ID and, with the terminal's echo off, the token, and returns them

@@ -207,12 +207,17 @@ func (c *console) forget() {
 	}
 }
 
-// stopped says why root's terminal stopped waiting; nothing changed yet.
+// Why root's terminal stopped waiting; nothing changed yet.
+var (
+	errTooLong   = errors.New("nothing was typed in time: nothing changed")
+	errCancelled = errors.New("cancelled: nothing changed")
+)
+
 func stopped(w waited) error {
 	if w == waitTimedOut {
-		return errors.New("nothing was typed in time: nothing changed")
+		return errTooLong
 	}
-	return errors.New("cancelled: nothing changed")
+	return errCancelled
 }
 
 func runAdminAdd(c command, stdout io.Writer) error {
@@ -226,24 +231,39 @@ func runAdminAdd(c command, stdout io.Writer) error {
 	if !isTerminal(os.Stdin) || !isTerminal(os.Stdout) {
 		return errors.New("an admin is added on a terminal: their sign-in key and recovery codes are shown there, never into a file or a pipe")
 	}
+	in := newConsole()
+	defer in.close()
+	_, err = addAdmin(c, stdout, in, s)
+	return err
+}
+
+// added is how far a new admin got.
+type added int
+
+const (
+	notAdded added = iota
+	adminAdded
+	adminConnected // and the gate heard their device
+)
+
+// addAdmin adds the admin c names, or the one root names now.
+func addAdmin(c command, stdout io.Writer, in *console, s install.Settings) (added, error) {
 	// borted answers before anything is shown, and the name is not taken.
 	known, err := askRoot(rootwire.Request{Verb: rootwire.AdminList})
 	if err != nil {
-		return err
+		return notAdded, err
 	}
-	in := newConsole()
-	defer in.close()
 
 	name := c.adminName
 	for tries := 0; name == ""; tries++ {
 		if tries == codeTries {
-			return errors.New("no name was given: nothing changed")
+			return notAdded, errors.New("no name was given: nothing changed")
 		}
 		fmt.Fprint(stdout, "The new admin's name, as the audit log will name them: ")
 		typed, w := in.line(typeFor)
 		if w != waitScanned {
 			fmt.Fprintln(stdout)
-			return stopped(w)
+			return notAdded, stopped(w)
 		}
 		typed = strings.TrimSpace(typed)
 		if !admins.ValidName(typed) {
@@ -254,20 +274,20 @@ func runAdminAdd(c command, stdout io.Writer) error {
 	}
 	for _, a := range known.Admins {
 		if strings.EqualFold(a.Name, name) {
-			return fmt.Errorf("%v: %s. See them: borte admin list", admins.ErrTaken, a.Name)
+			return notAdded, fmt.Errorf("%v: %s. See them: borte admin list", admins.ErrTaken, a.Name)
 		}
 	}
 	if len(known.Admins) >= admins.MaxAdmins {
-		return admins.ErrFull
+		return notAdded, admins.ErrFull
 	}
 
 	state, err := loadState()
 	if err != nil {
-		return err
+		return notAdded, err
 	}
 	addr, err := devices.Free(s.Block, state, time.Now().Unix())
 	if err != nil {
-		return err
+		return notAdded, err
 	}
 	if !c.remote {
 		// A device QR code too large to draw is refused before anything
@@ -275,20 +295,20 @@ func runAdminAdd(c command, stdout io.Writer) error {
 		var stand [32]byte
 		stand[0] = 1
 		if text, err := devices.Config(s, addr, stand, stand, stand); err != nil {
-			return err
+			return notAdded, err
 		} else if _, err := draw(text); err != nil {
-			return err
+			return notAdded, err
 		}
 	}
 
 	seed, err := factor.NewSeed()
 	if err != nil {
-		return err
+		return notAdded, err
 	}
 	defer clear(seed[:])
 	code, err := prove(stdout, in, name, s.Name, seed)
 	if err != nil {
-		return err
+		return notAdded, err
 	}
 
 	var private wgtypes.Key
@@ -296,14 +316,14 @@ func runAdminAdd(c command, stdout io.Writer) error {
 	public := c.publicKey
 	if !c.remote {
 		if private, err = wgtypes.GeneratePrivateKey(); err != nil {
-			return err
+			return notAdded, err
 		}
 		public = [32]byte(private.PublicKey())
 	}
 	fmt.Fprintf(stdout, "Adding %s…\n", name)
 	reply, err := askRoot(rootwire.Request{Verb: rootwire.AdminAdd, Name: name, Device: addr, Key: public[:], PSK: !c.remote, Seed: seed.Text(), Code: code})
 	if err != nil {
-		return err
+		return notAdded, err
 	}
 	defer clear(reply.PSK)
 
@@ -315,10 +335,10 @@ func runAdminAdd(c command, stdout io.Writer) error {
 		// Cancelled while the device's code was on the screen: the admin
 		// goes, and their device with them.
 		if _, err := askRoot(rootwire.Request{Verb: rootwire.AdminRemove, Name: name, Revoke: true}); err != nil {
-			return fmt.Errorf("cancelled, but removing %s failed: %w. Remove them: borte admin remove --revoke %s", name, err, quoteName(name))
+			return notAdded, fmt.Errorf("cancelled, but removing %s failed: %w. Remove them: borte admin remove --revoke %s", name, err, quoteName(name))
 		}
 		fmt.Fprintf(stdout, "Cancelled: %s is not an admin, and the device was removed again.\n", name)
-		return nil
+		return notAdded, nil
 	}
 
 	showRecovery(stdout, in, name, reply.Recovery)
@@ -328,7 +348,7 @@ func runAdminAdd(c command, stdout io.Writer) error {
 		// owner types it in.
 		text, err := devices.Remote(s, addr, [32]byte(reply.ServerKey))
 		if err != nil {
-			return fmt.Errorf("%s is an admin, but what their device needs could not be written: %w", name, err)
+			return adminAdded, fmt.Errorf("%s is an admin, but what their device needs could not be written: %w", name, err)
 		}
 		fmt.Fprintf(stdout, "On that device, in the WireGuard app, edit the tunnel whose public key they sent and set:\n\n%s\n", text)
 	}
@@ -337,9 +357,11 @@ func runAdminAdd(c command, stdout io.Writer) error {
 		clear(private[:]) // before the wait, not after it
 		clear(reply.PSK)
 		clear(seed[:])
-		in.waitFor(stdout, s, addr, name+"'s admin device", true)
+		if in.waitFor(stdout, s, addr, name+"'s admin device", true) {
+			return adminConnected, nil
+		}
 	}
-	return nil
+	return adminAdded, nil
 }
 
 // prove shows the sign-in key for the admin's app to scan and takes the
