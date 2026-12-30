@@ -52,6 +52,9 @@ func TestWhatANoticeSays(t *testing.T) {
 			[]string{"The audit log does not hold together.", "The audit log's copy has not arrived for 8 days.", askLog}},
 		{[]Event{{Device, 1}, {NoBackup, 3}, {NoCopy, 99}}, "Was it you? New device, and 2 more",
 			[]string{"A new device joined.", "The gate made no backup for 3 days.", "The audit log's copy has not arrived for 99 days.", askYou, askBoth}},
+		{[]Event{{Newer, 1}}, "The gate needs you: a newer Borte is out", []string{"A newer Borte is out.", askNew}},
+		{[]Event{{Device, 1}, {NoBackup, 3}, {AuditBroken, 1}, {Newer, 1}}, "Was it you? New device, and 3 more",
+			[]string{"A new device joined.", "The gate made no backup for 3 days.", "The audit log does not hold together.", "A newer Borte is out.", askYou, askBoth, askNew}},
 		{[]Event{{Device, 1}, {NoBackup, 3}}, "Was it you? New device, and 1 more", []string{"A new device joined.", "The gate made no backup for 3 days.", askYou, askGate}},
 	} {
 		m := Message{Events: x.events, Since: noon}
@@ -90,7 +93,7 @@ func TestEveryNoticeIsAWholeSentence(t *testing.T) {
 	whole := regexp.MustCompile(`^[A-Z0-9][ -~]*[.]$`)
 	odd := regexp.MustCompile(`(?i)https?:|www\.|@|\benter\b|\btype\b|%!|  |\b[01] days\b`)
 	for k, v := range kinds {
-		if (k < PagesCert) != v.yours {
+		if (k < PagesCert) != k.yours() || v.asks > askedNew {
 			t.Errorf("kind %d is told in the wrong half", k)
 		}
 		for n := range 256 {
@@ -199,7 +202,7 @@ func TestWhichNoticesAddUp(t *testing.T) {
 			t.Errorf("kind %d does not add up", k)
 		}
 	}
-	for _, k := range []Kind{0, PagesCert, PagesOwnCert, PlacesCert, PlacesOwnCert, NoBackup, AuditBroken, NoCopy, 99} {
+	for _, k := range []Kind{0, PagesCert, PagesOwnCert, PlacesCert, PlacesOwnCert, NoBackup, AuditBroken, NoCopy, Newer, 99} {
 		if k.Adds() {
 			t.Errorf("kind %d adds up", k)
 		}

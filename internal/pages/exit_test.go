@@ -90,6 +90,8 @@ var suite = map[string]access{
 	"POST /api/places/trust":              change,
 	"POST /api/certificate/renew":         change,
 	"POST /api/certificate/places/renew":  change,
+	"POST /api/updates/look":              change,
+	"POST /api/updates/daily":             change,
 	"POST /api/passkeys/add/begin":        change,
 	"POST /api/passkeys/add":              change,
 	"POST /api/passkeys/remove":           change,
@@ -259,8 +261,10 @@ func (e exitWorld) valid(l *lab, path string) string {
 	switch path {
 	case "/api/sign-in", "/api/fresh", "/api/unlock", "/api/everyone-out":
 		return js(t, map[string]any{"code": l.code("Leyla Aliyeva")})
-	case "/api/sign-out", "/api/certificate/renew", "/api/certificate/places/renew":
+	case "/api/sign-out", "/api/certificate/renew", "/api/certificate/places/renew", "/api/updates/look":
 		return `{}`
+	case "/api/updates/daily":
+		return `{"daily":"on"}`
 	case "/api/people":
 		return js(t, map[string]any{"name": "Nigar", "email": "nigar@example.org", "until": "", "groups": []string{e.eng.ID}})
 	case "/api/people/change":

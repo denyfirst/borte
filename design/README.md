@@ -348,13 +348,15 @@ The page tells where the copy is and changes nothing: root turns it on and off.
 
 ## Updates
 
-Drawn before it is built ([ADR 0019](../docs/adr/0019-a-newer-release.md)). An
-admin looks and has the gate look every day; root upgrades.
+Drawn before it was built ([ADR 0019](../docs/adr/0019-a-newer-release.md)). An
+admin looks and has the gate look every day; root upgrades. Four states were
+added as it was built: a look that goes on, one that had no answer, one that is
+long ago, and no release at all.
 
 | File | What it shows |
 |---|---|
 | [updates.html](updates.html) | The gate's page while a newer release is out: "Runs" at the top, the menu's mark, and the Updates card with "Check now" and the switch for every day |
-| [updates-states.html](updates-states.html) | The card in its other states: nobody looked yet, the newest runs here, no answer for days, a list denyfirst did not sign, an older release than before, a Borte built from source; the notice; and root's terminal, `sudo borte updates` |
+| [updates-states.html](updates-states.html) | The card in its other states: nobody looked yet, it looks now, there is no release yet, the newest runs here, one look had no answer, the last look is long ago, no answer for days, a list denyfirst did not sign, an older release than before, a Borte built from source; the notice; and root's terminal, `sudo borte updates` |
 
 ## Rules the mockups keep
 

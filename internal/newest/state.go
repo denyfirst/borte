@@ -30,6 +30,8 @@ import (
 type State struct {
 	// Daily says that an admin has the gate look every day.
 	Daily bool `json:"daily,omitempty"`
+	// Asked says that an admin asked for a look, and that it has not ended.
+	Asked bool `json:"asked,omitempty"`
 	// By is the release key that all below was held to. What another key
 	// signed counts for nothing: whoever stole the old one could have named a
 	// release that is newer than all of denyfirst's.
@@ -78,7 +80,7 @@ func Read(tx *bolt.Tx) (State, error) {
 		return State{}, ErrState
 	}
 	if s.By != updates.ReleaseKey {
-		return State{Daily: s.Daily}, nil
+		return State{Daily: s.Daily, Asked: s.Asked}, nil
 	}
 	return s, nil
 }
@@ -112,9 +114,34 @@ func change(tx *bolt.Tx, f func(*State)) error {
 	return tx.Bucket(store.Meta).Put(key, b)
 }
 
-// Turn has the gate look every day from now on, or no longer.
-func Turn(tx *bolt.Tx, daily bool) error {
-	return change(tx, func(s *State) { s.Daily = daily })
+// Turn has the gate look every day from now on, beginning at once, or no
+// longer. It reports whether that changed anything.
+func Turn(tx *bolt.Tx, daily bool) (changed bool, err error) {
+	s, err := Read(tx)
+	if err == nil && s.Daily == daily {
+		return false, nil
+	}
+	return true, change(tx, func(s *State) {
+		s.Daily, s.Asked = daily, daily
+		if daily { // what failed before was a look now and then
+			s.Failing, s.Why = 0, 0
+		}
+	})
+}
+
+// Ask has the gate look once, at once. The look goes on without whoever asked,
+// and one that is asked for already is not asked for twice.
+func Ask(tx *bolt.Tx) error {
+	if s, err := Read(tx); err == nil && s.Asked {
+		return nil
+	}
+	return change(tx, func(s *State) { s.Asked = true })
+}
+
+// Newer reports whether a newer release is out than the one that runs, and
+// nothing speaks against taking it.
+func (s State) Newer(running string) bool {
+	return s.Back == 0 && s.Unsigned == 0 && version.Older(running, s.Newest)
 }
 
 // How often the gate looks by itself.
@@ -124,9 +151,12 @@ const (
 	againEvery = time.Hour
 )
 
-// wait is how long until the gate looks again by itself, and zero when it is
-// time. One longer than any wait is a clock's that was wrong.
+// wait is how long until the gate looks again, and zero when it is time or an
+// admin asked. One longer than any wait is a clock's that was wrong.
 func (s State) wait(now time.Time) time.Duration {
+	if s.Asked {
+		return 0
+	}
 	every := lookEvery
 	if s.Failing != 0 {
 		every = againEvery
@@ -141,7 +171,7 @@ func (s State) wait(now time.Time) time.Duration {
 // a, or with the zero Answer when borte-updates did not answer.
 func (s *State) ended(a updates.Answer, running string, now time.Time) {
 	at := now.Unix()
-	s.Tried = at
+	s.Tried, s.Asked = at, false
 	if a.Result != updates.Found && a.Result != updates.NoRelease {
 		s.Why = a.Result
 		if s.Failing == 0 {

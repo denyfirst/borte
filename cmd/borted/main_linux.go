@@ -52,7 +52,6 @@ import (
 	"github.com/denyfirst/borte/internal/seal"
 	"github.com/denyfirst/borte/internal/session"
 	"github.com/denyfirst/borte/internal/store"
-	"github.com/denyfirst/borte/internal/telling"
 	"github.com/denyfirst/borte/internal/updates"
 	"github.com/denyfirst/borte/internal/window"
 )
@@ -211,8 +210,7 @@ func run(cfg config, log *slog.Logger) error {
 	if web != nil {
 		cards = append(cards, web.card)
 	}
-	teller := &telling.Teller{Store: db, Notices: noticeclient.New(cfg.Notice, noticeUID), Certificates: cards.urgent,
-		Now: time.Now, Log: log.With("part", "notices")}
+	teller := tellerOf(db, noticeclient.New(cfg.Notice, noticeUID), cards, log)
 	// The audit log's copy on another machine, while root has it on.
 	copier := &auditcopy.Copier{Store: db, Sender: auditsend.NewClient(cfg.Log, logUID), Now: time.Now, Log: log.With("part", "audit copy")}
 	// A look for a newer release each day, once an admin turned that on.
@@ -229,6 +227,7 @@ func run(cfg config, log *slog.Logger) error {
 		InSet: adminSet.holds, Revoked: adminSet.drop, Added: adminSet.add, Ceiling: ceil, Grants: syncer, Windows: windows,
 		Enrol:       pages.Enrolment{Endpoint: settings.Peer(), DNS: settings.Pages, AllowedIPs: settings.AllowedIPs, Addrs: install.DeviceAddrs(settings.Block)},
 		Gate:        pages.Gate{Block: settings.Block, Installed: settings.Installed},
+		Release:     version.Release(),
 		Certificate: pagesCard,
 		RenewNow:    renewing,
 		Signs:       adminSet.remembered, Fresh: watching.fresh,

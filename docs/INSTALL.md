@@ -430,8 +430,9 @@ the bot with @BotFather, and close the account or change its password.
   admin's sign-in or a person's unlocking; a place asked for outside the ceiling;
   everyone out. And what needs you: a certificate that ends soon and is not
   renewed, no daily backup for three days, a web place stopped because its app
-  shows another certificate, an audit log that does not hold together, and one
-  whose [copy](#10-a-copy-of-the-audit-log) has not arrived for a day.
+  shows another certificate, an audit log that does not hold together, one whose
+  [copy](#10-a-copy-of-the-audit-log) has not arrived for a day, and a newer Borte
+  while the gate [looks for one](#upgrading).
   Ordinary sign-ins, unlocks and changes are in the audit log only.
 - **What a notice never holds.** A name, an address, a place or a link, and it
   never asks for a code. One that does is not from Borte. It does name the gate.
@@ -668,7 +669,12 @@ is the server's own and yours to keep from the internet.
 
 ## Upgrading
 
-To see whether a newer release is out:
+Borte can tell you when a newer release is out. On the gate's page, turn on
+**Look every day** under Updates. The page and the menu say so then, and so does a
+[notice](#9-notices) if you turned those on. **Check now** beside it looks once.
+Nothing asks GitHub until an admin does one of the two.
+
+To upgrade, or to look from the server:
 
 ```sh
 sudo borte updates
@@ -676,8 +682,8 @@ sudo borte updates
 
 It asks GitHub, checks that denyfirst signed what it gets, and shows the lines
 below with that release filled in. It changes nothing, and GitHub sees this
-server's address and nothing of the gate. If it says **do not upgrade now,** don't:
-somebody may have changed the release at GitHub.
+server's address and nothing of the gate. If it or the page says **do not upgrade
+now,** don't: somebody may have changed the release at GitHub.
 
 The new release comes beside the one that runs, and its own `borte upgrade` puts
 it in place. Paste the lines on the server, **once there is a release.** But for

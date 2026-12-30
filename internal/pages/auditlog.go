@@ -64,6 +64,7 @@ var kinds = map[string]kind{
 	auditcopy.Action:    {"i-send", "Copy"},
 	audit.Restore:       {"i-backup", "Restore"},
 	"upgrade":           {"i-download", "Upgrade"},
+	"updates-daily":     {"i-newer", "Updates"},
 	"certificate":       {"i-lock", "Certificate"},
 	"certificate-renew": {"i-lock", "Certificate"},
 	"unlock":            {"i-lock", "Unlock"},

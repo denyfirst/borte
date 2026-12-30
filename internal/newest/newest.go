@@ -16,7 +16,8 @@ type Asker interface {
 	Newest(ctx context.Context) (updates.Answer, error)
 }
 
-// Looker looks for a newer Borte once a day while an admin has it so.
+// Looker looks for a newer Borte when an admin asks, and once a day while one
+// has it so.
 type Looker struct {
 	Store   *store.Store
 	Updates Asker  // borte-updates
@@ -61,7 +62,7 @@ func (l *Looker) Run(ctx context.Context) {
 func (l *Looker) step(ctx context.Context) time.Duration {
 	var s State
 	err := l.Store.View(func(tx *bolt.Tx) (err error) { s, err = Read(tx); return err })
-	if err == nil && s.Daily {
+	if err == nil && (s.Daily || s.Asked) {
 		if wait := s.wait(l.Now()); wait > 0 {
 			return min(wait, longest)
 		}

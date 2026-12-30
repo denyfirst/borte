@@ -13,7 +13,12 @@
           <div class="fact"><dt><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-globe"/></svg>The internet sees</dt><dd><span class="mono">{{.Facts.Host}}</span><span class="port" title="The one port the internet sees"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-keyhole"/></svg>UDP {{.Facts.Port}}</span></dd></div>
           <div class="fact"><dt><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-devices"/></svg>Tunnel addresses</dt><dd><span class="mono">{{.Facts.Block}}</span></dd></div>
           <div class="fact"><dt><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg>These pages</dt><dd><span class="mono">{{.Name}}</span></dd></div>
+{{- if .Updates}}
+          <div class="fact"><dt><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-newer"/></svg>Runs</dt><dd>{{with .Updates.Runs}}<span class="mono">{{.}}</span>{{else}}<span>Built from source</span>{{end}}
+{{- if eq .Updates.About "newer"}}<a class="chip warn" href="#updates">{{.Updates.Newest}} is out</a>{{end}}<span class="fact-sub">installed <time datetime="{{iso .Facts.Installed}}" data-local="dated">{{dated .Facts.Installed}}</time></span></dd></div>
+{{- else}}
           <div class="fact"><dt><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg>Installed</dt><dd><time datetime="{{iso .Facts.Installed}}" data-local="dated">{{dated .Facts.Installed}}</time><span class="fact-sub">by root</span></dd></div>
+{{- end}}
         </dl>
         <section class="section">
           <div class="section-head"><h2>Admins</h2></div>
@@ -257,6 +262,7 @@
                   <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-places"/></svg>Web place stopped</span>
                   <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-audit"/></svg>Audit log broken</span>
                   <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-database"/></svg>Its copy does not arrive</span>
+                  <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-newer"/></svg>A newer Borte is out</span>
                 </dd>
                 <dt class="notice-plain">Never holds</dt><dd>A name, an address, a place or a link, and it never asks for a code. One that does is not from Borte</dd>
               </dl>
@@ -265,6 +271,83 @@
             <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span>
 {{- if .Ways}}Root changes where they go with <code class="nobr">sudo borte notices</code> on the server, and tries them with <code class="nobr">sudo borte notices --test</code>.
 {{- else}}Root turns them on with <code class="nobr">sudo borte notices --telegram</code> or <code class="nobr">--mail</code> on the server. The bot's token or the mail password stays there, and these pages never see it.{{end}}</span></p>
+          </div>
+        </section>
+{{- end}}
+{{- with .Updates}}
+        <section class="section" id="updates">
+          <div class="section-head"><h2>Updates</h2></div>
+          <div class="card cert" data-tone="{{.Tone}}">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-{{if eq .Tone "bad"}}alert{{else}}newer{{end}}"/></svg></span>
+            <div class="cert-body">
+{{- if eq .About "unsigned"}}
+              <h3>Do not upgrade now<span class="cert-left">since <time datetime="{{iso .Since}}" data-local>{{when .Since}}</time></span></h3>
+{{- else if eq .About "back"}}
+              <h3>{{.Newest}} is no longer the newest on GitHub<span class="cert-left">since <time datetime="{{iso .Since}}" data-local>{{when .Since}}</time></span></h3>
+{{- else if eq .About "newer"}}
+              <h3>Borte {{.Newest}} is out<span class="cert-left" data-ticks>seen first {{.SinceAgo}}</span></h3>
+{{- else if eq .About "away"}}
+              <h3>Borte could not look since <time datetime="{{iso .Since}}" data-local="date">{{date .Since}}</time><span class="cert-left" data-ticks>{{.SinceAgo}}</span></h3>
+{{- else if and (eq .About "never") .Failed}}
+              <h3>Borte could not look<span class="cert-left" data-ticks>{{.TriedAgo}}</span></h3>
+{{- else if eq .About "never"}}
+              <h3>Nobody has looked for a newer Borte</h3>
+{{- else if eq .About "none"}}
+              <h3>denyfirst has released no Borte yet<span class="cert-left" data-ticks>looked {{.LookedAgo}}</span></h3>
+{{- else if eq .About "old"}}
+              <h3>{{.Named}} was the newest Borte<span class="cert-left" data-ticks>looked {{.LookedAgo}}</span></h3>
+{{- else if eq .About "newest"}}
+              <h3>This gate runs the newest Borte<span class="cert-left" data-ticks>looked {{.LookedAgo}}</span></h3>
+{{- else}}
+              <h3>The newest Borte is {{.Named}}<span class="cert-left" data-ticks>looked {{.LookedAgo}}</span></h3>
+{{- end}}
+              <p class="releases">
+{{- if eq .About "newest"}}<span class="release newest"><b>{{.Runs}}</b>runs here, and is the newest</span>
+{{- else}}<span class="release">{{if .Runs}}<b>{{.Runs}}</b><span>runs here{{if and (eq .About "away") (eq .Runs .Named)}}, the newest on <time datetime="{{iso .Looked}}" data-local="date">{{date .Looked}}</time>{{end}}</span>{{else}}runs here: built from source{{end}}</span>
+{{- if eq .About "newer"}}<span class="releases-to"><span class="releases-way" aria-hidden="true"></span><span class="release newest"><b>{{.Newest}}</b>the newest</span></span>
+{{- else if eq .About "own"}}<span class="release newest"><b>{{.Named}}</b>the newest</span>{{end}}
+{{- end}}</p>
+{{- if eq .About "never"}}
+              <p class="updates-say">A newer one may close a hole that this one has.</p>
+{{- else if .Upgraded}}
+              <p class="updates-say">{{.Runs}} was put in place since, and Borte has not looked again.</p>
+{{- else if and (or (eq .About "own") (eq .About "old")) (not .Runs)}}
+              <p class="updates-say">Of a Borte you built yourself only you know whether it is older.</p>
+{{- else if eq .About "old"}}
+              <p class="updates-say">A newer one may be out by now.</p>
+{{- else if eq .About "own"}}
+              <p class="updates-say">{{.Runs}} is a candidate, made to be tried before its release.</p>
+{{- end}}
+{{- if eq .About "unsigned"}}
+              <div class="banner bad" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p><strong>denyfirst did not sign what GitHub gave.</strong> Somebody may have changed the release there. This gate took nothing from it{{if .Daily}}, and looks again every hour{{end}}.</p></div>
+{{- else if eq .About "back"}}
+              <div class="banner warn" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p><strong>GitHub {{if .Named}}names {{.Named}}{{else}}has no release of Borte{{end}} now, and {{if eq .Runs .Newest}}this gate runs {{.Newest}}{{else}}named {{.Newest}} before{{end}}.</strong>{{if and .Named (ne .Runs .Newest)}} denyfirst signed both.{{end}} Either {{.Newest}} was taken back, or somebody keeps the newest from this gate. <a href="https://github.com/denyfirst/borte/releases" target="_blank" rel="noopener noreferrer">See the releases</a> before you upgrade.</p></div>
+{{- end}}
+{{- if .Asked}}
+              <div class="banner" role="status" data-running="updates"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><p>Borte is asking GitHub now.</p></div>
+{{- else if .Failed}}
+              <div class="banner{{if eq .About "away"}} warn{{end}}" role="{{if eq .About "away"}}alert{{else}}status{{end}}"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-{{if eq .About "away"}}alert{{else}}info{{end}}"/></svg><p>The last look, <time datetime="{{iso .Tried}}" data-local>{{when .Tried}}</time>, failed: {{if .Why}}{{.Why}}.{{else}}<code>borte-updates</code>, the part of Borte that asks GitHub, does not answer. Root sees why on the server: <code class="nobr">journalctl -u borte-updates</code>.{{end}}
+{{- if .Daily}} Borte tries again every hour.{{end}}
+{{- if and .Why (eq .About "away")}} If it stays so, look at what stands between this server and GitHub.{{end}}</p></div>
+{{- end}}
+              <p class="check bad" data-look-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+{{- if eq .About "newer"}}
+              <dl class="cert-facts">
+                <dt>What is new</dt><dd><a href="https://github.com/denyfirst/borte/releases/tag/{{.Newest}}" target="_blank" rel="noopener noreferrer">Its page on GitHub</a></dd>
+                <dt>Signed</dt><dd>By denyfirst's release key. This gate checked that itself</dd>
+                <dt>Looked</dt><dd><time datetime="{{iso .Looked}}" data-local>{{when .Looked}}</time></dd>
+              </dl>
+{{- end}}
+              <button class="daily" type="button" role="switch" aria-checked="{{.Daily}}" data-look-daily><span class="daily-track" aria-hidden="true"></span>Look every day</button>
+            </div>
+            <div class="actions">
+              <button class="btn secondary small" type="button" data-look-now{{if .Asked}} disabled{{end}}>Check now</button>
+            </div>
+{{- if eq .About "newer"}}
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-terminal"/></svg><span>Root upgrades the gate: <code class="nobr">sudo borte updates</code> on the server shows the lines to paste. The pages and web places are away for some seconds then.</span></p>
+{{- else}}
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-globe"/></svg><span>Borte asks GitHub, which sees this server's address and the time and nothing else. This gate checks that denyfirst signed the answer.</span></p>
+{{- end}}
           </div>
         </section>
 {{- end}}

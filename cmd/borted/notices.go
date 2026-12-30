@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -11,7 +12,9 @@ import (
 	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/rootwire"
+	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/telling"
+	"github.com/denyfirst/borte/internal/version"
 )
 
 // noticeNote keeps that root turned notices on or off ([ADR 0016]), and the
@@ -65,4 +68,11 @@ func (cards certCards) urgent(tx *bolt.Tx, now time.Time) []telling.Certificate 
 		out = append(out, telling.Certificate{Kind: kind, Until: c.Leaf.NotAfter})
 	}
 	return out
+}
+
+// tellerOf is what tells of what happens on this gate, and of what is wrong
+// with it, while root has notices on.
+func tellerOf(db *store.Store, notices telling.Notices, cards certCards, log *slog.Logger) *telling.Teller {
+	return &telling.Teller{Store: db, Notices: notices, Certificates: cards.urgent, Running: version.Release(),
+		Now: time.Now, Log: log.With("part", "notices")}
 }

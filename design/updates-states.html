@@ -8,7 +8,6 @@
   <link rel="stylesheet" href="../web/borte.css">
   <link rel="stylesheet" href="states.css">
   <link rel="stylesheet" href="notices.css">
-  <link rel="stylesheet" href="updates.css">
   <script src="mockup.js" defer></script>
 </head>
 <body>
@@ -22,6 +21,40 @@
               <p class="releases"><span class="release"><b>v0.1.0</b>runs here</span></p>
               <p class="updates-say">A newer one may close a hole that this one has.</p>
               <button class="daily" type="button" role="switch" aria-checked="false"><span class="daily-track" aria-hidden="true"></span>Look every day</button>
+            </div>
+            <div class="actions">
+              <button class="btn secondary small" type="button">Check now</button>
+            </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg><span>Borte asks GitHub, which sees this server's address and the time and nothing else. This gate checks that denyfirst signed the answer.</span></p>
+          </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Check now was pressed</figcaption>
+          <div class="card cert" data-tone="wait">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-newer"/></svg></span>
+            <div class="cert-body">
+              <h3>Nobody has looked for a newer Borte</h3>
+              <p class="releases"><span class="release"><b>v0.1.0</b><span>runs here</span></span></p>
+              <p class="updates-say">A newer one may close a hole that this one has.</p>
+              <div class="banner" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><p>Borte is asking GitHub now.</p></div>
+              <button class="daily" type="button" role="switch" aria-checked="false"><span class="daily-track" aria-hidden="true"></span>Look every day</button>
+            </div>
+            <div class="actions">
+              <button class="btn secondary small" type="button" disabled>Check now</button>
+            </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg><span>Borte asks GitHub, which sees this server's address and the time and nothing else. This gate checks that denyfirst signed the answer.</span></p>
+          </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">denyfirst has released none</figcaption>
+          <div class="card cert" data-tone="wait">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-newer"/></svg></span>
+            <div class="cert-body">
+              <h3>denyfirst has released no Borte yet<span class="cert-left">looked 3 hours ago</span></h3>
+              <p class="releases"><span class="release">runs here: built from source</span></p>
+              <button class="daily" type="button" role="switch" aria-checked="true"><span class="daily-track" aria-hidden="true"></span>Look every day</button>
             </div>
             <div class="actions">
               <button class="btn secondary small" type="button">Check now</button>
@@ -48,13 +81,47 @@
     </figure>
 
     <figure class="state-shot">
+      <figcaption class="eyebrow">One look had no answer</figcaption>
+          <div class="card cert" data-tone="ok">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-newer"/></svg></span>
+            <div class="cert-body">
+              <h3>This gate runs the newest Borte<span class="cert-left">looked 26 hours ago</span></h3>
+              <p class="releases"><span class="release newest"><b>v0.2.0</b>runs here, and is the newest</span></p>
+              <div class="banner" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-info"/></svg><p>The last look, today at 09:12, failed: GitHub does not answer. Borte tries again every hour.</p></div>
+              <button class="daily" type="button" role="switch" aria-checked="true"><span class="daily-track" aria-hidden="true"></span>Look every day</button>
+            </div>
+            <div class="actions">
+              <button class="btn secondary small" type="button">Check now</button>
+            </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg><span>Borte asks GitHub, which sees this server's address and the time and nothing else. This gate checks that denyfirst signed the answer.</span></p>
+          </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">The last look is long ago</figcaption>
+          <div class="card cert" data-tone="wait">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-newer"/></svg></span>
+            <div class="cert-body">
+              <h3>v0.1.0 was the newest Borte<span class="cert-left">looked 9 days ago</span></h3>
+              <p class="releases"><span class="release"><b>v0.1.0</b><span>runs here</span></span></p>
+              <p class="updates-say">A newer one may be out by now.</p>
+              <button class="daily" type="button" role="switch" aria-checked="false"><span class="daily-track" aria-hidden="true"></span>Look every day</button>
+            </div>
+            <div class="actions">
+              <button class="btn secondary small" type="button">Check now</button>
+            </div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-globe"/></svg><span>Borte asks GitHub, which sees this server's address and the time and nothing else. This gate checks that denyfirst signed the answer.</span></p>
+          </div>
+    </figure>
+
+    <figure class="state-shot">
       <figcaption class="eyebrow">Nobody answers for three days</figcaption>
           <div class="card cert" data-tone="warn">
             <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-newer"/></svg></span>
             <div class="cert-body">
               <h3>Borte could not look since 16 December<span class="cert-left">3 days ago</span></h3>
               <p class="releases"><span class="release"><b>v0.1.0</b>runs here, the newest on 16 December</span></p>
-              <div class="banner warn" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p><strong>GitHub could not be reached.</strong> Borte tries again every hour. If it stays so, look at what the server may reach.</p></div>
+              <div class="banner warn" role="alert"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>The last look, today at 09:12, failed: GitHub does not answer. Borte tries again every hour. If it stays so, look at what stands between this server and GitHub.</p></div>
               <button class="daily" type="button" role="switch" aria-checked="true"><span class="daily-track" aria-hidden="true"></span>Look every day</button>
             </div>
             <div class="actions">
