@@ -117,6 +117,32 @@ func opened(t *testing.T) *restored {
 	return r
 }
 
+// TestARestoredGateNeverMovesUnderThePagesName: devices with the tunnel on
+// would ask the gate itself where it is, and lose it.
+func TestARestoredGateNeverMovesUnderThePagesName(t *testing.T) {
+	for name, tc := range map[string]struct {
+		had, to string
+		moved   bool
+		refused bool
+		has     string
+	}{
+		"none is given":              {"vpn.example.org", "", false, false, "vpn.example.org"},
+		"the same":                   {"vpn.example.org", "vpn.example.org", false, false, "vpn.example.org"},
+		"another name":               {"vpn.example.org", "new.example.org", true, false, "new.example.org"},
+		"an address":                 {"vpn.example.org", "203.0.113.9", true, false, "203.0.113.9"},
+		"the pages' name":            {"vpn.example.org", "gate.example.org", false, true, "vpn.example.org"},
+		"one under it":               {"vpn.example.org", "VPN.Gate.example.org", false, true, "vpn.example.org"},
+		"one that only ends like it": {"vpn.example.org", "mygate.example.org", true, false, "mygate.example.org"},
+		"it always had such a name":  {"vpn.gate.example.org", "vpn.gate.example.org", false, false, "vpn.gate.example.org"},
+	} {
+		g := &gate{settings: install.Settings{Endpoint: tc.had, Name: "gate.example.org"}}
+		moved, err := g.moveTo(tc.to)
+		if moved != tc.moved || (err != nil) != tc.refused || g.settings.Endpoint != tc.has {
+			t.Errorf("%s: moved %v, %v, and devices look at %s", name, moved, err, g.settings.Endpoint)
+		}
+	}
+}
+
 func TestARestoreListsEveryDeviceAndAdminThatComesBack(t *testing.T) {
 	r := opened(t)
 	all := must[[]comer](t)(r.comers(backupMade))
@@ -286,7 +312,7 @@ func TestRootIsToldWhatIsLeftToDo(t *testing.T) {
 	}
 	got := say(false, "Nigar", "Aysel Q")
 	for _, want := range []string{"gate.example.org is back, as it was on 27 December 2026, 03:15 UTC. Everyone begins locked.", "Keep the old server off",
-		"vpn.example.org must lead to this server, and UDP port 51820", "Where the tunnel stayed on, turn it off and on once.\n", "borte admin codes Nigar\n", "borte admin codes 'Aysel Q'\n", "Passkeys are not in a backup", "borte backup FILE"} {
+		"vpn.example.org must lead to this server, and UDP port 51820", "      borte check\n", "Where the tunnel stayed on, turn it off and on once.\n", "borte admin codes Nigar\n", "borte admin codes 'Aysel Q'\n", "Passkeys are not in a backup", "borte backup FILE"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q is not in:\n%s", want, got)
 		}

@@ -4,7 +4,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -30,9 +33,6 @@ func TestInstallTakesOnlyCheckedAnswers(t *testing.T) {
 		t.Fatalf("--block and --port: %+v, %v", c, err)
 	}
 	for name, args := range map[string][]string{
-		"no endpoint":                  {"install", "--name", "borte.example.org", "--allow", "10.20.0.0/16 tcp 22"},
-		"no ceiling":                   {"install", "--endpoint", "gate.example.com", "--name", "borte.example.org"},
-		"no pages' name":               {"install", "--endpoint", "gate.example.com", "--allow", "10.20.0.0/16 tcp 22"},
 		"an endpoint with a port":      {"install", "--endpoint", "gate.example.com:51820", "--name", "borte.example.org", "--allow", "10.20.0.0/16 tcp 22"},
 		"an endpoint with a line":      {"install", "--endpoint", "gate.example.com\nPostUp = id", "--name", "borte.example.org", "--allow", "10.20.0.0/16 tcp 22"},
 		"a rule with a second line":    {"install", "--endpoint", "gate.example.com", "--name", "borte.example.org", "--allow", "10.20.0.0/16 tcp 22\nallow 0.0.0.0/0 tcp 1-65535"},
@@ -155,11 +155,6 @@ func TestInstallSaysWhichAnswerIsWrong(t *testing.T) {
 				t.Errorf("one file for %s and %s: %v", p, other, err)
 			}
 		}
-	}
-	// No --name at all says what the name is for.
-	_, err := parse([]string{"install", "--endpoint", "gate.example.com", "--allow", "10.20.0.0/16 tcp 22"})
-	if err == nil || !strings.Contains(err.Error(), "--name is needed: the pages' name inside the tunnel") {
-		t.Errorf("no --name: %v", err)
 	}
 }
 
@@ -483,5 +478,47 @@ func TestNoticesTakeOneWayAtATimeAndNoSecret(t *testing.T) {
 		if _, err := parse(strings.Fields(args)); !errors.Is(err, errUsage) || strings.Contains(err.Error(), "example-token") {
 			t.Errorf("%s: %v", args, err)
 		}
+	}
+}
+
+// TestThePartsOfTheGuideBorteNamesAreThere: a link root follows from the
+// terminal leads to its section, whatever the guide's order became.
+func TestThePartsOfTheGuideBorteNamesAreThere(t *testing.T) {
+	guide, err := os.ReadFile(filepath.Join("..", "..", "docs", "INSTALL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	there := map[string]bool{}
+	for line := range strings.Lines(string(guide)) {
+		if text, ok := strings.CutPrefix(strings.TrimLeft(line, "#"), " "); ok && strings.HasPrefix(line, "#") {
+			there[strings.Map(func(r rune) rune {
+				switch {
+				case r == ' ':
+					return '-'
+				case r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z':
+					return r
+				}
+				return -1 // GitHub leaves it out
+			}, strings.ToLower(strings.TrimSpace(text)))] = true
+		}
+	}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := 0
+	for _, file := range files {
+		code, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range regexp.MustCompile(`/docs/INSTALL\.md#([a-z0-9-]+)`).FindAllStringSubmatch(string(code), -1) {
+			if named++; !there[m[1]] {
+				t.Errorf("%s names %q, which the guide does not have", file, m[1])
+			}
+		}
+	}
+	if named < 2 {
+		t.Errorf("only %d links were looked at", named)
 	}
 }

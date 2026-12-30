@@ -3,7 +3,33 @@
 ## Phase 6 — begun 30 December 2026
 
 Borte is tried as the people who will use it do: installed in ten minutes, on
-every system it says it runs on, and used from real phones.
+every system it says it runs on, and used from real phones. Six parts, one after
+the other:
+
+1. **Install asks and looks for itself**
+   ([ADR 0020](adr/0020-the-first-ten-minutes.md)). *Step 1 done 30 December
+   2026:*
+   - `sudo borte install` asks where devices find the server, the pages' name and
+     what devices may ever reach, and offers what the server knows. Nothing changes
+     before the last yes. With its flags it asks nothing, as before.
+   - It then says how the gate stands, and goes on to the first admin and their
+     phone. The certificate comes after that, since the tunnel needs none.
+   - `borte check` too says now whether the kernel holds Borte's firewall, whether a
+     time server sets the clock, what ufw keeps shut, and what else answers on the
+     server.
+   - The name devices find the gate at is refused when it is the pages' name or one
+     under it: with the tunnel on, devices would lose the gate.
+   - On the lab's server ufw needed three commands, not one: for the port, for the
+     pages, and for what the gate passes on. Borte names each while it is missing.
+   - Left: step 2, `sudo borte ceiling`, and the same install by a person with a
+     phone, on a server of a provider's.
+2. The token at deSEC in fewer steps.
+3. Ubuntu 26.04, Debian 13 for backups and upgrades, and ARM.
+4. Keybash's remote desktops behind the gate.
+5. Every page read again: WCAG 2.2 AA, 360 px, and how it looks.
+6. What only real phones can show, and the ten minutes by the clock.
+
+Found on the way:
 
 - *Done 30 December 2026.* Whoever clears the server's nftables rules no longer
   opens the tunnel. `nft flush ruleset` takes every table away, and Debian's and

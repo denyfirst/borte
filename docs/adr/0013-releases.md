@@ -117,5 +117,6 @@ them as they stand on the page against a good release and every wrong one.
   files and its tag cannot change.
 - The nightly vulnerability scan reads the newest release too, since that is
   what servers run ([STAYING-CURRENT.md](../STAYING-CURRENT.md)).
-- `.deb` packages, an SBOM and provenance attestation are still planned. None
-  of them replaces the signature.
+- An SBOM and provenance attestation are still planned. Neither replaces the
+  signature. `.deb` packages are not part of the first version (30 December
+  2026): the archive is the one form, checked in one way.

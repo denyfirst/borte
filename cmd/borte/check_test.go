@@ -13,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/rootwire"
 	"github.com/denyfirst/borte/internal/why"
@@ -75,8 +76,23 @@ func wellAt(now func() time.Time, replies ...*rootwire.Check) (lookout, *answers
 		here: func() ([]netip.Addr, error) {
 			return []netip.Addr{netip.MustParseAddr("127.0.0.1"), gateIP, netip.MustParseAddr("2001:db8::9")}, nil
 		},
-		ask: a.ask, now: now, every: lookEvery,
+		stands: func() (bool, bool, error) { return true, true, nil },
+		limit:  func() ([]ceiling.Rule, error) { return rules("10.20.0.0/16 tcp 22,443") },
+		clock:  func() (bool, error) { return true, nil },
+		ufw:    func(int) (ufw, error) { return ufw{}, nil },
+		docker: func() bool { return false },
+		others: func() ([]stranger, error) { return nil, nil },
+		ask:    a.ask, now: now, every: lookEvery,
 	}, a
+}
+
+// rules reads lines as a ceiling file has them.
+func rules(lines ...string) ([]ceiling.Rule, error) {
+	c, err := ceiling.Parse([]byte("borte-ceiling v1\nallow " + strings.Join(lines, "\nallow ") + "\n"))
+	if err != nil {
+		return nil, err
+	}
+	return c.Rules(), nil
 }
 
 // noon is a fixed clock, in the zone the certificate's day is said in.
@@ -93,8 +109,10 @@ func TestCheckSaysHowTheGateStands(t *testing.T) {
 	}
 	allWell := []string{
 		"  fine   Every part of Borte runs.",
-		"  fine   WireGuard listens on UDP port 51820.",
+		"  fine   WireGuard listens on UDP port 51820. Of Borte, the internet can reach\n         nothing else.",
+		"  fine   The firewall holds devices to 10.20.0.0/16.",
 		"  fine   gate.example.org leads to this server, 203.0.113.9.",
+		"  fine   This server's clock is set by a time server.",
 		"  fine   The pages' certificate is good until 18 March 2027.",
 		"  fine   A device last reached the gate 4 minutes ago.",
 	}
@@ -110,6 +128,14 @@ func TestCheckSaysHowTheGateStands(t *testing.T) {
 			return out, nil
 		}
 	}
+	limitOf := func(lines ...string) func() ([]ceiling.Rule, error) {
+		return func() ([]ceiling.Rule, error) { return rules(lines...) }
+	}
+	const (
+		ufwPages = "  look   ufw keeps devices from the pages. Let them in from the tunnel, where\n" +
+			"         Borte's own firewall decides: sudo ufw allow in on wg0"
+		ufwPlaces = "  look   ufw stops what the gate passes on to places. Let that through:\n         sudo ufw route allow in on wg0"
+	)
 	for name, tc := range map[string]struct {
 		change func(l *lookout, s *install.Settings, c *rootwire.Check)
 		line   int // which line it changes, or the first of those
@@ -134,45 +160,93 @@ func TestCheckSaysHowTheGateStands(t *testing.T) {
 		"the kernel does not say": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
 			l.listens = func() (int, error) { return 0, errors.New("operation not permitted") }
 		}, 1, "  look   The kernel does not say where WireGuard listens: operation not\n         permitted"},
+		"no firewall": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
+			l.stands = func() (bool, bool, error) { return false, false, nil }
+		}, 2, "  look   Borte's firewall does not stand, so nothing holds devices back. Start\n         it anew: sudo systemctl restart borte-netd"},
+		"the kernel does not say of the firewall": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
+			l.stands = func() (bool, bool, error) { return true, true, errors.New("operation not permitted") }
+		}, 2, "  look   The kernel does not say whether Borte's firewall stands: operation not\n         permitted"},
+		"nothing is open": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
+			l.stands = func() (bool, bool, error) { return true, false, nil }
+			l.limit = limitOf("10.20.0.0/16 tcp 22", "10.20.0.0/16 udp 53", "172.16.5.9/32 tcp 22")
+		}, 2, "  fine   The firewall holds devices to 10.20.0.0/16 and 172.16.5.9 and opens\n         nothing there yet."},
+		"many networks": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
+			l.limit = limitOf("10.20.0.0/16 tcp 22", "10.30.0.0/16 tcp 22", "10.40.0.0/16 tcp 22", "172.16.5.9/32 tcp 22")
+		}, 2, "  fine   The firewall holds devices to 4 networks and servers."},
+		"the ceiling cannot be read": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
+			l.limit = func() ([]ceiling.Rule, error) { return nil, errors.New("line 2: a port is missing") }
+		}, 2, "  look   The ceiling cannot be read: line 2: a port is missing"},
+		"no time server": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
+			l.clock = func() (bool, error) { return false, nil }
+		}, 4, "  look   No time server sets this server's clock. Once it is off, no code is\n" +
+			"         right. Have one set it: sudo timedatectl set-ntp true"},
+		"the clock is not known": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
+			l.clock = func() (bool, error) { return true, errors.New("function not implemented") }
+		}, 4, "  look   Whether this server's clock is right is not known: function not\n         implemented"},
+
+		"ufw, and a device got here before": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
+			l.ufw = func(port int) (ufw, error) { return ufw{on: port == 51820}, nil }
+		}, 4, allWell[4] + "\n" + ufwPages + "\n" + ufwPlaces},
+		"ufw lets all of it through": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
+			l.ufw = func(int) (ufw, error) { return ufw{on: true, calls: true, pages: true, places: true}, nil }
+		}, 4, allWell[4]},
+		"ufw is not known": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
+			l.ufw = func(int) (ufw, error) { return ufw{on: true}, errors.New("no such thing") }
+		}, 4, allWell[4] + "\n  look   What this server's own firewall, ufw, lets through is not known: no\n         such thing"},
+		"Docker": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) { l.docker = func() bool { return true } }, 4, allWell[4] +
+			"\n  look   Docker runs on this server. It usually stops what a gate passes on: web\n" +
+			"         places would open, but not SSH, remote desktops or files. Borte belongs\n         on a server without it."},
+		"SSH answers": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
+			l.others = func() ([]stranger, error) { return []stranger{{"SSH", []uint16{22}}}, nil }
+		}, 6, allWell[6] + "\n  also   SSH answers on TCP port 22. That is not Borte's. Let only your own\n         address reach it."},
+		"many answer": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
+			l.others = func() ([]stranger, error) {
+				return []stranger{{"SSH", []uint16{22}}, {"nginx", []uint16{80, 443}}, {"x", []uint16{1, 2, 3, 4, 5}}, {"y", []uint16{7}}, {"z", []uint16{8}}, {"q", []uint16{9}}}, nil
+			}
+		}, 6, allWell[6] + "\n  also   SSH answers on TCP port 22, nginx on 80 and 443, x on 1, 2, 3, 4 and\n" +
+			"         others, y on 7 and 2 more. They are not Borte's. Let only those reach\n         them who have to."},
+		"who answers is not known": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
+			l.others = func() ([]stranger, error) { return []stranger{{"SSH", []uint16{22}}}, errors.New("no") }
+		}, 6, allWell[6]},
 		"both addresses are here": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
 			l.leads = leads("203.0.113.9", "2001:db8::9")
-		}, 2, "  fine   gate.example.org leads to this server, 203.0.113.9 and 2001:db8::9."},
+		}, 3, "  fine   gate.example.org leads to this server, 203.0.113.9 and 2001:db8::9."},
 		"the name leads elsewhere": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
 			l.leads = leads("198.51.100.7")
-		}, 2, "  look   gate.example.org leads to 198.51.100.7, which is no address of this\n" +
+		}, 3, "  look   gate.example.org leads to 198.51.100.7, which is no address of this\n" +
 			"         server. That is right only if a router there passes UDP port 51820 on\n         to it."},
 		"one of its addresses is elsewhere": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
 			l.leads = leads("203.0.113.9", "2001:db8::bad")
-		}, 2, "  look   gate.example.org leads to 2001:db8::bad, which is no address of this\n" +
+		}, 3, "  look   gate.example.org leads to 2001:db8::bad, which is no address of this\n" +
 			"         server. That is right only if a router there passes UDP port 51820 on\n         to it."},
-		"the name leads nowhere": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) { l.leads = leads() }, 2,
+		"the name leads nowhere": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) { l.leads = leads() }, 3,
 			"  look   gate.example.org leads nowhere, so no device finds the gate. Give the\n         name this server's address in its DNS."},
 		"DNS does not answer": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
 			l.leads = func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no answer") }
-		}, 2, "  look   Where gate.example.org leads is not known: this server's DNS resolvers\n         do not answer."},
+		}, 3, "  look   Where gate.example.org leads is not known: this server's DNS resolvers\n         do not answer."},
 		"the name is the server's own": {func(l *lookout, _ *install.Settings, _ *rootwire.Check) {
 			l.itself = func(name string) bool { return name == "gate.example.org" }
 			l.leads = func(context.Context, string) ([]netip.Addr, error) { panic("asked all the same") }
-		}, 2, "  look   This server has gate.example.org as its own name, so it cannot see\n" +
+		}, 3, "  look   This server has gate.example.org as its own name, so it cannot see\n" +
 			"         where that leads for devices. Ask on another computer:\n         nslookup gate.example.org"},
 		"an address of this server": {func(l *lookout, s *install.Settings, _ *rootwire.Check) {
 			s.Endpoint = "203.0.113.9"
 			l.itself = func(string) bool { panic("an address is no name") }
-		}, 2, "  fine   Devices call 203.0.113.9, which is this server."},
-		"an address of another": {func(_ *lookout, s *install.Settings, _ *rootwire.Check) { s.Endpoint = "198.51.100.7" }, 2,
+		}, 3, "  fine   Devices call 203.0.113.9, which is this server."},
+		"an address of another": {func(_ *lookout, s *install.Settings, _ *rootwire.Check) { s.Endpoint = "198.51.100.7" }, 3,
 			"  look   Devices call 198.51.100.7, which is no address of this server. That is\n" +
 				"         right only if a router there passes UDP port 51820 on to it."},
-		"no certificate": {func(_ *lookout, _ *install.Settings, c *rootwire.Check) { c.CertEnds = 0 }, 3,
+		"no certificate": {func(_ *lookout, _ *install.Settings, c *rootwire.Check) { c.CertEnds = 0 }, 5,
 			"  look   The pages have no certificate yet, so no browser opens them. Give them\n         one: sudo borte certificate --lets-encrypt"},
-		"the certificate has ended": {func(_ *lookout, _ *install.Settings, c *rootwire.Check) { c.CertEnds = noon.Unix() }, 3,
+		"the certificate has ended": {func(_ *lookout, _ *install.Settings, c *rootwire.Check) { c.CertEnds = noon.Unix() }, 5,
 			"  look   The pages' certificate ended on 28 December 2026, so browsers warn of\n" +
 				"         them. Give them a new one: sudo borte certificate --lets-encrypt"},
-		"no device came": {func(_ *lookout, _ *install.Settings, c *rootwire.Check) { c.Reached, c.Last = false, 0 }, 4,
+		"no device came": {func(_ *lookout, _ *install.Settings, c *rootwire.Check) { c.Reached, c.Last = false, 0 }, 6,
 			"  look   No device has ever reached the gate. Open UDP port 51820 in your\n" +
 				"         provider's firewall, and in this server's own if it has one."},
-		"one came, and nobody knows when": {func(_ *lookout, _ *install.Settings, c *rootwire.Check) { c.Last = 0 }, 4,
+		"one came, and nobody knows when": {func(_ *lookout, _ *install.Settings, c *rootwire.Check) { c.Last = 0 }, 6,
 			"  fine   A device has reached the gate before."},
-		"no device at all": {func(_ *lookout, _ *install.Settings, c *rootwire.Check) { *c = rootwire.Check{CertEnds: c.CertEnds} }, 4,
+		"no device at all": {func(_ *lookout, _ *install.Settings, c *rootwire.Check) { *c = rootwire.Check{CertEnds: c.CertEnds} }, 6,
 			"  look   No device is enrolled yet. Add the first admin: sudo borte admin add"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -194,6 +268,22 @@ func TestCheckSaysHowTheGateStands(t *testing.T) {
 	}
 }
 
+// TestInstallNamesEveryCommandUFWNeeds: before any device got here, ufw's
+// closed port is worth a line too. The three commands were tried on Ubuntu
+// 24.04 with ufw on: each one short, and something does not open.
+func TestInstallNamesEveryCommandUFWNeeds(t *testing.T) {
+	l, _ := wellAt(atNoon, nil)
+	l.ufw = func(int) (ufw, error) { return ufw{on: true}, nil }
+	var out strings.Builder
+	l.server(t.Context(), &out, gateSettings, false)
+	if _, said, _ := strings.Cut(out.String(), "a time server.\n"); said != "  look   This server's own firewall, ufw, is on and keeps the port closed. Open\n"+
+		"         it: sudo ufw allow 51820/udp\n"+
+		"  look   ufw keeps devices from the pages. Let them in from the tunnel, where\n         Borte's own firewall decides: sudo ufw allow in on wg0\n"+
+		"  look   ufw stops what the gate passes on to places. Let that through:\n         sudo ufw route allow in on wg0\n" {
+		t.Errorf("it says\n%s", said)
+	}
+}
+
 // TestTheGuideSaysWhatCheckSays: what docs/INSTALL.md shows of borte check is
 // what it prints, and what the guide has a stop say is what a device that
 // stops there gets, and all of it.
@@ -210,6 +300,8 @@ func TestTheGuideSaysWhatCheckSays(t *testing.T) {
 	l, _ := wellAt(atNoon, &rootwire.Check{CertEnds: noon.Add(90 * 24 * time.Hour).Unix(),
 		Devices: []rootwire.Checked{{Called: "Leyla's admin device", Addr: leylaAt, Say: "nothing heard, ever"}}})
 	l.here = func() ([]netip.Addr, error) { return []netip.Addr{here}, nil }
+	l.stands = func() (bool, bool, error) { return true, false, nil }
+	l.others = func() ([]stranger, error) { return []stranger{{"SSH", []uint16{22}}}, nil }
 	var out strings.Builder
 	l.check(t.Context(), &out, s, false)
 	if !strings.Contains(guide, "\n```text"+out.String()+"```\n") {
@@ -274,8 +366,9 @@ func TestCheckSaysWhatItCanWithoutBorted(t *testing.T) {
 	l, a := wellAt(atNoon, nil)
 	var out strings.Builder
 	l.check(t.Context(), &out, gateSettings, true)
-	const want = "\nThe gate\n  fine   Every part of Borte runs.\n  fine   WireGuard listens on UDP port 51820.\n" +
-		"  fine   gate.example.org leads to this server, 203.0.113.9.\n" +
+	const want = "\nThe gate\n  fine   Every part of Borte runs.\n  fine   WireGuard listens on UDP port 51820. Of Borte, the internet can reach\n         nothing else.\n" +
+		"  fine   The firewall holds devices to 10.20.0.0/16.\n  fine   gate.example.org leads to this server, 203.0.113.9.\n" +
+		"  fine   This server's clock is set by a time server.\n" +
 		"  look   How far devices get is not known: borted is not running. See: systemctl\n         status borted\n"
 	if out.String() != want || len(a.asked) != 1 {
 		t.Errorf("asked %d times, it says\n%s", len(a.asked), out.String())
@@ -394,7 +487,8 @@ func TestCheckWatchesWhatChanges(t *testing.T) {
 // TestADeviceJustEnrolledIsWaitedFor: root hears each step the device takes,
 // and where it stopped when they go on without it.
 func TestADeviceJustEnrolledIsWaitedFor(t *testing.T) {
-	const begins = "\nSwitch the tunnel on, on that device. Waiting for it (Enter: go on without waiting)\n"
+	const begins = "\nSwitch the tunnel on, on that device. On a phone, turn Wi-Fi off first, so it\n" +
+		"comes in from the internet. Waiting for it (Enter: go on without waiting)\n"
 	ends := time.Now().Add(1000 * time.Hour).Unix()
 	is := func(d rootwire.Checked) *rootwire.Check {
 		d.Called, d.Addr = "Leyla Aliyeva's admin device", leylaAt
@@ -416,8 +510,9 @@ func TestADeviceJustEnrolledIsWaitedFor(t *testing.T) {
 			"   it calls the gate\n   its tunnel is on\nX is connected. Now open https://gate.example.org on it.\n"},
 		"on already":       {[]*rootwire.Check{on}, false, 0, "   its tunnel is on\nX is connected.\n"},
 		"borted came back": {[]*rootwire.Check{nil, on}, false, 2 * time.Second, "   its tunnel is on\nX is connected.\n"},
-		"no certificate yet": {[]*rootwire.Check{bare}, true, 0, "   its tunnel is on\nX is connected. " +
-			"The pages have no certificate yet. Give them one: sudo borte certificate --lets-encrypt\n"},
+		"no certificate yet": {[]*rootwire.Check{bare}, true, 0, "   its tunnel is on\nX is connected.\n\n" +
+			"What is left is the pages' certificate. Once they have one, that device opens\nhttps://gate.example.org:\n\n" +
+			"    sudo borte certificate --lets-encrypt\n"},
 		"never heard": {[]*rootwire.Check{silent}, true, time.Minute,
 			"It is not connected yet: nothing heard, ever. To see what stops it: sudo borte check\n"},
 		"it takes no answer": {[]*rootwire.Check{calls}, false, time.Minute,
@@ -433,9 +528,12 @@ func TestADeviceJustEnrolledIsWaitedFor(t *testing.T) {
 				defer cancel()
 				began := time.Now()
 				var out strings.Builder
-				l.arrives(ctx, &out, gateSettings, leylaAt, "X", tc.admin)
+				connected := l.arrives(ctx, &out, gateSettings, leylaAt, "X", tc.admin)
 				if out.String() != begins+tc.want || time.Since(began) != tc.took {
 					t.Errorf("after %v it says\n%s", time.Since(began), out.String())
+				}
+				if connected != strings.Contains(tc.want, "X is connected.") {
+					t.Errorf("it reports %v", connected)
 				}
 				if i := slices.IndexFunc(a.asked, func(r rootwire.Request) bool { return r.Verb != rootwire.DeviceCheck || r.Device != leylaAt }); i >= 0 {
 					t.Errorf("it asked %s", fmt.Sprint(a.asked[i].Verb, a.asked[i].Device))

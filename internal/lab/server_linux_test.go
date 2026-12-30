@@ -644,6 +644,62 @@ func certificates(t *testing.T, names ...string) (roots string, files [][2]strin
 	return roots, files
 }
 
+// installs sets the gate up as somebody does who knows no flag: root answers on
+// a terminal, sees that the gate stands, and adds the first admin there. Their
+// device does not call yet.
+func installs(t *testing.T) {
+	t.Helper()
+	c := types(t, "install", "--block", serverBlock)
+	if _, err := os.Stat("/run/docker.sock"); err == nil { // as on CI's machines
+		c.until("Enter: go on all the same.   Ctrl+C: stop; nothing changed. ")
+		c.answer("")
+	}
+	for _, step := range [][2]string{
+		{"1. Where do devices find this server?", gateAt},
+		{"2. What name do the pages get?", gateAt}, // the way to the gate never leads through the gate
+		{"The name: ", gateName},
+		{"3. What may devices ever reach?", "10.20.0.0/16"},
+		{"And which services there?", "22 8080"},
+	} {
+		c.until(step[0])
+		c.answer(step[1])
+	}
+	plan := strings.Join(strings.Fields(c.until("Enter: set it up.")), " ")
+	for _, want := range []string{"Devices call " + gateAt + ", UDP port 51820", "The pages' name " + gateName, "Devices may ever reach 10.20.0.0/16, TCP 22, 8080"} {
+		if !strings.Contains(plan, want) {
+			t.Errorf("before the yes, install does not show %q: %s", want, plan)
+		}
+	}
+	if _, err := os.Stat("/etc/borte"); err == nil {
+		t.Error("something is set up before root said yes")
+	}
+	c.answer("")
+	c.until("Borte is installed.")
+	said := strings.Join(strings.Fields(c.until("Now the first admin.")), " ")
+	for _, want := range []string{"fine Every part of Borte runs.", "fine WireGuard listens on UDP port 51820. Of Borte, the internet can reach nothing else.",
+		"fine The firewall holds devices to 10.20.0.0/16 and opens nothing there yet.", "open UDP port 51820 in your provider's firewall"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("once installed, Borte does not say %q: %s", want, said)
+		}
+	}
+	c.until("later, with sudo borte admin add ")
+	c.answer("")
+	c.until("as the audit log will name them: ")
+	c.answer(adminName)
+	c.until("Or type the key into the app: ")
+	app := authenticator{Seed: strings.ReplaceAll(c.until("\n"), " ", "")}
+	c.until("The six-digit code the app shows now: ")
+	c.answer(app.read(t))
+	c.until("Enter: done, it is scanned.")
+	c.answer("")
+	c.until("Enter: they are written down.")
+	c.answer("")
+	c.until("Waiting for it (Enter: go on without waiting)")
+	c.answer("")
+	c.until("The pages need a certificate too")
+	c.done()
+}
+
 // addAdmin adds the first admin, whose laptop made its own key and sent the
 // public half: the laptop's configuration, and the app with their code.
 func addAdmin(t *testing.T) (conf string, app authenticator) {
@@ -691,15 +747,14 @@ func TestServerIsBackedUpAndLost(t *testing.T) {
 	file := emptyServer(t)
 	s := newSite(t, netip.MustParseAddr("198.51.100.1"))
 
-	borte(t, "install", "--endpoint", gateAt, "--name", gateName, "--block", serverBlock, "--allow", "10.20.0.0/16 tcp 22,8080")
-	checkSays(t, "newly installed", "look The pages have no certificate yet", "look No device is enrolled yet")
+	installs(t)
+	checkSays(t, "newly installed", "look The pages have no certificate yet", "look No device has ever reached the gate")
 	roots, files := certificates(t, gateName, "*."+gateName)
 	borte(t, "certificate", "--chain", files[0][0], "--key", files[0][1])
 	borte(t, "certificate", "--places", "--chain", files[1][0], "--key", files[1][1])
 	h := handover{Roots: roots}
-	// Their laptop never connects at first, so root adds them again, as
+	// The first admin's device never connected, so root adds them again, as
 	// docs/INSTALL.md has it.
-	addAdmin(t)
 	borte(t, "admin", "remove", "--revoke", adminName)
 	h.Laptop, h.Admin = addAdmin(t)
 

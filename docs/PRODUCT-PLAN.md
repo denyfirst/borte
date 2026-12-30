@@ -63,26 +63,26 @@ app", "File server", "Servers"), not raw address ranges.
 
 ### 3.1 Install (root, target ten minutes)
 
-1. One signed package; nothing starts before its signature checks.
-2. Three questions: the public address or name, the UDP port, the internal
-   networks. Borte proposes the networks it finds; root confirms them, and
-   they become the **ceiling**.
+1. One signed archive; nothing is unpacked before its signature checks.
+2. At most three questions ([ADR 0020](adr/0020-the-first-ten-minutes.md)):
+   where devices find the server, the pages' name, and what devices may ever
+   reach. Borte offers the networks the server is on; root confirms them, and
+   they become the **ceiling**. The UDP port is 51820, or the next free one.
 3. Tunnel addresses come from a random narrow block inside `10.0.0.0/8` or
    `100.64.0.0/10`, to make clashes with home networks unlikely.
-4. The pages' secure address: Borte asks for a name such as
-   `gate.company.example` and finds where its challenge record lives. At
-   deSEC it takes a token that can write that one record; at any other
-   provider it asks for one `CNAME` into a small zone at deSEC. It then
-   obtains the certificate ([ADR 0005](adr/0005-certificates.md),
+4. A self-check: every part runs, the nftables rules are in place, the clock is
+   set by a time server, and the server's own firewall lets the gate work. What
+   only root can do is said in plain words: open the UDP port at the hosting
+   provider.
+5. The first admin: a QR code for their device is printed in the terminal. There
+   is no web setup wizard and no default password. The phone switches to mobile
+   data and connects; a handshake means it works. No denyfirst server takes part.
+6. The pages' certificate, once the tunnel works. Borte finds where the name's
+   challenge record lives. At deSEC it takes a token that can write that one
+   record; at any other provider it asks for one `CNAME` into a small zone at
+   deSEC. It then obtains the certificate ([ADR 0005](adr/0005-certificates.md),
    [ADR 0009](adr/0009-borte-certd.md)).
    The same DNS step later proves the web places' wildcard under that name.
-5. A QR code for the first admin device is printed in the terminal. There is
-   no web setup wizard and no default password.
-6. A self-check: only the UDP port is open on the public side, the nftables
-   rules are in place, the clock is synchronised.
-7. The last step, in plain words: open the UDP port at the hosting provider,
-   switch the phone to mobile data and connect; a handshake means it works.
-   No denyfirst server takes part.
 
 ### 3.2 Admin, day to day
 
@@ -251,10 +251,10 @@ explain, never frighten.
 
 - An archive for each processor, checked and unpacked with the lines in
   [INSTALL.md](INSTALL.md).
-- Signed `.deb` packages for the newest Debian and Ubuntu LTS releases (the
-  exact list is checked when the first package is built). A container image
-  stays an open question: it needs `NET_ADMIN` and host networking and adds no
-  security.
+- The archive is the only form of the first version. A `.deb` would be a second
+  way in with its own checks, and one that updates itself would need a package
+  server of denyfirst's. A container image stays an open question: it needs
+  `NET_ADMIN` and host networking and adds no security.
 - The update check follows denyfirst's promise: off by default; "Check now",
   or a switch the admin turns on, asks GitHub's release list without any
   identifier. The docs say that this shows GitHub an address and a time.

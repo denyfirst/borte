@@ -24,14 +24,17 @@ import (
 
 const usage = `borte sets up a Borte gate and its devices. Run it as root on the gate.
 
+  borte install
+      Sets up the gate: asks at most three questions, shows what it will do,
+      does it, looks at the server, and goes on to the first admin.
   borte install --endpoint HOST --name NAME --allow "NETWORK tcp|udp PORTS"
                 [--allow ...] [--port 51820] [--block NETWORK]
                 [--netd PATH] [--borted PATH] [--lookup PATH] [--certd PATH]
                 [--notice PATH] [--log PATH] [--updates PATH] [--proxy PATH]
-      Sets up the gate. HOST is the name or address devices reach it at
+      Asks nothing. HOST is the name or address devices reach the gate at
       from the internet. NAME is the pages' name inside the tunnel, such as
       gate.example.org. Each --allow is a network and ports devices may
-      ever reach (the ceiling).
+      ever reach (the ceiling). What is left out of these three is asked.
 
   borte certificate --lets-encrypt [--staging]
       Gets the pages' certificate from Let's Encrypt, and keeps it renewed.
@@ -178,6 +181,7 @@ type command struct {
 	endpoint  string
 	pagesName string
 	port      int
+	portGiven bool // by its flag, so a taken one is refused and not changed
 	allow     []ceiling.Rule
 	block     netip.Prefix // zero: chosen at random
 	netd      string
@@ -493,20 +497,15 @@ func parseInstall(args []string) (command, error) {
 	if fs.NArg() != 0 {
 		return command{}, fmt.Errorf("%w: unexpected argument %q", errUsage, fs.Arg(0))
 	}
-	if c.endpoint == "" {
-		return command{}, fmt.Errorf("%w: --endpoint is needed: the name or address devices reach this gate at", errUsage)
-	}
-	if c.pagesName == "" {
-		return command{}, fmt.Errorf("%w: --name is needed: the pages' name inside the tunnel, such as gate.example.org", errUsage)
-	}
-	if !pages.ValidName(c.pagesName) {
+	fs.Visit(func(f *flag.Flag) { c.portGiven = c.portGiven || f.Name == "port" })
+	if c.pagesName != "" && !pages.ValidName(c.pagesName) {
 		return command{}, fmt.Errorf("%w: --name must be a DNS name in small letters with at least one dot, such as gate.example.org", errUsage)
 	}
-	if len(c.allow) == 0 {
-		return command{}, fmt.Errorf("%w: at least one --allow is needed: what devices may reach", errUsage)
-	}
-	if !install.PlainEndpoint(c.endpoint) {
+	if c.endpoint != "" && !install.PlainEndpoint(c.endpoint) {
 		return command{}, fmt.Errorf("%w: --endpoint must be a DNS name or a public IP address, without a port", errUsage)
+	}
+	if why := underPages(c.endpoint, c.pagesName); why != "" {
+		return command{}, fmt.Errorf("%w: --name cannot be %s. %s", errUsage, c.pagesName, why)
 	}
 	if c.port < 1 || c.port > 65535 {
 		return command{}, fmt.Errorf("%w: --port must be 1 to 65535", errUsage)
@@ -521,10 +520,21 @@ func parseInstall(args []string) (command, error) {
 		}
 		c.block = p
 	}
-	// Plan checks the rest (port, endpoint, block, the ceiling) with the
-	// UIDs and resolvers it needs; a dry run here refuses early what it
-	// would refuse. A block chosen later stands in as one chosen clear of
-	// the ceiling, and the resolvers are read from the host at install.
+	if len(c.missing()) != 0 {
+		return c, nil // install asks for the rest
+	}
+	if err := c.fits(); err != nil {
+		return command{}, fmt.Errorf("%w: %v", errUsage, err)
+	}
+	return c, nil
+}
+
+// fits says why install could not set the gate up like that, or nil. Plan
+// checks what was not checked yet (port, endpoint, block, the ceiling) with the
+// UIDs and resolvers it needs; a dry run here refuses early what it would
+// refuse. A block chosen later stands in as one chosen clear of the ceiling,
+// and the resolvers are read from the host at install.
+func (c command) fits() error {
 	dry := c.block
 	if !dry.IsValid() {
 		nets := make([]netip.Prefix, len(c.allow))
@@ -533,16 +543,16 @@ func parseInstall(args []string) (command, error) {
 		}
 		var err error
 		if dry, err = install.RandomBlock(nets); err != nil {
-			return command{}, fmt.Errorf("%w: %v", errUsage, err)
+			return err
 		}
 	}
 	if _, err := install.Plan(install.Answers{Endpoint: c.endpoint, Name: c.pagesName, Port: c.port, Ceiling: c.allow,
 		Block: dry, BortedUID: 1, ProxyUID: 2, CertdUID: 3, NoticeUID: 4, UpdatesUID: 5, Binary: c.netd, Borted: c.borted, Kill: "/usr/bin/kill", Sysctl: "/usr/sbin/sysctl",
 		Lookup: c.lookup, Certd: c.certd, Notice: c.notice, Log: c.log, Updates: c.updates, Proxy: c.proxy, Borte: "/usr/local/bin/borte", Directory: install.LetsEncrypt, Upstreams: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.53:53")},
 		Installed: time.Now()}); err != nil {
-		return command{}, fmt.Errorf("%w: %v", errUsage, strings.TrimPrefix(err.Error(), "install: "))
+		return errors.New(strings.TrimPrefix(err.Error(), "install: "))
 	}
-	return c, nil
+	return nil
 }
 
 // parseCertificate reads where the certificate comes from: Let's Encrypt,

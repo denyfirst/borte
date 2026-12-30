@@ -358,6 +358,16 @@ long ago, and no release at all.
 | [updates.html](updates.html) | The gate's page while a newer release is out: "Runs" at the top, the menu's mark, and the Updates card with "Check now" and the switch for every day |
 | [updates-states.html](updates-states.html) | The card in its other states: nobody looked yet, it looks now, there is no release yet, the newest runs here, one look had no answer, the last look is long ago, no answer for days, a list denyfirst did not sign, an older release than before, a Borte built from source; the notice; and root's terminal, `sudo borte updates` |
 
+## Installing
+
+Drawn before it was built ([ADR 0020](../docs/adr/0020-the-first-ten-minutes.md)).
+Root's terminal alone: `sudo borte install` asks what its flags said before, looks at
+the gate it set up, and goes on to the first admin.
+
+| File | What it shows |
+|---|---|
+| [install.html](install.html) | The three questions and what follows from them; what the gate says of itself; the first admin and the first phone; a server behind a router, on two networks, with its port taken; answers it does not take; Docker on the server |
+
 ## Rules the mockups keep
 
 - One colour for Borte (blue), and green, amber and red only for how

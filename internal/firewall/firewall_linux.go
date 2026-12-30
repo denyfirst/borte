@@ -137,7 +137,7 @@ func (f *Firewall) install() error {
 	f.refused = f.conn.AddChain(&nftables.Chain{Name: "refused", Table: f.table})
 	refused := &expr.Verdict{Kind: expr.VerdictJump, Chain: f.refused.Name}
 
-	fwd := chain("forward", nftables.ChainHookForward, nftables.ChainPriorityRef(-10), nftables.ChainTypeFilter)
+	fwd := chain(chainForward, nftables.ChainHookForward, nftables.ChainPriorityRef(-10), nftables.ChainTypeFilter)
 	rule(fwd, iif(wg, false), f.family(), f.inBlock(true), v(drop)) // a tunnel address from elsewhere
 	rule(fwd, iif(wg, true), oif(wg, true), v(drop))                // device to device
 	rule(fwd, iif(wg, true), f.family(), l4(tcp), syn(), f.fits())
@@ -159,7 +159,7 @@ func (f *Firewall) install() error {
 		rule(fwd, f.family(), v(drop)) // neither from nor to the tunnel: the host routed none of it before Borte
 	}
 
-	in := chain("input", nftables.ChainHookInput, nftables.ChainPriorityRef(-10), nftables.ChainTypeFilter)
+	in := chain(chainInput, nftables.ChainHookInput, nftables.ChainPriorityRef(-10), nftables.ChainTypeFilter)
 	rule(in, iif(wg, false), f.family(), f.inBlock(false), v(drop)) // the tunnel's listeners only through wg0
 	rule(in, iif(wg, false), f.family(), f.inBlock(true), v(drop))  // a tunnel address from elsewhere
 	rule(in, iif(wg, true), ctState(expr.CtStateBitRELATED), v(accept))

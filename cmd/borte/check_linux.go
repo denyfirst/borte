@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/denyfirst/borte/internal/firewall"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/issuer"
 	"github.com/denyfirst/borte/internal/wireguard"
@@ -57,7 +58,8 @@ func newLookout() (lookout, error) {
 			}
 			return r.Addrs(ctx, name)
 		},
-		here: hostAddrs, ask: askRoot, now: time.Now, every: lookEvery,
+		here: hostAddrs, stands: firewall.Stands, limit: ceilingRules, clock: clockSet, ufw: hostUFW, docker: hasDocker, others: hostStrangers,
+		ask: askRoot, now: time.Now, every: lookEvery,
 	}, nil
 }
 
@@ -97,7 +99,7 @@ const arriveFor = 5 * time.Minute
 // waitFor waits until the device at addr is connected, whose QR code was just
 // scanned, and says how far it gets. Enter, or Ctrl+C, goes on without it: it
 // stays enrolled.
-func (c *console) waitFor(stdout io.Writer, s install.Settings, addr netip.Addr, called string, admin bool) {
+func (c *console) waitFor(stdout io.Writer, s install.Settings, addr netip.Addr, called string, admin bool) (connected bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c.forget()
@@ -105,5 +107,5 @@ func (c *console) waitFor(stdout io.Writer, s install.Settings, addr netip.Addr,
 		defer cancel()
 		_, _ = c.line(arriveFor)
 	}()
-	lookout{ask: askRoot, now: time.Now, every: lookEvery}.arrives(ctx, stdout, s, addr, called, admin)
+	return lookout{ask: askRoot, now: time.Now, every: lookEvery}.arrives(ctx, stdout, s, addr, called, admin)
 }

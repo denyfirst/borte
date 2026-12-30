@@ -14,6 +14,9 @@ sensitive behind it.
   console, or SSH allowed only from your own address.
 - **No Docker on that server.** Docker drops what a server forwards for others,
   so "Direct" places would not open, while web places do.
+- **What you open through Borte stands on other machines.** A program on the
+  gate's own server cannot be a place: Borte lets devices reach nothing of that
+  server but itself.
 - **A computer with Go 1.27.5** to build Borte, until it has a release.
 - **A name for the pages,** in a domain you control, such as
   `gate.example.org`. Devices find it through Borte inside the tunnel, so it
@@ -85,27 +88,76 @@ sudo install -m 0755 -o root -g root borte borte-netd borted borte-lookup borte-
 ## 2. Install the gate
 
 ```sh
-sudo borte install --endpoint SERVER --name gate.example.org \
-  --allow "10.20.0.0/16 tcp 22,443"
+sudo borte install
 ```
 
-- `SERVER` is the address or name devices reach the server at.
-- `--name` is the pages' name.
-- Each `--allow` is a network and the ports on it that devices may ever
-  reach: the ceiling. Admins choose places inside it on the pages; nothing
-  outside it can be reached, whatever the pages say. Give one `--allow` for
-  each network, for example `--allow "10.20.0.0/16 udp 53"` too.
-- `--port` changes the UDP port, and `--block` the devices' addresses,
-  which Borte otherwise picks clear of every network the server is on.
+It asks three questions, shows what it will set up, and waits for your yes. Until
+then nothing on the server changes. Enter takes what it offers.
 
-It ends with what it set up and the next steps. Keep that text.
+1. **Where devices find this server:** the address the internet knows it by, or a
+   name that leads there. Borte offers the server's own public address when it has
+   one. It asks no service on the internet, so behind a router you type it.
+2. **The pages' name,** such as `gate.example.org`. It opens only inside the
+   tunnel, and needs no record in your DNS. If devices find the server by a name,
+   that name must not be the pages' name or one under it.
+3. **What devices may ever reach:** the networks or single servers, and the ports
+   there. This is the ceiling. Admins choose places inside it on the pages;
+   nothing outside it can be reached, whatever the pages say.
+
+Then it sets the gate up and says how that stands, in the same lines as
+[`sudo borte check`](#when-a-device-does-not-connect). A line that begins with
+`look` says what to do about it, and `also` is only good to know.
+
+- **Open the UDP port** in your provider's firewall, if it has one. Only you can,
+  and Borte cannot see it.
+- **If the server's own firewall is ufw,** Borte names up to three commands: one
+  lets devices call, one lets them reach the pages, and one lets through what the
+  gate passes on to places. Borte's own firewall still holds each device to what
+  it may open.
 
 If a step fails, or you press Ctrl+C, Borte takes away again what it set up and
 says why, and you can run the command again. If the server stopped in the
 middle, as in a power cut, the next `borte install` first takes away what was
 left.
 
-## 3. The pages' certificate
+**With flags** it asks only what they leave out, and with these three nothing at
+all, so a script can run it. Then it ends with the next steps:
+
+```sh
+sudo borte install --endpoint SERVER --name gate.example.org \
+  --allow "10.20.0.0/16 tcp 22,443"
+```
+
+- `SERVER` is the address or name devices find the server at.
+- Each `--allow` is a network and the ports on it. Give one for each network, and
+  one for UDP, as in `--allow "10.20.0.0/16 udp 53"`.
+- `--port` changes the UDP port, and `--block` the devices' addresses, which Borte
+  otherwise picks clear of every network the server is on.
+
+## 3. The first admin
+
+After its questions, install goes on here by itself. Ctrl+C leaves the gate as it
+is, and this does it later:
+
+```sh
+sudo borte admin add
+```
+
+1. It asks for the admin's name. Their authenticator app scans the sign-in key
+   shown, and you type the code it shows.
+2. The WireGuard app scans the device's QR code. It is shown once.
+3. Write down the recovery codes. They are shown once, and a code works
+   once.
+
+Turn the tunnel on in the WireGuard app. On a phone, turn Wi-Fi off first, so that
+it comes in from the internet. The terminal waits for it, and says that the device
+is connected or how far it gets. Enter goes on without waiting. If it does not
+connect, `sudo borte check` says where it stops:
+[When a device does not connect](#when-a-device-does-not-connect).
+
+The tunnel needs no certificate, so it can be tried first. The pages do.
+
+## 4. The pages' certificate
 
 ### From Let's Encrypt
 
@@ -216,22 +268,6 @@ that vouch for it, in PEM; `--key` is its private key, in PEM. Borte then
 gets none from Let's Encrypt, so it never replaces yours. Put a new one in
 place before it ends.
 
-## 4. The first admin
-
-```sh
-sudo borte admin add --name "Your Name"
-```
-
-1. Your authenticator app scans the sign-in key shown, and you type the
-   code it shows.
-2. The WireGuard app scans the device's QR code. It is shown once.
-3. Write down the recovery codes. They are shown once, and a code works
-   once.
-
-Turn the tunnel on in the WireGuard app. The terminal waits for it, and says that
-the device is connected or how far it gets. Enter goes on without waiting. If it
-does not connect, `sudo borte check` says where it stops:
-[When a device does not connect](#when-a-device-does-not-connect).
 
 ## 5. Open the pages
 
@@ -548,17 +584,23 @@ the port closed:
 ```text
 The gate
   fine   Every part of Borte runs.
-  fine   WireGuard listens on UDP port 51820.
+  fine   WireGuard listens on UDP port 51820. Of Borte, the internet can reach
+         nothing else.
+  fine   The firewall holds devices to 10.20.0.0/16 and opens nothing there yet.
   fine   Devices call 203.0.113.7, which is this server.
+  fine   This server's clock is set by a time server.
   fine   The pages' certificate is good until 28 March 2027.
   look   No device has ever reached the gate. Open UDP port 51820 in your
          provider's firewall, and in this server's own if it has one.
+  also   SSH answers on TCP port 22. That is not Borte's. Let only your own
+         address reach it.
 
 Its devices
   Leyla's admin device   10.77.0.10   nothing heard, ever
 ```
 
 A line that begins with `look` says what to do about it. Go through those first.
+`also` is no fault, only good to know.
 After that, what counts is where the device stops. The pages and this command name
 the same five stops:
 
@@ -632,7 +674,9 @@ Devices look for the gate where they always did, so that name must now lead to
 the new server. The WireGuard app looks it up only when its tunnel goes on: on a
 device where the tunnel stayed on, turn it off and on once. When the name cannot
 lead there, give the new name or address with `--endpoint NEW`, and Borte lists
-the devices whose app needs it.
+the devices whose app needs it. It must not be the pages' name or one under it.
+`sudo borte check` then says whether anything on the new server, such as its own
+firewall, keeps devices out.
 
 Everyone begins locked, and each unlocks with their code as before. Some things
 are not in a backup, and Borte ends with a list of what is left to do:
@@ -755,6 +799,8 @@ users and the programs. If Borte turned forwarding on, it goes off again.
 - It ends with what is left to do elsewhere: the UDP port at your provider's
   firewall, the tunnel in each device's WireGuard app, and Borte's token at
   deSEC.
+- What you told ufw for Borte stays as well. `sudo ufw status numbered` lists it,
+  and `sudo ufw delete NUMBER` takes one line away.
 - If you reached the server through the gate, your connection ends. The removal
   goes on without you.
 - If it could not take everything away, it says why. Run it again, and it goes on
