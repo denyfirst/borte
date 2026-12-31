@@ -75,6 +75,7 @@ var kinds = map[string]kind{
 	"passkey-add":       {"i-passkey", "Passkey"},
 	"passkey-remove":    {"i-passkey", "Passkey"},
 	"lock":              {"i-lock", "Lock"},
+	"ceiling":           {"i-terminal", "Ceiling"},
 }
 
 type auditView struct {

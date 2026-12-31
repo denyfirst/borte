@@ -141,9 +141,20 @@ func TestBrowserAWebPlaceIsAddedFromItsForm(t *testing.T) {
 		if got := read(`String(document.activeElement.name) + document.querySelectorAll("form[data-add-place] .is-bad").length`); got != "app1" {
 			t.Fatalf("%dpx: the refusal marks %s", s.width, got)
 		}
+		// Root's command stands on a line of its own there, and goes with it.
+		const run = `(() => { const r = document.querySelector("#p-app-run"); return (r.hidden ? "hidden" : "") + r.textContent; })()`
+		if got := read(run); got != `sudo borte ceiling --add "10.20.1.85 tcp 8069"` {
+			t.Fatalf("%dpx: root's command is %q", s.width, got)
+		}
+		if got := read(`String(document.documentElement.scrollWidth - document.documentElement.clientWidth)`); got != "0" {
+			t.Errorf("%dpx: with root's command, the page scrolls sideways by %s", s.width, got)
+		}
 		p.waitFor(`document.querySelector("[data-web-say]").hidden`, "the sentence gone while the place is refused")
 		// A name with a dot is refused under its own, which its whole field marks.
 		p.fill(field("app"), 0, "http://10.20.1.85/")
+		if got := read(run); got != "hidden" {
+			t.Fatalf("%dpx: root's command after another address: %q", s.width, got)
+		}
 		p.fill(field("label"), 0, "erp.old")
 		p.click(form + `button[type=submit]`)
 		p.waitFor(`!document.querySelector("#p-label-say").hidden && document.querySelector(".suffixed").matches(".is-bad")`, "the refusal under the name in the browser")

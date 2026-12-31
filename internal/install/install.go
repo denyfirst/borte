@@ -388,7 +388,7 @@ func Plan(a Answers) ([]File, error) {
 		return nil, fmt.Errorf("%w: the tunnel block is inside the ceiling", ErrAnswers)
 	}
 	pagesAddr, admin, places := Gateway(a.Block)
-	routes := allowedIPs(a.Block, a.Ceiling)
+	routes := Routes(a.Block, a.Ceiling)
 	if len(routes) > wgconf.MaxAllowedIPs {
 		return nil, fmt.Errorf("%w: more networks than one device configuration routes (%d)", ErrAnswers, wgconf.MaxAllowedIPs)
 	}
@@ -552,16 +552,13 @@ func ceilingText(rules []ceiling.Rule) (string, error) {
 	return b.String(), nil
 }
 
-// allowedIPs is what a device routes into the tunnel: the block, and every
-// network of the ceiling once, in the ceiling's order.
-func allowedIPs(block netip.Prefix, rules []ceiling.Rule) []netip.Prefix {
-	out := []netip.Prefix{block}
-	for _, r := range rules {
-		if r.Network.Addr().Is4() == block.Addr().Is4() && !slices.Contains(out, r.Network) {
-			out = append(out, r.Network)
-		}
-	}
-	return out
+// Routes is what a device sends into the tunnel: what is for the block, and
+// for the ceiling's networks of its family, in the ceiling's order. One that
+// lies in another goes with it, so a line for a single server in a network
+// devices know takes no room of the MaxAllowedIPs.
+func Routes(block netip.Prefix, rules []ceiling.Rule) []netip.Prefix {
+	networks := slices.DeleteFunc(ceiling.Networks(rules), func(p netip.Prefix) bool { return p.Addr().Is4() != block.Addr().Is4() })
+	return append([]netip.Prefix{block}, ceiling.Widest(networks)...)
 }
 
 func socketUnit(what, path, name, group string) string {
@@ -1128,7 +1125,7 @@ func resolvers(a Answers) (out []string) {
 // reachable.
 func deniedNetworks(a Answers) []string {
 	nets := inside.Networks()
-	for _, p := range append([]netip.Prefix{a.Block}, ceilingNetworks(a.Ceiling)...) {
+	for _, p := range append([]netip.Prefix{a.Block}, ceiling.Networks(a.Ceiling)...) {
 		nets = append(nets, p, inside.NAT64(p))
 	}
 	var out []string
@@ -1136,14 +1133,6 @@ func deniedNetworks(a Answers) []string {
 		if s := p.String(); !slices.Contains(out, s) {
 			out = append(out, s)
 		}
-	}
-	return out
-}
-
-func ceilingNetworks(rules []ceiling.Rule) []netip.Prefix {
-	out := make([]netip.Prefix, 0, len(rules))
-	for _, r := range rules {
-		out = append(out, r.Network)
 	}
 	return out
 }

@@ -58,7 +58,7 @@ func TestBrowserTheNoticesCardFitsAndKeepsUp(t *testing.T) {
 		look("on", "Nothing to tell yet", "")
 		chat.Failing, chat.Tries, chat.Why = at, 2, notice.SignInRefused
 		mail.Failing, mail.Tries, mail.Why = at, 2, notice.Unreachable
-		for k := notice.Admin; k <= notice.EveryoneOut; k++ {
+		for k := notice.Admin; k <= notice.Ceiling; k++ {
 			chat.Waiting = append(chat.Waiting, telling.Waiting{Kind: k, N: notice.MaxTimes, At: at, Kept: at})
 		}
 		mail.Waiting = chat.Waiting

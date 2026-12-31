@@ -759,6 +759,8 @@ a.chip:hover { border-color: currentColor; }
 .check { display: flex; align-items: flex-start; gap: var(--s2); font-size: 0.84rem; line-height: 1.45; }
 .check .icon { margin-top: 1px; }
 .check.bad { color: var(--bad); }
+/* A command for root, chosen whole with one click. */
+.for-root { overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; }
 .check.ok { color: var(--ok); }
 .check.warn { color: var(--warn); }
 .check.warn a { font-weight: 600; color: inherit; }

@@ -21,8 +21,16 @@ the other:
      under it: with the tunnel on, devices would lose the gate.
    - On the lab's server ufw needed three commands, not one: for the port, for the
      pages, and for what the gate passes on. Borte names each while it is missing.
-   - Left: step 2, `sudo borte ceiling`, and the same install by a person with a
-     phone, on a server of a provider's.
+
+   *Step 2 done 31 December 2026:*
+   - `sudo borte ceiling` shows what devices may ever reach, and changes it on an
+     installed gate: the whole change or none of it. Root sees the new ceiling and
+     the places it leaves outside before the one yes.
+   - The Places page writes out the line for root, for exactly the address and port
+     it refused. "Why?" says of a device that it was added before a place's network
+     was, so it may not send there.
+   - The audit log and a notice say that the ceiling changed.
+   - Left: the same install by a person with a phone, on a server of a provider's.
 2. The token at deSEC in fewer steps.
 3. Ubuntu 26.04, Debian 13 for backups and upgrades, and ARM.
 4. Keybash's remote desktops behind the gate.

@@ -2,14 +2,14 @@
 
 // Command borte is root's command line on a Borte gate: it installs Borte,
 // puts the pages' certificate in place, enrols, lists and revokes devices,
-// adds, lists and removes admins, says why a device does not connect, makes
-// backups, turns notices on, sends a copy of the audit log to a log server and
-// checks one, brings a gate back from a backup, says whether a newer release is
-// out, upgrades the gate, and takes Borte off again. It talks to borte-netd as
-// borted through a child that holds borted's UID alone, because borte-netd
-// refuses root, to borted and borte-notice on root's own sockets, and to
-// borte-updates on the one borted asks on too. What a log server says is read
-// by a child as well, which holds nothing.
+// adds, lists and removes admins, shows and changes the ceiling, says why a
+// device does not connect, makes backups, turns notices on, sends a copy of the
+// audit log to a log server and checks one, brings a gate back from a backup,
+// says whether a newer release is out, upgrades the gate, and takes Borte off
+// again. It talks to borte-netd as borted through a child that holds borted's
+// UID alone, because borte-netd refuses root, to borted and borte-notice on
+// root's own sockets, and to borte-updates on the one borted asks on too. What a
+// log server says is read by a child as well, which holds nothing.
 package main
 
 import (
@@ -33,10 +33,7 @@ func main() {
 	}
 	c, err := parse(os.Args[1:])
 	if err != nil {
-		if errors.Is(err, errUsage) && err != errUsage {
-			fmt.Fprintln(os.Stderr, "borte:", strings.TrimPrefix(err.Error(), errUsage.Error()+": "))
-		}
-		fmt.Fprint(os.Stderr, "\n"+usage)
+		fmt.Fprint(os.Stderr, mistyped(err, os.Args[1:]))
 		os.Exit(2)
 	}
 	if os.Geteuid() != 0 && c.name != cmdBackupCheck && c.name != cmdAuditCheck {
@@ -84,6 +81,8 @@ func main() {
 		err = runUpgrade(c, os.Stdout)
 	case cmdCheck:
 		err = runCheck(os.Stdout)
+	case cmdCeiling:
+		err = runCeiling(c, os.Stdout)
 	case cmdUpdates:
 		err = runUpdates(os.Stdout)
 	}

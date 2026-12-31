@@ -1,5 +1,6 @@
-// Package ceiling reads the file root writes at install: the networks,
-// protocols and ports that devices may ever reach through Borte.
+// Package ceiling reads and changes the file root writes at install, and later
+// with `borte ceiling`: the networks, protocols and ports that devices may ever
+// reach through Borte.
 //
 // The ceiling is the outer limit. `borte-netd` refuses every request that
 // falls outside it, and nothing reachable from the web process can change

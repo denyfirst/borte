@@ -30,6 +30,7 @@ const (
 	Device       Kind = 6 // a device was added
 	Outside      Kind = 7 // a place outside the ceiling was asked for
 	EveryoneOut  Kind = 8 // every device left, and the server has a new key
+	Ceiling      Kind = 9 // root changed what devices may ever reach
 
 	// The gate needs you. For the certificates and the backup, N is days.
 	PagesCert     Kind = 20 // Borte cannot renew the pages' certificate
@@ -50,7 +51,7 @@ const (
 	// MaxCertDays is how many days before its end a certificate is told.
 	MaxCertDays = 14
 	// MaxEvents is the most things one message tells: each kind once.
-	MaxEvents = 17
+	MaxEvents = 18
 )
 
 // asks is what a notice wants of whoever reads it.
@@ -81,6 +82,7 @@ var kinds = map[Kind]kind{
 	Device:       {askedYou, 1, MaxTimes, is("new device"), counted("A new device joined.", "new devices joined.")},
 	Outside:      {askedYou, 1, MaxTimes, is("asked for a place outside the ceiling"), times("Somebody asked for a place outside the networks root allows")},
 	EveryoneOut:  {askedYou, 1, MaxTimes, is("everyone out"), times("Everyone is out: every device left, and the server has a new key")},
+	Ceiling:      {askedYou, 1, MaxTimes, is("the ceiling was changed"), times("The ceiling, what devices may ever reach, was changed on the server")},
 
 	PagesCert:     {askedGate, 0, MaxCertDays, ends("the pages' certificate"), renews("The certificate of the gate's pages")},
 	PagesOwnCert:  {askedGate, 0, MaxCertDays, ends("the pages' certificate"), owned("The certificate of the gate's pages")},

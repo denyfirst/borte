@@ -13,7 +13,7 @@
           <span class="tile"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-lock"/></svg></span>
           <div class="ceiling-text">
             <h2 id="ceiling-title">Ceiling</h2>
-            <p class="faint">Set by root at install. No place goes past it.</p>
+            <p class="faint">Set by root on the server. No place goes past it.</p>
           </div>
           <div class="ceiling-rules">
 {{- range .Ceiling}}<span class="rule">{{.}}</span>{{else}}<span class="muted">Root allowed nothing, so no place can be added yet.</span>{{end -}}
@@ -43,6 +43,9 @@
 {{- end}}
 {{- with .Outside}}
               <p class="check bad"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span>{{.}}</span></p>
+{{- end}}
+{{- with .Widen}}
+              <p class="mono for-root">{{.}}</p>
 {{- end}}
               <div class="place-card-foot"><div class="chips">{{range .Groups}}<span class="chip"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-people"/></svg>{{.}}</span>{{else}}<span class="chip none">No group yet</span>{{end}}</div><button class="icon-btn" type="button" data-remove="{{.ID}}" data-name="{{.Name}}" aria-label="Remove {{.Name}}" title="Remove"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-close"/></svg></button></div>
             </article>
@@ -81,9 +84,10 @@
             </div>
             <div class="field" data-way="web">
               <label for="p-app">Where the app is</label>
-              <input class="input mono" id="p-app" name="app" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://10.20.1.88" aria-describedby="p-app-hint p-app-say">
+              <input class="input mono" id="p-app" name="app" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://10.20.1.88" aria-describedby="p-app-hint p-app-say p-app-run">
               <p class="faint" id="p-app-hint"><span class="mono">http://</span> or <span class="mono">https://</span>, an address inside the ceiling, and its port if it is not 80 or 443.</p>
               <p class="check bad" id="p-app-say" data-say-for="app" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+              <p class="mono for-root" id="p-app-run" data-run-for="app" hidden></p>
             </div>
             <p class="faint" data-cert-looking role="status" hidden>Looking at the certificate the app shows…</p>
             <p class="check ok" data-cert-public hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg><span>A public certificate, for <b data-cert-for></b>. Check that this is the app's name.</span></p>
@@ -105,9 +109,10 @@
 {{- end}}
             <div class="field" data-way="direct"{{if .WebPlaces}} hidden{{end}}>
               <label for="p-where">Where it is</label>
-              <input class="input mono" id="p-where" name="where" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="10.20.1.20:445" aria-describedby="p-where-hint p-where-say">
+              <input class="input mono" id="p-where" name="where" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="10.20.1.20:445" aria-describedby="p-where-hint p-where-say p-where-run">
               <p class="faint" id="p-where-hint">An address or a network, a colon, and its ports. Add <span class="mono">/udp</span> for UDP.</p>
               <p class="check bad" id="p-where-say" data-say-for="where" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+              <p class="mono for-root" id="p-where-run" data-run-for="where" hidden></p>
             </div>
             <p class="check bad" data-say-for="" role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
             <button class="btn wide" type="submit"{{if .Full}} disabled{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-plus"/></svg>Add place</button>

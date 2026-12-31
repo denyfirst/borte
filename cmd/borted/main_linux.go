@@ -133,6 +133,9 @@ func run(cfg config, log *slog.Logger) error {
 	if err := noteRelease(db, time.Now(), version.Release()); err != nil {
 		log.Error("the audit log does not say which release runs", "why", err.Error())
 	}
+	if err := noteCeiling(db, ceil, settings.AllowedIPs, time.Now()); err != nil {
+		log.Error("the audit log may not say that the ceiling changed", "why", err.Error())
+	}
 	// What runs beside the listeners ends before the store closes.
 	var bg sync.WaitGroup
 	defer bg.Wait()
@@ -255,7 +258,7 @@ func run(cfg config, log *slog.Logger) error {
 	go func() { stopped <- dns.ServeTCP(ctx, sockets.TCP[install.DNSStream]) }()
 	// Root's socket stops with ctx too, after root's certificate requests.
 	rootSide := &root{cfg: cfg, db: db, keys: keys, netd: netd, set: adminSet, grants: syncer, sessions: sessions, renewer: renewer,
-		devices: admin, leaf: func() *x509.Certificate { return leafOf(certs.Current()) }, copier: copier, log: log.With("part", "root"), now: time.Now}
+		devices: admin, leaf: func() *x509.Certificate { return leafOf(certs.Current()) }, limit: ceil, copier: copier, log: log.With("part", "root"), now: time.Now}
 	if certd != nil {
 		rootSide.certd = certd
 	}

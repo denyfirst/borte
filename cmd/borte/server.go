@@ -26,7 +26,7 @@ func (l lookout) server(ctx context.Context, w io.Writer, s install.Settings, re
 	if shown, err := l.units(); err != nil {
 		say(look, "systemd does not say which parts of Borte run: "+err.Error())
 	} else if off := notRunning(shown); len(off) == 0 {
-		say(fine, "Every part of Borte runs.")
+		say(fine, everyPart)
 	} else {
 		for _, u := range off {
 			say(look, u+" does not run. See why: "+uncut("journalctl -b -u "+strings.TrimSuffix(u, ".service")))
@@ -74,6 +74,8 @@ func (l lookout) server(ctx context.Context, w io.Writer, s install.Settings, re
 		say(look, dockerHere)
 	}
 }
+
+const everyPart = "Every part of Borte runs."
 
 // dockerHere is why Borte does not belong beside Docker.
 const dockerHere = "Docker runs on this server. It usually stops what a gate passes on: web places would open, but not SSH, remote desktops or files. Borte belongs on a server without it."
@@ -329,7 +331,7 @@ func offerable(routes []route) (out []netip.Prefix) {
 	slices.SortFunc(out, func(a, b netip.Prefix) int {
 		return cmp.Or(a.Addr().Compare(b.Addr()), cmp.Compare(a.Bits(), b.Bits()))
 	})
-	return widest(out)
+	return ceiling.Widest(out)
 }
 
 // dockers reports whether dev is one of the bridges Docker makes: docker0, or

@@ -52,7 +52,7 @@
         <section class="card ceiling" aria-label="The ceiling">
           <svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg>
           <div>
-            <h2>The ceiling, set by root at install</h2>
+            <h2>The ceiling, set by root on the server</h2>
             <p class="muted">No place, group or admin can go past it. Only root can change it, on the server itself.</p>
             <div class="ceiling-rules"><span class="rule">10.20.0.0/16 · TCP 22, 80, 443, 445, 631</span><span class="rule">10.20.0.0/16 · UDP 53</span></div>
           </div>
@@ -96,7 +96,8 @@
             <div class="field">
               <label for="p-addr">Where it is</label>
               <input class="input mono is-bad" id="p-addr" value="10.20.3.0/24:3389" aria-describedby="p-check">
-              <p class="check bad" id="p-check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span>Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 3389. Ask root to widen it on the server.</span></p>
+              <p class="check bad" id="p-check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span>Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 3389. If it should be reached, root runs this on the gate:</span></p>
+              <p class="mono">sudo borte ceiling --add "10.20.3.0/24 tcp 3389"</p>
             </div>
             <div class="field">
               <span class="code-label">How people reach it</span>

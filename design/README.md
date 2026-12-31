@@ -67,7 +67,7 @@ passkeys included, and the Phase 4 mockups pass at every width.
 | [assign.html](assign.html) | The devices root enrolled in the terminal, each given a person and a name |
 | [devices.html](devices.html) | Each device's state in a sentence; a lost device's four steps ticked off as they happen |
 | [add-device.html](add-device.html) | The QR code, shown once, with its two-minute clock; or the device's public key instead |
-| [places.html](places.html) | The ceiling root set at install; each place and how it is reached; an address outside the ceiling refused where it is typed |
+| [places.html](places.html) | The ceiling root set on the server; each place and how it is reached; an address outside the ceiling refused where it is typed |
 | [audit.html](audit.html) | The audit log, with the chain's state on top and a refused request in red |
 | [gate.html](gate.html) | The gate itself: what the internet sees, the admins and their admin devices, the certificate, and "Everyone out" |
 | [confirm.html](confirm.html) | A fresh code before a change that needs one, here removing an admin device |
@@ -367,6 +367,7 @@ the gate it set up, and goes on to the first admin.
 | File | What it shows |
 |---|---|
 | [install.html](install.html) | The three questions and what follows from them; what the gate says of itself; the first admin and the first phone; a server behind a router, on two networks, with its port taken; answers it does not take; Docker on the server |
+| [ceiling.html](ceiling.html) | `sudo borte ceiling`: what it is now; a network added; the line the Places page gives; a network taken out with places in it; what it does not take; and what the pages, the audit log and "Why?" say |
 
 ## Rules the mockups keep
 

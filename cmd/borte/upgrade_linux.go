@@ -297,9 +297,17 @@ func (h *host) present() (present, error) {
 }
 
 // files are what an installation of this release writes for the gate g, but
-// for its settings and its ceiling, which stay as they are. The users it still
-// lacks have a number nobody has.
+// for its settings and its ceiling, which stay as they are.
 func (h *host) files(g present, lacks []string) ([]install.File, error) {
+	files, err := h.whole(g, lacks)
+	return slices.DeleteFunc(files, func(f install.File) bool {
+		return f.Path == install.SettingsPath || f.Path == install.CeilingPath
+	}), err
+}
+
+// whole are files with those two. The users the gate still lacks have a number
+// nobody has.
+func (h *host) whole(g present, lacks []string) ([]install.File, error) {
 	ids, err := h.ids(slices.DeleteFunc(slices.Clone(install.Users), func(u string) bool { return slices.Contains(lacks, u) }))
 	if err != nil {
 		return nil, err
@@ -310,10 +318,7 @@ func (h *host) files(g present, lacks []string) ([]install.File, error) {
 	a := g.answers
 	a.BortedUID, a.ProxyUID, a.CertdUID = ids.Users["borted"], ids.Users["borte-proxy"], ids.Users["borte-certd"]
 	a.NoticeUID, a.UpdatesUID = ids.Users["borte-notice"], ids.Users["borte-updates"]
-	files, err := install.Plan(a)
-	return slices.DeleteFunc(files, func(f install.File) bool {
-		return f.Path == install.SettingsPath || f.Path == install.CeilingPath
-	}), err
+	return install.Plan(a)
 }
 
 // fits says whether next can take the place of the programs at at, and

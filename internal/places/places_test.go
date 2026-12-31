@@ -110,7 +110,7 @@ func TestAddRefusesWhatCannotBeAPlace(t *testing.T) {
 	}{
 		{"FILE SERVER", "10.20.1.21:445", ErrTaken, ""},
 		{"Files", "10.20.1.20:445", ErrSame, "File server is there already."},
-		{"Remote desktops", "10.20.3.0/24:3389", ErrOutside, "Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 3389. Ask root to widen it on the server."},
+		{"Remote desktops", "10.20.3.0/24:3389", ErrOutside, "Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 3389"},
 		{"", "10.20.1.22:445", ErrName, ""},
 		{" Files", "10.20.1.22:445", ErrName, ""},
 		{"Files\n", "10.20.1.22:445", ErrName, ""},

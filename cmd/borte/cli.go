@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,6 +78,16 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
   borte admin codes NAME
       Gives an admin ten new recovery codes, shown once, here. None of
       their earlier ones works any more.
+
+  borte ceiling
+      Shows the ceiling: what devices may ever reach. Admins open single
+      places inside it, on the pages, and only root changes it.
+  borte ceiling [--add LINE]... [--remove LINE]...
+      Puts a network into it or takes one out. LINE is a network or a single
+      server, such as 10.30.0.0/24, or one with its ports, such as
+      "10.20.3.7 tcp 5432". You see the whole of it first and say yes. The
+      pages are away for some seconds; if anything fails, the old one comes
+      back.
 
   borte check
       Says how the gate stands and how far each device gets, for the day no
@@ -171,6 +182,7 @@ const (
 	cmdUpgrade     = "upgrade"
 	cmdCheck       = "check"
 	cmdUpdates     = "updates"
+	cmdCeiling     = "ceiling"
 )
 
 // command is one parsed command line.
@@ -229,9 +241,51 @@ type command struct {
 
 	// upgrade --no-backup
 	noBackup bool
+
+	// ceiling: each a line of it, or with no protocol all of its network's
+	add, remove []ceiling.Rule
 }
 
 var errUsage = errors.New("usage")
+
+// wrongValue is how package flag says that it refused a flag's value.
+var wrongValue = regexp.MustCompile(`(?s)^invalid value (".*") for flag -([a-z-]+): (.*)$`)
+
+// mistyped is what root reads instead of the command they mistyped: why, and how
+// that one is typed. All of usage would push the reason off the screen.
+func mistyped(err error, args []string) string {
+	why := strings.TrimPrefix(err.Error(), errUsage.Error()+": ")
+	if m := wrongValue.FindStringSubmatch(why); m != nil {
+		why = "--" + m[2] + " " + m[1] + ": " + m[3]
+	}
+	out := ""
+	if err != errUsage {
+		out = "borte: " + why + "\n\n"
+	}
+	own := ""
+	if len(args) != 0 {
+		own = usageOf(args[0])
+	}
+	if own == "" {
+		return out + usage
+	}
+	return out + own + "\nEvery command: borte --help\n"
+}
+
+// usageOf is what usage says of one command, or "" when there is none by name.
+func usageOf(name string) string {
+	var own strings.Builder
+	in := false
+	for line := range strings.Lines(usage) {
+		if typed, is := strings.CutPrefix(line, "  borte "); is {
+			in = strings.Fields(typed)[0] == name
+		}
+		if in && strings.TrimSpace(line) != "" {
+			own.WriteString(line)
+		}
+	}
+	return own.String()
+}
 
 // parse reads the command line. Everything is checked here, before
 // anything on the host is touched.
@@ -270,6 +324,8 @@ func parse(args []string) (command, error) {
 		return parseAudit(args[1:])
 	case args[0] == "restore":
 		return parseRestore(args[1:])
+	case args[0] == "ceiling":
+		return parseCeiling(args[1:])
 	case len(args) == 1 && args[0] == "remove":
 		return command{name: cmdRemove}, nil
 	case len(args) == 1 && args[0] == "check":

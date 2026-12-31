@@ -26,6 +26,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/issuer"
 	"github.com/denyfirst/borte/internal/logserver"
 	"github.com/denyfirst/borte/internal/notice"
@@ -99,6 +100,11 @@ const (
 	//
 	// [ADR 0018]: https://github.com/denyfirst/borte/blob/main/docs/adr/0018-a-copy-of-the-audit-log.md
 	AuditCopy Verb = "audit-copy"
+	// CeilingTry asks which places another ceiling would leave outside
+	// ([ADR 0020]). It changes nothing: only root can, on the server.
+	//
+	// [ADR 0020]: https://github.com/denyfirst/borte/blob/main/docs/adr/0020-the-first-ten-minutes.md
+	CeilingTry Verb = "ceiling-try"
 )
 
 // MaxPacket bounds each packet of a copy.
@@ -156,6 +162,8 @@ type Request struct {
 	Daily     bool   `json:"daily,omitempty"` // it was the day's own, which Borte makes
 	// Channel is the way notices go, turned on or off.
 	Channel notice.Channel `json:"channel,omitempty"`
+	// Ceiling is the other ceiling, as its file has it.
+	Ceiling string `json:"ceiling,omitempty"`
 }
 
 // Format keeps a request's secrets out of every log and error text.
@@ -189,6 +197,8 @@ type Reply struct {
 	// Copy is how the audit log's copy stands, and nil when there is none
 	// (AuditCopy).
 	Copy *Copy `json:"copy,omitempty"`
+	// Outside are the places the other ceiling leaves out (CeilingTry).
+	Outside *Outside `json:"outside,omitempty"`
 }
 
 // Staged reports whether r tells a stage of an order, so more follow.
@@ -324,6 +334,40 @@ func (c *Check) valid(only netip.Addr) bool {
 	})
 }
 
+// Outside are the places another ceiling would leave outside, that the one
+// there is does not.
+type Outside struct {
+	Places []Left `json:"places,omitempty"`
+	More   int    `json:"more,omitempty"` // how many did not fit
+}
+
+// Left is one of them.
+type Left struct {
+	Name   string `json:"name"`
+	Where  string `json:"where"`            // "10.30.0.5, TCP 5432"
+	People int    `json:"people,omitempty"` // how many people reach it now
+}
+
+// Hold puts as many of all into o as one reply has room for, in their order,
+// and counts the others.
+func (o *Outside) Hold(all []Left) {
+	room := MaxMessage - 256 // for the rest of the reply
+	for i, p := range all {
+		b, err := json.Marshal(p)
+		if room -= len(b) + 1; err != nil || room < 0 {
+			o.More += len(all) - i
+			return
+		}
+		o.Places = append(o.Places, p)
+	}
+}
+
+func (o *Outside) valid() bool {
+	return o.More >= 0 && !slices.ContainsFunc(o.Places, func(p Left) bool {
+		return !line(p.Name, MaxName) || !line(p.Where, maxTrouble) || p.People < 0
+	})
+}
+
 // line is one line of printable UTF-8 of 1 to max bytes.
 func line(s string, max int) bool {
 	return s != "" && len(s) <= max && utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
@@ -355,6 +399,7 @@ const (
 	fBytes
 	fDaily
 	fChannel
+	fCeiling
 )
 
 // A reply's fields, besides OK and Why.
@@ -373,6 +418,7 @@ const (
 	fSize
 	fCheck
 	fCopy
+	fOutside
 )
 
 func (r Request) fields() fields {
@@ -382,7 +428,8 @@ func (r Request) fields() fields {
 		f  fields
 	}{{r.Name != "", fName}, {r.Device.IsValid(), fDevice}, {r.Key != nil, fKey}, {r.PSK, fPSK}, {r.Seed != "", fSeed},
 		{r.Code != "", fCode}, {r.Revoke, fRevoke}, {r.Terms != "", fTerms}, {r.Directory != "", fCA},
-		{r.Note != "", fNote}, {r.Why != "", fNoteWhy}, {r.Bytes != 0, fBytes}, {r.Daily, fDaily}, {r.Channel != 0, fChannel}} {
+		{r.Note != "", fNote}, {r.Why != "", fNoteWhy}, {r.Bytes != 0, fBytes}, {r.Daily, fDaily}, {r.Channel != 0, fChannel},
+		{r.Ceiling != "", fCeiling}} {
 		if set.on {
 			f |= set.f
 		}
@@ -398,7 +445,7 @@ func (r Reply) fields() fields {
 	}{{r.ServerKey != nil, fServerKey}, {r.PSK != nil, fReplyPSK}, {r.Recovery != nil, fRecovery}, {r.Device.IsValid(), fReplyDevice},
 		{r.Fate != "", fFate}, {r.Admins != nil, fAdmins}, {r.Terms != "", fReplyTerms}, {r.Directory != "", fDirectory},
 		{r.Stage != 0, fStage}, {r.Until != 0, fUntil}, {r.SHA256 != nil, fSHA256}, {r.Size != 0, fSize}, {r.Check != nil, fCheck},
-		{r.Copy != nil, fCopy}} {
+		{r.Copy != nil, fCopy}, {r.Outside != nil, fOutside}} {
 		if set.on {
 			f |= set.f
 		}
@@ -436,6 +483,9 @@ func (r Request) valid() bool {
 		return false
 	case AuditCopy:
 		return has == 0 || has == fNote && (r.Note == NoteCopyTo || r.Note == NoteCopyBack || r.Note == NoteCopyOff)
+	case CeilingTry:
+		_, err := ceiling.Parse([]byte(r.Ceiling))
+		return has == fCeiling && err == nil
 	case AdminRemove:
 		return has&^fRevoke == fName && line(r.Name, MaxName)
 	case AdminCodes:
@@ -490,6 +540,8 @@ func (r Reply) valid(req Request) bool {
 		return has == fCheck && r.Check.valid(req.Device)
 	case AuditCopy:
 		return has == 0 || req.Note == "" && has == fCopy && r.Copy.valid()
+	case CeilingTry:
+		return has == fOutside && r.Outside.valid()
 	case CertForget, CertPlacesOwn, BackupNote, NoticeNote:
 		return has == 0
 	}

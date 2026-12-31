@@ -676,11 +676,17 @@
 
   // A refused change says why under the field it is about, and marks it. The
   // focus goes there unless the person has moved on and it should stay.
-  const sayUnder = (form, field, text, stay) => {
+  // run is a command for root, on a line of its own under the text.
+  const sayUnder = (form, field, text, stay, run) => {
     for (const s of form.querySelectorAll("[data-say-for]")) {
       if (s.dataset.sayFor !== field) continue;
       s.querySelector("span").textContent = text;
       s.hidden = false;
+    }
+    for (const s of form.querySelectorAll("[data-run-for]")) {
+      if (s.dataset.runFor !== field) continue;
+      s.textContent = run || "";
+      s.hidden = !run;
     }
     const input = field ? form.elements.namedItem(field) : null;
     if (input) {
@@ -691,6 +697,11 @@
   const unsay = (form, field) => {
     for (const s of form.querySelectorAll("[data-say-for]")) {
       if (field === undefined || s.dataset.sayFor === field || s.dataset.sayFor === "") s.hidden = true;
+    }
+    for (const s of form.querySelectorAll("[data-run-for]")) {
+      if (field !== undefined && s.dataset.runFor !== field) continue;
+      s.textContent = "";
+      s.hidden = true;
     }
     for (const i of form.querySelectorAll(".input")) {
       const name = i.matches(".suffixed") ? i.querySelector("input").name : i.name;
@@ -851,7 +862,7 @@
         looking.hidden = true;
         if (moveOn(r)) return;
         if (r.cert) present(r.cert);
-        else sayUnder(addPlace, r.field || "", r.say || "Borte could not look at the app's certificate.", true);
+        else sayUnder(addPlace, r.field || "", r.say || "Borte could not look at the app's certificate.", true, r.run);
         tell();
       })();
       return onWay;
@@ -927,7 +938,7 @@
       if (moveOn(r)) return;
       go.disabled = false;
       if (r.cert) present(r.cert);
-      sayUnder(addPlace, r.cert?.public ? "" : r.field || "", r.say || "Borte could not add that place.");
+      sayUnder(addPlace, r.cert?.public ? "" : r.field || "", r.say || "Borte could not add that place.", false, r.run);
       // What was refused will not happen, so the sentence waits for a change.
       if (webSay) webSay.hidden = true;
     });

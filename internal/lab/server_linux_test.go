@@ -795,6 +795,7 @@ func TestServerIsBackedUpAndLost(t *testing.T) {
 	own.movesLarge(t, s)
 	laptop.asksAnApp(t, way)
 	own.rulesAreCleared(t, s)
+	own.ceilingChanges(t, s, laptop, &h.Admin)
 
 	// Their old phone has another preshared key than the gate at first.
 	wrong, right := anotherKey(t, h.OldPhone)

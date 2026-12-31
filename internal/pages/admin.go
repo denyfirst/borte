@@ -272,6 +272,8 @@ type reply struct {
 	FreshUntil int64  `json:"fresh_until,omitempty"`
 	Fresh      bool   `json:"fresh,omitempty"` // the change needs a fresh code first
 	Field      string `json:"field,omitempty"` // the form's field Say is about
+	// Run is a command for root to run on the gate, after Say.
+	Run string `json:"run,omitempty"`
 	// Cert is the certificate an app shows, for the admin to decide on.
 	Cert *certSays `json:"cert,omitempty"`
 }

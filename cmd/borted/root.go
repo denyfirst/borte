@@ -17,6 +17,7 @@ import (
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/audit"
 	"github.com/denyfirst/borte/internal/auditcopy"
+	"github.com/denyfirst/borte/internal/ceiling"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/grants"
 	"github.com/denyfirst/borte/internal/netwire"
@@ -30,8 +31,9 @@ import (
 // root answers root's requests on its socket ([ADR 0007]): adding, listing
 // and removing admins, the pages' certificate from Let's Encrypt
 // ([ADR 0009]), the store's copy for a backup ([ADR 0014]), how far each device
-// gets ([ADR 0017]), and the audit log's copy on another machine ([ADR 0018],
-// see auditCopy). Root's terminal is the only way to add the first
+// gets ([ADR 0017]), the audit log's copy on another machine ([ADR 0018],
+// see auditCopy), and what another ceiling would leave outside ([ADR 0020]).
+// Root's terminal is the only way to add the first
 // admin, and the way back in when every admin is lost. It is also the only
 // place root says yes to the CA's subscriber agreement, or takes the yes back.
 //
@@ -46,6 +48,7 @@ import (
 // [ADR 0014]: https://github.com/denyfirst/borte/blob/main/docs/adr/0014-backup-and-restore.md
 // [ADR 0017]: https://github.com/denyfirst/borte/blob/main/docs/adr/0017-why-it-does-not-connect.md
 // [ADR 0018]: https://github.com/denyfirst/borte/blob/main/docs/adr/0018-a-copy-of-the-audit-log.md
+// [ADR 0020]: https://github.com/denyfirst/borte/blob/main/docs/adr/0020-the-first-ten-minutes.md
 type root struct {
 	cfg  config
 	db   *store.Store
@@ -68,6 +71,8 @@ type root struct {
 	// certificate in use, nil while there is none.
 	devices checker
 	leaf    func() *x509.Certificate
+	// limit is the ceiling, as systemd passed it.
+	limit *ceiling.Ceiling
 	// copier sends the audit log's copy while root has it on.
 	copier *auditcopy.Copier
 	log    *slog.Logger
@@ -124,6 +129,8 @@ func (r *root) handle(ctx context.Context, req rootwire.Request) rootwire.Reply 
 		return r.auditCopy(ctx, req)
 	case rootwire.DeviceCheck:
 		return r.check(ctx, req)
+	case rootwire.CeilingTry:
+		return r.ceilingTry(req)
 	}
 	return refuse("borted does not know that request")
 }

@@ -57,6 +57,30 @@ func TestPlanRoutesAtMostOneConfigurationsNetworks(t *testing.T) {
 	}
 }
 
+// A line for one server in a network devices know already takes no room of its
+// own: the wider one sends there. The ceiling and the units keep every line.
+func TestPlanRoutesAWideNetworkOnce(t *testing.T) {
+	a := answers()
+	one := func(p string, proto ceiling.Proto) ceiling.Rule {
+		return ceiling.Rule{Network: netip.MustParsePrefix(p), Proto: proto, Ports: []ceiling.PortRange{{First: 5432, Last: 5432}}}
+	}
+	a.Ceiling = []ceiling.Rule{one("10.20.3.7/32", ceiling.TCP), one("10.20.0.0/16", ceiling.TCP), one("10.20.0.0/16", ceiling.UDP), one("10.30.0.0/24", ceiling.TCP), one("fd20::/64", ceiling.TCP)}
+	files, err := Plan(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := DecodeSettings([]byte(file(t, files, SettingsPath).Content))
+	if want := []netip.Prefix{a.Block, netip.MustParsePrefix("10.20.0.0/16"), netip.MustParsePrefix("10.30.0.0/24")}; err != nil || !slices.Equal(s.AllowedIPs, want) {
+		t.Errorf("routes %v, %v", s.AllowedIPs, err)
+	}
+	if got := file(t, files, CeilingPath).Content; strings.Count(got, "\nallow ") != 5 || !strings.Contains(got, "allow 10.20.3.7/32 tcp 5432\n") {
+		t.Errorf("the ceiling:\n%s", got)
+	}
+	if got := file(t, files, UnitDir+"/"+ProxyUnit).Content; !strings.Contains(got, "10.20.3.7/32") && !strings.Contains(got, "10.20.0.0/16") {
+		t.Errorf("borte-proxy may not go there:\n%s", got)
+	}
+}
+
 func TestDecodeSettingsTakesOnlyWhatPlanWrites(t *testing.T) {
 	files, err := Plan(answers())
 	if err != nil {

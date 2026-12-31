@@ -834,7 +834,7 @@ func TestAStateOutOfShapeIsRefusedAndBegunAnew(t *testing.T) {
 	}
 	for _, swap := range [][2]string{
 		{`"mark":3`, `"mark":-3`}, {`"mark":3`, `"seen":3`}, {`"channel":1`, `"channel":3`}, {`"to":"IT on call"`, `"to":""`},
-		{`"to":"IT on call"`, `"to":"IT\non call"`}, {`"since":5`, `"since":-5`}, {`"kind":6`, `"kind":9`}, {`"n":2`, `"n":0`}, {`"at":5`, `"at":-5`},
+		{`"to":"IT on call"`, `"to":"IT\non call"`}, {`"since":5`, `"since":-5`}, {`"kind":6`, `"kind":10`}, {`"n":2`, `"n":0`}, {`"at":5`, `"at":-5`},
 		{`"kept":5`, `"kept":-5`}, {`"next":9`, `"next":-9`}, {`"next":9`, `"next":9,"why":99`}, {`"next":9`, `"next":9,"tries":-1`},
 		{`"next":9`, `"next":9,"failing":-1`}, {`"next":9`, `"next":9,"arrived":-1`}, {`"next":9`, `"next":9,"arrived_as":3`},
 		{`{"kind":6,"n":2,"at":5,"kept":5}`, `{"kind":6,"n":2,"at":5,"kept":5},{"kind":6,"n":2,"at":5,"kept":5}`}, {`"Kind":1`, `"Kind":99`},

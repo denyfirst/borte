@@ -71,6 +71,7 @@ A fixed list, with nothing to choose. Each one asks somebody to do something.
 | A new device | The audit log does not hold together |
 | A place outside the ceiling was asked for | The audit log's copy has not arrived for a day ([ADR 0018](0018-a-copy-of-the-audit-log.md)) |
 | Everyone out | A newer Borte is out ([ADR 0019](0019-a-newer-release.md)) |
+| The ceiling was changed on the server ([ADR 0020](0020-the-first-ten-minutes.md)) | |
 
 Ordinary sign-ins, unlocks and changes are not told. The audit log has them, and
 a channel that speaks all day is muted.

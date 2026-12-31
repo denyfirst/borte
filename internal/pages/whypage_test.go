@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,10 +19,12 @@ import (
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/appcert"
 	"github.com/denyfirst/borte/internal/ceiling"
+	"github.com/denyfirst/borte/internal/ceilings"
 	"github.com/denyfirst/borte/internal/factor"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
 	"github.com/denyfirst/borte/internal/session"
+	"github.com/denyfirst/borte/internal/store"
 	"github.com/denyfirst/borte/internal/unlock"
 	"github.com/denyfirst/borte/internal/why"
 )
@@ -477,6 +481,50 @@ func TestAPlaceOfAnotherAddressFamilyIsNotLetThrough(t *testing.T) {
 	if got := x.placeLines(x.asked())[0]; got != "i-printer|Attic printer|It has an IPv6 address and this phone an IPv4 one, so the gate cannot let it through|warn:Not let through|-|-" {
 		t.Fatal(got)
 	}
+}
+
+// TestAPlaceADeviceDoesNotSendToIsSaidSo: root put a network into the ceiling
+// after the phone was added. The gate lets it through, but the phone's own
+// tunnel does not send there, which only the phone can change.
+func TestAPlaceADeviceDoesNotSendToIsSaidSo(t *testing.T) {
+	x := newWhyLab(t)
+	note := func(at time.Time, sends ...string) {
+		t.Helper()
+		var networks []netip.Prefix
+		for _, s := range sends {
+			networks = append(networks, netip.MustParsePrefix(s))
+		}
+		if err := x.db.Update(func(tx *bolt.Tx) error { _, err := ceilings.Note(tx, x.ceiling, networks, at); return err }); err != nil {
+			t.Fatal(err)
+		}
+		x.serve()
+	}
+	lines := func(when, printer string) {
+		t.Helper()
+		want := []string{"i-printer|Printer|" + printer, "i-doc|Wiki|wiki." + name + "|-|Ask the app: Wiki|-"}
+		if got := x.placeLines(x.asked()); !slices.Equal(got, want) {
+			t.Errorf("%s:\n got %q\nwant %q", when, got, want)
+		}
+	}
+	const through = "Direct: the gate lets it through, and cannot see whether it answers|on:Let through|-|-"
+	lines("before the gate knows anything", through)
+	note(x.now.Add(-time.Hour), "10.77.0.0/24", "10.30.0.0/16")
+	lines("no device sends there", `The gate lets it through, but this phone may not send there. In its WireGuard app, add 10.20.1.60 to "Allowed IPs"|warn:May not send there|-|-`)
+	note(x.now.Add(time.Second), "10.77.0.0/24", "10.20.0.0/16")
+	lines("the network came after the phone",
+		`The gate lets it through, but this phone was added before 10.20.0.0/16 was, so it may not send there. In its WireGuard app, add that to "Allowed IPs", or remove the phone and add it again|warn:May not send there|-|-`)
+	// A phone added since then sends there.
+	if err := x.db.Update(func(tx *bolt.Tx) error {
+		return tx.Bucket(store.Meta).Put([]byte("ceiling"), []byte(`{"last":"borte-ceiling v1\n","ways":[{"network":"10.20.0.0/16","since":`+strconv.FormatInt(x.phone.Found, 10)+`}]}`))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	lines("a phone added with it", through)
+	// What cannot be read says nothing against any device.
+	if err := x.db.Update(func(tx *bolt.Tx) error { return tx.Bucket(store.Meta).Put([]byte("ceiling"), []byte("{")) }); err != nil {
+		t.Fatal(err)
+	}
+	lines("damaged", through)
 }
 
 func (x *whyLab) ask(place string) *httptest.ResponseRecorder {

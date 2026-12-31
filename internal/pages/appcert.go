@@ -113,7 +113,7 @@ func (a *adminPages) lookPlace(w http.ResponseWriter, r *http.Request, _ signedI
 	case !web.App.TLS:
 		answer(w, http.StatusBadRequest, reply{Say: sayPlainApp, Field: "app"})
 	case web.App.Outside(a.Ceiling) != "":
-		answer(w, http.StatusForbidden, reply{Say: web.App.Outside(a.Ceiling), Field: "app"})
+		answer(w, http.StatusForbidden, reply{Say: web.App.Outside(a.Ceiling) + places.IfNeeded, Run: web.App.Widen(a.Ceiling), Field: "app"})
 	default:
 		if c, ok := a.lookAt(w, r, web); ok {
 			answer(w, http.StatusOK, reply{Cert: saysOf(c, a.Now())})
@@ -221,7 +221,7 @@ func (a *adminPages) webPlace(w http.ResponseWriter, id string, stopped bool) (p
 		}
 		answer(w, http.StatusConflict, reply{Say: say})
 	case p.Outside(a.Ceiling) != "":
-		answer(w, http.StatusForbidden, reply{Say: p.Outside(a.Ceiling)})
+		answer(w, http.StatusForbidden, reply{Say: p.Outside(a.Ceiling) + "."})
 	default:
 		return p, true
 	}
