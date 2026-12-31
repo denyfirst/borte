@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,9 +16,8 @@ func ptr(s string) *string { return &s }
 
 // TestNarrowTakesOnlyATokenThatMayWriteTheRecordAlone: borte-certd keeps
 // the token on the gate, so a token that may write anything but the
-// challenge record is refused before anything is written. deSEC's web
-// pages make only tokens without policies, which may write every record
-// set; that is the easy mistake.
+// challenge record is refused before anything is written. A new token has no
+// policies and may write every record set; that is the easy mistake.
 func TestNarrowTakesOnlyATokenThatMayWriteTheRecordAlone(t *testing.T) {
 	ctx := context.Background()
 	const zone, name, sub = "example.org", "_acme-challenge.gate.example.org", "_acme-challenge.gate"
@@ -29,8 +29,8 @@ func TestNarrowTakesOnlyATokenThatMayWriteTheRecordAlone(t *testing.T) {
 		"the record alone": {desectest.Narrow(zone, sub), nil},
 		"and some it may only read": {append(desectest.Narrow(zone, sub),
 			desectest.Policy{Domain: ptr(zone)}, desectest.Policy{Domain: ptr(zone), Subname: ptr("www"), Type: ptr("A")}), nil},
-		"no policies, as deSEC's web pages make it": {nil, ErrTokenWide},
-		"a default policy that writes":              {[]desectest.Policy{{PermWrite: true}}, ErrTokenWide},
+		"no policies, as deSEC makes it": {nil, ErrTokenWide},
+		"a default policy that writes":   {[]desectest.Policy{{PermWrite: true}}, ErrTokenWide},
 		"the record, and a default that writes": {[]desectest.Policy{{PermWrite: true},
 			{Domain: ptr(zone), Subname: ptr(sub), Type: txt, PermWrite: true}}, ErrTokenWide},
 		"the whole zone":          {[]desectest.Policy{{}, {Domain: ptr(zone), PermWrite: true}}, ErrTokenWide},
@@ -113,17 +113,20 @@ func TestNarrowTrustsNoAnswerItCannotRead(t *testing.T) {
 		body   string
 		want   error
 	}{
-		"not JSON":              {http.StatusOK, `[`, ErrAnswer},
-		"not a list":            {http.StatusOK, `{"domain":null,"subname":null,"type":null,"perm_write":false}`, ErrAnswer},
-		"no perm_write":         {http.StatusOK, `[{"domain":null,"subname":null,"type":null}]`, ErrAnswer},
-		"perm_write not a bool": {http.StatusOK, `[{"domain":null,"subname":null,"type":null,"perm_write":"no"}]`, ErrAnswer},
-		"a domain not a string": {http.StatusOK, `[{"domain":null,"subname":null,"type":null,"perm_write":false},{"domain":1,"subname":"x","type":"TXT","perm_write":true}]`, ErrAnswer},
-		"two default policies":  {http.StatusOK, `[{"domain":null,"subname":null,"type":null,"perm_write":false},{"domain":null,"subname":null,"type":null,"perm_write":false},{"domain":"example.org","subname":"_acme-challenge.gate","type":"TXT","perm_write":true}]`, ErrAnswer},
-		"too long":              {http.StatusOK, `[` + strings.Repeat(`{"domain":null,"subname":null,"type":null,"perm_write":false},`, maxAnswer/60) + `{}]`, ErrAnswer},
-		"refused":               {http.StatusUnauthorized, `{"detail":"` + words + `"}`, ErrToken},
-		"not found":             {http.StatusNotFound, `{"detail":"` + words + `"}`, ErrTokenID},
-		"failing":               {http.StatusBadGateway, words, ErrDown},
-		"an odd status":         {http.StatusTeapot, words, ErrAnswer},
+		"not JSON":                   {http.StatusOK, `[`, ErrAnswer},
+		"not a list":                 {http.StatusOK, `{"domain":null,"subname":null,"type":null,"perm_write":false}`, ErrAnswer},
+		"no perm_write":              {http.StatusOK, `[{"domain":null,"subname":null,"type":null}]`, ErrAnswer},
+		"perm_write not a bool":      {http.StatusOK, `[{"domain":null,"subname":null,"type":null,"perm_write":"no"}]`, ErrAnswer},
+		"a domain not a string":      {http.StatusOK, `[{"domain":null,"subname":null,"type":null,"perm_write":false},{"domain":1,"subname":"x","type":"TXT","perm_write":true}]`, ErrAnswer},
+		"a name that moves a screen": {http.StatusOK, `[{"domain":null,"subname":null,"type":null,"perm_write":false},{"domain":"example.org","subname":"\u001b[2J","type":"TXT","perm_write":true}]`, ErrAnswer},
+		"a name of two words":        {http.StatusOK, `[{"domain":null,"subname":null,"type":null,"perm_write":false},{"domain":"example.org","subname":"a b","type":"TXT","perm_write":false}]`, ErrAnswer},
+		"a name too long":            {http.StatusOK, `[{"domain":null,"subname":null,"type":null,"perm_write":false},{"domain":"example.org","subname":"` + strings.Repeat("a", 254) + `","type":"TXT","perm_write":true}]`, ErrAnswer},
+		"two default policies":       {http.StatusOK, `[{"domain":null,"subname":null,"type":null,"perm_write":false},{"domain":null,"subname":null,"type":null,"perm_write":false},{"domain":"example.org","subname":"_acme-challenge.gate","type":"TXT","perm_write":true}]`, ErrAnswer},
+		"too long":                   {http.StatusOK, `[` + strings.Repeat(`{"domain":null,"subname":null,"type":null,"perm_write":false},`, maxAnswer/60) + `{}]`, ErrAnswer},
+		"refused":                    {http.StatusUnauthorized, `{"detail":"` + words + `"}`, ErrToken},
+		"not found":                  {http.StatusNotFound, `{"detail":"` + words + `"}`, ErrTokenID},
+		"failing":                    {http.StatusBadGateway, words, ErrDown},
+		"an odd status":              {http.StatusTeapot, words, ErrAnswer},
 	} {
 		f, cl := newFake(t, "example.org")
 		f.Interfere = func(w http.ResponseWriter, _ *http.Request) bool {
@@ -140,6 +143,122 @@ func TestNarrowTrustsNoAnswerItCannotRead(t *testing.T) {
 			t.Errorf("%s: the error carries what deSEC wrote or the token: %v", what, err)
 		}
 	}
+}
+
+// TestAFaultSaysWhichPolicyIsWrong: root made the policies by hand, so Narrow
+// says which of them is not as it has to be, the first one to mend first.
+func TestAFaultSaysWhichPolicyIsWrong(t *testing.T) {
+	ctx := context.Background()
+	const zone, name, sub = "example.org", "_acme-challenge.gate.example.org", "_acme-challenge.gate"
+	record := func(writes bool) desectest.Policy {
+		return desectest.Policy{Domain: ptr(zone), Subname: ptr(sub), Type: ptr("TXT"), PermWrite: writes}
+	}
+	www := desectest.Policy{Domain: ptr(zone), Subname: ptr("www"), Type: ptr("TXT"), PermWrite: true}
+	all := desectest.Policy{Domain: ptr(zone), PermWrite: true}
+	for what, c := range map[string]struct {
+		policies []desectest.Policy
+		want     Fault
+	}{
+		"a new token":                        {nil, Fault{Kind: FaultNoDefault}},
+		"a default that writes":              {[]desectest.Policy{{PermWrite: true}}, Fault{Kind: FaultDefaultWrites}},
+		"a default that writes, and another": {[]desectest.Policy{www, {PermWrite: true}, record(true)}, Fault{Kind: FaultDefaultWrites}},
+		"the default alone":                  {[]desectest.Policy{{}}, Fault{Kind: FaultNoPolicy}},
+		"the default and one it may read":    {[]desectest.Policy{{}, {Domain: ptr(zone)}}, Fault{Kind: FaultNoPolicy}},
+		"the record, not to be written":      {[]desectest.Policy{{}, record(false)}, Fault{Kind: FaultOff}},
+		"another name":                       {[]desectest.Policy{{}, www}, Fault{Kind: FaultOther, Policy: Policy{ptr(zone), ptr("www"), ptr("TXT")}}},
+		"another name, the record not to be written": {[]desectest.Policy{{}, record(false), www},
+			Fault{Kind: FaultOther, Policy: Policy{ptr(zone), ptr("www"), ptr("TXT")}}},
+		"another name, before the record": {[]desectest.Policy{{}, www, record(true)}, Fault{Kind: FaultOther, Policy: Policy{ptr(zone), ptr("www"), ptr("TXT")}, Beside: true}},
+		"two others":                      {[]desectest.Policy{{}, record(true), all, www}, Fault{Kind: FaultOther, Policy: Policy{Domain: ptr(zone)}, Beside: true}},
+	} {
+		f, cl := newFake(t, zone)
+		f.SetPolicies(c.policies)
+		err := cl.Narrow(ctx, zone, name)
+		var got *Fault
+		if !errors.As(err, &got) || !reflect.DeepEqual(*got, c.want) {
+			t.Errorf("%s: %+v (%v)", what, got, err)
+			continue
+		}
+		if wide := c.want.Kind != FaultOff && c.want.Kind != FaultNoPolicy; errors.Is(err, ErrTokenWide) != wide || errors.Is(err, ErrToken) == wide {
+			t.Errorf("%s is %v", what, err)
+		}
+	}
+}
+
+// TestATokenWithoutItsIDIsOnlyLookedAt: before root narrowed the token, Borte
+// asks deSEC whether it knows it, and nothing that needs the ID.
+func TestATokenWithoutItsIDIsOnlyLookedAt(t *testing.T) {
+	ctx := context.Background()
+	f, _ := newFake(t, "example.org")
+	c, err := NewWithoutID(f.Endpoint(), token, f.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Check(ctx); err != nil {
+		t.Errorf("Check: %v", err)
+	}
+	if zone, err := c.Zone(ctx, "_acme-challenge.gate.example.org"); err != nil || zone != "example.org" {
+		t.Errorf("Zone: %q, %v", zone, err)
+	}
+	if err := c.Narrow(ctx, "example.org", "_acme-challenge.gate.example.org"); !errors.Is(err, ErrInput) {
+		t.Errorf("Narrow: %v", err)
+	}
+	for _, bad := range []string{"", "a b", strings.Repeat("a", MaxToken+1)} {
+		if _, err := NewWithoutID(f.Endpoint(), bad, f.Client()); !errors.Is(err, ErrInput) {
+			t.Errorf("the token %q is taken", bad)
+		}
+	}
+	if _, err := NewWithoutID("http://desec.io/api/v1/", token, f.Client()); !errors.Is(err, ErrInput) {
+		t.Error("an address without TLS is taken")
+	}
+}
+
+// TestTheIDIsReadFromThePageOfTheToken: root pastes the address of the page
+// they are on, as browsers copy it.
+func TestTheIDIsReadFromThePageOfTheToken(t *testing.T) {
+	for _, good := range []string{
+		id,
+		"  " + id + "\n",
+		"https://desec.io/tokens/" + id + "/policies",
+		"https://desec.io/tokens/" + id + "/policies/",
+		"https://desec.io/tokens/" + id + "/policies?a=b#c",
+		"https://desec.io/tokens/" + id,
+		"desec.io/tokens/" + id + "/policies",
+	} {
+		if got, ok := IDIn(good); !ok || got != id {
+			t.Errorf("%q: %q, %v", good, got, ok)
+		}
+	}
+	for _, bad := range []string{
+		"",
+		token,
+		"https://desec.io/tokens",
+		"https://desec.io/tokens/policies",
+		"https://desec.io/domains/" + id,
+		"https://desec.io/tokens/" + id + "/policies/" + id,
+		"https://desec.io/tokens/" + strings.ToUpper(id) + "/policies",
+		"https://desec.io.example.net/tokens/" + id + "/policies",
+		"https://example.net/tokens/" + id + "/policies",
+		"https://root@desec.io/tokens/" + id + "/policies",
+		"http://desec.io/tokens/" + id + "/policies",
+		"https://desec.io/tokens/../tokens/" + id,
+		"https://desec.io/%zz/" + id,
+	} {
+		if got, ok := IDIn(bad); ok {
+			t.Errorf("%q gives %q", bad, got)
+		}
+	}
+}
+
+func FuzzPastedID(f *testing.F) {
+	f.Add("https://desec.io/tokens/" + id + "/policies")
+	f.Add(id)
+	f.Add("desec.io/tokens/" + id)
+	f.Fuzz(func(t *testing.T, pasted string) {
+		if got, ok := IDIn(pasted); ok && (!ValidID(got) || !strings.Contains(pasted, got)) {
+			t.Fatalf("%q gives %q", pasted, got)
+		}
+	})
 }
 
 // TestNarrowSendsNothingForANameOutsideTheZone: a zone and name the client

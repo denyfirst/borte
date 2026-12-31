@@ -540,7 +540,7 @@ func (i *Issuer) authorize(ctx context.Context, o Order, url string, stage func(
 	}
 
 	stage(StageFind)
-	record, err := follow(ctx, i.DNS, "_acme-challenge."+o.Name)
+	record, err := follow(ctx, i.DNS.CNAME, "_acme-challenge."+o.Name)
 	if err != nil {
 		return err
 	}

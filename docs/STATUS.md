@@ -43,7 +43,17 @@ the other:
    - Install offered an address no phone reaches, because that server was itself on
      a network set aside for examples, by which Borte looked for the way out.
    - Left: the pages' certificate on that server.
-2. The token at deSEC in fewer steps.
+2. **The certificate step anybody gets through**
+   ([ADR 0021](adr/0021-the-certificate-step.md)). *Step 1 done 1 January 2027:* what
+   it stands on, which no command uses yet.
+   - Borte can look at the domain's DNS: whether it is at deSEC, where the record
+     would go, and whether a CAA record keeps Let's Encrypt out, with the value it has
+     to have.
+   - It can say what is wrong with a token: which policy is missing, or what one lets
+     it write that it should not.
+   - Tried on nine names on the internet, two of them at deSEC, two that let in
+     other CAs alone, and one that nobody has. A fuzz test found a crash on a CAA
+     record whose tag was too long, before it was built into anything.
 3. Ubuntu 26.04, Debian 13 for backups and upgrades, and ARM.
 4. Keybash's remote desktops behind the gate.
 5. Every page read again: WCAG 2.2 AA, 360 px, and how it looks.
