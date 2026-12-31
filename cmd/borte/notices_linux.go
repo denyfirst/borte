@@ -300,11 +300,11 @@ func (n *notices) join(w io.Writer, in *console, b *notice.Bot) error {
 	}
 	code := noticewire.Code(base64.RawURLEncoding.EncodeToString(random))
 	link := "https://t.me/" + b.Name + "?start=" + string(code)
-	rows, err := qrcode.Encode([]byte(link), qrcode.M)
+	rows, err := qrcode.Encode([]byte(link), qrcode.L)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "Scan this with your phone, and press Start in Telegram. It is good once, for ten minutes:\n\n%s\n", qrcode.Terminal(rows))
+	fmt.Fprint(w, codeScreen(w, "Connect Telegram", rows, painted(w, strong, "Scan this code with the phone's CAMERA")+", and press Start in Telegram. It is good\nonce, for ten minutes.\n\n"))
 	fmt.Fprintf(w, "Or open this link:\n    %s\nFor a group instead, open this one and choose the group:\n    https://t.me/%s?startgroup=%s\n\n   waiting for Start\n", link, b.Name, code)
 
 	slips := 0

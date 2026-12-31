@@ -30,7 +30,19 @@ the other:
      it refused. "Why?" says of a device that it was added before a place's network
      was, so it may not send there.
    - The audit log and a notice say that the ceiling changed.
-   - Left: the same install by a person with a phone, on a server of a provider's.
+
+   *Tried 31 December 2026* by a person with a phone, on a Debian 13 server on the
+   internet, with Borte's programs in place: from the command to "is connected"
+   took four and a half minutes. What they stumbled over is mended:
+   - The code for WireGuard filled the window, and the line that names the app stood
+     above it, out of sight. Every code now says under itself which app it is for,
+     the codes are smaller, and a window too small for one is said before anything
+     is made.
+   - What is asked, the line to answer on, and what Enter takes stand out in bold
+     and in colour, and the first admin's four steps are numbered.
+   - Install offered an address no phone reaches, because that server was itself on
+     a network set aside for examples, by which Borte looked for the way out.
+   - Left: the pages' certificate on that server.
 2. The token at deSEC in fewer steps.
 3. Ubuntu 26.04, Debian 13 for backups and upgrades, and ARM.
 4. Keybash's remote desktops behind the gate.

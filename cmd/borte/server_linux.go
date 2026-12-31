@@ -128,21 +128,18 @@ func around(l lookout) (surroundings, error) {
 		}}, nil
 }
 
-// leavesBy is the address this server leaves for the internet by, or none. It
-// sends nothing: a UDP socket only asks the kernel for its route.
+// leavesBy is the address this server leaves for the internet by, or none.
 func leavesBy() netip.Addr {
-	for _, far := range []string{"192.0.2.1:9", "[2001:db8::1]:9"} { // documentation addresses, which nobody has
-		c, err := net.DialTimeout("udp", far, time.Second)
+	return leavesFor(func(far netip.Addr) netip.Addr {
+		// It sends nothing: a UDP socket only asks the kernel for its route.
+		c, err := net.DialTimeout("udp", netip.AddrPortFrom(far, 9).String(), time.Second)
 		if err != nil {
-			continue
+			return netip.Addr{}
 		}
-		at, err := netip.ParseAddrPort(c.LocalAddr().String())
-		_ = c.Close()
-		if err == nil && at.Addr().IsGlobalUnicast() {
-			return at.Addr().Unmap()
-		}
-	}
-	return netip.Addr{}
+		defer func() { _ = c.Close() }()
+		at, _ := netip.ParseAddrPort(c.LocalAddr().String()) // no address is no way out
+		return at.Addr()
+	})
 }
 
 // portTaken reports whether a program on this server has the UDP port.

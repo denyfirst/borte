@@ -242,7 +242,7 @@ func TestKernelNoticesByTelegramGoToTheChatRootSaidYesTo(t *testing.T) {
 	}
 	at := 0
 	for _, want := range []string{"They hold no name, no address and no place. Telegram can read them, and sees\nthat this gate is gate.example.org.", "/newbot to @BotFather",
-		"Bot token (not shown as you type): ", "Telegram knows it: @example_gate_bot", "good once, for ten minutes", "\n    " + string(link) + "\n",
+		"Bot token (not shown as you type): ", "Telegram knows it: @example_gate_bot", "Scan this code with the phone's CAMERA, and press Start in Telegram. It is good\nonce, for ten minutes.", "\n    " + string(link) + "\n",
 		"\n    https://t.me/example_gate_bot?startgroup=" + string(code) + "\n", "waiting for Start", "Leyla Aliyeva pressed it. Send the notices there? Type yes: ",
 		`The first one is there: "Notices from this gate come here."`, "Notices are on.", "never ask for a code", "sudo borte notices --test", "sudo borte notices --off"} {
 		i := strings.Index(shown[at:], want)

@@ -107,7 +107,7 @@ func broken(mark, text string) string { return wrapped("  "+mark+"   ", text) }
 // gate says how the gate stands, and returns what borted knows of the
 // devices, or nil when it does not answer.
 func (l lookout) gate(ctx context.Context, w io.Writer, s install.Settings) *rootwire.Check {
-	say := func(mark, text string) { fmt.Fprint(w, broken(mark, text)) }
+	say := func(mark, text string) { fmt.Fprint(w, marked(w, mark, text)) }
 	reply, err := l.ask(rootwire.Request{Verb: rootwire.DeviceCheck})
 	c := reply.Check
 	l.server(ctx, w, s, err == nil && c.Reached)
@@ -289,8 +289,8 @@ func (l lookout) rest(ctx context.Context) bool {
 // arrives waits until the device at addr, which called names, is connected,
 // or ctx ends, and says each step it takes and how it ended.
 func (l lookout) arrives(ctx context.Context, w io.Writer, s install.Settings, addr netip.Addr, called string, admin bool) (connected bool) {
-	fmt.Fprint(w, "\nSwitch the tunnel on, on that device. On a phone, turn Wi-Fi off first, so it\n"+
-		"comes in from the internet. Waiting for it (Enter: go on without waiting)\n")
+	fmt.Fprint(w, "\n"+painted(w, strong, "Switch the tunnel on, on that device.")+" On a phone, turn Wi-Fi off first, so\n"+
+		"it comes in from the internet.\n"+indented+question(w, "Waiting for it. Enter: go on without waiting.")+"\n")
 	var last *rootwire.Checked
 	var ends int64
 	var err error
@@ -306,14 +306,15 @@ func (l lookout) arrives(ctx context.Context, w io.Writer, s install.Settings, a
 		}
 		if err == nil && last != nil && last.Calls && !last.On && !calls {
 			calls = true
-			fmt.Fprint(w, "   it calls the gate\n")
+			fmt.Fprint(w, indented+painted(w, faint, "it calls the gate")+"\n")
 		}
 		if err == nil && last != nil && last.On {
-			fmt.Fprintf(w, "   its tunnel is on\n%s is connected.", called)
+			fmt.Fprint(w, indented+painted(w, faint, "its tunnel is on")+"\n"+painted(w, good, called+" is connected."))
 			if admin {
 				if ends == 0 {
-					fmt.Fprint(w, "\n\n"+wrapped("", "What is left is the pages' certificate. Once they have one, that device opens https://"+s.Name+":"))
-					fmt.Fprintf(w, "\n    %s\n", getCertificate)
+					const left = "What is left is the pages' certificate."
+					fmt.Fprint(w, "\n\n"+strings.Replace(wrapped("", left+" Without one, browsers refuse the pages. Get it, and that device opens https://"+s.Name+":"), left, painted(w, strong, left), 1))
+					fmt.Fprintf(w, "\n    %s\n", painted(w, strong, getCertificate))
 					return true
 				}
 				fmt.Fprintf(w, " Now open https://%s on it.", s.Name)

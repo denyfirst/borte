@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/netip"
 	"os"
 	"syscall"
 	"text/tabwriter"
@@ -115,13 +116,18 @@ func runAdd(c command, stdout io.Writer) error {
 		return nil
 	}
 
-	// A code too large to draw is refused before a device exists: key
-	// values do not change the configuration's length.
-	var stand [32]byte
-	stand[0] = 1
-	if text, err := devices.Config(s, addr, stand, stand, stand); err != nil {
+	// A code too large to draw is refused before a device exists, and root
+	// makes room for one the window is too small for.
+	rows, err := standIn(s, addr)
+	if err != nil {
 		return err
-	} else if _, err := draw(text); err != nil {
+	}
+	show := func(rows [][]bool) string {
+		return deviceScreen(stdout, "The WireGuard app of the new device, "+addr.String(), rows, "", "cancel and remove the device.")
+	}
+	in := newConsole()
+	defer in.close()
+	if err := in.room(stdout, windowSize, show(rows), "WireGuard"); err != nil {
 		return err
 	}
 
@@ -131,8 +137,6 @@ func runAdd(c command, stdout io.Writer) error {
 	}
 	defer clear(private[:])
 	public := private.PublicKey()
-	in := newConsole()
-	defer in.close()
 	reply, err := ask(netwire.Request{Verb: netwire.AddPeer, Key: public, Addr: addr, WithPSK: true})
 	if err != nil {
 		return err
@@ -151,16 +155,11 @@ func runAdd(c command, stdout io.Writer) error {
 	if err != nil {
 		return undo("the configuration could not be written")
 	}
-	rows, err := draw(text)
-	if err != nil {
+	if rows, err = draw(text); err != nil {
 		return undo("the QR code could not be drawn")
 	}
 
-	fmt.Fprint(stdout, clearScreen)
-	fmt.Fprintf(stdout, "New device %s. On it, open the WireGuard app, tap +, then \"Scan from QR code\".\n\n", addr)
-	fmt.Fprint(stdout, qrcode.Terminal(rows))
-	fmt.Fprintf(stdout, "\nShown once: it holds the device's key, which is not kept anywhere. It disappears in %d minutes.\n", int(showFor/time.Minute))
-	fmt.Fprint(stdout, "Enter: done, it is scanned.   Ctrl+C: cancel and remove the device.\n")
+	fmt.Fprint(stdout, clearScreen+show(rows))
 	_, scanned := in.line(showFor)
 	fmt.Fprint(stdout, clearScreen)
 	switch scanned {
@@ -182,12 +181,22 @@ func runAdd(c command, stdout io.Writer) error {
 	return nil
 }
 
-// draw makes the QR code at level M, or L for a long configuration.
-func draw(text string) ([][]bool, error) {
-	rows, err := qrcode.Encode([]byte(text), qrcode.M)
+// standIn draws the code of a device at addr with stand-ins for its keys, to
+// know its size before the device is made: a key's value does not change the
+// configuration's length.
+func standIn(s install.Settings, addr netip.Addr) ([][]bool, error) {
+	key := [32]byte{1}
+	text, err := devices.Config(s, addr, key, key, key)
 	if err != nil {
-		rows, err = qrcode.Encode([]byte(text), qrcode.L)
+		return nil, err
 	}
+	return draw(text)
+}
+
+// draw makes a device's QR code at level L: nothing smudges a code on a
+// screen, and every other level makes it too high for more windows.
+func draw(text string) ([][]bool, error) {
+	rows, err := qrcode.Encode([]byte(text), qrcode.L)
 	if err != nil {
 		return nil, errors.New("the configuration is too long for one QR code: the ceiling routes too many networks")
 	}

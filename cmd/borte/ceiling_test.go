@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"slices"
 	"strings"
@@ -326,15 +327,15 @@ func TestRootHearsOfDevicesThatDoNotSendThere(t *testing.T) {
          10.30.0.0/24
          Or remove the device on the pages and add it again.
 `
-	if got := notSent(12, prefixes("10.30.0.0/24")); got != want {
+	if got := notSent(io.Discard, 12, prefixes("10.30.0.0/24")); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
-	one := notSent(1, prefixes("10.30.0.0/24", "10.20.3.7/32"))
+	one := notSent(io.Discard, 1, prefixes("10.30.0.0/24", "10.20.3.7/32"))
 	narrow(t, one)
 	if !strings.Contains(one, "The device added until now does not send to 10.30.0.0/24 and 10.20.3.7.") || !strings.Contains(one, "\n         10.30.0.0/24, 10.20.3.7\n") {
 		t.Errorf("one device, two networks:\n%s", one)
 	}
-	if notSent(0, prefixes("10.30.0.0/24"))+notSent(12, nil) != "" {
+	if notSent(io.Discard, 0, prefixes("10.30.0.0/24"))+notSent(io.Discard, 12, nil) != "" {
 		t.Error("something is said where there is nothing to say")
 	}
 }
@@ -378,12 +379,13 @@ func TestCeilingAsksWhichServicesAreMeant(t *testing.T) {
 	}
 	const want = `
    Which services there?
+   This opens nothing yet: admins choose later who opens what.
      22          SSH
      80 443      web apps
      8080 8443   web apps on their other usual ports
      445         Windows file sharing
      3389        remote desktops
-   Enter: these. Or type the ports, such as 22 443 5432: 443 x⏎
+   Enter: all of these. Or type only the ports you want, such as 22 443: 443 x⏎
 `
 	if !strings.HasPrefix(screen, want) || !strings.Contains(screen, `"x" is not a port.`) {
 		t.Errorf("got\n%s\nwant\n%s", screen, want)

@@ -40,51 +40,52 @@ func main() {
 		fmt.Fprintln(os.Stderr, "borte: run it as root: sudo borte", strings.Join(os.Args[1:], " "))
 		os.Exit(2)
 	}
+	out := terminalOf(os.Stdout, os.Getenv)
 	switch c.name {
 	case cmdInstall:
-		err = runInstall(c, os.Stdout)
+		err = runInstall(c, out)
 	case cmdCertificate:
-		err = runCertificate(c, os.Stdout)
+		err = runCertificate(c, out)
 	case cmdAdd:
-		err = runAdd(c, os.Stdout)
+		err = runAdd(c, out)
 	case cmdList:
-		err = runList(os.Stdout)
+		err = runList(out)
 	case cmdRevoke:
-		err = runRevoke(c, os.Stdout)
+		err = runRevoke(c, out)
 	case cmdAdminAdd:
-		err = runAdminAdd(c, os.Stdout)
+		err = runAdminAdd(c, out)
 	case cmdAdminList:
-		err = runAdminList(os.Stdout)
+		err = runAdminList(out)
 	case cmdAdminRemove:
-		err = runAdminRemove(c, os.Stdout)
+		err = runAdminRemove(c, out)
 	case cmdAdminCodes:
-		err = runAdminCodes(c, os.Stdout)
+		err = runAdminCodes(c, out)
 	case cmdBackupCode:
-		err = runBackupCode(os.Stdout)
+		err = runBackupCode(out)
 	case cmdBackup:
-		err = runBackup(c, os.Stdout)
+		err = runBackup(c, out)
 	case cmdBackupDaily:
-		err = runBackupDaily(c, os.Stdout)
+		err = runBackupDaily(c, out)
 	case cmdBackupCheck:
-		err = runBackupCheck(c, os.Stdout)
+		err = runBackupCheck(c, out)
 	case cmdNotices:
-		err = runNotices(c, os.Stdout)
+		err = runNotices(c, out)
 	case cmdAudit:
-		err = runAudit(c, os.Stdout)
+		err = runAudit(c, out)
 	case cmdAuditCheck:
-		err = runAuditCheck(c, os.Stdout)
+		err = runAuditCheck(c, out)
 	case cmdRestore:
-		err = runRestore(c, os.Stdout)
+		err = runRestore(c, out)
 	case cmdRemove:
-		err = runRemove(os.Stdout)
+		err = runRemove(out)
 	case cmdUpgrade:
-		err = runUpgrade(c, os.Stdout)
+		err = runUpgrade(c, out)
 	case cmdCheck:
-		err = runCheck(os.Stdout)
+		err = runCheck(out)
 	case cmdCeiling:
-		err = runCeiling(c, os.Stdout)
+		err = runCeiling(c, out)
 	case cmdUpdates:
-		err = runUpdates(os.Stdout)
+		err = runUpdates(out)
 	}
 	if errors.Is(err, errSaid) {
 		os.Exit(1)

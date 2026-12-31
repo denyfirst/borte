@@ -88,9 +88,10 @@ func runInstall(c command, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(stdout, "\nBorte is installed.\n\n")
+	fmt.Fprint(stdout, "\n"+painted(stdout, strong, "Borte is installed.")+"\n\n")
 	l.server(ctx, stdout, s, false)
-	fmt.Fprint(stdout, broken(sealed(h.tpm)))
+	mark, text := sealed(h.tpm)
+	fmt.Fprint(stdout, marked(stdout, mark, text))
 	l.strangers(stdout)
 	fmt.Fprint(stdout, "\n"+wrapped("", fmt.Sprintf(onlyYou, s.Port)))
 	cancel() // from here on Ctrl+C is the console's alone
@@ -105,8 +106,8 @@ func runInstall(c command, stdout io.Writer) error {
 const (
 	onlyYou = "One thing only you can do: open UDP port %d in your provider's firewall, if it has one. Nothing else needs to be open for Borte."
 
-	adminNow = "\nNow the first admin. Have a phone at hand, with two apps from its store:\nWireGuard, and an authenticator app.\n" +
-		"Enter: go on.   Ctrl+C: later, with sudo borte admin add "
+	adminNow   = "Now the first admin, in four steps."
+	twoApps    = " Have a phone at hand, with two\napps from its store: WireGuard, and an authenticator app.\n"
 	adminLater = "The gate is installed. Add the first admin when you are ready:\n\n    sudo borte admin add\n"
 
 	certificateThen = "\nThe pages need a certificate too, whether or not the device is connected yet:\n\n    " + getCertificate + "\n"
@@ -137,7 +138,7 @@ func askMissing(c *command, in *console, stdout io.Writer, l lookout) error {
 		return typed, nil
 	}}
 	if l.docker() {
-		fmt.Fprint(stdout, "\n"+broken(look, dockerHere)+"\nEnter: go on all the same.   Ctrl+C: stop; nothing changed. ")
+		fmt.Fprint(stdout, "\n"+marked(stdout, look, dockerHere)+"\n"+question(stdout, "Enter: go on all the same.   Ctrl+C: stop; nothing changed. "))
 		if _, err := a.line(); err != nil {
 			fmt.Fprintln(stdout)
 			return err
@@ -153,7 +154,7 @@ func askMissing(c *command, in *console, stdout io.Writer, l lookout) error {
 // that.
 func firstAdmin(in *console, stdout io.Writer, s install.Settings) error {
 	in.forget() // what was typed while the gate was set up is no answer
-	fmt.Fprint(stdout, adminNow)
+	fmt.Fprint(stdout, "\n"+painted(stdout, strong, adminNow)+twoApps+question(stdout, "Enter: go on.   Ctrl+C: later, with sudo borte admin add "))
 	if _, w := in.line(writeFor); w != waitScanned {
 		fmt.Fprint(stdout, "\n"+adminLater)
 		return nil
