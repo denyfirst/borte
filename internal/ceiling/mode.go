@@ -5,7 +5,7 @@ import (
 	"io/fs"
 )
 
-// Path is where root writes the ceiling at install.
+// Path is where root writes the ceiling.
 const Path = "/etc/borte/ceiling"
 
 // Credential is the name systemd gives borted's copy of the ceiling.

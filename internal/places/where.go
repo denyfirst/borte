@@ -197,25 +197,25 @@ func (w Where) Same(o Where) bool {
 	return w.Proto == o.Proto && w.Network == o.Network && slices.Equal(w.Ports, o.Ports)
 }
 
-// Outside says why the ceiling does not cover w, in one sentence for the
-// person who typed it, or "" when it does. Only rules whose network holds
-// the whole of w's count, as in ceiling.Covers, which decides.
+// What a page says after Outside, before the line Widen gives.
+const (
+	IfNeeded = ". If it should be reached, root runs this on the gate:"
+	NobodyIn = ", so nobody reaches it. To open it again, root runs this on the gate:"
+)
+
+// Outside says why the ceiling does not cover w, in one sentence without its
+// full stop, or "" when it does. Only rules whose network holds the whole of
+// w's count, as in ceiling.Covers, which decides.
 func Outside(c *ceiling.Ceiling, w Where) string {
 	if c.Covers(w.Proto, w.Network, w.Ports) {
 		return ""
 	}
-	const ask = " Ask root to widen it on the server."
-	var holding []ceiling.Rule
-	for _, r := range c.Rules() {
-		if r.Network.Bits() <= w.Network.Bits() && r.Network.Contains(w.Network.Addr()) {
-			holding = append(holding, r)
-		}
-	}
+	holding := around(c, w)
 	if len(holding) == 0 {
-		return "Outside the ceiling: root allowed nothing at " + w.Host() + "." + ask
+		return "Outside the ceiling: root allowed nothing at " + w.Host()
 	}
 	on := " there"
-	if nets := distinctNetworks(holding); len(nets) == 1 {
+	if nets := ceiling.Networks(holding); len(nets) == 1 {
 		on = " on " + nets[0].String()
 	}
 	var allowed []ceiling.PortRange
@@ -228,50 +228,45 @@ func Outside(c *ceiling.Ceiling, w Where) string {
 		}
 	}
 	if len(allowed) == 0 {
-		return "Outside the ceiling: root allowed only " + strings.Join(others, " and ") + on + ", not " + protoName(w.Proto) + "." + ask
+		return "Outside the ceiling: root allowed only " + strings.Join(others, " and ") + on + ", not " + protoName(w.Proto)
 	}
-	allowed = ceiling.MergePorts(allowed)
-	missing := subtract(w.Ports, allowed)
+	missing := ceiling.MissingPorts(w.Ports, allowed)
 	if len(missing) == 0 {
-		return "Outside the ceiling." + ask
+		return "Outside the ceiling"
 	}
-	return "Outside the ceiling: root allowed " + protoName(w.Proto) + " " + portList(allowed, "and", 10) + on +
-		", not " + portList(missing, "or", 10) + "." + ask
+	return "Outside the ceiling: root allowed " + protoName(w.Proto) + " " + portList(ceiling.MergePorts(allowed), "and", 10) + on +
+		", not " + portList(missing, "or", 10)
 }
 
-func distinctNetworks(rules []ceiling.Rule) []netip.Prefix {
-	var out []netip.Prefix
-	for _, r := range rules {
-		if !slices.Contains(out, r.Network) {
-			out = append(out, r.Network)
-		}
-	}
-	return out
+// around are c's rules whose network holds the whole of w's.
+func around(c *ceiling.Ceiling, w Where) []ceiling.Rule {
+	return slices.DeleteFunc(c.Rules(), func(r ceiling.Rule) bool { return !ceiling.In(w.Network, r.Network) })
 }
 
-// subtract returns the parts of want that no range of have holds. Both are
-// sorted and joined.
-func subtract(want, have []ceiling.PortRange) []ceiling.PortRange {
-	var out []ceiling.PortRange
-	for _, w := range want {
-		first := uint32(w.First)
-		for _, h := range have {
-			if uint32(h.Last) < first || uint32(h.First) > uint32(w.Last) {
-				continue
-			}
-			if uint32(h.First) > first {
-				out = append(out, ceiling.PortRange{First: uint16(first), Last: h.First - 1}) // #nosec G115 -- first is a port here.
-			}
-			first = uint32(h.Last) + 1
-			if first > uint32(w.Last) {
-				break
-			}
-		}
-		if first <= uint32(w.Last) {
-			out = append(out, ceiling.PortRange{First: uint16(first), Last: w.Last}) // #nosec G115 -- first <= w.Last, a port.
+// Widen is the command that has the ceiling cover w and nothing beside it, for
+// root to run on the gate, or "" when it covers w already. It holds what w
+// says in digits and dots, never what somebody typed.
+func Widen(c *ceiling.Ceiling, w Where) string {
+	if !w.valid() || c.Covers(w.Proto, w.Network, w.Ports) {
+		return ""
+	}
+	var allowed []ceiling.PortRange
+	for _, r := range around(c, w) {
+		if r.Proto == w.Proto {
+			allowed = append(allowed, r.Ports...)
 		}
 	}
-	return out
+	var ports []string
+	for _, r := range ceiling.MissingPorts(w.Ports, allowed) {
+		ports = append(ports, r.String())
+	}
+	return `sudo borte ceiling --add "` + w.Host() + " " + w.Proto.String() + " " + strings.Join(ports, ",") + `"`
+}
+
+// RuleText is a line of the ceiling in words: "10.30.0.0/24 TCP 443 and 5432".
+// Past most ports or ranges it says how many more.
+func RuleText(r ceiling.Rule, most int) string {
+	return Where{Network: r.Network}.Host() + " " + protoName(r.Proto) + " " + portList(r.Ports, "and", most)
 }
 
 // portList writes ports as a person reads them: "22", "22 and 80",

@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -142,16 +143,17 @@ func TestAddingAPlaceRefusesWhatCannotBeOne(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	records := len(l.audit())
+	runs := map[string]string{"Remote desktops": `sudo borte ceiling --add "10.20.3.0/24 tcp 3389"`, "Elsewhere": `sudo borte ceiling --add "10.99.0.1 tcp 22"`}
 	for _, tc := range []struct {
 		body, field, say string
 		status           int
 		audited          string // the audit record's sentence, if one is kept
 	}{
 		{`{"name":"Remote desktops","where":"10.20.3.0/24:3389","icon":"i-places","how":"direct"}`, "where",
-			"Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 3389. Ask root to widen it on the server.",
+			"Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 3389" + places.IfNeeded,
 			http.StatusForbidden, "Leyla Aliyeva could not add the place Remote desktops, at 10.20.3.0/24 · TCP 3389: it is outside the ceiling."},
 		{`{"name":"Elsewhere","where":"10.99.0.1:22","icon":"i-places","how":"direct"}`, "where",
-			"Outside the ceiling: root allowed nothing at 10.99.0.1. Ask root to widen it on the server.", http.StatusForbidden, "it is outside the ceiling."},
+			"Outside the ceiling: root allowed nothing at 10.99.0.1" + places.IfNeeded, http.StatusForbidden, "it is outside the ceiling."},
 		{`{"name":"FILE SERVER","where":"10.20.1.21:445","icon":"i-places","how":"direct"}`, "name", sayTaken, http.StatusConflict, "another place has that name."},
 		{`{"name":"Files","where":"10.20.1.20:445","icon":"i-places","how":"direct"}`, "where", "File server is there already.", http.StatusConflict, "File server is there already."},
 		{`{"name":"Files","where":"10.20.1.20","icon":"i-places","how":"direct"}`, "where", "Add the port after a colon, as 10.20.1.20:445.", http.StatusBadRequest, ""},
@@ -174,6 +176,11 @@ func TestAddingAPlaceRefusesWhatCannotBeOne(t *testing.T) {
 		r := said(t, w)
 		if w.Code != tc.status || r.Field != tc.field || r.Say != tc.say || r.Next != "" {
 			t.Fatalf("%s: %d %+v", tc.body, w.Code, r)
+		}
+		var typed struct{ Name string }
+		_ = json.Unmarshal([]byte(tc.body), &typed)
+		if want := runs[typed.Name]; r.Run != want || (want != "") != (tc.status == http.StatusForbidden) {
+			t.Fatalf("%s: root is to run %q, want %q", tc.body, r.Run, want)
 		}
 		if tc.audited != "" {
 			records++
@@ -309,16 +316,15 @@ func TestAPlaceOutsideANarrowerCeilingIsMarked(t *testing.T) {
 	}
 	l.serve()
 	page := l.do(call{method: "GET", path: "/places", from: leylaAt, cookie: token}).Body.String()
-	if !strings.Contains(page, "<span>Outside the ceiling: root allowed TCP 22 on 10.20.0.0/16, not 445. Ask root to widen it on the server.</span>") {
-		t.Fatalf("the card does not say so:\n%s", page)
-	}
+	holds(t, page, "<span>Outside the ceiling: root allowed TCP 22 on 10.20.0.0/16, not 445, so nobody reaches it. To open it again, root runs this on the gate:</span>",
+		`<p class="mono for-root">sudo borte ceiling --add &#34;10.20.1.20 tcp 445&#34;</p>`)
 	// With no rule at all, the page says nothing can be added.
 	if l.ceiling, err = ceiling.Parse([]byte("borte-ceiling v1\n")); err != nil {
 		t.Fatal(err)
 	}
 	l.serve()
 	page = l.do(call{method: "GET", path: "/places", from: leylaAt, cookie: token}).Body.String()
-	if !strings.Contains(page, "Root allowed nothing, so no place can be added yet.") || !regexp.MustCompile(`root allowed nothing at 10\.20\.1\.20\.`).MatchString(page) {
+	if !strings.Contains(page, "Root allowed nothing, so no place can be added yet.") || !regexp.MustCompile(`root allowed nothing at 10\.20\.1\.20, so nobody`).MatchString(page) {
 		t.Fatalf("the page does not say so:\n%s", page)
 	}
 }

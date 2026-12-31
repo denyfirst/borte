@@ -146,7 +146,7 @@ func TestAddingAWebPlaceRefusesWhatCannotBeOne(t *testing.T) {
 			"Leyla Aliyeva could not add the web place Docs, named wiki in the browser, from http://10.20.1.82: another web place has that name in the browser."},
 		{body("wiki", "docs", "http://10.20.1.82"), "name", sayTaken, http.StatusConflict, "another place has that name."},
 		{body("Docs", "docs", "http://10.20.1.82:8080"), "app",
-			"Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 8080. Ask root to widen it on the server.", http.StatusForbidden,
+			"Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 8080" + places.IfNeeded, http.StatusForbidden,
 			"Leyla Aliyeva could not add the web place Docs, named docs in the browser, from http://10.20.1.82:8080: it is outside the ceiling."},
 		{body("Docs", "", "http://10.20.1.82"), "label", "Give it a name in the browser, as wiki.", http.StatusBadRequest, ""},
 		{body("Docs", "docs.evil", "http://10.20.1.82"), "label", "Use 1 to 40 letters, digits and hyphens, with no hyphen at either end.", http.StatusBadRequest, ""},
@@ -175,7 +175,8 @@ func TestAddingAWebPlaceRefusesWhatCannotBeOne(t *testing.T) {
 		{body("Docs", strings.Repeat("d", 300), "http://10.20.1.82"), "", sayRead, http.StatusBadRequest, ""},
 	} {
 		w := l.change(token, csrf, "/api/places", tc.body)
-		if r := said(t, w); w.Code != tc.status || r.Field != tc.field || r.Say != tc.say || r.Next != "" {
+		if r := said(t, w); w.Code != tc.status || r.Field != tc.field || r.Say != tc.say || r.Next != "" ||
+			tc.status == http.StatusForbidden != (r.Run == `sudo borte ceiling --add "10.20.1.82 tcp 8080"`) || tc.status != http.StatusForbidden && r.Run != "" {
 			t.Fatalf("%s: %d %+v", tc.body, w.Code, r)
 		}
 		if tc.audited != "" {
@@ -253,6 +254,7 @@ func TestAWebPlaceOutsideANarrowerCeilingIsMarked(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.serve()
-	holds(t, l.page(token, "/places"), "<span>Outside the ceiling: root allowed TCP 22 on 10.20.0.0/16, not 80. Ask root to widen it on the server.</span>")
+	holds(t, l.page(token, "/places"), "<span>Outside the ceiling: root allowed TCP 22 on 10.20.0.0/16, not 80, so nobody reaches it. To open it again, root runs this on the gate:</span>",
+		`sudo borte ceiling --add &#34;10.20.1.81 tcp 80&#34;`)
 	holds(t, l.page(token, "/"), `<span class="not">Outside the ceiling</span>`)
 }

@@ -227,8 +227,8 @@ func TestAddWebRefusesWhatCannotBeAWebPlace(t *testing.T) {
 		{"WIKI", good, ErrTaken, ""},
 		{"intranet", good, ErrTaken, ""},
 		{"Docs", webAt(t, "WIKI", "http://10.20.1.90"), ErrLabelTaken, "Wiki has that name in the browser. Choose another."},
-		{"Docs", webAt(t, "docs", "http://10.20.1.90:8080"), ErrOutside, "Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 8080. Ask root to widen it on the server."},
-		{"Docs", webAt(t, "docs", "http://10.99.0.1"), ErrOutside, "Outside the ceiling: root allowed nothing at 10.99.0.1. Ask root to widen it on the server."},
+		{"Docs", webAt(t, "docs", "http://10.20.1.90:8080"), ErrOutside, "Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 8080"},
+		{"Docs", webAt(t, "docs", "http://10.99.0.1"), ErrOutside, "Outside the ceiling: root allowed nothing at 10.99.0.1"},
 		{"Docs", webAt(t, "docs", "https://10.99.0.1"), ErrOutside, ""}, // refused before any look at its certificate
 		{"Docs", webAt(t, "docs", "https://10.20.1.90"), ErrCert, ""},
 		{"Docs", Web{Label: "docs", App: App{At: good.App.At, TLS: true}, Cert: ownCert}, ErrCert, ""},

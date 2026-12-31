@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Changing the ceiling · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <link rel="stylesheet" href="states.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="states cards">
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">1. What it is now. This changes nothing</figcaption>
+      <pre class="term"><span class="term-prompt">$ sudo borte ceiling</span>
+
+Devices may ever reach this. Admins open single places inside it, on the pages:
+
+  10.20.0.0/16   TCP 22, 80, 443, 445, 3389, 8080, 8443
+  10.20.0.0/16   UDP 53
+
+Only root changes it, here. A network or a single server, such as 10.30.0.0/24:
+
+  sudo borte ceiling --add 10.30.0.0/24
+  sudo borte ceiling --remove 10.30.0.0/24</pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">2. A new network behind the gate</figcaption>
+      <pre class="term"><span class="term-prompt">$ sudo borte ceiling --add 10.30.0.0/24</span>
+
+   Which services there?
+     22          SSH
+     80 443      web apps
+     8080 8443   web apps on their other usual ports
+     445         Windows file sharing
+     3389        remote desktops
+   Enter: these. Or type the ports, such as 22 443 5432: <span class="term-prompt">443 5432⏎</span>
+
+Devices may ever reach, from now on:
+
+         10.20.0.0/16   TCP 22, 80, 443, 445, 3389, 8080, 8443
+         10.20.0.0/16   UDP 53
+  new    10.30.0.0/24   TCP 443, 5432
+
+This opens nothing by itself: an admin opens places there, on the pages. The
+pages are away for a few seconds, and admins sign in again. Open connections
+wait, and go on.
+
+Enter: change it.   Ctrl+C: leave it as it is. <span class="term-prompt">⏎</span>
+
+<span class="term-dim">   Writing the ceiling and the services' units
+   Starting Borte's services again</span>
+
+The ceiling is changed.
+
+  fine   Every part of Borte runs.
+  fine   The firewall holds devices to 10.20.0.0/16 and 10.30.0.0/24.
+  look   The 12 devices added until now do not send to 10.30.0.0/24. Web
+         places there open on them all the same. For a Direct place, edit the
+         tunnel in the device's WireGuard app and add this to "Allowed IPs":
+         10.30.0.0/24
+         Or remove the device on the pages and add it again.</pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">3. The line the Places page gave: one server, one port, in a network devices know</figcaption>
+      <pre class="term"><span class="term-prompt">$ sudo borte ceiling --add "10.20.3.7 tcp 5432"</span>
+
+Devices may ever reach, from now on:
+
+         10.20.0.0/16   TCP 22, 80, 443, 445, 3389, 8080, 8443
+         10.20.0.0/16   UDP 53
+  new    10.20.3.7      TCP 5432
+
+This opens nothing by itself: an admin opens places there, on the pages. The
+pages are away for a few seconds, and admins sign in again. Open connections
+wait, and go on.
+
+Enter: change it.   Ctrl+C: leave it as it is. <span class="term-prompt">⏎</span></pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">4. Taking a network out, with places in it</figcaption>
+      <pre class="term"><span class="term-prompt">$ sudo borte ceiling --remove 10.30.0.0/24</span>
+
+Devices may ever reach, from now on:
+
+         10.20.0.0/16   TCP 22, 80, 443, 445, 3389, 8080, 8443
+         10.20.0.0/16   UDP 53
+  gone   10.30.0.0/24   TCP 443, 5432
+
+Two places are outside it then. Nobody reaches them any more, and what is open
+to them ends at once:
+
+  Customer database   10.30.0.5, TCP 5432         3 people
+  Wiki                https&#58;//10.30.0.8           14 people
+
+They stay on the Places page, marked, and open again if the network comes back.
+The pages are away for a few seconds, and admins sign in again.
+
+Enter: change it.   Ctrl+C: leave it as it is. <span class="term-prompt">⏎</span></pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">What it does not take, and a change that does not work</figcaption>
+      <pre class="term"><span class="term-prompt">$ sudo borte ceiling --remove 10.40.0.0/24</span>
+borte: 10.40.0.0/24 is not in the ceiling. See what is: sudo borte ceiling
+
+<span class="term-prompt">$ sudo borte ceiling --remove 10.20.0.0/16</span>
+borte: that leaves nothing devices may reach. Add another network in the same
+command, with --add. To take Borte off this server: sudo borte remove
+
+<span class="term-prompt">$ sudo borte ceiling --add 10.77.0.0/16</span>
+borte: 10.77.0.0/24 in it is the tunnel's own, where the devices are. Name the
+networks beside it
+
+<span class="term-prompt">$ sudo borte ceiling --add 10.30.0.0/24</span>
+<span class="term-dim">   …</span>
+<span class="term-dim">   Starting Borte's services again</span>
+<span class="term-dim">   That did not work. Putting the ceiling back…</span>
+borte: borte-netd did not start: …
+The ceiling is as it was, and the gate runs</pre>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Places, adding one outside the ceiling: the line for root</figcaption>
+      <div class="card form">
+        <div class="field">
+          <label for="c-addr">Where it is</label>
+          <input class="input mono is-bad" id="c-addr" value="10.20.3.7:5432" aria-describedby="c-check">
+          <p class="check bad" id="c-check"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span>Outside the ceiling: root allowed TCP 22, 80, 443, 445, 3389, 8080 and 8443 on 10.20.0.0/16, not 5432. If it should be reached, root runs this on the gate:</span></p>
+          <p class="mono">sudo borte ceiling --add "10.20.3.7 tcp 5432"</p>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">Places, one that a narrower ceiling left outside</figcaption>
+      <article class="card place-card">
+        <div class="place-card-head"><span class="place-icon"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span><div class="cell-text"><h3>Customer database</h3><span class="cell-sub">PostgreSQL</span></div></div>
+        <p class="how-where">10.30.0.5 · TCP 5432</p>
+        <p class="check bad"><svg class="icon small" aria-hidden="true"><use href="../web/icons.svg#i-ban"/></svg><span>Outside the ceiling: root allowed nothing at 10.30.0.5, so nobody reaches it. To open it again, root runs this on the gate:</span></p>
+        <p class="mono">sudo borte ceiling --add "10.30.0.5 tcp 5432"</p>
+        <div class="place-card-foot"><div class="chips"><span class="chip">Engineering</span></div><button class="icon-btn" type="button" aria-label="Remove Customer database"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-close"/></svg></button></div>
+      </article>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">The audit log. A notice says the same to the admins</figcaption>
+      <ol class="card events">
+        <li class="event">
+          <time>14:32</time>
+          <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg></span>
+          <div><p class="event-say"><strong>Root</strong> changed the ceiling on the server: 10.30.0.0/24 TCP 443 and 5432 is in it now.</p><p class="event-meta">record 1,291</p></div>
+          <div class="event-tag"><span class="badge">Ceiling</span></div>
+        </li>
+      </ol>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">"Why?", for a phone added before the network was</figcaption>
+      <div class="card path-card">
+        <ul class="may">
+          <li>
+            <span class="kind"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-database"/></svg></span>
+            <div class="cell-text"><span class="cell-title">Customer database</span><span class="cell-sub">The gate lets it through, but this phone was added before 10.30.0.0/24 was, so it may not send there. In its WireGuard app, add that to "Allowed IPs", or remove the phone and add it again</span></div>
+            <div class="may-act"><span class="state warn">May not send there</span></div>
+          </li>
+        </ul>
+      </div>
+    </figure>
+  </main>
+</body>
+</html>

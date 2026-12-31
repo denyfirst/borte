@@ -51,6 +51,7 @@ func requests() map[string]Request {
 		"copy to":     {Verb: AuditCopy, Note: NoteCopyTo},
 		"copy back":   {Verb: AuditCopy, Note: NoteCopyBack},
 		"copy off":    {Verb: AuditCopy, Note: NoteCopyOff},
+		"ceiling":     {Verb: CeilingTry, Ceiling: "borte-ceiling v1\nallow 10.20.0.0/16 tcp 22,443\n"},
 	}
 }
 
@@ -80,6 +81,12 @@ func TestRequestsTravelInTheirOneForm(t *testing.T) {
 func TestARequestOutOfShapeIsRefused(t *testing.T) {
 	add := requests()["add here"]
 	bad := map[string]Request{
+		"no ceiling":             {Verb: CeilingTry},
+		"half a ceiling":         {Verb: CeilingTry, Ceiling: "borte-ceiling v1\nallow 10.20.0.0/16 tcp"},
+		"a ceiling of the gate":  {Verb: CeilingTry, Ceiling: "borte-ceiling v1\nallow 127.0.0.0/8 tcp 22\n"},
+		"a ceiling with a name":  {Verb: CeilingTry, Ceiling: "borte-ceiling v1\n", Name: "Leyla"},
+		"list with a ceiling":    {Verb: AdminList, Ceiling: "borte-ceiling v1\n"},
+		"a ceiling too long":     {Verb: CeilingTry, Ceiling: "borte-ceiling v1\n" + strings.Repeat("# the office\n", MaxMessage/12)},
 		"copy with a name":       {Verb: StoreCopy, Name: "Leyla"},
 		"copy with a note":       {Verb: StoreCopy, Note: NoteMade},
 		"list with a note":       {Verb: AdminList, Note: NoteMade},
@@ -236,6 +243,10 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		"a copy fails": {reqs["the copy"], Reply{OK: true, Copy: &Copy{Server: logs, Trial: true, Since: 5, Last: 8, Tries: 2, Failing: 6,
 			Wrong: "logs.example.org does not answer.", Waiting: "Borte tries again."}}},
 		"the copy goes there": {reqs["copy to"], Reply{OK: true}},
+		"none is outside":     {reqs["ceiling"], Reply{OK: true, Outside: &Outside{}}},
+		"some are outside": {reqs["ceiling"], Reply{OK: true, Outside: &Outside{More: 2, Places: []Left{
+			{Name: "Wiki", Where: "https://10.30.0.8", People: 14}, {Name: "Customer database", Where: "10.30.0.5, TCP 5432"}}}}},
+		"no such ceiling": {reqs["ceiling"], Reply{Why: "borted could not read its places"}},
 	}
 	for name, pair := range good {
 		req, r := pair[0].(Request), pair[1].(Reply)
@@ -347,6 +358,18 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		change(&d)
 		bad[name] = [2]any{reqs["check one"], Reply{OK: true, Check: &Check{Devices: []Checked{d}}}}
 	}
+	for name, o := range map[string]*Outside{
+		"nothing of what is outside": nil,
+		"fewer than none outside":    {More: -1},
+		"a place without a name":     {Places: []Left{{Where: "10.30.0.5, TCP 5432"}}},
+		"a place's name, two lines":  {Places: []Left{{Name: "Wiki\nfine", Where: "10.30.0.5, TCP 5432"}}},
+		"a place that is nowhere":    {Places: []Left{{Name: "Wiki"}}},
+		"a place, two lines":         {Places: []Left{{Name: "Wiki", Where: "10.30.0.5\x1b[2J"}}},
+		"fewer than no people":       {Places: []Left{{Name: "Wiki", Where: "10.30.0.5, TCP 5432", People: -1}}},
+	} {
+		bad[name] = [2]any{reqs["ceiling"], Reply{OK: true, Outside: o}}
+	}
+	bad["admins and what is outside"] = [2]any{reqs["list"], Reply{OK: true, Outside: &Outside{}}}
 	for name, pair := range bad {
 		req, r := pair[0].(Request), pair[1].(Reply)
 		if _, err := EncodeReply(req, r); !errors.Is(err, ErrMessage) {
@@ -405,6 +428,33 @@ func TestAReplyHoldsTheDevicesThereIsRoomFor(t *testing.T) {
 			t.Errorf("%s: %d of %d are held, %d more", name, len(c.Devices), tc.all, c.More)
 		}
 		if _, err := EncodeReply(req, Reply{OK: true, Check: c}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// TestAReplyHoldsThePlacesThereIsRoomFor is the same of what a ceiling leaves
+// outside, up to as many places as Borte keeps.
+func TestAReplyHoldsThePlacesThereIsRoomFor(t *testing.T) {
+	for name, tc := range map[string]struct {
+		called    string
+		all, held int // held -1: some, not all
+	}{
+		"none":                     {"", 0, 0},
+		"a few":                    {"Customer database", 40, 40},
+		"many":                     {"Customer database", 256, -1},
+		"names JSON writes longer": {strings.Repeat("<", MaxName), 256, -1},
+	} {
+		all := make([]Left, tc.all)
+		for i := range all {
+			all[i] = Left{Name: tc.called, Where: "[2001:db8:20:30:40:50:60:70], TCP 1, 3, 5, 7 and 60 more", People: 256}
+		}
+		var o Outside
+		o.Hold(all)
+		if len(o.Places)+o.More != tc.all || tc.held >= 0 && len(o.Places) != tc.held || tc.held < 0 && (len(o.Places) < 5 || o.More == 0) {
+			t.Errorf("%s: %d of %d are held, %d more", name, len(o.Places), tc.all, o.More)
+		}
+		if _, err := EncodeReply(requests()["ceiling"], Reply{OK: true, Outside: &o}); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

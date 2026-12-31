@@ -102,7 +102,8 @@ then nothing on the server changes. Enter takes what it offers.
    that name must not be the pages' name or one under it.
 3. **What devices may ever reach:** the networks or single servers, and the ports
    there. This is the ceiling. Admins choose places inside it on the pages;
-   nothing outside it can be reached, whatever the pages say.
+   nothing outside it can be reached, whatever the pages say. You can
+   [change it later](#changing-what-devices-may-ever-reach).
 
 Then it sets the gate up and says how that stands, in the same lines as
 [`sudo borte check`](#when-a-device-does-not-connect). A line that begins with
@@ -464,7 +465,8 @@ the bot with @BotFather, and close the account or change its password.
 - **What you hear.** A new admin, admin device or recovery codes; an admin who
   signed in with a recovery code; a new device; wrong codes that closed an
   admin's sign-in or a person's unlocking; a place asked for outside the ceiling;
-  everyone out. And what needs you: a certificate that ends soon and is not
+  a [ceiling that was changed](#changing-what-devices-may-ever-reach); everyone
+  out. And what needs you: a certificate that ends soon and is not
   renewed, no daily backup for three days, a web place stopped because its app
   shows another certificate, an audit log that does not hold together, one whose
   [copy](#10-a-copy-of-the-audit-log) has not arrived for a day, and a newer Borte
@@ -564,6 +566,47 @@ record. If it does not, the log on the gate was written anew.
   as `logrotate`. The check reads the older files too, also those packed with
   gzip, and says from which record on they go.
 
+## Changing what devices may ever reach
+
+What you gave the gate [when you installed it](#2-install-the-gate) is the
+ceiling. Admins open single places inside it, and only root changes it, on the
+server. This shows it, and changes nothing:
+
+```sh
+sudo borte ceiling
+```
+
+To add a network or a single server, or take one out:
+
+```sh
+sudo borte ceiling --add 10.30.0.0/24
+sudo borte ceiling --add "10.20.3.7 tcp 5432"
+sudo borte ceiling --remove 10.30.0.0/24
+```
+
+After a network alone, Borte asks which services there are meant. With the
+protocol and the ports, in quotes, it does not ask. Without them, `--remove` takes
+out all of a network. One command may hold several of each.
+
+Borte shows the whole new ceiling and asks once. If the change does not work, or
+you press Ctrl+C, the old ceiling comes back. The pages are away for a few seconds
+and admins sign in again. Open connections wait and go on.
+
+- **The line on the Places page.** For a place outside the ceiling, the page writes
+  out the line for you to run, with that address and port alone. Read what the
+  terminal says before you press Enter.
+- **It opens nothing by itself.** An admin still adds the place and a group for it.
+- **Places outside a narrower ceiling stay** on the Places page, marked. Nobody
+  reaches them, and what was open to them ends at once. Borte names them before you
+  say yes. They open again if the network comes back.
+- **Devices added before a network was** do not send to it. Web places there open on
+  them all the same. For a Direct place, edit the tunnel in the device's WireGuard
+  app and add the network to "Allowed IPs". Or remove the device on the Devices page
+  and add it again.
+- **The audit log has every change,** and [a notice](#9-notices) tells the admins.
+  When somebody edits `/etc/borte/ceiling` by hand, they do so once Borte starts
+  again. The command writes that file anew, without comments of your own.
+
 ## When a device does not connect
 
 **On the pages,** press "Why?" beside the device on the Devices page, or press
@@ -639,7 +682,8 @@ sudo borte admin add --name "Your Name"
   what the gate knows of each: that it waits for its certificate, that it is
   outside the ceiling, or that none of the person's groups opens it. For a web place,
   "Ask the app" has the gate see whether its app answers. For a Direct place the
-  gate only knows that it lets the device through.
+  gate only knows that it lets the device through, and that the device was added
+  before [its network was](#changing-what-devices-may-ever-reach).
 - **The gate says what it sees.** A tunnel that is off and a network that stops
   it look the same from there. When a tunnel that was on no longer gets answers,
   that shows after up to three minutes.

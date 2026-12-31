@@ -388,8 +388,11 @@ func (h *host) readUnits() error {
 }
 
 // start starts units, and says which of them does not run then.
-func (h *host) start(units []string) error {
-	startErr := h.run("systemctl", append([]string{"start"}, units...)...)
+func (h *host) start(units []string) error { return h.begin("start", units) }
+
+// begin is start, or with "restart" for units that may run already.
+func (h *host) begin(how string, units []string) error {
+	startErr := h.run("systemctl", append([]string{how}, units...)...)
 	for _, unit := range units {
 		if h.run("systemctl", "is-active", "--quiet", unit) != nil {
 			return fmt.Errorf("%s did not start. See why: journalctl -u %s -b", unit, strings.TrimSuffix(unit, ".service"))

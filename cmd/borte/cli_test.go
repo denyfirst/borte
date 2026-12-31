@@ -522,3 +522,37 @@ func TestThePartsOfTheGuideBorteNamesAreThere(t *testing.T) {
 		t.Errorf("only %d links were looked at", named)
 	}
 }
+
+// A mistyped command says why, and how that one is typed: with every command's
+// lines under it, the reason would be off the screen.
+func TestAMistypedCommandSaysWhyAndHowItIsTyped(t *testing.T) {
+	const every = "\nEvery command: borte --help\n"
+	for line, want := range map[string]string{
+		`ceiling|--add|10.30.0.7/24 tcp 80`: `borte: --add "10.30.0.7/24 tcp 80": that network is written 10.30.0.0/24. Type it so if you mean all of it` + "\n\n  borte ceiling\n",
+		`ceiling|--ad|10.30.0.0/24`:         "borte: flag provided but not defined: -ad\n\n  borte ceiling\n",
+		`ceiling|--help`:                    "  borte ceiling\n",
+		`install|--port|0`:                  "borte: --port must be 1 to 65535\n\n  borte install\n",
+		`device|ad`:                         "  borte device add\n",
+		`backup|--daily`:                    "borte: ",
+	} {
+		args := strings.Split(line, "|")
+		_, err := parse(args)
+		if !errors.Is(err, errUsage) {
+			t.Fatalf("%q: %v", args, err)
+		}
+		said := mistyped(err, args)
+		if !strings.HasPrefix(said, want) || !strings.HasSuffix(said, every) || strings.Count(said, "\n") > 28 {
+			t.Errorf("%q: root reads\n%s", args, said)
+		}
+		for l := range strings.Lines(usage) {
+			if typed, is := strings.CutPrefix(l, "  borte "); is && strings.Contains(said, l) != (strings.Fields(typed)[0] == args[0]) {
+				t.Errorf("%q: what root reads holds or lacks %q", args, l)
+			}
+		}
+	}
+	for _, args := range [][]string{nil, {"--help"}, {"cieling"}, {""}} {
+		if _, err := parse(args); mistyped(err, args) != usage {
+			t.Errorf("%q: root does not read every command", args)
+		}
+	}
+}

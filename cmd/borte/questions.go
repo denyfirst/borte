@@ -298,38 +298,23 @@ func (a *questioner) askCeiling(c *command) error {
 	fmt.Fprintln(a.w, "What may devices ever reach?")
 	a.say("This is the outer limit. On the pages, admins open single places inside it, and nobody gets past it, not with a stolen admin's account either.")
 	var networks []netip.Prefix
-	var ports string
 	offered, prompt := a.offered(c.allow)
-	err := a.asked(prompt, func(typed string) (why string) {
+	if err := a.asked(prompt, func(typed string) (why string) {
 		if typed == "" && len(offered) != 0 {
 			networks = offered
 			return ""
 		}
 		networks, why = a.takeNetworks(typed)
 		return why
-	})
-	if err != nil {
+	}); err != nil {
 		return err
 	}
 
-	fmt.Fprintf(a.w, "\n%sAnd which services there?\n", indented)
-	var usual []uint16
-	for _, u := range usualPorts {
-		usual = append(usual, u.ports...)
-		fmt.Fprintf(a.w, "%s  %-11s %s\n", indented, strings.Trim(fmt.Sprint(u.ports), "[]"), u.what)
-	}
-	offer, prompt := strings.Trim(fmt.Sprint(usual), "[]"), "Enter: these. Or type the ports, such as 22 443 5432:"
+	before := ""
 	if len(c.allow) != 0 {
-		offer = strings.ReplaceAll(portsText(c.allow[0]), ",", " ")
-		prompt = "Enter: " + offer + ", as before. Or type the ports:"
+		before = portsText(c.allow[0])
 	}
-	err = a.asked(prompt, func(typed string) (why string) {
-		if typed == "" {
-			typed = offer
-		}
-		ports, why = takePorts(typed)
-		return why
-	})
+	ports, err := a.askServices("And which services there?", before)
 	if err != nil {
 		return err
 	}
@@ -342,6 +327,30 @@ func (a *questioner) askCeiling(c *command) error {
 		c.allow = append(c.allow, rule)
 	}
 	return nil
+}
+
+// askServices asks which ports devices may ever reach on a network, and returns
+// them as the ceiling writes them. before are those root chose the last time.
+func (a *questioner) askServices(question, before string) (ports string, err error) {
+	fmt.Fprintf(a.w, "\n%s%s\n", indented, question)
+	var usual []uint16
+	for _, u := range usualPorts {
+		usual = append(usual, u.ports...)
+		fmt.Fprintf(a.w, "%s  %-11s %s\n", indented, strings.Trim(fmt.Sprint(u.ports), "[]"), u.what)
+	}
+	offer, prompt := strings.Trim(fmt.Sprint(usual), "[]"), "Enter: these. Or type the ports, such as 22 443 5432:"
+	if before != "" {
+		offer = strings.ReplaceAll(before, ",", " ")
+		prompt = "Enter: " + offer + ", as before. Or type the ports:"
+	}
+	err = a.asked(prompt, func(typed string) (why string) {
+		if typed == "" {
+			typed = offer
+		}
+		ports, why = takePorts(typed)
+		return why
+	})
+	return ports, err
 }
 
 // offered says which networks the server is on, and returns what Enter takes
@@ -408,29 +417,11 @@ func (a *questioner) takeNetworks(typed string) (networks []netip.Prefix, why st
 	if len(networks) == 0 {
 		return nil, "Type a network, or a single server's address."
 	}
-	networks = widest(networks)
+	networks = ceiling.Widest(networks)
 	if len(networks) > maxTyped {
 		return nil, fmt.Sprintf("Those are %d, and a device's tunnel holds %d. Type the wider networks they lie in.", len(networks), maxTyped)
 	}
 	return networks, ""
-}
-
-// widest drops each network that lies in another, and keeps the others in
-// their order.
-func widest(networks []netip.Prefix) (out []netip.Prefix) {
-	for i, p := range networks {
-		covered := func(j int, q netip.Prefix) bool {
-			return q.Contains(p.Addr()) && (q.Bits() < p.Bits() || q == p && j < i)
-		}
-		kept := true
-		for j, q := range networks {
-			kept = kept && !covered(j, q)
-		}
-		if kept {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 // takePorts reads ports and ranges of them, and returns them as the ceiling
@@ -513,8 +504,13 @@ func (a *questioner) summary(c *command, usual bool) {
 
 // agreed asks whether to set it up like that.
 func (a *questioner) agreed() (yes bool, err error) {
+	return a.answered("Enter: set it up.   Type no to answer again: ")
+}
+
+// answered puts prompt to root until they say yes, as with Enter, or no.
+func (a *questioner) answered(prompt string) (yes bool, err error) {
 	for {
-		fmt.Fprint(a.w, "Enter: set it up.   Type no to answer again: ")
+		fmt.Fprint(a.w, prompt)
 		typed, err := a.line()
 		if err != nil {
 			fmt.Fprintln(a.w)

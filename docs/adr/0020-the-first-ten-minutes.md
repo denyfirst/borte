@@ -81,9 +81,36 @@ refusing there would take a working gate away.
 ### Root can change the ceiling
 
 `sudo borte ceiling` shows it, and changes it on an installed gate. It is root's
-alone, as it was: no page and no process of the pages' can. What it does to places
-outside a narrower ceiling, and to devices when a network is added, is decided with
-it, in step 2.
+alone, as it was: no page and no process of the pages' can.
+
+- Without a flag it shows the ceiling and changes nothing. `--add` and `--remove`
+  take a network or one server. One command may hold several of them, and the
+  ceiling is never empty in between.
+- On a terminal it shows the whole new ceiling and asks once. The Places page writes
+  out the line for a place it refused, for exactly that address and port. Root reads
+  in the terminal what the line does, because a page may have been changed by
+  somebody else.
+- **Places outside a narrower ceiling stay,** marked, and open again if the network
+  comes back. Nobody reaches them meanwhile, and what is open to them ends at once.
+  Root sees which they are, and for how many people, before the yes. Deleting them
+  would lose an admin's work to a mistyped line.
+- **Devices added before a network was do not send to it.** What a device sends into
+  the tunnel stands in its own WireGuard app, and the gate cannot change that. Web
+  places work on them all the same, since a device reaches those at the gate. For a
+  Direct place, the person adds the network in the app, or the device is added again.
+  The gate keeps the day each network came, so the command and the "Why?" page can
+  say it, where otherwise everything would look right and nothing would open.
+- The change is made whole or not at all: if a service does not start with it, or
+  root presses Ctrl+C, the old ceiling comes back. Only the files that say something
+  of the ceiling are written, so what else root changed on the server stays.
+- The services start again for it. On the lab a page was away for 1.3 to 1.7
+  seconds, and open connections wait and go on. Admins sign in again, since `borted`
+  keeps their sessions in memory alone.
+- A mistyped command says why, and how that one is typed, instead of the lines of
+  every command: on the lab the reason had gone off the screen.
+- `borted` compares the ceiling with the one it saw last at each start. A change is
+  in the audit log and told to the admins, whether it came by this command or by
+  somebody's editor.
 
 ## Considered and not taken
 

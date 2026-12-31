@@ -88,6 +88,7 @@ var told = map[string]struct {
 	"place-outside":    {audit.Refused, notice.Outside},
 	"everyone-out":     {audit.Done, notice.EveryoneOut},
 	"place-stop":       {audit.Done, notice.PlaceStopped},
+	"ceiling":          {audit.Done, notice.Ceiling},
 }
 
 // KindOf is what r is told as, and whether it is told at all.

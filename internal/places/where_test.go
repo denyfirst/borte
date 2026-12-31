@@ -3,7 +3,6 @@ package places
 import (
 	"errors"
 	"net/netip"
-	"slices"
 	"strings"
 	"testing"
 
@@ -128,22 +127,21 @@ const office = "allow 10.20.0.0/16 tcp 22,80,443,445,631\nallow 10.20.0.0/16 udp
 
 func TestOutsideSaysWhatRootAllowed(t *testing.T) {
 	c := mustCeiling(t, office)
-	const ask = " Ask root to widen it on the server."
 	for _, tc := range []struct{ typed, say string }{
 		{"10.20.1.20:445", ""},
 		{"10.20.2.0/24:22", ""},
 		{"10.20.1.40:80,443", ""},
 		{"10.20.0.53:53/udp", ""},
 		{"10.40.7.9:8050,9000", ""},
-		{"10.20.3.0/24:3389", "Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 3389." + ask},
-		{"10.20.3.4:22,3389,5900", "Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 3389 or 5900." + ask},
-		{"10.20.0.53:5353/udp", "Outside the ceiling: root allowed UDP 53 on 10.20.0.0/16, not 5353." + ask},
-		{"10.30.5.1:22", "Outside the ceiling: root allowed only UDP on 10.30.5.0/24, not TCP." + ask},
-		{"10.31.0.1:22", "Outside the ceiling: root allowed nothing at 10.31.0.1." + ask},
-		{"10.20.0.0/15:22", "Outside the ceiling: root allowed nothing at 10.20.0.0/15." + ask},
-		{"10.40.0.1:7990-8200", "Outside the ceiling: root allowed TCP 8000-8100 on 10.40.0.0/16, not 7990-7999 or 8101-8200." + ask},
-		{"10.40.7.9:8000-9001", "Outside the ceiling: root allowed TCP 8000-8100 and 9000 there, not 8101-8999 or 9001." + ask},
-		{"[2001:db8::1]:22", "Outside the ceiling: root allowed nothing at 2001:db8::1." + ask},
+		{"10.20.3.0/24:3389", "Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 3389"},
+		{"10.20.3.4:22,3389,5900", "Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 3389 or 5900"},
+		{"10.20.0.53:5353/udp", "Outside the ceiling: root allowed UDP 53 on 10.20.0.0/16, not 5353"},
+		{"10.30.5.1:22", "Outside the ceiling: root allowed only UDP on 10.30.5.0/24, not TCP"},
+		{"10.31.0.1:22", "Outside the ceiling: root allowed nothing at 10.31.0.1"},
+		{"10.20.0.0/15:22", "Outside the ceiling: root allowed nothing at 10.20.0.0/15"},
+		{"10.40.0.1:7990-8200", "Outside the ceiling: root allowed TCP 8000-8100 on 10.40.0.0/16, not 7990-7999 or 8101-8200"},
+		{"10.40.7.9:8000-9001", "Outside the ceiling: root allowed TCP 8000-8100 and 9000 there, not 8101-8999 or 9001"},
+		{"[2001:db8::1]:22", "Outside the ceiling: root allowed nothing at 2001:db8::1"},
 	} {
 		w, err := ParseWhere(tc.typed)
 		if err != nil {
@@ -167,23 +165,8 @@ func TestOutsideListsAtMostTenPorts(t *testing.T) {
 	c := mustCeiling(t, "allow 10.20.0.0/16 tcp 1,3,5,7,9,11,13,15,17,19,21,23\n")
 	w, _ := ParseWhere("10.20.1.1:2,4,6,8,10,12,14,16,18,20,22,24")
 	say := Outside(c, w)
-	if !strings.Contains(say, "root allowed TCP 1, 3, 5, 7, 9, 11, 13, 15, 17, 19 and 2 more on 10.20.0.0/16, not 2, 4, 6, 8, 10, 12, 14, 16, 18, 20 or 2 more.") {
+	if !strings.Contains(say, "root allowed TCP 1, 3, 5, 7, 9, 11, 13, 15, 17, 19 and 2 more on 10.20.0.0/16, not 2, 4, 6, 8, 10, 12, 14, 16, 18, 20 or 2 more") {
 		t.Fatal(say)
-	}
-}
-
-func TestSubtractLeavesOnlyWhatIsMissing(t *testing.T) {
-	for _, tc := range []struct{ want, have, missing []ceiling.PortRange }{
-		{ports(1, 10), ports(1, 10), nil},
-		{ports(1, 10), ports(3, 4, 6, 6), ports(1, 2, 5, 5, 7, 10)},
-		{ports(1, 10), ports(11, 20), ports(1, 10)},
-		{ports(5, 10, 20, 30), ports(1, 25), ports(26, 30)},
-		{ports(65535, 65535), ports(1, 65535), nil},
-		{ports(1, 65535), ports(1, 65534), ports(65535, 65535)},
-	} {
-		if got := subtract(tc.want, tc.have); !slices.Equal(got, tc.missing) {
-			t.Fatalf("%v minus %v: %v", tc.want, tc.have, got)
-		}
 	}
 }
 
@@ -240,5 +223,44 @@ func FuzzParseWhere(f *testing.F) {
 		if (Outside(c, w) == "") != c.Covers(w.Proto, w.Network, w.Ports) {
 			t.Fatalf("%q: the sentence and Covers disagree", typed)
 		}
+		run := Widen(c, w)
+		if (run == "") != c.Covers(w.Proto, w.Network, w.Ports) || strings.Trim(strings.TrimPrefix(run, `sudo borte ceiling --add "`), `0123456789abcdef.:/-, tpu"`) != "" {
+			t.Fatalf("%q: root's command is %s", typed, run)
+		}
 	})
+}
+
+// What root is to run to have a place reached covers that place, and nothing
+// that was not asked for. It is built from numbers alone.
+func TestWidenNamesOnlyWhatIsMissing(t *testing.T) {
+	c := mustCeiling(t, office)
+	for _, tc := range []struct{ typed, run string }{
+		{"10.20.1.20:445", ""},
+		{"10.20.3.7:5432", `sudo borte ceiling --add "10.20.3.7 tcp 5432"`},
+		{"10.20.3.0/24:22,3389", `sudo borte ceiling --add "10.20.3.0/24 tcp 3389"`},
+		{"10.20.0.53:5353/udp", `sudo borte ceiling --add "10.20.0.53 udp 5353"`},
+		{"10.40.0.1:7990-8200", `sudo borte ceiling --add "10.40.0.1 tcp 7990-7999,8101-8200"`},
+		{"10.20.0.53:22/udp", `sudo borte ceiling --add "10.20.0.53 udp 22"`}, // TCP 22 is allowed there
+		{"[2001:db8::1]:22", `sudo borte ceiling --add "2001:db8::1 tcp 22"`},
+	} {
+		w, err := ParseWhere(tc.typed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Widen(c, w); got != tc.run {
+			t.Errorf("%q:\n got %s\nwant %s", tc.typed, got, tc.run)
+		}
+	}
+	if got := Widen(c, Where{}); got != "" {
+		t.Errorf("a place that is nowhere: %s", got)
+	}
+}
+
+func TestRuleTextIsALineInWords(t *testing.T) {
+	c := mustCeiling(t, "allow 10.30.0.0/24 tcp 443,5432\nallow 10.20.3.7/32 udp 53\nallow 10.40.0.0/16 tcp 1,3,5,7,9\n")
+	for i, want := range []string{"10.30.0.0/24 TCP 443 and 5432", "10.20.3.7 UDP 53", "10.40.0.0/16 TCP 1, 3, 5 and 2 more"} {
+		if got := RuleText(c.Rules()[i], 3); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
 }

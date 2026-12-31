@@ -103,7 +103,7 @@ func newStand(t *testing.T, forwards string) *stand {
 				for _, u := range args[1:] {
 					delete(s.enabled, u)
 				}
-			case name == "systemctl" && args[0] == "start":
+			case name == "systemctl" && (args[0] == "start" || args[0] == "restart" && strings.HasPrefix(args[1], "borte")):
 				for _, u := range args[1:] {
 					s.running[u] = true
 				}

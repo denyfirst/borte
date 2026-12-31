@@ -20,6 +20,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/admins"
 	"github.com/denyfirst/borte/internal/appcert"
+	"github.com/denyfirst/borte/internal/ceilings"
 	"github.com/denyfirst/borte/internal/netwire"
 	"github.com/denyfirst/borte/internal/people"
 	"github.com/denyfirst/borte/internal/places"
@@ -278,7 +279,10 @@ func (a *adminPages) whyPage(w http.ResponseWriter, r *http.Request, in signedIn
 		v.Asks = "Why can't " + calledIn(d, owner.Name, b.admins[d.ID]) + " connect?"
 		v.answer(why.Of(f), now)
 		if v.Stops[why.Unlocked].Lit && f.Opens > 0 {
-			v.Places = a.whyPlaces(b.places, b.scopes[d.ID], b.reached[d.ID], d, f, webWaitIn(tx, a.PlacesCertificate, now))
+			// What cannot be read is as if nothing were known: the page then
+			// says no more than that the gate lets a place through.
+			known, _ := ceilings.Read(tx)
+			v.Places = a.whyPlaces(b.places, b.scopes[d.ID], b.reached[d.ID], d, f, webWaitIn(tx, a.PlacesCertificate, now), known)
 		}
 		v.shell = a.shellFor(r, tx, in, "devices", v.Asks)
 		return nil
@@ -326,8 +330,9 @@ func sentence(s string) []word { return []word{{Text: s}} }
 
 // whyPlaces says of each place the device's person's groups open what the
 // gate knows of it, by name, and names the others in one row. wait is why
-// no browser opens a web place yet, as webWait says it.
-func (a *adminPages) whyPlaces(all []places.Place, opened, reached people.Scope, d people.Device, f why.Facts, wait string) []whyPlace {
+// no browser opens a web place yet, as webWait says it, and known since when
+// the devices added here send to each network.
+func (a *adminPages) whyPlaces(all []places.Place, opened, reached people.Scope, d people.Device, f why.Facts, wait string, known ceilings.State) []whyPlace {
 	all = slices.Clone(all)
 	slices.SortStableFunc(all, func(x, y places.Place) int { return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)) })
 	var out []whyPlace
@@ -345,6 +350,14 @@ func (a *adminPages) whyPlaces(all []places.Place, opened, reached people.Scope,
 				" one, so the gate cannot let it through"), "Not let through", "warn"
 		case p.Web == nil:
 			row.Say, row.State, row.Lit = sentence("Direct: the gate lets it through, and cannot see whether it answers"), "Let through", "on"
+			if network, sends := known.Sends(d.Found, p.Where.Network); !sends {
+				say := "The gate lets it through, but this " + f.Noun + " may not send there. In its WireGuard app, add " + p.Where.Host() + ` to "Allowed IPs"`
+				if network.IsValid() {
+					say = "The gate lets it through, but this " + f.Noun + " was added before " + places.Where{Network: network}.Host() +
+						` was, so it may not send there. In its WireGuard app, add that to "Allowed IPs", or remove the ` + f.Noun + " and add it again"
+				}
+				row.Say, row.State, row.Lit = sentence(say), "May not send there", "warn"
+			}
 		case p.Web.Stopped != 0:
 			row.Say, row.Go, row.GoSay = sentence("Stopped: its app shows another certificate"), "/places", "Look at it"
 		case wait == waitComing:

@@ -146,7 +146,7 @@ func TestAMessageIsHeldToItsShape(t *testing.T) {
 		"nothing happened":        func(m *Message) { m.Events = nil },
 		"one kind twice":          func(m *Message) { m.Events = []Event{{Device, 1}, {Device, 1}} },
 		"out of order":            func(m *Message) { m.Events = []Event{{Device, 1}, {Admin, 1}} },
-		"no such kind":            func(m *Message) { m.Events = []Event{{9, 1}} },
+		"no such kind":            func(m *Message) { m.Events = []Event{{10, 1}} },
 		"kind 0":                  func(m *Message) { m.Events = []Event{{0, 1}} },
 		"no times":                func(m *Message) { m.Events = []Event{{Admin, 0}} },
 		"too many times":          func(m *Message) { m.Events = []Event{{Admin, 100}} },
@@ -197,7 +197,7 @@ func TestEveryResultHasItsWords(t *testing.T) {
 // Two new devices are two; a certificate that has seven days left and then
 // three has three.
 func TestWhichNoticesAddUp(t *testing.T) {
-	for _, k := range []Kind{Admin, AdminCodes, RecoveryUsed, AdminClosed, PersonClosed, Device, Outside, EveryoneOut, PlaceStopped} {
+	for _, k := range []Kind{Admin, AdminCodes, RecoveryUsed, AdminClosed, PersonClosed, Device, Outside, EveryoneOut, Ceiling, PlaceStopped} {
 		if !k.Adds() {
 			t.Errorf("kind %d does not add up", k)
 		}

@@ -1,6 +1,6 @@
 // Package places keeps the places behind the door: each a name people know
 // and where it is. borted keeps them in its store and is their only
-// writer. A place must lie inside the ceiling root wrote at install: the
+// writer. A place must lie inside the ceiling root set on the server: the
 // pages refuse one outside it where it is typed, and borte-netd checks every
 // grant against its own copy again.
 package places
@@ -57,11 +57,16 @@ type Place struct {
 
 // Outside says why the ceiling does not cover where p is, or "" when it
 // does: where devices connect, or where a web place's app is.
-func (p Place) Outside(c *ceiling.Ceiling) string {
+func (p Place) Outside(c *ceiling.Ceiling) string { return Outside(c, p.where()) }
+
+// Widen is root's command that has the ceiling cover where p is.
+func (p Place) Widen(c *ceiling.Ceiling) string { return Widen(c, p.where()) }
+
+func (p Place) where() Where {
 	if p.Web != nil {
-		return p.Web.App.Outside(c)
+		return p.Web.App.where()
 	}
-	return Outside(c, p.Where)
+	return p.Where
 }
 
 // Kind says what p is, for people.

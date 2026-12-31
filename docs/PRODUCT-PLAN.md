@@ -67,7 +67,8 @@ app", "File server", "Servers"), not raw address ranges.
 2. At most three questions ([ADR 0020](adr/0020-the-first-ten-minutes.md)):
    where devices find the server, the pages' name, and what devices may ever
    reach. Borte offers the networks the server is on; root confirms them, and
-   they become the **ceiling**. The UDP port is 51820, or the next free one.
+   they become the **ceiling**, which only root changes later, with
+   `sudo borte ceiling`. The UDP port is 51820, or the next free one.
 3. Tunnel addresses come from a random narrow block inside `10.0.0.0/8` or
    `100.64.0.0/10`, to make clashes with home networks unlikely.
 4. A self-check: every part runs, the nftables rules are in place, the clock is
@@ -125,8 +126,8 @@ app", "File server", "Servers"), not raw address ranges.
 
 ### 3.4 Admin notices (opt-in)
 
-New device, failed unlocks, a request outside the ceiling, a certificate
-renewal problem. Channels are the organisation's own: its mail server, or
+New device, failed unlocks, a request outside the ceiling, a changed ceiling, a
+certificate renewal problem. Channels are the organisation's own: its mail server, or
 Telegram as in Rootwell. All off by default
 ([ADR 0016](adr/0016-notices.md)).
 
@@ -197,8 +198,8 @@ their tests in [SECURITY-INVARIANTS.md](SECURITY-INVARIANTS.md). In short:
   organisation has its own domain and certificate. An unlock is bound to the
   device's public key and tunnel address.
 - **Admin.** Admin device plus passkey or TOTP, recovery codes, and a factor
-  proved within ten minutes for anything that changes the ceiling, the server
-  key or the admin devices.
+  proved within ten minutes for anything that changes the server key or the admin
+  devices. The ceiling is changed by root in the terminal alone.
 - **Web.** TLS 1.3 only with the hybrid post-quantum key exchange
   (`X25519MLKEM768`); `__Host-` cookies with `SameSite=Strict`; CSRF tokens and
   Fetch Metadata; exact `Host` and `Origin`; a strict CSP without inline

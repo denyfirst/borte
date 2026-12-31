@@ -37,6 +37,7 @@ type placeRow struct {
 	Stopped    time.Time // when Borte stopped opening it, or zero
 	Changed    string    // and both certificates, as JSON for the dialog
 	Outside    string    // why the ceiling no longer covers it, or ""
+	Widen      string    // and root's command that would have it do so
 	Groups     []string  // the groups that open it, by name
 }
 
@@ -105,7 +106,10 @@ func (a *adminPages) placesPage(w http.ResponseWriter, r *http.Request, in signe
 		}
 		wait := webWaitIn(tx, a.PlacesCertificate, a.Now())
 		for _, p := range all {
-			row := placeRow{ID: p.ID, Name: p.Name, Kind: p.Kind(), Icon: p.Icon, Outside: p.Outside(a.Ceiling)}
+			row := placeRow{ID: p.ID, Name: p.Name, Kind: p.Kind(), Icon: p.Icon}
+			if why := p.Outside(a.Ceiling); why != "" {
+				row.Outside, row.Widen = why+places.NobodyIn, p.Widen(a.Ceiling)
+			}
 			if p.Web != nil {
 				row.Web, row.App, row.Wait = p.Web.Label+"."+a.Name, p.Web.App.String(), wait
 				row.CertName = p.Web.Cert.Name
@@ -230,7 +234,7 @@ func (a *adminPages) addPlace(w http.ResponseWriter, r *http.Request, in signedI
 	case err == nil:
 		answer(w, http.StatusOK, reply{Next: "/places"})
 	case errors.Is(err, places.ErrOutside):
-		answer(w, http.StatusForbidden, reply{Say: places.Say(err), Field: at})
+		answer(w, http.StatusForbidden, reply{Say: places.Say(err) + places.IfNeeded, Run: p.Widen(a.Ceiling), Field: at})
 	case errors.Is(err, places.ErrSame):
 		answer(w, http.StatusConflict, reply{Say: places.Say(err), Field: at})
 	case errors.Is(err, places.ErrLabelTaken):

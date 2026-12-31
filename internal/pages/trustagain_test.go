@@ -235,7 +235,7 @@ func TestAStoppedPlaceIsLookedAtOnlyInsideTheCeiling(t *testing.T) {
 	}
 	l.ceiling = narrow
 	l.serve()
-	both(id, http.StatusForbidden, "Outside the ceiling: root allowed nothing at 10.20.1.95. Ask root to widen it on the server.")
+	both(id, http.StatusForbidden, "Outside the ceiling: root allowed nothing at 10.20.1.95.")
 	l.ceiling = whole
 	l.serve()
 	if len(p.asked) != 0 {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/denyfirst/borte/internal/appcert"
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/places"
 )
 
 func httpsBody(name, label, app, cert string) string {
@@ -87,13 +88,15 @@ func TestBorteLooksOnlyAtAppsInsideTheCeiling(t *testing.T) {
 	l, p := webLab(t)
 	token, csrf := l.signIn("Leyla Aliyeva", leylaAt)
 	records := len(l.audit())
-	const outside = "Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 8443. Ask root to widen it on the server."
+	const outside = "Outside the ceiling: root allowed TCP 22, 80, 443, 445 and 631 on 10.20.0.0/16, not 8443" + places.IfNeeded
+	runs := map[string]string{outside: `sudo borte ceiling --add "10.20.1.95 tcp 8443"`,
+		"Outside the ceiling: root allowed nothing at 10.99.0.1" + places.IfNeeded: `sudo borte ceiling --add "10.99.0.1 tcp 443"`}
 	for _, tc := range []struct {
 		body, field, say string
 		status           int
 	}{
 		{`{"label":"wiki","app":"https://10.20.1.95:8443"}`, "app", outside, http.StatusForbidden},
-		{`{"label":"wiki","app":"https://10.99.0.1"}`, "app", "Outside the ceiling: root allowed nothing at 10.99.0.1. Ask root to widen it on the server.", http.StatusForbidden},
+		{`{"label":"wiki","app":"https://10.99.0.1"}`, "app", "Outside the ceiling: root allowed nothing at 10.99.0.1" + places.IfNeeded, http.StatusForbidden},
 		{`{"label":"wiki","app":"http://10.20.1.95"}`, "app", sayPlainApp, http.StatusBadRequest},
 		{`{"label":"wiki","app":"https://127.0.0.1"}`, "app", "Borte never opens loopback, link-local, multicast or reserved addresses, or a cloud's metadata address.", http.StatusBadRequest},
 		{`{"label":"wiki","app":"https://monitoring.office.lan"}`, "app", "Use the app's IP address, as http://10.20.1.88. A name could lead Borte elsewhere later.", http.StatusBadRequest},
@@ -105,7 +108,7 @@ func TestBorteLooksOnlyAtAppsInsideTheCeiling(t *testing.T) {
 		{`{"label":"wiki","app":"https://10.20.1.95","app":"https://10.20.1.96"}`, "", sayRead, http.StatusBadRequest},
 	} {
 		w := l.change(token, csrf, "/api/places/look", tc.body)
-		if r := said(t, w); w.Code != tc.status || r.Field != tc.field || r.Say != tc.say || r.Cert != nil {
+		if r := said(t, w); w.Code != tc.status || r.Field != tc.field || r.Say != tc.say || r.Run != runs[tc.say] || r.Cert != nil {
 			t.Errorf("%s: %d %s", tc.body, w.Code, w.Body)
 		}
 	}
@@ -113,7 +116,7 @@ func TestBorteLooksOnlyAtAppsInsideTheCeiling(t *testing.T) {
 		t.Error("a look is in the audit log")
 	}
 	w := l.change(token, csrf, "/api/places", httpsBody("Wiki", "wiki", "https://10.20.1.95:8443", ownCert.ID()))
-	if r := said(t, w); w.Code != http.StatusForbidden || r.Say != outside || r.Cert != nil {
+	if r := said(t, w); w.Code != http.StatusForbidden || r.Say != outside || r.Run != runs[outside] || r.Cert != nil {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}
 	if rec := lastAudit(t, l); rec.Outcome != audit.Refused || !strings.HasSuffix(rec.Say, "from https://10.20.1.95:8443: it is outside the ceiling.") {

@@ -84,6 +84,9 @@ func (a App) String() string {
 // Outside says why the ceiling does not cover the app, or "" when it does.
 func (a App) Outside(c *ceiling.Ceiling) string { return Outside(c, a.where()) }
 
+// Widen is root's command that has the ceiling cover the app.
+func (a App) Widen(c *ceiling.Ceiling) string { return Widen(c, a.where()) }
+
 // where is the app's address as the ceiling reads one: TCP, one address, one
 // port.
 func (a App) where() Where {
