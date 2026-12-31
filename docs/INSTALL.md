@@ -144,10 +144,14 @@ is, and this does it later:
 sudo borte admin add
 ```
 
-1. It asks for the admin's name. Their authenticator app scans the sign-in key
-   shown, and you type the code it shows.
-2. The WireGuard app scans the device's QR code. It is shown once.
-3. Write down the recovery codes. They are shown once, and a code works
+1. It asks who the admin is. The name is what the pages and the audit log show;
+   nobody signs in with it.
+2. Their authenticator app scans the first code, and you type the six digits it
+   shows.
+3. The WireGuard app scans the second code. It is shown once. Under each code
+   stands which app it is for. If the window is too small for a code, Borte says
+   so first.
+4. Write down the recovery codes. They are shown once, and a code works
    once.
 
 Turn the tunnel on in the WireGuard app. On a phone, turn Wi-Fi off first, so that

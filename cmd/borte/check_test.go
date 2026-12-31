@@ -487,8 +487,8 @@ func TestCheckWatchesWhatChanges(t *testing.T) {
 // TestADeviceJustEnrolledIsWaitedFor: root hears each step the device takes,
 // and where it stopped when they go on without it.
 func TestADeviceJustEnrolledIsWaitedFor(t *testing.T) {
-	const begins = "\nSwitch the tunnel on, on that device. On a phone, turn Wi-Fi off first, so it\n" +
-		"comes in from the internet. Waiting for it (Enter: go on without waiting)\n"
+	const begins = "\nSwitch the tunnel on, on that device. On a phone, turn Wi-Fi off first, so\n" +
+		"it comes in from the internet.\n   Waiting for it. Enter: go on without waiting.\n"
 	ends := time.Now().Add(1000 * time.Hour).Unix()
 	is := func(d rootwire.Checked) *rootwire.Check {
 		d.Called, d.Addr = "Leyla Aliyeva's admin device", leylaAt
@@ -511,7 +511,7 @@ func TestADeviceJustEnrolledIsWaitedFor(t *testing.T) {
 		"on already":       {[]*rootwire.Check{on}, false, 0, "   its tunnel is on\nX is connected.\n"},
 		"borted came back": {[]*rootwire.Check{nil, on}, false, 2 * time.Second, "   its tunnel is on\nX is connected.\n"},
 		"no certificate yet": {[]*rootwire.Check{bare}, true, 0, "   its tunnel is on\nX is connected.\n\n" +
-			"What is left is the pages' certificate. Once they have one, that device opens\nhttps://gate.example.org:\n\n" +
+			"What is left is the pages' certificate. Without one, browsers refuse the pages.\nGet it, and that device opens https://gate.example.org:\n\n" +
 			"    sudo borte certificate --lets-encrypt\n"},
 		"never heard": {[]*rootwire.Check{silent}, true, time.Minute,
 			"It is not connected yet: nothing heard, ever. To see what stops it: sudo borte check\n"},

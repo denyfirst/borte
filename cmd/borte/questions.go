@@ -126,7 +126,7 @@ func (a *questioner) say(text string) { fmt.Fprint(a.w, wrapped(indented, text))
 // why it does not.
 func (a *questioner) asked(prompt string, take func(typed string) (why string)) error {
 	for {
-		fmt.Fprint(a.w, indented+prompt+" ")
+		fmt.Fprint(a.w, indented+question(a.w, prompt)+" ")
 		typed, err := a.line()
 		if err != nil {
 			fmt.Fprintln(a.w)
@@ -154,7 +154,7 @@ func (a *questioner) install(c *command) error {
 	}
 	for {
 		for i, flag := range missing {
-			fmt.Fprintf(a.w, "\n%d. ", i+1)
+			fmt.Fprint(a.w, "\n"+painted(a.w, strong, strconv.Itoa(i+1)+". "))
 			ask := map[string]func(*command) error{"--endpoint": a.askEndpoint, "--name": a.askName, "--allow": a.askCeiling}[flag]
 			if err := ask(c); err != nil {
 				return err
@@ -180,7 +180,7 @@ func (a *questioner) free() int {
 
 // askEndpoint asks where devices find the server.
 func (a *questioner) askEndpoint(c *command) error {
-	fmt.Fprintln(a.w, "Where do devices find this server?")
+	fmt.Fprintln(a.w, painted(a.w, strong, "Where do devices find this server?"))
 	a.say("The address the internet knows it by, or a name that leads there.")
 	offered, prompt := c.endpoint, "The address or name:"
 	if offered != "" {
@@ -251,6 +251,24 @@ func (s surroundings) public() netip.Addr {
 	return netip.Addr{}
 }
 
+// documentation are the networks set aside for examples (RFC 5737, RFC 3849).
+// The internet has none of them, so the way to one is the way out.
+var documentation = []netip.Prefix{
+	netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8::/32"),
+}
+
+// leavesFor is the address a server leaves for the internet by. from is the one
+// it takes to reach far, or none. A server that is itself on one of those
+// networks, as a test server can be, does not go out for that one.
+func leavesFor(from func(far netip.Addr) netip.Addr) netip.Addr {
+	for _, n := range documentation {
+		if at := from(n.Addr().Next()); at.IsGlobalUnicast() && !n.Contains(at) {
+			return at
+		}
+	}
+	return netip.Addr{}
+}
+
 // known reports whether the internet knows an address like a.
 func known(a netip.Addr) bool {
 	return a.IsGlobalUnicast() && !slices.ContainsFunc(inside.Networks(), func(p netip.Prefix) bool { return p.Contains(a) })
@@ -268,7 +286,7 @@ func (s surroundings) private() (out []netip.Addr) {
 
 // askName asks for the pages' name.
 func (a *questioner) askName(c *command) error {
-	fmt.Fprintln(a.w, "What name do the pages get?")
+	fmt.Fprintln(a.w, painted(a.w, strong, "What name do the pages get?"))
 	a.say("People open it in their browser once the tunnel is on. Take a name under a domain of yours, such as gate.example.org. It opens only inside the tunnel.")
 	before, prompt := c.pagesName, "The name:"
 	if before != "" {
@@ -295,7 +313,7 @@ func (a *questioner) askName(c *command) error {
 
 // askCeiling asks for the outer limit: networks, and then services.
 func (a *questioner) askCeiling(c *command) error {
-	fmt.Fprintln(a.w, "What may devices ever reach?")
+	fmt.Fprintln(a.w, painted(a.w, strong, "What may devices ever reach?"))
 	a.say("This is the outer limit. On the pages, admins open single places inside it, and nobody gets past it, not with a stolen admin's account either.")
 	var networks []netip.Prefix
 	offered, prompt := a.offered(c.allow)
@@ -331,14 +349,15 @@ func (a *questioner) askCeiling(c *command) error {
 
 // askServices asks which ports devices may ever reach on a network, and returns
 // them as the ceiling writes them. before are those root chose the last time.
-func (a *questioner) askServices(question, before string) (ports string, err error) {
-	fmt.Fprintf(a.w, "\n%s%s\n", indented, question)
+func (a *questioner) askServices(title, before string) (ports string, err error) {
+	fmt.Fprintf(a.w, "\n%s%s\n", indented, painted(a.w, strong, title))
+	a.say("This opens nothing yet: admins choose later who opens what.")
 	var usual []uint16
 	for _, u := range usualPorts {
 		usual = append(usual, u.ports...)
 		fmt.Fprintf(a.w, "%s  %-11s %s\n", indented, strings.Trim(fmt.Sprint(u.ports), "[]"), u.what)
 	}
-	offer, prompt := strings.Trim(fmt.Sprint(usual), "[]"), "Enter: these. Or type the ports, such as 22 443 5432:"
+	offer, prompt := strings.Trim(fmt.Sprint(usual), "[]"), "Enter: all of these. Or type only the ports you want, such as 22 443:"
 	if before != "" {
 		offer = strings.ReplaceAll(before, ",", " ")
 		prompt = "Enter: " + offer + ", as before. Or type the ports:"
@@ -488,15 +507,15 @@ func (a *questioner) summary(c *command, usual bool) {
 	if usual && c.port != usualPort {
 		port += " (" + strconv.Itoa(usualPort) + " is taken here)"
 	}
-	fmt.Fprint(a.w, "\nBorte will be set up like this:\n\n")
-	fmt.Fprint(a.w, wrapped("  Devices call             ", c.endpoint+port))
-	fmt.Fprint(a.w, wrapped("  The pages' name          ", c.pagesName))
+	fmt.Fprint(a.w, "\n"+painted(a.w, strong, "Borte will be set up like this:")+"\n\n")
+	fmt.Fprint(a.w, valued(a.w, "  Devices call             ", c.endpoint+port))
+	fmt.Fprint(a.w, valued(a.w, "  The pages' name          ", c.pagesName))
 	if c.block.IsValid() {
-		fmt.Fprint(a.w, wrapped("  Devices' addresses       ", c.block.String()))
+		fmt.Fprint(a.w, valued(a.w, "  Devices' addresses       ", c.block.String()))
 	}
 	first := "  Devices may ever reach   "
 	for _, r := range c.allow {
-		fmt.Fprint(a.w, wrapped(first, allowText(r)))
+		fmt.Fprint(a.w, valued(a.w, first, allowText(r)))
 		first = strings.Repeat(" ", len(first))
 	}
 	fmt.Fprintln(a.w)
@@ -510,7 +529,7 @@ func (a *questioner) agreed() (yes bool, err error) {
 // answered puts prompt to root until they say yes, as with Enter, or no.
 func (a *questioner) answered(prompt string) (yes bool, err error) {
 	for {
-		fmt.Fprint(a.w, prompt)
+		fmt.Fprint(a.w, question(a.w, prompt))
 		typed, err := a.line()
 		if err != nil {
 			fmt.Fprintln(a.w)

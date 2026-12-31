@@ -265,7 +265,7 @@ func unsent(sends []netip.Prefix, block netip.Prefix, next []ceiling.Rule) []net
 // notSent is what root hears about the devices added until now: what a device
 // sends into the tunnel stands in its own WireGuard app, where the gate
 // changes nothing.
-func notSent(devices int, networks []netip.Prefix) string {
+func notSent(w io.Writer, devices int, networks []netip.Prefix) string {
 	if devices == 0 || len(networks) == 0 {
 		return ""
 	}
@@ -282,7 +282,7 @@ func notSent(devices int, networks []netip.Prefix) string {
 		there = "there open on it all the same."
 	}
 	under := strings.Repeat(" ", len("  "+look+"   "))
-	return broken(look, who+" not send to "+anded(names)+". Web places "+there+
+	return marked(w, look, who+" not send to "+anded(names)+". Web places "+there+
 		" For a Direct place, edit the tunnel in the device's WireGuard app and add this to "+uncut("\"Allowed IPs\"")+":") +
 		wrapped(under, strings.Join(names, ", ")) + wrapped(under, "Or remove the device on the pages and add it again.")
 }

@@ -501,6 +501,7 @@ func typesAt(t *testing.T, borte string, args ...string) *terminal {
 	}
 	c.cmd = exec.Command(borte, args...) // #nosec G204 -- this gate's, or the new release's.
 	c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = screen, screen, screen
+	c.cmd.Env = append(os.Environ(), "TERM=xterm", "NO_COLOR=") // as root's own, with colours
 	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	err = c.cmd.Start()
 	_ = screen.Close()
@@ -524,6 +525,23 @@ func typesAt(t *testing.T, borte string, args ...string) *terminal {
 	return c
 }
 
+// window makes the terminal's window so large. Without it, its size is not
+// known.
+func (c *terminal) window(lines, columns uint16) {
+	c.t.Helper()
+	if err := unix.IoctlSetWinsize(int(c.root.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: lines, Col: columns}); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+// words is what was written on the screen without borte's inks. A QR code's
+// black and white stay, by which it is read.
+func (c *terminal) words() string {
+	return inks.ReplaceAllString(strings.ReplaceAll(c.seen.String(), "\r\n", "\n"), "")
+}
+
+var inks = regexp.MustCompile("\x1b\\[(?:[0-9]{1,2}|1;33)m")
+
 // until waits for text on the screen and gives what was shown before it.
 func (c *terminal) until(text string) string {
 	c.t.Helper()
@@ -535,7 +553,7 @@ func (c *terminal) until(text string) string {
 		default:
 		}
 		c.mu.Lock()
-		screen := strings.ReplaceAll(c.seen.String(), "\r\n", "\n")
+		screen := c.words()
 		c.mu.Unlock()
 		if before, _, shown := strings.Cut(screen[c.at:], text); shown {
 			c.at += len(before) + len(text)
@@ -563,7 +581,7 @@ func (c *terminal) done() string {
 	case <-time.After(3 * time.Minute):
 		c.t.Fatalf("%s: did not end", c.what)
 	}
-	screen := strings.ReplaceAll(c.seen.String(), "\r\n", "\n")[c.at:]
+	screen := c.words()[c.at:]
 	if err := c.cmd.Wait(); err != nil {
 		c.t.Fatalf("%s: %v. It showed: %s", c.what, err, tail(screen))
 	}
@@ -650,6 +668,7 @@ func certificates(t *testing.T, names ...string) (roots string, files [][2]strin
 func installs(t *testing.T) {
 	t.Helper()
 	c := types(t, "install", "--block", serverBlock)
+	c.window(24, 80)
 	if _, err := os.Stat("/run/docker.sock"); err == nil { // as on CI's machines
 		c.until("Enter: go on all the same.   Ctrl+C: stop; nothing changed. ")
 		c.answer("")
@@ -675,7 +694,7 @@ func installs(t *testing.T) {
 	}
 	c.answer("")
 	c.until("Borte is installed.")
-	said := strings.Join(strings.Fields(c.until("Now the first admin.")), " ")
+	said := strings.Join(strings.Fields(c.until("Now the first admin, in four steps.")), " ")
 	for _, want := range []string{"fine Every part of Borte runs.", "fine WireGuard listens on UDP port 51820. Of Borte, the internet can reach nothing else.",
 		"fine The firewall holds devices to 10.20.0.0/16 and opens nothing there yet.", "open UDP port 51820 in your provider's firewall"} {
 		if !strings.Contains(said, want) {
@@ -684,17 +703,24 @@ func installs(t *testing.T) {
 	}
 	c.until("later, with sudo borte admin add ")
 	c.answer("")
-	c.until("as the audit log will name them: ")
+	c.until("1 of 4. Who is the admin?")
+	c.until("The admin's name: ")
 	c.answer(adminName)
-	c.until("Or type the key into the app: ")
+	c.until("This window has 24 lines, and the code for the WireGuard app needs ")
+	c.until("Enter: go on.")
+	c.answer("")
+	c.until("2 of 4. The authenticator app")
+	c.until("Or type this key into it: ")
 	app := authenticator{Seed: strings.ReplaceAll(c.until("\n"), " ", "")}
 	c.until("The six-digit code the app shows now: ")
 	c.answer(app.read(t))
-	c.until("Enter: done, it is scanned.")
+	c.until("3 of 4. The WireGuard app")
+	c.until("Enter: it is scanned.")
 	c.answer("")
+	c.until("4 of 4. The recovery codes: write them down")
 	c.until("Enter: they are written down.")
 	c.answer("")
-	c.until("Waiting for it (Enter: go on without waiting)")
+	c.until("Waiting for it. Enter: go on without waiting.")
 	c.answer("")
 	c.until("The pages need a certificate too")
 	c.done()
@@ -709,7 +735,8 @@ func addAdmin(t *testing.T) (conf string, app authenticator) {
 		t.Fatal(err)
 	}
 	c := types(t, "admin", "add", "--name", adminName, "--public-key", key.PublicKey().String())
-	c.until("Or type the key into the app: ")
+	c.until("1 of 2. The authenticator app")
+	c.until("Or type this key into it: ")
 	app.Seed = strings.ReplaceAll(c.until("\n"), " ", "")
 	c.until("The six-digit code the app shows now: ")
 	c.answer(app.read(t))

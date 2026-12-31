@@ -112,6 +112,22 @@ alone, as it was: no page and no process of the pages' can.
   in the audit log and told to the admins, whether it came by this command or by
   somebody's editor.
 
+## What the first try by a person changed
+
+On 31 December 2026 somebody who knew no step of it installed a gate, with their
+phone at hand. It took less than five minutes, and three things held them up.
+
+- **A QR code says under itself which app it is for.** A new admin scans two codes,
+  each with another app. The words stood above the code, and a code as high as the
+  window pushes them out of it (`TestEachCodeSaysWhichAppItIsFor`). Codes on a
+  terminal are drawn at level L, the smallest: nothing smudges a screen.
+- **A window too small for a code is said before anything is made**
+  (`TestAWindowTooSmallForACodeIsSaid`). Root makes room, or stops there.
+- **What is asked stands out:** the question in bold, the line to answer on in a
+  colour, and in it what Enter takes. The colours are the terminal's own, and none
+  says anything alone (`TestColoursSayNothingAlone`). A file, a pipe, `TERM=dumb` and
+  `NO_COLOR` get the words without them (`TestOnlyATerminalGetsColours`).
+
 ## Considered and not taken
 
 - **A setup page in the browser.** It would have to answer before there is a tunnel

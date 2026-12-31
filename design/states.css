@@ -13,3 +13,10 @@
 .state-shot.wide { grid-column: 1 / -1; }
 /* backup-states.html: what root does between two answers. */
 .term-dim { color: var(--ink-faint); }
+/* install.html: what the terminal prints in bold and in its own colours. The words say the same without them. */
+.term-b { font-weight: 700; color: var(--ink); }
+.term-ask { color: var(--tool); }
+.term-ask b { font-weight: 700; }
+.term-fine { color: var(--ok); }
+.term-look { font-weight: 700; color: var(--warn); }
+.term-code { display: inline-block; line-height: 1.17; color: #000; background: #fff; }

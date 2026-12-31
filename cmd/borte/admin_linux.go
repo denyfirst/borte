@@ -254,12 +254,22 @@ func addAdmin(c command, stdout io.Writer, in *console, s install.Settings) (add
 		return notAdded, err
 	}
 
-	name := c.adminName
+	// The name when no flag gave it, the authenticator app, the WireGuard app
+	// when the device's key is made here, and the recovery codes.
+	name, step := c.adminName, steps{of: 2}
+	if !c.remote {
+		step.of++
+	}
+	if name == "" {
+		step.of++
+		fmt.Fprint(stdout, painted(stdout, strong, step.next()+"Who is the admin?")+"\n"+
+			wrapped(indented, "The person's own name, such as Leyla Aliyeva. The pages and the audit log show it. It is only a name: nobody signs in with it."))
+	}
 	for tries := 0; name == ""; tries++ {
 		if tries == codeTries {
 			return notAdded, errors.New("no name was given: nothing changed")
 		}
-		fmt.Fprint(stdout, "The new admin's name, as the audit log will name them: ")
+		fmt.Fprint(stdout, indented+question(stdout, "The admin's name:")+" ")
 		typed, w := in.line(typeFor)
 		if w != waitScanned {
 			fmt.Fprintln(stdout)
@@ -267,7 +277,7 @@ func addAdmin(c command, stdout io.Writer, in *console, s install.Settings) (add
 		}
 		typed = strings.TrimSpace(typed)
 		if !admins.ValidName(typed) {
-			fmt.Fprintln(stdout, admins.ErrName.Error()+".")
+			fmt.Fprint(stdout, wrapped(indented, admins.ErrName.Error()+"."))
 			continue
 		}
 		name = typed
@@ -289,24 +299,30 @@ func addAdmin(c command, stdout io.Writer, in *console, s install.Settings) (add
 	if err != nil {
 		return notAdded, err
 	}
-	if !c.remote {
-		// A device QR code too large to draw is refused before anything
-		// is shown: key values do not change the configuration's length.
-		var stand [32]byte
-		stand[0] = 1
-		if text, err := devices.Config(s, addr, stand, stand, stand); err != nil {
-			return notAdded, err
-		} else if _, err := draw(text); err != nil {
-			return notAdded, err
-		}
-	}
-
 	seed, err := factor.NewSeed()
 	if err != nil {
 		return notAdded, err
 	}
 	defer clear(seed[:])
-	code, err := prove(stdout, in, name, s.Name, seed)
+	signIn, err := qrcode.Encode([]byte(factor.URI(seed, name+"@"+s.Name)), qrcode.L)
+	if err != nil {
+		return notAdded, errors.New("the sign-in key does not fit in a QR code: choose a shorter name")
+	}
+	// Both codes are drawn before either is shown: one too large to draw is
+	// refused, and root makes room for a window's height of code, while nothing
+	// is made yet.
+	largest, app := signInScreen(stdout, "", signIn, groups(seed.Text(), 4)), "authenticator"
+	if !c.remote {
+		rows, err := standIn(s, addr)
+		if err != nil {
+			return notAdded, err
+		}
+		largest, app = adminDeviceScreen(stdout, "", rows), "WireGuard"
+	}
+	if err := in.room(stdout, windowSize, largest, app); err != nil {
+		return notAdded, err
+	}
+	code, err := prove(stdout, in, step.next()+"The authenticator app", signIn, seed)
 	if err != nil {
 		return notAdded, err
 	}
@@ -329,7 +345,7 @@ func addAdmin(c command, stdout io.Writer, in *console, s install.Settings) (add
 
 	scanned := waitCancelled
 	if !c.remote {
-		scanned = showDevice(stdout, in, s, name, addr, private, reply)
+		scanned = showDevice(stdout, in, step.next()+"The WireGuard app", s, name, addr, private, reply)
 	}
 	if !c.remote && scanned == waitCancelled {
 		// Cancelled while the device's code was on the screen: the admin
@@ -341,8 +357,8 @@ func addAdmin(c command, stdout io.Writer, in *console, s install.Settings) (add
 		return notAdded, nil
 	}
 
-	showRecovery(stdout, in, name, reply.Recovery)
-	fmt.Fprintf(stdout, "%s is an admin, signing in from the admin device %s with a code from their app.\n", name, addr)
+	showRecovery(stdout, in, step.next()+"The recovery codes: write them down", name, reply.Recovery)
+	fmt.Fprint(stdout, painted(stdout, strong, name+" is an admin.")+"\n"+wrapped(indented, "They sign in from the device "+addr.String()+", with a code from their app."))
 	if c.remote {
 		// Last, and left on the screen: it holds no secret, and their
 		// owner types it in.
@@ -352,7 +368,7 @@ func addAdmin(c command, stdout io.Writer, in *console, s install.Settings) (add
 		}
 		fmt.Fprintf(stdout, "On that device, in the WireGuard app, edit the tunnel whose public key they sent and set:\n\n%s\n", text)
 	}
-	fmt.Fprintf(stdout, "To remove them: borte admin remove %s\n", quoteName(name))
+	fmt.Fprint(stdout, wrapped(indented, "To remove them: "+uncut("sudo borte admin remove "+quoteName(name))))
 	if scanned == waitScanned {
 		clear(private[:]) // before the wait, not after it
 		clear(reply.PSK)
@@ -364,23 +380,15 @@ func addAdmin(c command, stdout io.Writer, in *console, s install.Settings) (add
 	return adminAdded, nil
 }
 
-// prove shows the sign-in key for the admin's app to scan and takes the
-// code the app then shows: the key is kept only once a code proves the app
-// has it. borted checks the code again.
-func prove(stdout io.Writer, in *console, name, gate string, seed factor.Seed) (string, error) {
-	rows, err := qrcode.Encode([]byte(factor.URI(seed, name+"@"+gate)), qrcode.M)
-	if err != nil {
-		return "", errors.New("the sign-in key does not fit in a QR code: choose a shorter name")
-	}
+// prove shows the sign-in key, drawn as rows, for the admin's app to scan and
+// takes the code the app then shows: the key is kept only once a code proves
+// the app has it. borted checks the code again.
+func prove(stdout io.Writer, in *console, title string, rows [][]bool, seed factor.Seed) (string, error) {
 	defer fmt.Fprint(stdout, clearScreen)
-	fmt.Fprint(stdout, clearScreen)
-	fmt.Fprintf(stdout, "Sign-in key for %s. In their authenticator app, add an account and scan this code:\n\n", name)
-	fmt.Fprint(stdout, qrcode.Terminal(rows))
-	fmt.Fprintf(stdout, "\nOr type the key into the app: %s\n", groups(seed.Text(), 4))
-	fmt.Fprintf(stdout, "It is shown once, here, and disappears in %d minutes. Ctrl+C: cancel; nothing changes.\n\n", int(typeFor/time.Minute))
+	fmt.Fprint(stdout, clearScreen+signInScreen(stdout, title, rows, groups(seed.Text(), 4)))
 	deadline := time.Now().Add(typeFor)
 	for range codeTries {
-		fmt.Fprint(stdout, "The six-digit code the app shows now: ")
+		fmt.Fprint(stdout, indented+question(stdout, "The six-digit code the app shows now:")+" ")
 		typed, w := in.line(time.Until(deadline))
 		if w != waitScanned {
 			fmt.Fprintln(stdout)
@@ -390,14 +398,19 @@ func prove(stdout io.Writer, in *console, name, gate string, seed factor.Seed) (
 		if _, ok := factor.Check(seed, typed, time.Now(), -1); ok {
 			return typed, nil
 		}
-		fmt.Fprintln(stdout, admins.ErrCode.Error()+".")
+		fmt.Fprint(stdout, wrapped(indented, admins.ErrCode.Error()+"."))
 	}
 	return "", errors.New("no code from the app matched the sign-in key: nothing changed. Check the app's clock, then run borte admin add again")
 }
 
+// adminDeviceScreen is the screen with the code of a new admin's device.
+func adminDeviceScreen(w io.Writer, title string, rows [][]bool) string {
+	return deviceScreen(w, title, rows, ", not with the authenticator", "cancel; the admin and the device are removed.")
+}
+
 // showDevice shows the admin device's QR code until root says it is scanned,
 // and returns how that ended: cancelled too when it cannot be shown.
-func showDevice(stdout io.Writer, in *console, s install.Settings, name string, addr netip.Addr, private wgtypes.Key, reply rootwire.Reply) waited {
+func showDevice(stdout io.Writer, in *console, title string, s install.Settings, name string, addr netip.Addr, private wgtypes.Key, reply rootwire.Reply) waited {
 	text, err := devices.Config(s, addr, private, [32]byte(reply.ServerKey), [32]byte(reply.PSK))
 	if err != nil {
 		fmt.Fprintln(stdout, "The device's configuration could not be written.")
@@ -409,17 +422,13 @@ func showDevice(stdout io.Writer, in *console, s install.Settings, name string, 
 		return waitCancelled
 	}
 	defer fmt.Fprint(stdout, clearScreen)
-	fmt.Fprint(stdout, clearScreen)
-	fmt.Fprintf(stdout, "%s's admin device, %s. On it, open the WireGuard app, tap +, then \"Scan from QR code\".\n\n", name, addr)
-	fmt.Fprint(stdout, qrcode.Terminal(rows))
-	fmt.Fprintf(stdout, "\nShown once: it holds the device's key, which is not kept anywhere. It disappears in %d minutes.\n", int(showFor/time.Minute))
-	fmt.Fprint(stdout, "Enter: done, it is scanned.   Ctrl+C: cancel; the admin and the device are removed.\n")
+	fmt.Fprint(stdout, clearScreen+adminDeviceScreen(stdout, title, rows))
 	_, w := in.line(showFor)
 	if w == waitTimedOut {
 		fmt.Fprint(stdout, clearScreen)
 		fmt.Fprintf(stdout, "The device's code was taken off the screen after %d minutes; %s stays an admin.\n"+
 			"If the device did not scan it, remove them and add them again: borte admin remove --revoke %s\n\n", int(showFor/time.Minute), name, quoteName(name))
-		fmt.Fprint(stdout, "Enter: go on to the recovery codes. ")
+		fmt.Fprint(stdout, question(stdout, "Enter: go on to the recovery codes. "))
 		_, _ = in.line(typeFor)
 	}
 	return w
@@ -427,14 +436,13 @@ func showDevice(stdout io.Writer, in *console, s install.Settings, name string, 
 
 // showRecovery shows the recovery codes once, until root says they are
 // written down.
-func showRecovery(stdout io.Writer, in *console, name string, codes []string) {
-	fmt.Fprint(stdout, clearScreen)
-	fmt.Fprintf(stdout, "Recovery codes for %s. Each signs in once in place of a code from the app, if the app is lost.\n", name)
-	fmt.Fprint(stdout, "Write them down, or keep them in a password manager: they are shown only this once, and Borte keeps no copy it can show.\n\n")
+func showRecovery(stdout io.Writer, in *console, title, name string, codes []string) {
+	fmt.Fprint(stdout, clearScreen+painted(stdout, strong, title)+"\n"+wrapped(indented, "On paper, or in a password manager. Each signs "+name+
+		" in once, in place of a code from the app, if the app is lost. They are shown only this once: Borte keeps no copy it can show.")+"\n")
 	for i, code := range codes {
-		fmt.Fprintf(stdout, "    %2d.  %s\n", i+1, code)
+		fmt.Fprintf(stdout, "    %2d.  %s\n", i+1, painted(stdout, strong, code))
 	}
-	fmt.Fprintf(stdout, "\nEnter: they are written down. They disappear in %d minutes.\n", int(writeFor/time.Minute))
+	fmt.Fprintf(stdout, "\n%s\n", indented+question(stdout, fmt.Sprintf("Enter: they are written down.   They disappear in %d minutes.", int(writeFor/time.Minute))))
 	_, w := in.line(writeFor)
 	fmt.Fprint(stdout, clearScreen)
 	if w == waitTimedOut {
@@ -504,7 +512,7 @@ func newAdminCodes(stdout io.Writer, in *console, name string, ask func(rootwire
 	if err != nil {
 		return err
 	}
-	showRecovery(stdout, in, name, reply.Recovery)
+	showRecovery(stdout, in, "New recovery codes for "+name+": write them down", name, reply.Recovery)
 	fmt.Fprintf(stdout, "%s has these ten recovery codes now, and none of the earlier ones works.\n"+
 		"If they were not written down, make others: borte admin codes %s\n", name, quoteName(name))
 	return nil

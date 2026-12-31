@@ -18,36 +18,37 @@
 Three questions, and Borte sets up the gate. Nothing changes on this server
 until you have seen it all and said yes.
 
-1. Where do devices find this server?
+<span class="term-b">1. Where do devices find this server?</span>
    The address the internet knows it by, or a name that leads there.
-   Enter: 203.0.113.7, which this server has. Or type another: <span class="term-prompt">⏎</span>
+   <span class="term-ask">Enter: <b>203.0.113.7</b>, which this server has. Or type another:</span> <span class="term-prompt">⏎</span>
 
-2. What name do the pages get?
+<span class="term-b">2. What name do the pages get?</span>
    People open it in their browser once the tunnel is on. Take a name under a
    domain of yours, such as gate.example.org. It opens only inside the tunnel.
-   The name: <span class="term-prompt">gate.example.org⏎</span>
+   <span class="term-ask">The name:</span> <span class="term-prompt">gate.example.org⏎</span>
 
-3. What may devices ever reach?
+<span class="term-b">3. What may devices ever reach?</span>
    This is the outer limit. On the pages, admins open single places inside it,
    and nobody gets past it, not with a stolen admin's account either.
    This server is on one network, 10.20.0.0/16.
-   Enter: that one. Or type others, or a single server's address: <span class="term-prompt">⏎</span>
+   <span class="term-ask">Enter: <b>that one</b>. Or type others, or a single server's address:</span> <span class="term-prompt">⏎</span>
 
-   And which services there?
+   <span class="term-b">And which services there?</span>
+   This opens nothing yet: admins choose later who opens what.
      22          SSH
      80 443      web apps
      8080 8443   web apps on their other usual ports
      445         Windows file sharing
      3389        remote desktops
-   Enter: these. Or type the ports, such as 22 443 5432: <span class="term-prompt">⏎</span>
+   <span class="term-ask">Enter: <b>all of these</b>. Or type only the ports you want, such as 22 443:</span> <span class="term-prompt">⏎</span>
 
-Borte will be set up like this:
+<span class="term-b">Borte will be set up like this:</span>
 
-  Devices call             203.0.113.7, UDP port 51820
-  The pages' name          gate.example.org
-  Devices may ever reach   10.20.0.0/16, TCP 22, 80, 443, 445, 3389, 8080, 8443
+  Devices call             <span class="term-b">203.0.113.7, UDP port 51820</span>
+  The pages' name          <span class="term-b">gate.example.org</span>
+  Devices may ever reach   <span class="term-b">10.20.0.0/16, TCP 22, 80, 443, 445, 3389, 8080, 8443</span>
 
-Enter: set it up.   Type no to answer again: <span class="term-prompt">⏎</span></pre>
+<span class="term-ask">Enter: <b>set it up</b>.   Type no to answer again:</span> <span class="term-prompt">⏎</span></pre>
     </figure>
 
     <figure class="state-shot wide">
@@ -57,23 +58,23 @@ Enter: set it up.   Type no to answer again: <span class="term-prompt">⏎</span
    Sealing the key that keeps admins' sign-in keys
    Starting Borte's services</span>
 
-Borte is installed.
+<span class="term-b">Borte is installed.</span>
 
-  fine   Every part of Borte runs.
-  fine   WireGuard listens on UDP port 51820. Of Borte, the internet can reach
+  <span class="term-fine">fine</span>   Every part of Borte runs.
+  <span class="term-fine">fine</span>   WireGuard listens on UDP port 51820. Of Borte, the internet can reach
          nothing else.
-  fine   The firewall holds devices to 10.20.0.0/16 and opens nothing there yet.
-  fine   Devices call 203.0.113.7, which is this server.
-  fine   This server's clock is set by a time server.
-  look   This server's own firewall, ufw, is on and keeps the port closed. Open
+  <span class="term-fine">fine</span>   The firewall holds devices to 10.20.0.0/16 and opens nothing there yet.
+  <span class="term-fine">fine</span>   Devices call 203.0.113.7, which is this server.
+  <span class="term-fine">fine</span>   This server's clock is set by a time server.
+  <span class="term-look">look</span>   This server's own firewall, ufw, is on and keeps the port closed. Open
          it: sudo ufw allow 51820/udp
-  look   ufw keeps devices from the pages. Let them in from the tunnel, where
+  <span class="term-look">look</span>   ufw keeps devices from the pages. Let them in from the tunnel, where
          Borte's own firewall decides: sudo ufw allow in on wg0
-  look   ufw stops what the gate passes on to places. Let that through:
+  <span class="term-look">look</span>   ufw stops what the gate passes on to places. Let that through:
          sudo ufw route allow in on wg0
-  also   Admins' sign-in keys are sealed, but this server has no TPM2 to bind that
+  <span class="term-dim">also</span>   Admins' sign-in keys are sealed, but this server has no TPM2 to bind that
          to: a copy of its whole disk can open them.
-  also   SSH answers on TCP port 22. That is not Borte's. Let only your own
+  <span class="term-dim">also</span>   SSH answers on TCP port 22. That is not Borte's. Let only your own
          address reach it.
 
 One thing only you can do: open UDP port 51820 in your provider's firewall, if
@@ -81,90 +82,203 @@ it has one. Nothing else needs to be open for Borte.</pre>
     </figure>
 
     <figure class="state-shot wide">
-      <figcaption class="eyebrow">3. The first admin, and the first phone</figcaption>
-      <pre class="term">Now the first admin. Have a phone at hand, with two apps from its store:
-WireGuard, and an authenticator app.
-Enter: go on.   Ctrl+C: later, with sudo borte admin add <span class="term-prompt">⏎</span>
+      <figcaption class="eyebrow">3. The first admin, in four steps. 1 of 4: the name</figcaption>
+      <pre class="term"><span class="term-b">Now the first admin, in four steps.</span> Have a phone at hand, with two
+apps from its store: WireGuard, and an authenticator app.
+<span class="term-ask">Enter: <b>go on</b>.   Ctrl+C: later, with sudo borte admin add</span> <span class="term-prompt">⏎</span>
 
-The new admin's name, as the audit log will name them: <span class="term-prompt">Leyla Aliyeva⏎</span>
-<span class="term-dim">   … the sign-in key, the phone's QR code and the recovery codes, one after the
-   other, each on a screen of its own, as today</span>
+<span class="term-b">1 of 4. Who is the admin?</span>
+   The person's own name, such as Leyla Aliyeva. The pages and the audit log
+   show it. It is only a name: nobody signs in with it.
+   <span class="term-ask">The admin's name:</span> <span class="term-prompt">Leyla Aliyeva⏎</span></pre>
+    </figure>
 
-Leyla Aliyeva is an admin, signing in from the admin device 10.77.0.10 with a
-code from their app.
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">2 of 4: the authenticator app, on a screen of its own</figcaption>
+      <pre class="term"><span class="term-b">2 of 4. The authenticator app</span>
 
-Switch the tunnel on, on that device. On a phone, turn Wi-Fi off first, so it
-comes in from the internet. Waiting for it (Enter: go on without waiting)
+<span class="term-code">                                                 
+                                                 
+    █▀▀▀▀▀█ ▄▀█▀▀ ▀▄▀ █▀█▀ ▀▄  ▄█ █▀▀ █▀▀▀▀▀█    
+    █ ███ █ ▄   █ ▀█▀ ▄  ▀▀█ ▄▄ ▀ ▀▄  █ ███ █    
+    █ ▀▀▀ █ ▄▀▄ ▀▄▀▀▀▀ ▄▀▀▄▀ ▀▄▄▄▀█▀  █ ▀▀▀ █    
+    ▀▀▀▀▀▀▀ ▀▄▀▄▀ ▀ █ █▄█▄█ █ ▀▄█ ▀▄█ ▀▀▀▀▀▀▀    
+    ▀▀█▀█▄▀█▀█ █▀█▀ ▄███▄▄ █▀█▀▀▄▀ █▄█▄█▄▀ ▀▄    
+    ▄█  ▀█▀▄▄█ ▄██▀█ █▄ ██  ▄▀██  ▀ ▄▄▀ █▄ ▄     
+      ▄ █▀▀ ▀ ▀▀▄ ▀█▀ ▄ ▀ ▀█▀▀▀ ▄▀█▄ █▄▄▄▄▀▀▄    
+    ▀█ █▄▄▀█▄ █ ▄ ▄█▀ █ ▀▄▀ █ ▀▀ ▀▀ █ █▀█▄ ▄     
+    ▀▀███▀▀▄██ ▄ ▀█▀ ▀▄▄▄▄ █▀██▀▄▀█▄█▄▄ ▄ ██▄    
+      ▀█▀▄▀ ▀█  █ ▄▀▀ ▀▄ ▄▄ █▀▀█  █  ▄▀███ ▀     
+    ▀█   ▄▀ ▄▀█ ▀ ▄█▄▄▀ ▄▄▀█▀▀▀▀█▀ ▄▄█▄▄▄▄▀▄▄    
+     ▄   ▀▀█████▀▀█ ▄▀ █▄█  ▀▀▄██ █▄▀▄█▄ █ ▀     
+     █▀ ▀▄▀ █▀ ███▀ ██▄██▀█▄▀█ ▀ ▀▄▄ ▄▄▄▄▀▀█▄    
+    ▄▀▀█▄ ▀ ▀█▀▄▀█▀█▀█▄  ▄█ ▀ ▀██ █▄ █  ▄█▀▄     
+    ▄█▄ ██▀▄▀▄▀▀▄▄▀▄▀▄▄ ▀▄▀▄ ▀█▀█▀▄█▄▄▄▄▄▀▀█▀    
+    █  ▄  ▀ ▀▀█ ▄▀▀█▀▀▄ ▀█▀ █  █▄▀▀▄▄▄▀▀▀▄▀▄▄    
+    ▀ ▀ ▀ ▀▀▄▀ ▄▀▀ ▀▄▀▄▄ ▄▀▄ █▀▀▄█▄██▀▀▀█▄▀▄█    
+    █▀▀▀▀▀█ ▀ ▄ ▄ ▄█  ▀ ██▀▄  ▄█▄ ▀▀█ ▀ █▄ ▄     
+    █ ███ █ ██ ▀▀ ▄█▄ ▀ ▄▀ ███▄▀██▄▄▀▀▀█▀██▄▄    
+    █ ▀▀▀ █ █ ▄█▀   ▄  █▄█ ▄█▀▀▀▀▀  █ ████ ▄     
+    ▀▀▀▀▀▀▀ ▀▀▀▀▀▀▀  ▀▀▀  ▀▀▀▀▀▀ ▀ ▀  ▀▀▀ ▀      
+                                                 
+                                                 </span>
+
+   <span class="term-b">Scan this code with the AUTHENTICATOR app</span>, not with WireGuard: add an
+   account there, and choose to scan a code.
+   Or type this key into it: <span class="term-prompt">ABCD EFGH IJKL MNOP QRST UVWX YZ23 4567</span>
+   It is shown once, for 2 minutes. Ctrl+C: cancel; nothing changes.
+
+   <span class="term-ask">The six-digit code the app shows now:</span> <span class="term-prompt">123456⏎</span></pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">3 of 4: the WireGuard app, on a screen of its own. The code is four lines lower than before</figcaption>
+      <pre class="term"><span class="term-b">3 of 4. The WireGuard app</span>
+
+<span class="term-code">                                                                         
+                                                                         
+    █▀▀▀▀▀█ ▄ ▄ █ ▄▄  ▄▄ █▀▄█ ▀█ █▀▀  ▄██▀▄▄▄ ▀▀▀▄▄▀█ ▄▀█▄ ▀▄ █▀▀▀▀▀█    
+    █ ███ █ ▄▀ ▄▄▀ ██▀█▀▄▄  ▀▀ ▄█ █ ▀█  ▄ ▄▀▀▀  ▀▄ ██▄▄▀▀ █▄▀ █ ███ █    
+    █ ▀▀▀ █ ▄▀▀▄█  ▀▀██▀  ▄█▀▀▄▄▄▄█▀▀▀█▄ ▀▄█ ▀▀▄▄ ▄ █▀▄▀██▄ ▀ █ ▀▀▀ █    
+    ▀▀▀▀▀▀▀ ▀▄█▄▀▄▀▄▀▄█ ▀▄█▄▀ ▀▄▀▄█ ▀ █ ▀▄█▄█▄█ █▄█ ▀▄█▄█ █ █ ▀▀▀▀▀▀▀    
+    ▀▀█▀▀▄▀█████ ▀█▀█ ▀▄▀▄▄▄▄▀▄▀▀██▀▀▀▀▀▀▄▀ ▄▀█▀ ▀ ▀██▀▄ ▀▄▄▀▀ ▀▄█▄▀▄    
+    ▀ ▄▄  ▀  ▀▀█▀▀▀▄▀▄▄▀▀▄█▀▀█▀▀ ██▀██▀ ▀▄▀ █ ▄ █▀▀▀▀▄███ ▄  █▀▄▀▄       
+    ▀▀█▀██▀ ▄  █▀ ▀ █▀▀▄▄▄▄▄▀▀▄▀▄█ ▀   ▄█▄ ▄ ▄██ ▀ ▀██▀▄ ▄█ ▀▀▀██▀▀▄▄    
+    ▀██▄▄ ▀▀▄▀▄▄ ▄█▄▀ █▄██ ▄   ▀█ █▀▄▄▀▀▀███▄ ▄▄█▀█▀ ▀▀█▄▄ █ ██▄ ▀▀▀     
+    ▄▀▀▀█▀▀▄ ▀ ▀█▀▀█▄▀▀▄▀ ▄▄█▀▄█▀▄▄ ▄▀ ▀█ ▀▄ ▄██ █ ██▄ ▀▄▄▄█▀▄ ▀█ ▀▀▄    
+    ▄█▀ ▀▄▀▄▄█▀ ▀▄██ ▀  ▀▄█ █▀█▀▄█▄▀█▄▀▀▀▄▀█▄▄▄ ██▀▀▀█▄▄▄  ▀▄▄▀█ ▄       
+    ▄ █▄▀ ▀▀▄ ▀▄███▀▄▀▄█▀▄▀▄▄▀▀ ▀▄▄▀▄▀▀███ ▀▄▀▄█ ▄▀ ▀█▀▄  ▄█▀▄▀██▀▀██    
+    ██▀▄█ ▀ ▄▀ █  █▀█▀   ▀  ██   ▄█ ▄██▄ ▄▀█▄ ▄ ▄███ ▄██▄ ▄▄▄██▀▀▄▀▄▄    
+    ▄ ▄▄▄ ▀▄▄ █▀▀   ▀ ▀▄▀▄▄▄▄ ▄ ▀ ▄█   ▀█▀ ▄ ▄█▀   █▀▄ ▄ ▄█ ▀▀ ▄█ █ █    
+    ▀ █  ▄▀  ▄▄ █▄██ ▄▀▄█▀▄█▀▄▀█ ▄▄▄▄ ▀▀▀ ▀█▄█ ▀▄██▀ ▄▀█▄  ▀▀▀▀▀▀▀ ▄     
+    ██▄▄▀▀▀█▄▀█▀█▀█▄ █▀▀ ▄▄▀█▀▄█  ▄▀  ▀▀▀▄▀▀ █▄▀ ▀ █▀▄ ▀▄▄█▄▀▄ ▀█▀▀▄     
+    ▄█ ██▀▀▀█▀▄▀ ▀ ▄ █ ▀ █ ▀███   █▀▀▀██  ▀▄▄▄▄ ██▀▀ ▄▀█▄▄  █▀▀▀█▄ ▄▄    
+    █ ▀▀█ ▀ █ ▄▀▀█▄█▀▀▀█▀▄▄ ▄▀▄▀▀▄█ ▀ █▀█▄ █▄▄█▀ ▀ ▀▀▄ ▄▄█▄▀█ ▀ █ ▀▄▄    
+    ▄ ▄▄█▀▀▀▀▄██▀ ▄██▄██ ▀ ▄ ▄ ▄ ██▀▀██ ▀▀▀ ██  ▄█▀ ▀▄▀▄█▀▄▄███▀▀▄ ▄     
+    █▀▀ ▄█▀██▀▀█▀▄██▀▄█ ▀▀  ▄▄ ▀▀▀▄▄▀▄ ▀██    ▄█ ▀ ▄▀▄ ▀▄▄█  ██▄▄▄▀██    
+      ▀ █▀▀▄▄ ▀██ ▀   █▀ ▄▀▄▀  ▀ ██▀▄▄▄ ▀ ▀██ ▄█ ▀█▀▀▄▀█▄▀▄█▄█▄▄ ▀  ▄    
+    ▀  ▄▄▄▀▄▄▄▀▀███▀▀▀█▄▀█▄▄▄█▄█▀ ██▀ ▀▀█▄ █ ▄▄▀ ▀▀▀▀▄ ▀ █▄▄▄█ █▄ █ █    
+    ▀▄ ██▀▀▄▄█▀ ▄▄▀█ ▀███   ▄▀█▀██▄▄ ▄▄ ▀ ▀▄█▄  ▄▀▀▀ ▀█ ▄▄ ██▄▄▄█ ▀ ▄    
+    ▀▄ ███▀██ ▀███▀▀▄█▀▄▄█▄▄▀▀▄▀▀  ▄▀▀▄█▀█ ▄ ▄▄▀ ▄ ▀█▄   █▄ ▄ █▄▄ ▀▀     
+    ▄▄▀█▄ ▀▄▄ ▀█ ▄▀▀█▀ ▄█▀▀▄ ▀█▄▀█▄▄██▄▀ █▀██ ▄▀▄▀█▄  ███▄▄▄▄▄▄▄██▀      
+    ▄█ ▄ █▀ ▄█▄██  ▄▀▀▀█▀▄▄ ▄▀▄▀▀▀  ▀▄█▄█▄  ▄▄▄▄  ▀▀█▄   ▄█▄██ ▄▄ ██▄    
+    ▄ ▀█ █▀▀ ▄███ ▄▄▄▀ ▄ ▄███▀█▀█▀▄█ █▄▀▀▄█▄▄ ▄▀▄▀█ ▀▄▀▀█▄▄█▄▄▄▄██ ▄     
+     ▄▀ ▄▀▀ ▀▄▀ ▄▀ ▀▀▀▄▄ ▄▀ ▄▀▀ ▀ █▄▀█▀ ▀  ▄ ▄█▀▄▀▀▀▀▀ ▄ ▄█ ▄█ ▄▄ ▀▄▄    
+    ▄ ▀█ ▀▀▄▄ ▀▀ ▀▄█▀▄█  ▄▀▄▀▀ █ ▀▄  ▄▄▀  ██▄██ ▄▀▀▀  ▀▄▄▄ ▄▄ ▄█ ▄ ▄     
+     ▀▀ ▀ ▀▀▄▀▀▀▄▀▀ ▀ ▀▄▀█▄█▄▀▄▀▀▀█▀▀▀█▄▀█   ██ ▄▄▀▀█▀▀▄ █▄▄█▀▀▀█ ▀█▄    
+    █▀▀▀▀▀█ ▀▄█  █▀█ ██  ▄███▄ ▄▄▀█ ▀ █ ▀█▀█▄▄▄███▀ ▀ █▄▄▄ ██ ▀ █▄       
+    █ ███ █ █▀ █▀  ▄ █▀▀ █▄▀█▀▄▀▀ ▀▀███▀██▀▄ ▀██▄▀ ▀██ ▄ ▄█▀██▀█▀███▀    
+    █ ▀▀▀ █ █▀▄█▄▄█▄ ▀▄▀ ▀▄▀█▄▄▀█▄▄▀    ▀ █ ▄ ▄▀█ █ ▀▄▀██  ▀  ▀█▀█▀█     
+    ▀▀▀▀▀▀▀ ▀   ▀ ▀ ▀▀▀▀▀    ▀ ▀▀▀▀  ▀▀▀▀    ▀▀▀ ▀▀ ▀▀    ▀▀▀▀▀ ▀ ▀      
+                                                                         
+                                                                         </span>
+
+   <span class="term-b">Scan this code with the WIREGUARD app</span>, not with the authenticator:
+   tap +, then "Scan from QR code". It holds the device's key, so it is shown
+   once, for 2 minutes.
+   <span class="term-ask">Enter: <b>it is scanned</b>.   Ctrl+C: cancel; the admin and the device are removed.</span></pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">4 of 4: the recovery codes</figcaption>
+      <pre class="term"><span class="term-b">4 of 4. The recovery codes: write them down</span>
+   On paper, or in a password manager. Each signs Leyla Aliyeva in once, in
+   place of a code from the app, if the app is lost. They are shown only this
+   once: Borte keeps no copy it can show.
+
+     1.  <span class="term-prompt">AAAA-BBBB-CCCC</span>
+     2.  <span class="term-prompt">DDDD-EEEE-FFFF</span>
+     …
+
+   <span class="term-ask">Enter: <b>they are written down</b>.</span>   They disappear in 10 minutes.</pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">Then the phone, and what is left</figcaption>
+      <pre class="term"><span class="term-b">Leyla Aliyeva is an admin.</span>
+   They sign in from the device 10.77.0.10, with a code from their app.
+   To remove them: sudo borte admin remove 'Leyla Aliyeva'
+
+<span class="term-b">Switch the tunnel on, on that device.</span> On a phone, turn Wi-Fi off first, so
+it comes in from the internet.
+   <span class="term-ask">Waiting for it. Enter: <b>go on without waiting</b>.</span>
 <span class="term-dim">   it calls the gate
    its tunnel is on</span>
-Leyla Aliyeva's admin device is connected.
+<span class="term-fine">Leyla Aliyeva's admin device is connected.</span>
 
-What is left is the pages' certificate. Once they have one, that device opens
-https&#58;//gate.example.org:
+<span class="term-b">What is left is the pages' certificate.</span> Without one, browsers refuse the pages.
+Get it, and that device opens https&#58;//gate.example.org:
 
-    <span class="term-prompt">sudo borte certificate --lets-encrypt</span></pre>
+    <span class="term-b">sudo borte certificate --lets-encrypt</span></pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">A window too small for that code: said before the first code, when nothing is made yet</figcaption>
+      <pre class="term">  <span class="term-look">look</span>   This window has 30 lines, and the code for the WireGuard app needs 45.
+         Make the window larger, or its letters smaller: Ctrl and the minus key.
+<span class="term-ask">Enter: <b>go on</b>.   Ctrl+C: cancel; nothing changes.</span></pre>
     </figure>
 
     <figure class="state-shot wide">
       <figcaption class="eyebrow">A server behind a router, on two networks, with its usual port taken</figcaption>
-      <pre class="term">1. Where do devices find this server?
+      <pre class="term"><span class="term-b">1. Where do devices find this server?</span>
    The address the internet knows it by, or a name that leads there.
    This server has only the address 10.20.0.5, which the internet does not know.
    Your provider's page shows the one it does, or your router's.
-   The address or name: <span class="term-prompt">vpn.example.org⏎</span>
+   <span class="term-ask">The address or name:</span> <span class="term-prompt">vpn.example.org⏎</span>
    vpn.example.org leads to 198.51.100.20, which is no address of this server.
    That is right only if a router there passes UDP port 51821 on to it.
 
-3. What may devices ever reach?
+<span class="term-b">3. What may devices ever reach?</span>
    This is the outer limit. On the pages, admins open single places inside it,
    and nobody gets past it, not with a stolen admin's account either.
    This server is on two networks:
      10.20.0.0/16
      172.16.5.0/24
-   Enter: both. Or type others, or a single server's address:
+   <span class="term-ask">Enter: <b>both</b>. Or type others, or a single server's address:</span>
    <span class="term-prompt">10.20.0.0/16 172.16.5.9⏎</span>
 
-Borte will be set up like this:
+<span class="term-b">Borte will be set up like this:</span>
 
-  Devices call             vpn.example.org, UDP port 51821 (51820 is taken here)
-  The pages' name          gate.example.org
-  Devices may ever reach   10.20.0.0/16, TCP 22, 80, 443, 445, 3389, 8080, 8443
-                           172.16.5.9, TCP 22, 80, 443, 445, 3389, 8080, 8443</pre>
+  Devices call             <span class="term-b">vpn.example.org, UDP port 51821 (51820 is taken here)</span>
+  The pages' name          <span class="term-b">gate.example.org</span>
+  Devices may ever reach   <span class="term-b">10.20.0.0/16, TCP 22, 80, 443, 445, 3389, 8080, 8443</span>
+                           <span class="term-b">172.16.5.9, TCP 22, 80, 443, 445, 3389, 8080, 8443</span></pre>
     </figure>
 
     <figure class="state-shot wide">
       <figcaption class="eyebrow">Answers it does not take, each asked again at once</figcaption>
       <pre class="term">   The address or name: <span class="term-prompt">https&#58;//vpn.example.org⏎</span>
    Only the name itself, without https&#58;// or a port.
-   The address or name: <span class="term-prompt">vpn.example.org⏎</span>
+   <span class="term-ask">The address or name:</span> <span class="term-prompt">vpn.example.org⏎</span>
 
-   The name: <span class="term-prompt">gate⏎</span>
+   <span class="term-ask">The name:</span> <span class="term-prompt">gate⏎</span>
    That is not a whole name, such as gate.example.org.
-   The name: <span class="term-prompt">example.org⏎</span>
+   <span class="term-ask">The name:</span> <span class="term-prompt">example.org⏎</span>
    Devices find this server at vpn.example.org. With the tunnel on, Borte
    answers for every name under the pages' name, and they would lose it.
-   The name: <span class="term-prompt">gate.example.org⏎</span>
+   <span class="term-ask">The name:</span> <span class="term-prompt">gate.example.org⏎</span>
 
-   Enter: that one. Or type others, or a single server's address: <span class="term-prompt">10.20.0.0/8⏎</span>
+   <span class="term-ask">Enter: <b>that one</b>. Or type others, or a single server's address:</span> <span class="term-prompt">10.20.0.0/8⏎</span>
    That network is written 10.0.0.0/8. Type it so if you mean all of it.
-   Enter: that one. Or type others, or a single server's address: <span class="term-prompt">10.20.0.5⏎</span>
+   <span class="term-ask">Enter: <b>that one</b>. Or type others, or a single server's address:</span> <span class="term-prompt">10.20.0.5⏎</span>
    That is this server itself. Borte opens nothing that runs on its own server.
-   Enter: that one. Or type others, or a single server's address: <span class="term-prompt">⏎</span>
+   <span class="term-ask">Enter: <b>that one</b>. Or type others, or a single server's address:</span> <span class="term-prompt">⏎</span>
 
-   Enter: these. Or type the ports, such as 22 443 5432: <span class="term-prompt">ssh⏎</span>
+   <span class="term-ask">Enter: <b>all of these</b>. Or type only the ports you want, such as 22 443:</span> <span class="term-prompt">ssh⏎</span>
    "ssh" is not a port. A port is a number from 1 to 65535.
-   Enter: these. Or type the ports, such as 22 443 5432: <span class="term-prompt">22 443⏎</span></pre>
+   <span class="term-ask">Enter: <b>all of these</b>. Or type only the ports you want, such as 22 443:</span> <span class="term-prompt">22 443⏎</span></pre>
     </figure>
 
     <figure class="state-shot wide">
       <figcaption class="eyebrow">Docker on the server: said before the first question</figcaption>
       <pre class="term"><span class="term-prompt">$ sudo borte install</span>
 
-  look   Docker runs on this server. It usually stops what a gate passes on: web
+  <span class="term-look">look</span>   Docker runs on this server. It usually stops what a gate passes on: web
          places would open, but not SSH, remote desktops or files. Borte belongs
          on a server without it.
 
-Enter: go on all the same.   Ctrl+C: stop; nothing changed.</pre>
+<span class="term-ask">Enter: <b>go on all the same</b>.   Ctrl+C: stop; nothing changed.</span></pre>
     </figure>
   </main>
 </body>

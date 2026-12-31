@@ -253,12 +253,12 @@ func (l *logs) leads(t *testing.T, reach string) {
 func (s *site) copyIsSent(t *testing.T, admin *phone) {
 	t.Helper()
 	const service, socket = "borte-log.service", "borte-log.socket"
-	show := func(property string) string {
-		out, err := exec.Command("systemctl", "show", "--value", "-p", property, service).Output() // #nosec G204 -- one of three.
+	show := func(properties ...string) string {
+		out, err := exec.Command("systemctl", "show", "-p", strings.Join(properties, ","), service).Output() // #nosec G204 -- one of three.
 		if err != nil {
 			t.Fatal(err)
 		}
-		return strings.TrimSpace(string(out))
+		return string(out)
 	}
 
 	// A gate that was restored sends nowhere until root says where. Started
@@ -271,12 +271,24 @@ func (s *site) copyIsSent(t *testing.T, admin *phone) {
 	if err := systemctl("start", service); err == nil {
 		t.Error("borte-log runs without a log server")
 	}
-	if n, status := show("NRestarts"), show("ExecMainStatus"); n != "0" || status != "2" {
-		t.Errorf("without a log server borte-log ended with %s, and was started again %s times", status, n)
+	// Starting it opened its socket too. When borted asks there just now, systemd
+	// starts borte-log for that once more, and that ends the same way.
+	ended := ""
+	for range 50 {
+		if ended = show("ActiveState", "NRestarts", "ExecMainStatus"); strings.Contains(ended, "ActiveState=failed\n") {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
-	if err := errors.Join(systemctl("stop", socket), systemctl("reset-failed", service)); err != nil {
+	for _, want := range []string{"ActiveState=failed\n", "NRestarts=0\n", "ExecMainStatus=2\n"} {
+		if !strings.Contains(ended, want) {
+			t.Errorf("without a log server borte-log ended so: %s", ended)
+		}
+	}
+	if err := systemctl("stop", socket); err != nil {
 		t.Error(err)
 	}
+	_ = systemctl("reset-failed", service) // systemd may have forgotten it with its socket
 
 	l := s.logServer(t)
 	on := func(answer string) *terminal {
@@ -325,7 +337,7 @@ func (s *site) copyIsSent(t *testing.T, admin *phone) {
 		t.Errorf("root had something sent: %s", r)
 	}
 	// It runs as a user of its own that no file names, with no capability.
-	pid := show("MainPID")
+	pid := match(t, show("MainPID"), `MainPID=(\d+)`)
 	status, err := os.ReadFile("/proc/" + pid + "/status")
 	if err != nil {
 		t.Fatal(err)

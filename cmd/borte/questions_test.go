@@ -93,12 +93,13 @@ until you have seen it all and said yes.
    Enter: that one. Or type others, or a single server's address: ⏎
 
    And which services there?
+   This opens nothing yet: admins choose later who opens what.
      22          SSH
      80 443      web apps
      8080 8443   web apps on their other usual ports
      445         Windows file sharing
      3389        remote desktops
-   Enter: these. Or type the ports, such as 22 443 5432: ⏎
+   Enter: all of these. Or type only the ports you want, such as 22 443: ⏎
 
 Borte will be set up like this:
 
@@ -442,5 +443,47 @@ func TestInstallOutsideATerminalNamesTheFlag(t *testing.T) {
 		if err := errNotTold([]string{flag}); needed[flag] == "" || !strings.HasPrefix(err.Error(), flag+" is needed: "+needed[flag]) {
 			t.Errorf("%s: %v", flag, err)
 		}
+	}
+}
+
+// TestAServerOnATestNetworkOffersItsPublicAddress: the way out is found by an
+// address nobody has. A server that is itself on that network, as a test server
+// was, offered its own address there, which no phone reaches.
+func TestAServerOnATestNetworkOffersItsPublicAddress(t *testing.T) {
+	way := func(own string, on ...string) func(netip.Addr) netip.Addr {
+		return func(far netip.Addr) netip.Addr {
+			for _, p := range on {
+				if q := netip.MustParsePrefix(p); q.Contains(far) {
+					return q.Addr()
+				}
+			}
+			if at, err := netip.ParseAddr(own); err == nil && at.Is4() == far.Is4() {
+				return at
+			}
+			return netip.Addr{}
+		}
+	}
+	for name, tc := range map[string]struct {
+		from func(netip.Addr) netip.Addr
+		want string
+	}{
+		"an ordinary server":         {way("198.18.7.7"), "198.18.7.7"},
+		"on one test network":        {way("198.18.7.7", "192.0.2.1/24"), "198.18.7.7"},
+		"on two":                     {way("198.18.7.7", "192.0.2.1/24", "198.51.100.9/24"), "198.18.7.7"},
+		"on a test network alone":    {way("192.0.2.5"), "192.0.2.5"},
+		"with IPv6 alone":            {way("2a00:1450::7"), "2a00:1450::7"},
+		"with no way out":            {way(""), ""},
+		"with a loopback way":        {way("127.0.0.1"), ""},
+		"on every one of them alone": {way("", "192.0.2.1/24", "198.51.100.9/24", "203.0.113.9/24", "2001:db8::7/32"), ""},
+	} {
+		want, _ := netip.ParseAddr(tc.want)
+		if got := leavesFor(tc.from); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	here := surroundings{addrs: []netip.Addr{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("198.18.7.7")}}
+	here.leaves = leavesFor(way("203.0.113.7", "192.0.2.1/24"))
+	if got := here.public(); got != netip.MustParseAddr("203.0.113.7") {
+		t.Errorf("install offers %v", got)
 	}
 }

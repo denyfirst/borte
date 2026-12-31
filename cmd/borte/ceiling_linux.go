@@ -131,15 +131,16 @@ func runCeiling(c command, stdout io.Writer) error {
 	if err := h.changeCeiling(ctx, stdout, g, next, func() error { return stands(settleFor) }); err != nil {
 		return err
 	}
-	fmt.Fprint(stdout, "\nThe ceiling is changed.\n\n")
-	fmt.Fprint(stdout, broken(fine, everyPart))
-	fmt.Fprint(stdout, broken(l.wall()))
+	fmt.Fprint(stdout, "\n"+painted(stdout, strong, "The ceiling is changed.")+"\n\n")
+	fmt.Fprint(stdout, marked(stdout, fine, everyPart))
+	mark, text := l.wall()
+	fmt.Fprint(stdout, marked(stdout, mark, text))
 	if networks := unsent(s.AllowedIPs, s.Block, next); len(networks) != 0 {
 		state, err := loadState()
 		if err != nil {
 			return err
 		}
-		fmt.Fprint(stdout, notSent(len(devices.List(state)), networks))
+		fmt.Fprint(stdout, notSent(stdout, len(devices.List(state)), networks))
 	}
 	return nil
 }

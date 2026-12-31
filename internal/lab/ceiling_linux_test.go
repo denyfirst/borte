@@ -49,7 +49,7 @@ func (p *phone) ceilingChanges(t *testing.T, s *site, admin *phone, app *authent
 
 	open := talk(t, p.device, s.world.svc["ssh"], netip.AddrPortFrom(host1, 22))
 	c := types(t, "ceiling", "--add", "10.30.0.0/24")
-	c.until("Or type the ports, such as 22 443 5432: ")
+	c.until("Or type only the ports you want, such as 22 443: ")
 	c.answer("443")
 	says("before the yes", c.until("Enter: change it."), "new 10.30.0.0/24 TCP 443", "This opens nothing by itself")
 	if files() != was {

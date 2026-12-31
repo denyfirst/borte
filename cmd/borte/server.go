@@ -22,7 +22,7 @@ import (
 //
 // [ADR 0020]: https://github.com/denyfirst/borte/blob/main/docs/adr/0020-the-first-ten-minutes.md
 func (l lookout) server(ctx context.Context, w io.Writer, s install.Settings, reached bool) {
-	say := func(mark, text string) { fmt.Fprint(w, broken(mark, text)) }
+	say := func(mark, text string) { fmt.Fprint(w, marked(w, mark, text)) }
 	if shown, err := l.units(); err != nil {
 		say(look, "systemd does not say which parts of Borte run: "+err.Error())
 	} else if off := notRunning(shown); len(off) == 0 {
@@ -148,7 +148,7 @@ func (l lookout) strangers(w io.Writer) {
 	if len(all) == 1 {
 		text = parts[0] + ". That is not Borte's. Let only your own address reach it."
 	}
-	fmt.Fprint(w, broken(also, text))
+	fmt.Fprint(w, marked(w, also, text))
 }
 
 func anded(words []string) string {
