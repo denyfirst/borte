@@ -368,6 +368,7 @@ the gate it set up, and goes on to the first admin.
 |---|---|
 | [install.html](install.html) | The three questions and what follows from them; what the gate says of itself; the first admin and the first phone; a server behind a router, on two networks, with its port taken; answers it does not take; Docker on the server |
 | [ceiling.html](ceiling.html) | `sudo borte ceiling`: what it is now; a network added; the line the Places page gives; a network taken out with places in it; what it does not take; and what the pages, the audit log and "Why?" say |
+| [certificate.html](certificate.html) | `sudo borte certificate --lets-encrypt` in four steps ([ADR 0021](../docs/adr/0021-the-certificate-step.md)): the DNS, the agreement, the token made in the browser, the certificate; a CAA record of another gate; a domain that is not at deSEC; what was missed at deSEC; and what is left there when a gate is removed |
 
 ## Rules the mockups keep
 

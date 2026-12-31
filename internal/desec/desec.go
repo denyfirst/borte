@@ -34,6 +34,9 @@ import (
 // Endpoint is deSEC's API.
 const Endpoint = "https://desec.io/api/v1/"
 
+// web is the host of deSEC's own pages.
+const web = "desec.io"
+
 // Bounds.
 const (
 	// MaxToken is the longest token taken. deSEC's are 28 characters.
@@ -101,9 +104,23 @@ func New(id, token string, hc *http.Client) (*Client, error) { return NewAt(Endp
 // NewAt returns a client of the API at endpoint, an HTTPS address ending in
 // a slash; tests and the lab use it for a fake deSEC.
 func NewAt(endpoint, id, token string, hc *http.Client) (*Client, error) {
+	if !ValidID(id) {
+		return nil, ErrInput
+	}
+	return newAt(endpoint, id, token, hc)
+}
+
+// NewWithoutID is NewAt for a token whose ID is not known yet. Such a client
+// only checks the token and finds its zones: Narrow gives ErrInput, since no path
+// with an empty part is sent.
+func NewWithoutID(endpoint, token string, hc *http.Client) (*Client, error) {
+	return newAt(endpoint, "", token, hc)
+}
+
+func newAt(endpoint, id, token string, hc *http.Client) (*Client, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
-		!strings.HasSuffix(u.Path, "/") || !ValidID(id) || !ValidToken(token) || hc == nil {
+		!strings.HasSuffix(u.Path, "/") || !ValidToken(token) || hc == nil {
 		return nil, ErrInput
 	}
 	own := *hc
@@ -130,6 +147,26 @@ func ValidID(id string) bool {
 		}
 	}
 	return true
+}
+
+// IDIn returns the token's ID in what root pasted: the address of the page on
+// which deSEC shows the token's policies, or the ID alone. An address anywhere
+// else is not taken.
+func IDIn(pasted string) (id string, ok bool) {
+	pasted = strings.TrimSpace(pasted)
+	if ValidID(pasted) {
+		return pasted, true
+	}
+	if !strings.Contains(pasted, "://") {
+		pasted = "https://" + pasted // some browsers leave it out
+	}
+	u, err := url.Parse(pasted)
+	if err != nil || u.Scheme != "https" || u.Host != web || u.User != nil {
+		return "", false
+	}
+	id, ok = strings.CutPrefix(strings.TrimSuffix(u.Path, "/"), "/tokens/")
+	id = strings.TrimSuffix(id, "/policies")
+	return id, ok && ValidID(id)
 }
 
 // Credential is what borte-certd keeps of a token: its ID, a space, and the
@@ -228,20 +265,78 @@ func (c *Client) Zone(ctx context.Context, name string) (string, error) {
 	return "", ErrAnswer
 }
 
-// policy is one of a token's policies for record sets, as deSEC lists
-// them. A field left null matches every value.
-type policy struct {
-	Domain    *string `json:"domain"`
-	Subname   *string `json:"subname"`
-	Type      *string `json:"type"`
-	PermWrite *bool   `json:"perm_write"`
+// Policy is one of a token's policies for record sets, as deSEC lists them. A
+// field left null matches every value.
+type Policy struct {
+	Domain  *string `json:"domain"`
+	Subname *string `json:"subname"`
+	Type    *string `json:"type"`
+}
+
+// first reports whether p is the default policy, which every set no other
+// policy names falls to.
+func (p Policy) first() bool { return p.Domain == nil && p.Subname == nil && p.Type == nil }
+
+// is reports whether p is for sub's TXT record set in zone, and no other.
+func (p Policy) is(zone, sub string) bool {
+	return p.Domain != nil && p.Subname != nil && p.Type != nil && *p.Domain == zone && *p.Subname == sub && *p.Type == "TXT"
+}
+
+// Valid reports whether p's values can be shown: root's terminal shows them.
+func (p Policy) Valid() bool {
+	for _, v := range []*string{p.Domain, p.Subname, p.Type} {
+		if v != nil && (len(*v) > hostname.MaxName || strings.ContainsFunc(*v, func(r rune) bool { return r <= ' ' || r > '~' })) {
+			return false
+		}
+	}
+	return true
+}
+
+// FaultKind is what a token's policies have wrong.
+type FaultKind string
+
+// The kinds of a Fault.
+const (
+	// FaultNoDefault is a token without the default policy. deSEC takes no
+	// other policy before that one, so it has none and may write every set.
+	FaultNoDefault FaultKind = "no default"
+	// FaultDefaultWrites is a default policy that may write.
+	FaultDefaultWrites FaultKind = "default writes"
+	// FaultOther is a policy that may write another set than the record's, or
+	// more than it.
+	FaultOther FaultKind = "other"
+	// FaultOff is a policy for the record that may not write it.
+	FaultOff FaultKind = "off"
+	// FaultNoPolicy is a token with no policy for the record.
+	FaultNoPolicy FaultKind = "no policy"
+)
+
+// Fault is the first thing wrong with a token's policies, so that root is told
+// what to change. It is ErrTokenWide, or ErrToken when the token may write
+// nothing at all.
+type Fault struct {
+	Kind FaultKind `json:"kind"`
+	// Policy is the one that lets the token write what it should not, and
+	// Beside is set when the policy for the record is there too (FaultOther).
+	Policy Policy `json:"policy,omitzero"`
+	Beside bool   `json:"beside,omitempty"`
+}
+
+func (f *Fault) Error() string { return f.Unwrap().Error() }
+
+// Unwrap returns the refusal f is.
+func (f *Fault) Unwrap() error {
+	if f.Kind == FaultOff || f.Kind == FaultNoPolicy {
+		return ErrToken
+	}
+	return ErrTokenWide
 }
 
 // Narrow refuses a token that may write anything but name's TXT record set
 // in zone. The token's default policy, which every set no other policy
 // names falls to, must not write, and every policy that writes must be the
 // one for that set. A token without one is refused as deSEC refuses it
-// later: it may not write the record.
+// later: it may not write the record. What is wrong is a *Fault.
 func (c *Client) Narrow(ctx context.Context, zone, name string) error {
 	if !hostname.ValidRecord(zone) || !hostname.ValidRecord(name) {
 		return ErrInput
@@ -250,7 +345,10 @@ func (c *Client) Narrow(ctx context.Context, zone, name string) error {
 	if !ok {
 		return ErrInput
 	}
-	var got []policy
+	var got []struct {
+		Policy
+		PermWrite *bool `json:"perm_write"`
+	}
 	status, err := c.do(ctx, http.MethodGet, "auth/tokens/"+c.id+"/policies/rrsets/", nil, &got)
 	switch {
 	case err != nil:
@@ -260,35 +358,35 @@ func (c *Client) Narrow(ctx context.Context, zone, name string) error {
 	case status != http.StatusOK:
 		return c.failure(status)
 	}
-	defaults, writes := 0, 0
+	defaults, open := 0, false    // the default policy
+	there, writes := false, false // the one for the record
+	var other *Policy             // the first that writes something else
 	for _, p := range got {
-		if p.PermWrite == nil {
+		switch {
+		case p.PermWrite == nil || !p.Valid():
 			return ErrAnswer
-		}
-		if p.Domain == nil && p.Subname == nil && p.Type == nil {
+		case p.first():
 			defaults++
-			if *p.PermWrite {
-				return ErrTokenWide
-			}
-			continue
+			open = *p.PermWrite
+		case p.is(zone, sub):
+			there, writes = true, writes || *p.PermWrite
+		case *p.PermWrite && other == nil:
+			other = &p.Policy
 		}
-		if !*p.PermWrite {
-			continue
-		}
-		if p.Domain == nil || p.Subname == nil || p.Type == nil || *p.Domain != zone || *p.Subname != sub || *p.Type != "TXT" {
-			return ErrTokenWide
-		}
-		writes++
 	}
 	switch {
-	case defaults == 0:
-		// deSEC takes no other policy before the default one: a token
-		// without it has none, and may write every record set.
-		return ErrTokenWide
 	case defaults > 1:
 		return ErrAnswer
-	case writes == 0:
-		return ErrToken
+	case defaults == 0:
+		return &Fault{Kind: FaultNoDefault}
+	case open:
+		return &Fault{Kind: FaultDefaultWrites}
+	case other != nil:
+		return &Fault{Kind: FaultOther, Policy: *other, Beside: writes}
+	case !there:
+		return &Fault{Kind: FaultNoPolicy}
+	case !writes:
+		return &Fault{Kind: FaultOff}
 	}
 	return nil
 }

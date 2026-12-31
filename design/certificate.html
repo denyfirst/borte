@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The pages' certificate, root's terminal · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <link rel="stylesheet" href="states.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="states cards">
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">1. Install ends, and goes on when root likes</figcaption>
+      <pre class="term"><span class="term-fine">Leyla Aliyeva's admin device is connected.</span>
+
+<span class="term-b">What is left is the pages' certificate.</span> Without one, browsers refuse the pages.
+You need a browser and your account at deSEC. It takes about ten minutes, and
+seven of them are waiting.
+
+<span class="term-ask">Enter: <b>get it now</b>.   Ctrl+C: later, with sudo borte certificate --lets-encrypt</span> <span class="term-prompt">⏎</span></pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">2. Borte looks at the DNS itself, and says what to write there: here, nothing</figcaption>
+      <pre class="term"><span class="term-b">1 of 4. Your DNS</span>
+  <span class="term-fine">fine</span>   example.org is at deSEC, where Borte can write the one record it needs.
+  <span class="term-fine">fine</span>   Nothing there keeps Let's Encrypt out.
+   You write nothing yourself. gate.example.org needs no record either: devices
+   learn where it is through the tunnel.
+
+<span class="term-b">2 of 4. Let's Encrypt's agreement</span>
+   https&#58;//letsencrypt.org/documents/LE-SA-v1.6-August-18-2025.pdf
+   <span class="term-ask">Read it. Type <b>yes</b> to accept it:</span> <span class="term-prompt">yes⏎</span></pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">3. The token, made in the browser: every value is there to copy</figcaption>
+      <pre class="term"><span class="term-b">3 of 4. A token that may write that one record, and nothing else</span>
+
+   <span class="term-b">Make it.</span> Open https&#58;//desec.io/tokens in your browser and press + there.
+      Token name               <span class="term-b">borte gate.example.org</span>
+      Allowed client subnets   <span class="term-b">203.0.113.7</span>   (under "Advanced settings")
+   Press Save. The page shows the token's secret value, this once.
+   <span class="term-ask">Paste the secret value here (it stays hidden):</span> <span class="term-prompt">⏎</span>
+  <span class="term-fine">fine</span>   deSEC knows it. Borte does not keep it yet: so far it may write everything.
+
+   <span class="term-b">Narrow it.</span> Close that window, and press the shield beside the new token.
+   Press +, fill in nothing, and press Save. Now it may write nothing.
+   Press + again, fill in these four, and press Save:
+      Domain                   <span class="term-b">example.org</span>
+      Subname                  <span class="term-b">_acme-challenge.gate</span>
+      Record Set Type          <span class="term-b">TXT</span>
+      Can write                <span class="term-b">on</span>
+   <span class="term-ask">Paste the address of that page, from the browser's address bar:</span> <span class="term-prompt">⏎</span>
+  <span class="term-fine">fine</span>   It may write that one record and nothing else. Borte keeps it, sealed.</pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">4. The certificate</figcaption>
+      <pre class="term"><span class="term-b">4 of 4. The certificate</span>
+   This takes about seven minutes. Let's Encrypt looks from several places, so
+   Borte waits until deSEC's copies everywhere have the record.
+<span class="term-dim">   14:02   the record is written
+   14:03   deSEC shows it; five minutes more for its copies
+   14:08   Let's Encrypt looks
+   14:09   the certificate is here, and the record is gone again</span>
+
+<span class="term-fine">The pages have their certificate.</span> It holds until 31 March 2027, and Borte renews it
+by itself.
+
+<span class="term-b">Now open https&#58;//gate.example.org</span> on Leyla Aliyeva's admin device, with the tunnel
+on. It asks for a code from the authenticator app.</pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">When the DNS lets in only another account, such as an earlier gate's</figcaption>
+      <pre class="term"><span class="term-b">1 of 4. Your DNS</span>
+  <span class="term-fine">fine</span>   example.org is at deSEC, where Borte can write the one record it needs.
+  <span class="term-look">look</span>   A CAA record at gate.example.org lets in one account at Let's Encrypt
+         alone. This gate has none yet, so that one is another's: an earlier
+         gate's, perhaps.
+         <span class="term-b">Change that record.</span> At https&#58;//desec.io/domains, open example.org and find:
+            Type      CAA
+            Subname   gate
+         Its value now:
+            0 issue "letsencrypt.org; accounturi=https&#58;//acme-v02.api.letsencrypt.org/acme/acct/1234567"
+         Its new value:
+            <span class="term-b">0 issue "letsencrypt.org; validationmethods=dns-01"</span>
+   <span class="term-ask">Enter: <b>look again</b>.   Ctrl+C: stop; nothing changes.</span> <span class="term-prompt">⏎</span>
+  <span class="term-fine">fine</span>   Nothing there keeps Let's Encrypt out.</pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">When the domain's DNS is somewhere else</figcaption>
+      <pre class="term"><span class="term-b">1 of 4. Your DNS</span>
+  <span class="term-look">look</span>   example.org is not at deSEC, so Borte cannot write its record there.
+         It can write it in a domain of yours at deSEC, and one record at
+         example.org leads there. deSEC gives such a domain for nothing:
+         https&#58;//desec.io/domains, then +.
+   <span class="term-ask">Your domain at deSEC, such as example.dedyn.io:</span> <span class="term-prompt">example-org.dedyn.io⏎</span>
+
+         <span class="term-b">Add this record</span> where example.org's DNS is kept. It stays there:
+            Type      <span class="term-b">CNAME</span>
+            Name      <span class="term-b">_acme-challenge.gate</span>
+            Value     <span class="term-b">_acme-challenge.gate.example-org.dedyn.io.</span>
+   <span class="term-ask">Enter: <b>look again</b>.   Ctrl+C: stop; nothing changes.</span> <span class="term-prompt">⏎</span>
+  <span class="term-fine">fine</span>   The record leads to deSEC, where Borte can write.</pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">When something was missed at deSEC: it says what, and nothing is typed again</figcaption>
+      <pre class="term">   <span class="term-ask">Paste the address of that page, from the browser's address bar:</span> <span class="term-prompt">⏎</span>
+  <span class="term-look">look</span>   It may still write every record. The policy with nothing filled in is
+         missing: press +, fill in nothing, and press Save.
+   <span class="term-ask">Enter: <b>ask deSEC again</b>.   Ctrl+C: stop; Borte keeps no token.</span> <span class="term-prompt">⏎</span>
+  <span class="term-look">look</span>   It may write another record than the one Borte needs. The Subname there is
+         _acme-challenge, and has to be <span class="term-b">_acme-challenge.gate</span>
+   <span class="term-ask">Enter: <b>ask deSEC again</b>.   Ctrl+C: stop; Borte keeps no token.</span> <span class="term-prompt">⏎</span>
+  <span class="term-fine">fine</span>   It may write that one record and nothing else. Borte keeps it, sealed.
+
+<span class="term-dim">Others it can say:</span>
+  <span class="term-look">look</span>   "Can manage tokens" is on for this token, so it could give itself any power.
+         Turn that off beside the token, under "Show advanced settings".
+  <span class="term-look">look</span>   deSEC does not take this token from here. Look at "Allowed client subnets":
+         this server is <span class="term-b">203.0.113.7</span>
+  <span class="term-look">look</span>   That page is another token's. Press the shield beside borte gate.example.org.
+  <span class="term-look">look</span>   That is the page's address, not the secret value. The secret is the line of
+         letters and digits deSEC showed after Save. If it is gone, delete that
+         token and make another.</pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">And as a gate is removed: what only root can take away at deSEC</figcaption>
+      <pre class="term">Borte is off this server.
+
+<span class="term-b">Two things are left at deSEC:</span>
+   The token <span class="term-b">borte gate.example.org</span>. Delete it at https&#58;//desec.io/tokens
+   The CAA record at gate.example.org names this gate's account. Another gate
+   under this name gets no certificate until its value is:
+      <span class="term-b">0 issue "letsencrypt.org; validationmethods=dns-01"</span></pre>
+    </figure>
+  </main>
+</body>
+</html>

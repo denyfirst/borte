@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/net/dns/dnsmessage"
 
+	"github.com/denyfirst/borte/internal/caa"
 	"github.com/denyfirst/borte/internal/dnswire"
 	"github.com/denyfirst/borte/internal/hostname"
 )
@@ -276,19 +277,71 @@ func TestResolversTakeOnlyTheAnswerToTheirQuestion(t *testing.T) {
 // FuzzReadAnswer holds, for any bytes: readAnswer never panics, and the
 // names it gives have no capital letter and no final dot. Bytes beyond
 // ASCII come through as they are, in a name the gate never takes.
+// TestOnlyTheNameAskedIsReferred: a server that does not have a name points to
+// others above it, and those are not the name's own.
+func TestOnlyTheNameAskedIsReferred(t *testing.T) {
+	q := dnsmessage.Question{Name: dnsmessage.MustNewName("gate.example.org."), Type: dnsmessage.TypeNS, Class: dnsmessage.ClassINET}
+	ns := func(owner string) dnsmessage.Resource {
+		return resource(owner, &dnsmessage.NSResource{NS: dnsmessage.MustNewName("NS1.desec.io.")})
+	}
+	for what, c := range map[string]struct {
+		answers, authority []dnsmessage.Resource
+		want               []string
+	}{
+		"its own":              {nil, []dnsmessage.Resource{ns("gate.example.org")}, []string{"ns1.desec.io"}},
+		"those above it":       {nil, []dnsmessage.Resource{ns("example.org"), ns("org")}, nil},
+		"both":                 {nil, []dnsmessage.Resource{ns("example.org"), ns("Gate.Example.org")}, []string{"ns1.desec.io"}},
+		"those of its answers": {[]dnsmessage.Resource{ns("gate.example.org")}, []dnsmessage.Resource{ns("gate.example.org")}, nil},
+	} {
+		m := dnsmessage.Message{Header: dnsmessage.Header{Response: true}, Questions: []dnsmessage.Question{q}, Answers: c.answers, Authorities: c.authority}
+		b, err := m.Pack()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, err := readAnswer(b, q); err != nil || !slices.Equal(a.below, c.want) || len(a.names) != len(c.answers) {
+			t.Errorf("%s: %+v (%v)", what, a, err)
+		}
+		if len(c.authority) > 0 {
+			if a, err := readAnswer(b[:len(b)-3], q); err == nil && len(c.answers) == 0 {
+				t.Errorf("%s, cut short: %+v", what, a)
+			}
+		}
+	}
+}
+
 func FuzzReadAnswer(f *testing.F) {
 	q := dnsmessage.Question{Name: dnsmessage.MustNewName("_acme-challenge.gate.borte.test."), Type: dnsmessage.TypeCNAME, Class: dnsmessage.ClassINET}
+	kinds := []dnsmessage.Type{dnsmessage.TypeCNAME, dnsmessage.TypeNS, dnsmessage.TypeA, dnsmessage.TypeAAAA, dnsmessage.TypeTXT, caa.Type}
 	z := &zoneData{}
 	z.add("_acme-challenge.gate.borte.test", cname("Gate.ACME.dedyn.io"))
 	seed, _ := z.ask(context.Background(), netip.MustParseAddrPort("192.0.2.1:53"), dnswire.Query{Question: q, HasQuestion: true}, false)
-	f.Add(seed)
-	f.Add([]byte{})
-	f.Fuzz(func(t *testing.T, resp []byte) {
+	f.Add(seed, byte(0))
+	f.Add([]byte{}, byte(0))
+	n := newInternet().zone("borte.test", "ns1.host.example").zone(q.Name.String()[:q.Name.Length-1], "ns1.desec.io").lets("borte.test", "issue "+caa.Opens)
+	for kind, name := range map[byte]string{1: q.Name.String(), 5: "borte.test."} {
+		asked := dnsmessage.Question{Name: dnsmessage.MustNewName(name), Type: kinds[kind], Class: dnsmessage.ClassINET}
+		seed, err := n.ask(context.Background(), netip.MustParseAddrPort(nameServers["ns1.host.example"]+":53"), dnswire.Query{Question: asked, HasQuestion: true}, false)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(seed, kind)
+	}
+	f.Fuzz(func(t *testing.T, resp []byte, kind byte) {
+		q := q
+		q.Type = kinds[int(kind)%len(kinds)]
 		a, err := readAnswer(resp, q)
 		if err != nil {
 			return
 		}
-		for _, n := range a.names {
+		for _, r := range a.caa {
+			if q.Type != caa.Type || !r.Valid() {
+				t.Fatalf("gave the CAA record %q", r)
+			}
+		}
+		if len(a.below) > 0 && (q.Type != dnsmessage.TypeNS || len(a.names) > 0) {
+			t.Fatalf("gave %q from below %s", a.below, q.Type)
+		}
+		for _, n := range slices.Concat(a.names, a.below) {
 			if strings.ContainsFunc(n, func(r rune) bool { return r >= 'A' && r <= 'Z' }) || strings.HasSuffix(n, ".") {
 				t.Fatalf("gave %q", n)
 			}
@@ -310,10 +363,10 @@ func TestFollowStopsAfterEightCNAMEsOrACircle(t *testing.T) {
 		}
 		return m
 	}
-	if got, err := follow(ctx, &fakeDNS{cnames: chain(MaxCNAMEs)}, "_acme-challenge."+gate); err != nil || got != "hoph.borte.test" {
+	if got, err := follow(ctx, (&fakeDNS{cnames: chain(MaxCNAMEs)}).CNAME, "_acme-challenge."+gate); err != nil || got != "hoph.borte.test" {
 		t.Errorf("eight CNAMEs: %q, %v", got, err)
 	}
-	if got, err := follow(ctx, &fakeDNS{}, "_acme-challenge."+gate); err != nil || got != "_acme-challenge."+gate {
+	if got, err := follow(ctx, (&fakeDNS{}).CNAME, "_acme-challenge."+gate); err != nil || got != "_acme-challenge."+gate {
 		t.Errorf("no CNAME: %q, %v", got, err)
 	}
 	for what, d := range map[string]*fakeDNS{
@@ -323,17 +376,17 @@ func TestFollowStopsAfterEightCNAMEsOrACircle(t *testing.T) {
 		"a bad name":  {cnames: map[string]string{"_acme-challenge." + gate: "a/b.borte.test"}},
 	} {
 		var f *Failure
-		if _, err := follow(ctx, d, "_acme-challenge."+gate); !errors.As(err, &f) || f.Reason != ReasonCNAME || f.Stage != StageFind {
+		if _, err := follow(ctx, d.CNAME, "_acme-challenge."+gate); !errors.As(err, &f) || f.Reason != ReasonCNAME || f.Stage != StageFind {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
 	var f *Failure
-	if _, err := follow(ctx, &fakeDNS{cnameErr: errDNS}, "_acme-challenge."+gate); !errors.As(err, &f) || f.Reason != ReasonDNS {
+	if _, err := follow(ctx, (&fakeDNS{cnameErr: errDNS}).CNAME, "_acme-challenge."+gate); !errors.As(err, &f) || f.Reason != ReasonDNS {
 		t.Errorf("DNS failing: %v", err)
 	}
 	// A circle ends where it closes, not after eight CNAMEs.
 	circle := &fakeDNS{cnames: map[string]string{"_acme-challenge." + gate: "a.borte.test", "a.borte.test": "_acme-challenge." + gate}}
-	if _, err := follow(ctx, circle, "_acme-challenge."+gate); err == nil || circle.asked != 2 {
+	if _, err := follow(ctx, circle.CNAME, "_acme-challenge."+gate); err == nil || circle.asked != 2 {
 		t.Errorf("a circle of two was asked about %d times", circle.asked)
 	}
 }

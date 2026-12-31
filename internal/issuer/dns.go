@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/net/dns/dnsmessage"
 
+	"github.com/denyfirst/borte/internal/caa"
 	"github.com/denyfirst/borte/internal/dnswire"
 	"github.com/denyfirst/borte/internal/hostname"
 	"github.com/denyfirst/borte/internal/lookup"
@@ -66,6 +67,19 @@ type answer struct {
 	names  []string     // CNAME or NS targets, small letters, no final dot
 	addrs  []netip.Addr // A or AAAA
 	values []string     // TXT, each record's strings joined
+	caa    []caa.Record
+	below  []string // the name servers of the name asked, from a server that has only the zone above it
+}
+
+// cname is the one CNAME in a, or "".
+func (a answer) cname() (string, error) {
+	switch len(a.names) {
+	case 0:
+		return "", nil
+	case 1:
+		return a.names[0], nil
+	}
+	return "", errDNS // a name has one CNAME at most
 }
 
 // question builds the query for name and typ.
@@ -127,7 +141,7 @@ func readAnswer(resp []byte, q dnsmessage.Question) (answer, error) {
 	for {
 		rh, err := p.AnswerHeader()
 		if errors.Is(err, dnsmessage.ErrSectionDone) {
-			return a, nil
+			return a, a.referred(&p, q)
 		}
 		if err != nil {
 			return answer{}, errDNS
@@ -169,12 +183,48 @@ func readAnswer(resp []byte, q dnsmessage.Question) (answer, error) {
 				return answer{}, errDNS
 			}
 			a.values = append(a.values, strings.Join(r.TXT, ""))
+		case caa.Type:
+			r, err := p.UnknownResource()
+			if err != nil {
+				return answer{}, errDNS
+			}
+			c, err := caa.Parse(r.Data)
+			if err != nil {
+				return answer{}, errDNS
+			}
+			a.caa = append(a.caa, c)
 		default:
 			if err := p.SkipAnswer(); err != nil {
 				return answer{}, errDNS
 			}
 		}
 	}
+}
+
+// referred reads the authority section when name servers were asked for: a
+// server that has only the zone above says there who has the name itself.
+func (a *answer) referred(p *dnsmessage.Parser, q dnsmessage.Question) error {
+	for q.Type == dnsmessage.TypeNS && len(a.names) == 0 {
+		rh, err := p.AuthorityHeader()
+		if errors.Is(err, dnsmessage.ErrSectionDone) {
+			break
+		}
+		if err != nil {
+			return errDNS
+		}
+		if rh.Type != dnsmessage.TypeNS || rh.Class != dnsmessage.ClassINET || !dnswire.SameName(rh.Name, q.Name) {
+			if err := p.SkipAuthority(); err != nil {
+				return errDNS
+			}
+			continue
+		}
+		r, err := p.NSResource()
+		if err != nil {
+			return errDNS
+		}
+		a.below = append(a.below, plain(r.NS))
+	}
+	return nil
 }
 
 // plain is a name in small letters without its final dot.
@@ -201,13 +251,7 @@ func (r *Resolvers) CNAME(ctx context.Context, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	switch len(a.names) {
-	case 0:
-		return "", nil
-	case 1:
-		return a.names[0], nil
-	}
-	return "", errDNS // a name has one CNAME at most
+	return a.cname()
 }
 
 // Addrs asks the host's resolvers for name's addresses, both kinds, at the
@@ -242,8 +286,17 @@ func (r *Resolvers) Servers(ctx context.Context, zone string) ([][]netip.AddrPor
 	if err != nil {
 		return nil, err
 	}
-	var servers [][]netip.AddrPort
-	for _, ns := range slices.Compact(slices.Sorted(slices.Values(a.names))) {
+	servers := r.addresses(ctx, a.names)
+	if len(servers) == 0 {
+		return nil, errDNS
+	}
+	return servers, nil
+}
+
+// addresses asks the host's resolvers for the addresses of each of a zone's
+// name servers that has one on the internet.
+func (r *Resolvers) addresses(ctx context.Context, names []string) (servers [][]netip.AddrPort) {
+	for _, ns := range slices.Compact(slices.Sorted(slices.Values(names))) {
 		if len(servers) == maxServers {
 			break
 		}
@@ -266,10 +319,7 @@ func (r *Resolvers) Servers(ctx context.Context, zone string) ([][]netip.AddrPor
 			servers = append(servers, addrs)
 		}
 	}
-	if len(servers) == 0 {
-		return nil, errDNS
-	}
-	return servers, nil
+	return servers
 }
 
 // onInternet reports whether a is a unicast address on the internet: not
@@ -294,11 +344,11 @@ func (r *Resolvers) TXT(ctx context.Context, server netip.AddrPort, name string)
 }
 
 // follow follows name through at most MaxCNAMEs CNAMEs, and returns where
-// it leads.
-func follow(ctx context.Context, d DNS, name string) (string, error) {
+// it leads. cname says where one leads, or "".
+func follow(ctx context.Context, cname func(context.Context, string) (string, error), name string) (string, error) {
 	seen := map[string]bool{name: true}
 	for range MaxCNAMEs + 1 {
-		target, err := d.CNAME(ctx, name)
+		target, err := cname(ctx, name)
 		if err != nil {
 			return "", fail(StageFind, ReasonDNS, err)
 		}
