@@ -72,6 +72,15 @@ func alnum(c rune) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
+// Account is the address of the one account at the CA that r lets in, or "".
+func (r Record) Account() string {
+	_, limits, _ := r.read() // a value that cannot be read has none
+	if a := limits["accounturi"]; len(a) == 1 {
+		return a[0]
+	}
+	return ""
+}
+
 // String is r as a zone file and a DNS host's page write it.
 func (r Record) String() string {
 	return fmt.Sprintf(`%d %s "%s"`, r.Flags, r.Tag, strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(r.Value))

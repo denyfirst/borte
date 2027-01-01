@@ -20,7 +20,11 @@ import (
 // Users are Borte's system users, created from the sysusers file before
 // anything else is written: borte-netd, borted, borte-proxy, borte-certd,
 // borte-notice and borte-updates.
-var Users = []string{"borte-netd", "borted", "borte-proxy", "borte-certd", "borte-notice", "borte-updates"}
+var Users = []string{"borte-netd", "borted", "borte-proxy", CertdUser, "borte-notice", "borte-updates"}
+
+// CertdUser is borte-certd's own user. The deSEC token is its secret, so what
+// root's command has deSEC asked about one runs as this user too.
+const CertdUser = "borte-certd"
 
 // SysusersFile is the plan's first file, which has to be in place, and its
 // users created, before the rest of the plan can name their UIDs.

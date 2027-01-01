@@ -31,6 +31,9 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == lookCommand {
 		os.Exit(lookAsNobody(os.Stdin, os.Stdout, os.Stderr))
 	}
+	if len(os.Args) == 2 && os.Args[1] == outsideCommand {
+		os.Exit(answerOutside(os.Stdin, os.Stdout, os.Stderr))
+	}
 	c, err := parse(os.Args[1:])
 	if err != nil {
 		fmt.Fprint(os.Stderr, mistyped(err, os.Args[1:]))

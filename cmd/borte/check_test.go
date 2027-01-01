@@ -508,11 +508,10 @@ func TestADeviceJustEnrolledIsWaitedFor(t *testing.T) {
 	}{
 		"an admin's, step by step": {[]*rootwire.Check{unknown, silent, calls, calls, on}, true, 8 * time.Second,
 			"   it calls the gate\n   its tunnel is on\nX is connected. Now open https://gate.example.org on it.\n"},
-		"on already":       {[]*rootwire.Check{on}, false, 0, "   its tunnel is on\nX is connected.\n"},
-		"borted came back": {[]*rootwire.Check{nil, on}, false, 2 * time.Second, "   its tunnel is on\nX is connected.\n"},
-		"no certificate yet": {[]*rootwire.Check{bare}, true, 0, "   its tunnel is on\nX is connected.\n\n" +
-			"What is left is the pages' certificate. Without one, browsers refuse the pages.\nGet it, and that device opens https://gate.example.org:\n\n" +
-			"    sudo borte certificate --lets-encrypt\n"},
+		"on already":                      {[]*rootwire.Check{on}, false, 0, "   its tunnel is on\nX is connected.\n"},
+		"borted came back":                {[]*rootwire.Check{nil, on}, false, 2 * time.Second, "   its tunnel is on\nX is connected.\n"},
+		"no certificate yet":              {[]*rootwire.Check{bare}, true, 0, "   its tunnel is on\nX is connected.\n"},
+		"no certificate, a user's device": {[]*rootwire.Check{bare}, false, 0, "   its tunnel is on\nX is connected.\n"},
 		"never heard": {[]*rootwire.Check{silent}, true, time.Minute,
 			"It is not connected yet: nothing heard, ever. To see what stops it: sudo borte check\n"},
 		"it takes no answer": {[]*rootwire.Check{calls}, false, time.Minute,
@@ -528,12 +527,12 @@ func TestADeviceJustEnrolledIsWaitedFor(t *testing.T) {
 				defer cancel()
 				began := time.Now()
 				var out strings.Builder
-				connected := l.arrives(ctx, &out, gateSettings, leylaAt, "X", tc.admin)
+				connected, without := l.arrives(ctx, &out, gateSettings, leylaAt, "X", tc.admin)
 				if out.String() != begins+tc.want || time.Since(began) != tc.took {
 					t.Errorf("after %v it says\n%s", time.Since(began), out.String())
 				}
-				if connected != strings.Contains(tc.want, "X is connected.") {
-					t.Errorf("it reports %v", connected)
+				if connected != strings.Contains(tc.want, "X is connected.") || without != (name == "no certificate yet") {
+					t.Errorf("it reports %v, %v", connected, without)
 				}
 				if i := slices.IndexFunc(a.asked, func(r rootwire.Request) bool { return r.Verb != rootwire.DeviceCheck || r.Device != leylaAt }); i >= 0 {
 					t.Errorf("it asked %s", fmt.Sprint(a.asked[i].Verb, a.asked[i].Device))

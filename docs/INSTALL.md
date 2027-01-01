@@ -24,7 +24,8 @@ sensitive behind it.
 - **For a certificate browsers trust,** a free account at
   [deSEC](https://desec.io) with a zone of yours there. Borte gets the
   certificate from Let's Encrypt and proves the name with one DNS record
-  that it writes at deSEC.
+  that it writes at deSEC. Is the domain's DNS somewhere else? It stays there:
+  [one record](#4-the-pages-certificate) leads to deSEC.
 - **For the first admin,** a phone or computer with the WireGuard app and an
   authenticator app.
 
@@ -166,101 +167,50 @@ The tunnel needs no certificate, so it can be tried first. The pages do.
 
 ### From Let's Encrypt
 
-1. **Point the challenge record at deSEC,** if the name's zone is not at
-   deSEC. At your DNS host, add this record once, pointing at a name in
-   your zone at deSEC:
+Once the first admin's device is connected, the terminal goes on to this. Later, or
+once more, it is:
 
-   ```
-   _acme-challenge.gate.example.org.  CNAME  _acme-challenge.gate.your-zone.dedyn.io.
-   ```
+```sh
+sudo borte certificate --lets-encrypt
+```
 
-   When the name's zone is at deSEC, skip this step.
-2. **Allow Let's Encrypt in a CAA record,** if the domain has one, at the
-   name or at any domain above it. Add this at the name:
+You need a browser, on any computer, and an account at
+[deSEC](https://desec.io), a DNS host that costs nothing. Borte has to write one
+DNS record there, `_acme-challenge` before the pages' name, to prove to Let's
+Encrypt that the name is yours. It takes four steps and about ten minutes, seven of
+them waiting. The terminal shows every value to copy, with your own names in it.
 
-   ```
-   gate.example.org.  CAA  0 issue "letsencrypt.org; validationmethods=dns-01"
-   ```
+1. **Your DNS.** Borte looks whether it can write its record, and whether a CAA
+   record keeps Let's Encrypt out. With the domain at deSEC and no CAA record,
+   there is nothing to do. Otherwise it says what to write:
+   - With the domain's DNS at another host, one CNAME record there leads to a
+     domain of yours at deSEC, such as one under `dedyn.io`, which deSEC gives for
+     nothing. The record stays.
+   - A CAA record that lets in only another CA, or only another account such as an
+     earlier gate's, has to change. Borte shows its value now and its new one.
+2. **Let's Encrypt's agreement.** Read it, and type `yes`.
+3. **A token** at deSEC that may write that one record and nothing else. You make it
+   and narrow it on deSEC's own pages, and paste two things: its secret value, and
+   the address of the page that shows its policies. Neither shows on the terminal.
+   Borte asks deSEC about the token before it keeps it. It says what is missing, and
+   never keeps a token that may write more.
+4. **The certificate.** Let's Encrypt looks from several places in the world, and
+   Borte sees only the nearest of deSEC's name servers. So it waits five minutes
+   once it sees the record there.
 
-   The records closest to the name are the only ones a CA reads. This one
-   holds for the [web places'](#7-web-places) certificate too, unless a
-   record `issuewild ";"` stands beside it: an earlier version of this page
-   advised that one, and it refuses every wildcard, so remove it. Once Borte
-   has its certificate, the gate's page offers a narrower `issue` record
-   that names Borte's own Let's Encrypt account; put that in this one's
-   place.
-3. **Make a deSEC token** that can write that one record and nothing else.
-   deSEC's web pages make only tokens that can write every record, so make
-   this one through deSEC's API, from your own computer rather than the
-   server:
+Borte renews the certificate on its own, when Let's Encrypt suggests. Running
+the command again asks for no token while the one Borte keeps is as it has to be. For
+a new one, delete the old one at deSEC first.
 
-   1. On deSEC's token page, make a helper token with "Can manage tokens"
-      on. It can do anything in your account, so it never goes on the
-      server, and you delete it at the end.
-   2. Make Borte's token with the helper. `auto_policy` gives it a default
-      policy that may not write, from its first moment. `allowed_subnets`
-      lets it work only from the server: give each address the server
-      reaches the internet from, or leave the line out.
-
-      ```sh
-      read -rs -p 'Helper token: ' helper; echo
-      curl -sS --fail-with-body https://desec.io/api/v1/auth/tokens/ \
-        -H "Authorization: Token $helper" -H 'Content-Type: application/json' \
-        -d '{"name": "borte gate.example.org", "auto_policy": true,
-             "allowed_subnets": ["203.0.113.7/32", "2001:db8::7/128"]}'
-      ```
-
-      Its answer holds the new token's `id` and, this once, the token
-      itself, `token`. Borte needs both: it reads the token's policies
-      with its ID, and refuses a token that may write more than the
-      challenge record.
-   3. Let the token write the challenge record, with its `id` in place of
-      `ID`:
-
-      ```sh
-      curl -sS --fail-with-body https://desec.io/api/v1/auth/tokens/ID/policies/rrsets/ \
-        -H "Authorization: Token $helper" -H 'Content-Type: application/json' \
-        -d '{"domain": "example.org", "subname": "_acme-challenge.gate",
-             "type": "TXT", "perm_write": true}'
-      ```
-
-      `domain` is your zone at deSEC, and `subname` the record's name
-      inside it. With the CNAME route, that is the name the CNAME points
-      to: `your-zone.dedyn.io` and `_acme-challenge.gate`.
-   4. Delete the helper token on deSEC's token page.
-
-   On Windows, steps 2 and 3 in PowerShell:
-
-   ```powershell
-   $helper = [Net.NetworkCredential]::new('', (Read-Host 'Helper token' -AsSecureString)).Password
-   $h = @{ Authorization = "Token $helper" }
-   $t = Invoke-RestMethod -Method Post -Uri https://desec.io/api/v1/auth/tokens/ -Headers $h -ContentType application/json -Body '{"name": "borte gate.example.org", "auto_policy": true, "allowed_subnets": ["203.0.113.7/32", "2001:db8::7/128"]}'
-   Invoke-RestMethod -Method Post -Uri "https://desec.io/api/v1/auth/tokens/$($t.id)/policies/rrsets/" -Headers $h -ContentType application/json -Body '{"domain": "example.org", "subname": "_acme-challenge.gate", "type": "TXT", "perm_write": true}'
-   $t.id; $t.token
-   ```
-4. **Try the DNS step** with Let's Encrypt's staging service:
-
-   ```sh
-   sudo borte certificate --lets-encrypt --staging
-   ```
-
-   Read Let's Encrypt's subscriber agreement and type `yes`, then the
-   token's ID and the token. Neither is shown as you type, and from the
-   server they go to deSEC alone. Browsers do not trust a staging
-   certificate.
-
-   An order takes several minutes. deSEC's name servers are copies in
-   many places, and Borte sees only the nearest; Let's Encrypt looks from
-   several places. So once Borte sees the record, it waits five minutes
-   more before Let's Encrypt checks.
-5. **Get the real one:**
-
-   ```sh
-   sudo borte certificate --lets-encrypt
-   ```
-
-   Say yes to the agreement again, and press Enter to keep the token. Borte
-   renews the certificate on its own, when Let's Encrypt suggests.
+- **A narrower CAA record.** Once Borte has its certificate, the gate's page shows a
+  CAA record that lets in only this gate's account at Let's Encrypt. With it, nobody
+  else gets a certificate for the gate's name there. It holds for the
+  [web places'](#7-web-places) certificate too, unless a record `issuewild ";"` stands
+  beside it, which refuses every wildcard.
+- **To try it first,** add `--staging`. The certificate then comes from Let's Encrypt's
+  staging service, which browsers do not trust.
+- **A token that manages domains.** deSEC lets you allow a token to make and delete
+  domains as well. Borte cannot see that, so leave both off, as they are.
 
 ### Your own
 
@@ -845,8 +795,8 @@ users and the programs. If Borte turned forwarding on, it goes off again.
   needs them.
 - Files you put beside Borte's stay too, and it names them.
 - It ends with what is left to do elsewhere: the UDP port at your provider's
-  firewall, the tunnel in each device's WireGuard app, and Borte's token at
-  deSEC.
+  firewall, the tunnel in each device's WireGuard app, and at deSEC Borte's token
+  and a CAA record that names this gate's account.
 - What you told ufw for Borte stays as well. `sudo ufw status numbered` lists it,
   and `sudo ufw delete NUMBER` takes one line away.
 - If you reached the server through the gate, your connection ends. The removal

@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/rootwire"
 	"github.com/denyfirst/borte/internal/seqpacket"
 )
@@ -95,5 +97,60 @@ func TestNewRecoveryCodesAreShownOnceAndTakenOffTheScreen(t *testing.T) {
 	}
 	if err := runAdminCodes(command{adminName: "Aysel"}, out); err == nil || !strings.Contains(err.Error(), "shown on a terminal") {
 		t.Errorf("with no terminal: %v", err)
+	}
+}
+
+// TestWhatIsTypedAfterAWaitIsForWhoeverAsksNext: borte stops waiting for a
+// device once it is connected, and the wait must not take the next answer.
+func TestWhatIsTypedAfterAWaitIsForWhoeverAsksNext(t *testing.T) {
+	lines, stop := make(chan string), make(chan os.Signal, 1)
+	c := &console{lines: lines, stop: stop}
+	for range 500 { // a wait that is still there takes it only sometimes
+		_, done := c.untilTyped(time.Minute)
+		done()
+		go func() { lines <- "yes" }()
+		if typed, w := c.line(time.Second); typed != "yes" || w != waitScanned {
+			t.Fatalf("the next question read %q, %v", typed, w)
+		}
+		_, done = c.untilTyped(time.Minute)
+		done()
+		stop <- syscall.SIGINT
+		if _, w := c.line(time.Second); w != waitCancelled {
+			t.Fatalf("the next question's Ctrl+C: %v", w)
+		}
+	}
+	for name, end := range map[string]func(){"Enter": func() { lines <- "" }, "Ctrl+C": func() { stop <- syscall.SIGINT }, "its time": nil} {
+		d := time.Minute
+		if end == nil {
+			d = 10 * time.Millisecond
+		}
+		ctx, done := c.untilTyped(d)
+		if end != nil {
+			end()
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s does not end the wait", name)
+		}
+		done()
+	}
+}
+
+// TestTheCertificateCanWait: root leaves the certificate for later, and hears
+// how to get it then.
+func TestTheCertificateCanWait(t *testing.T) {
+	stop := make(chan os.Signal, 1)
+	c := &console{lines: make(chan string), stop: stop}
+	stop <- syscall.SIGINT
+	var out strings.Builder
+	if err := thenCertificate(c, &out, install.Settings{Name: "gate.example.org"}, "Leyla Aliyeva"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "\nWhat is left is the pages' certificate. Without one, browsers refuse the pages.\n"+
+		"You need a browser and your account at deSEC. It takes about ten minutes, and\nseven of them are waiting.\n"+
+		"Enter: get it now.   Ctrl+C: later, with sudo borte certificate --lets-encrypt \n"+
+		"No certificate yet. When you are ready:\n\n    sudo borte certificate --lets-encrypt\n"; got != want {
+		t.Errorf("said:\n%s", got)
 	}
 }

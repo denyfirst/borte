@@ -70,7 +70,9 @@ Some facts as of 6 December 2026 shape the answer:
   kept together. Once the zone is found, before anything is written, the
   token's default policy must not write, and every policy that writes must
   name that zone, the record's name and `TXT`. (Added 9 December 2026,
-  from deSEC's source; its docs show policies only in the API.)
+  from deSEC's source; its docs show policies only in the API. Since December
+  2026 its web pages can narrow a token too:
+  [ADR 0021](0021-the-certificate-step.md).)
 - **Until root gives a token, `borte-certd` runs without one.** It can then
   read the CA's subscriber agreement for root, and every order stops at the
   token's check and says that no token was given. A token kept that
@@ -306,6 +308,11 @@ of the zone it writes in, and the host's resolvers. The gate's page lists
 them.
 
 ### Root's steps
+
+[ADR 0021](0021-the-certificate-step.md) changed these on 1 January 2027: Borte looks
+the zone up, in a process without root's power; the token is made and narrowed on
+deSEC's own pages and checked before it is kept; and install goes on to this. What
+follows says how it was before, where the two differ.
 
 - **Install.** `borte install` takes the pages' name, as today, and ends by
   naming the next step: `borte certificate --lets-encrypt`, or a

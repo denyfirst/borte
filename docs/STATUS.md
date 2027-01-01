@@ -44,13 +44,25 @@ the other:
      a network set aside for examples, by which Borte looked for the way out.
    - Left: the pages' certificate on that server.
 2. **The certificate step anybody gets through**
-   ([ADR 0021](adr/0021-the-certificate-step.md)). *Step 1 done 1 January 2027:* what
-   it stands on, which no command uses yet.
-   - Borte can look at the domain's DNS: whether it is at deSEC, where the record
+   ([ADR 0021](adr/0021-the-certificate-step.md)). *Done 1 January 2027.*
+   - Install goes on to the certificate once the first admin's device is connected.
+     It takes four numbered steps, and every value to copy stands on the screen.
+   - Borte looks at the domain's DNS first: whether it is at deSEC, where the record
      would go, and whether a CAA record keeps Let's Encrypt out, with the value it has
      to have.
-   - It can say what is wrong with a token: which policy is missing, or what one lets
-     it write that it should not.
+   - The token is made and narrowed on deSEC's own pages. Borte asks deSEC about it
+     before it keeps it, and says what is wrong: which policy is missing, or what one
+     lets it write that it should not. A token kept before is used again without a
+     question while it is as narrow as it has to be.
+   - `borte remove` says what is left at deSEC.
+   - Tried in the lab by a program that reads the screen and types as a person
+     would, from `borte install` to a page with a certificate. On the way it
+     pasted the address for the secret, a wrong secret and another token's page,
+     forgot each policy, and began with a CAA record of another account. The
+     order took five minutes, and neither secret stood on the screen or in the
+     journal. It found one fault: the wait for the admin's device took the next
+     Enter for itself (`TestWhatIsTypedAfterAWaitIsForWhoeverAsksNext`). Not yet
+     tried with deSEC's own pages and Let's Encrypt.
    - Tried on nine names on the internet, two of them at deSEC, two that let in
      other CAs alone, and one that nobody has. A fuzz test found a crash on a CAA
      record whose tag was too long, before it was built into anything.
@@ -3032,10 +3044,9 @@ The steps, in order, each one pull request or more:
           `TestTheCredentialHoldsTheIDAndTheToken`,
           `TestLabRefusesATokenThatMayWriteMoreThanTheRecord`,
           `TestAnOrderWithATokenThatCannotBeReadStopsAtTheToken`,
-          `TestTheTokenComesOnlyFromSystemdsCredential`,
-          `TestATokenTypedForTheIDNeverShows`,
-          `TestTheTokenIsReadWithNoEcho` and
-          `TestOnlyATokenDeSECWouldTakeIsTaken`. The fake deSEC now holds
+          `TestTheTokenComesOnlyFromSystemdsCredential` and
+          `TestTheTokenIsReadWithNoEcho`. Two more held the questions for the
+          ID and the token, which ADR 0021 replaced. The fake deSEC now holds
           writes to the token's policies, ranked as deSEC ranks them.
         - Breaks: 40, each caught, the Linux-only ones on the VM.
         - VM run with the real programs and the lab's deSEC: the old

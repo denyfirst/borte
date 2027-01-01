@@ -99,13 +99,26 @@ const arriveFor = 5 * time.Minute
 // waitFor waits until the device at addr is connected, whose QR code was just
 // scanned, and says how far it gets. Enter, or Ctrl+C, goes on without it: it
 // stays enrolled.
-func (c *console) waitFor(stdout io.Writer, s install.Settings, addr netip.Addr, called string, admin bool) (connected bool) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+func (c *console) waitFor(stdout io.Writer, s install.Settings, addr netip.Addr, called string, admin bool) (connected, bare bool) {
 	c.forget()
-	go func() {
-		defer cancel()
-		_, _ = c.line(arriveFor)
-	}()
+	ctx, done := c.untilTyped(arriveFor)
+	defer done()
 	return lookout{ask: askRoot, now: time.Now, every: lookEvery}.arrives(ctx, stdout, s, addr, called, admin)
+}
+
+// untilTyped returns a context that ends with Enter, with Ctrl+C, and after d.
+// After done, what root types is for whoever asks next.
+func (c *console) untilTyped(d time.Duration) (ctx context.Context, done func()) {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	heard := make(chan struct{})
+	go func() {
+		defer close(heard)
+		defer cancel()
+		select {
+		case <-c.lines:
+		case <-c.stop:
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() { cancel(); <-heard }
 }

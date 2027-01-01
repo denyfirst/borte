@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/denyfirst/borte/internal/caa"
 	"github.com/denyfirst/borte/internal/daily"
 	"github.com/denyfirst/borte/internal/install"
 	"github.com/denyfirst/borte/internal/pages"
@@ -66,8 +67,10 @@ func (h *host) remove(stdout io.Writer, in *console) error {
 	}
 	// Secrets that still work somewhere else once the gate is gone.
 	left := ""
+	if _, err := os.Lstat(h.path(install.TokenPath)); err == nil {
+		left = leftAtDeSEC(settings)
+	}
 	for _, s := range []struct{ path, say string }{
-		{install.TokenPath, "The token Borte had still works at deSEC: delete it there."},
 		{install.TelegramPath, botStays},
 		{install.MailPath, accountStays},
 	} {
@@ -102,6 +105,20 @@ func (h *host) remove(stdout io.Writer, in *console) error {
 		fmt.Fprintf(stdout, "  %s stays: Borte did not put it there.\n", p)
 	}
 	return nil
+}
+
+// leftAtDeSEC is what only root can take away there: the token Borte had, and the
+// CAA record that lets in this gate's account alone. Borte does not look
+// whether there is one, so that a gate comes off without the internet too. s is
+// nil when the gate's settings are gone.
+func leftAtDeSEC(s *install.Settings) string {
+	const still = "The token Borte had still works at deSEC. Delete it at " + tokensPage
+	if s == nil {
+		return wrapped("  ", still)
+	}
+	return wrapped("  ", still+": it is called "+uncut(tokenName(s.Name))+", if you took the name Borte gave.") +
+		wrapped("  ", "Does a CAA record at "+s.Name+" name this gate's account? Then another gate under this name gets no certificate until the record's value is:") +
+		"     " + caa.Mend(nil)[0].String() + "\n"
 }
 
 // sure says what goes, and has root type the gate's name.

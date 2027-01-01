@@ -310,7 +310,7 @@ func (r *Resolvers) addresses(ctx context.Context, names []string) (servers [][]
 				continue
 			}
 			for _, ad := range got.addrs {
-				if onInternet(ad) && len(addrs) < maxAddrs {
+				if OnInternet(ad) && len(addrs) < maxAddrs {
 					addrs = append(addrs, netip.AddrPortFrom(ad, 53))
 				}
 			}
@@ -322,9 +322,9 @@ func (r *Resolvers) addresses(ctx context.Context, names []string) (servers [][]
 	return servers
 }
 
-// onInternet reports whether a is a unicast address on the internet: not
+// OnInternet reports whether a is a unicast address on the internet: not
 // private, loopback, link-local or unspecified.
-func onInternet(a netip.Addr) bool {
+func OnInternet(a netip.Addr) bool {
 	return a.IsGlobalUnicast() && !a.IsPrivate() && !a.Is4In6()
 }
 

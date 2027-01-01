@@ -384,3 +384,21 @@ func TestTheCredentialHoldsTheIDAndTheToken(t *testing.T) {
 		t.Errorf("MaxCredential %d", MaxCredential)
 	}
 }
+
+// TestAFaultThatCannotBeIsRefused: root's side reads a fault from a process
+// that read deSEC's answer, and shows what is in it.
+func TestAFaultThatCannotBeIsRefused(t *testing.T) {
+	p := func(s string) *string { return &s }
+	for _, f := range []Fault{{Kind: FaultNoDefault}, {Kind: FaultDefaultWrites}, {Kind: FaultOff}, {Kind: FaultNoPolicy}, {Kind: FaultOther},
+		{Kind: FaultOther, Policy: Policy{Domain: p("example.org"), Subname: p("www"), Type: p("A")}, Beside: true}} {
+		if !f.Valid() {
+			t.Errorf("%+v is refused", f)
+		}
+	}
+	for _, f := range []Fault{{}, {Kind: "else"}, {Kind: FaultOff, Beside: true}, {Kind: FaultNoDefault, Policy: Policy{Type: p("A")}},
+		{Kind: FaultOther, Policy: Policy{Domain: p("\x1b[2J")}}, {Kind: FaultOther, Policy: Policy{Subname: p(strings.Repeat("a", 300))}}} {
+		if f.Valid() {
+			t.Errorf("%+v is taken", f)
+		}
+	}
+}

@@ -145,3 +145,17 @@ func FuzzCAARecord(f *testing.F) {
 		}
 	})
 }
+
+func TestTheOneAccountARecordLetsIn(t *testing.T) {
+	for v, want := range map[string]string{
+		"letsencrypt.org; accounturi=" + mine:                           mine,
+		"letsencrypt.org; validationmethods=dns-01; accounturi=" + mine: mine,
+		"letsencrypt.org": "",
+		"letsencrypt.org; accounturi=" + mine + "; accounturi=" + other:           "",
+		"letsencrypt.org; accounturi=" + mine + "; and something else that is no": "",
+	} {
+		if got := issue(v).Account(); got != want {
+			t.Errorf("%s: %q", v, got)
+		}
+	}
+}
