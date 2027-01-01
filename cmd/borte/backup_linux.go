@@ -436,7 +436,7 @@ func installed() (gateFiles, error) {
 		{&f.netd, install.NetdStateDir, "borte-netd"},
 		{&f.borted, install.BortedDir, "borted"},
 		{&f.proxy, install.ProxyDir, "borte-proxy"},
-		{&f.certd, install.CertdDir, "borte-certd"},
+		{&f.certd, install.CertdDir, install.CertdUser},
 	} {
 		uid, gid, err := lookupUser(p.name)
 		if err != nil {
@@ -557,15 +557,21 @@ func unsealKey() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decrypt(creds, seal.Credential, install.SealCredential, "the key that seals sign-in keys")
+}
+
+// decrypt has systemd-creds open the credential called name in file. what it
+// is goes into the error, and nothing of what it holds.
+func decrypt(creds, name, file, what string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	out, errOut := &capped{max: 4096}, &capped{max: 4096}
-	cmd := exec.CommandContext(ctx, creds, "decrypt", "--name="+seal.Credential, install.SealCredential, "-") // #nosec G204 -- a root-owned system program found in fixed directories, with fixed arguments.
+	cmd := exec.CommandContext(ctx, creds, "decrypt", "--name="+name, file, "-") // #nosec G204 -- a root-owned system program found in fixed directories, with borte's own names and paths.
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "SYSTEMD_PAGER=", "SYSTEMD_COLORS=0"}
 	cmd.Dir = "/"
 	cmd.Stdout, cmd.Stderr = out, errOut
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("systemd-creds could not open the key that seals sign-in keys: %w\n%s", err, strings.TrimSpace(errOut.String()))
+		return nil, fmt.Errorf("systemd-creds could not open %s: %w\n%s", what, err, strings.TrimSpace(errOut.String()))
 	}
 	return out.Bytes(), nil
 }

@@ -110,7 +110,10 @@ const (
 	twoApps    = " Have a phone at hand, with two\napps from its store: WireGuard, and an authenticator app.\n"
 	adminLater = "The gate is installed. Add the first admin when you are ready:\n\n    sudo borte admin add\n"
 
-	certificateThen = "\nThe pages need a certificate too, whether or not the device is connected yet:\n\n    " + getCertificate + "\n"
+	certificateThen  = "\nThe pages need a certificate too, whether or not the device is connected yet:\n\n    " + getCertificate + "\n"
+	certificateNow   = "What is left is the pages' certificate."
+	certificateTakes = " Without one, browsers refuse the pages. You need a browser and your account at deSEC. It takes about ten minutes, and seven of them are waiting."
+	certificateLater = "No certificate yet. When you are ready:\n\n    " + getCertificate + "\n"
 
 	nextSteps = "\nNext, the first admin, with the device they sign in from:\n\n    sudo borte admin add\n" +
 		"\nThen the pages' certificate, from Let's Encrypt or one of your own:\n\n    " + getCertificate + "\n    sudo borte certificate --chain FILE --key FILE\n"
@@ -160,7 +163,8 @@ func firstAdmin(in *console, stdout io.Writer, s install.Settings) error {
 		return nil
 	}
 	fmt.Fprintln(stdout)
-	switch got, err := addAdmin(command{}, stdout, in, s); {
+	var c command
+	switch got, err := addAdmin(&c, stdout, in, s); {
 	case errors.Is(err, errCancelled), errors.Is(err, errTooLong), err == nil && got == notAdded:
 		fmt.Fprint(stdout, "\n"+adminLater)
 	case err != nil:
@@ -170,8 +174,28 @@ func firstAdmin(in *console, stdout io.Writer, s install.Settings) error {
 		return fmt.Errorf("the first admin: %w", err)
 	case got == adminAdded:
 		fmt.Fprint(stdout, certificateThen)
+	case got == adminWithoutPages:
+		return thenCertificate(in, stdout, s, c.adminName)
 	}
 	return nil
+}
+
+// thenCertificate goes on to the pages' certificate, once the first admin's
+// device is connected. The admin stands whatever becomes of that.
+func thenCertificate(in *console, stdout io.Writer, s install.Settings, admin string) error {
+	in.forget() // what was typed while the device was waited for is no answer
+	fmt.Fprint(stdout, "\n"+strings.Replace(wrapped("", certificateNow+certificateTakes), certificateNow, painted(stdout, strong, certificateNow), 1)+
+		question(stdout, "Enter: get it now.   Ctrl+C: later, with "+getCertificate+" "))
+	if _, w := in.line(writeFor); w != waitScanned {
+		fmt.Fprint(stdout, "\n"+certificateLater)
+		return nil
+	}
+	err := letsEncrypt(stdout, in, s, false, admin+"'s admin device")
+	if errors.Is(err, errCancelled) || errors.Is(err, errTooLong) {
+		fmt.Fprint(stdout, "\n"+certificateLater)
+		return nil
+	}
+	return err
 }
 
 // encrypt has systemd encrypt secret as the credential name, bound to the

@@ -70,7 +70,7 @@ func (r *root) terms(ctx context.Context) rootwire.Reply {
 	if err != nil {
 		return refuse(certdSilent(err))
 	}
-	return rootwire.Reply{OK: true, Terms: terms, Directory: st.Directory}
+	return rootwire.Reply{OK: true, Terms: terms, Directory: st.Directory, Account: st.Account}
 }
 
 // order keeps the agreement root said yes to, with its record in the audit

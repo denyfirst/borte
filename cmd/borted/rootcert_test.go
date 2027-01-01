@@ -220,12 +220,15 @@ var orderReq = rootwire.Request{Verb: rootwire.CertOrder, Terms: leTerms, Direct
 func TestRootReadsTheCAsAgreementThroughBorted(t *testing.T) {
 	c := newCertRoot(t)
 	ctx := context.Background()
-	got := c.terms(ctx)
-	if !got.OK || got.Terms != leTerms || got.Directory != leDir {
-		t.Fatalf("read ok %v, %q, %q", got.OK, got.Terms, got.Directory)
-	}
-	if _, err := rootwire.EncodeReply(rootwire.Request{Verb: rootwire.CertTerms}, got); err != nil {
-		t.Errorf("the reply cannot be sent: %v", err)
+	for _, account := range []string{"", "https://acme-v02.api.letsencrypt.org/acme/acct/7"} {
+		c.certd.status.Account = account
+		got := c.terms(ctx)
+		if !got.OK || got.Terms != leTerms || got.Directory != leDir || got.Account != account {
+			t.Fatalf("read ok %v, %q, %q, %q", got.OK, got.Terms, got.Directory, got.Account)
+		}
+		if _, err := rootwire.EncodeReply(rootwire.Request{Verb: rootwire.CertTerms}, got); err != nil {
+			t.Errorf("the reply cannot be sent: %v", err)
+		}
 	}
 	c.certd.termsErr = &issuer.Failure{Stage: issuer.StageAccount, Reason: issuer.ReasonCAUnreachable}
 	if got := c.terms(ctx); got.OK || got.Why != "Let's Encrypt could not be reached, or failed" {

@@ -31,8 +31,8 @@ type Place struct {
 // Look is what DNS says of the pages' name before a certificate is ordered:
 // where its challenge record would go, and whom the domain lets issue.
 type Look struct {
-	// Home is the zone the name lies in, such as example.org.
-	Home string `json:"home"`
+	// Home is the name itself, whose zone is such as example.org.
+	Home Place `json:"home"`
 	// Record is where the challenge record goes, at the end of the CNAMEs
 	// from _acme-challenge.<name>.
 	Record Place `json:"record"`
@@ -41,6 +41,23 @@ type Look struct {
 	// where that one's CNAMEs lead.
 	CAA   []caa.Record `json:"caa,omitempty"`
 	Rules Place        `json:"rules,omitzero"`
+}
+
+// Fits reports whether l can be a look at name, with nothing in it that is not
+// a name or a record: root's terminal shows them.
+func (l Look) Fits(name string) bool {
+	return l.Home.Name == name && l.Home.fits(true) && l.Record.fits(false) &&
+		(len(l.CAA) == 0) == (l.Rules == Place{}) && (len(l.CAA) == 0 || l.Rules.fits(true)) &&
+		!slices.ContainsFunc(l.CAA, func(r caa.Record) bool { return !r.Valid() })
+}
+
+// fits reports whether p is a place. zoned is set where its zone is known.
+func (p Place) fits(zoned bool) bool {
+	if p.Zone == "" {
+		return !zoned && !p.AtDeSEC && hostname.ValidRecord(p.Name)
+	}
+	_, in := hostname.Under(p.Name, p.Zone)
+	return in && hostname.ValidRecord(p.Name) && hostname.ValidRecord(p.Zone)
 }
 
 // Look asks DNS about name, the pages' name.
@@ -58,7 +75,7 @@ func (r *Resolvers) Look(ctx context.Context, name string) (Look, error) {
 	if err != nil {
 		return Look{}, err
 	}
-	l := Look{Home: home.name}
+	l := Look{Home: home.place(name)}
 	last, in, err := w.end(ctx, "_acme-challenge."+name)
 	if err != nil {
 		return Look{}, err

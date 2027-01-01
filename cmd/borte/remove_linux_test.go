@@ -93,7 +93,7 @@ func TestKernelRemoveLeavesNothingOfBorte(t *testing.T) {
 				t.Errorf("%q is not in:\n%s", want, said)
 			}
 		}
-		for _, left := range []string{"still works at deSEC", "delete it with @BotFather", "change its password at the mail server"} {
+		for _, left := range []string{"still works at deSEC", "\n     0 issue \"letsencrypt.org; validationmethods=dns-01\"\n", "delete it with @BotFather", "change its password at the mail server"} {
 			if strings.Contains(said, left) != token {
 				t.Errorf("a gate with secrets: %t, and %q in:\n%s", token, left, said)
 			}
@@ -313,5 +313,23 @@ func TestKernelTheForwardingBorteTurnedOnIsKnown(t *testing.T) {
 				t.Errorf("%s, forwarding at %s: %q", block, forwards, got)
 			}
 		}
+	}
+}
+
+// TestWhatIsLeftAtDeSECIsSaid: a gate that goes names the token by the name
+// root gave it, and says what lets another gate take its name. A gate whose
+// settings are gone cannot, and still says that a token works.
+func TestWhatIsLeftAtDeSECIsSaid(t *testing.T) {
+	if got, want := leftAtDeSEC(&install.Settings{Name: theGate}), ""+
+		"  The token Borte had still works at deSEC. Delete it at\n"+
+		"  https://desec.io/tokens: it is called borte gate.example.org, if you took the\n"+
+		"  name Borte gave.\n"+
+		"  Does a CAA record at gate.example.org name this gate's account? Then another\n"+
+		"  gate under this name gets no certificate until the record's value is:\n"+
+		"     0 issue \"letsencrypt.org; validationmethods=dns-01\"\n"; got != want {
+		t.Errorf("said:\n%s", got)
+	}
+	if got, want := leftAtDeSEC(nil), "  The token Borte had still works at deSEC. Delete it at https://desec.io/tokens\n"; got != want {
+		t.Errorf("without its settings:\n%s", got)
 	}
 }

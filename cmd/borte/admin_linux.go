@@ -233,8 +233,10 @@ func runAdminAdd(c command, stdout io.Writer) error {
 	}
 	in := newConsole()
 	defer in.close()
-	_, err = addAdmin(c, stdout, in, s)
-	return err
+	if got, err := addAdmin(&c, stdout, in, s); err != nil || got != adminWithoutPages {
+		return err
+	}
+	return thenCertificate(in, stdout, s, c.adminName)
 }
 
 // added is how far a new admin got.
@@ -243,11 +245,12 @@ type added int
 const (
 	notAdded added = iota
 	adminAdded
-	adminConnected // and the gate heard their device
+	adminConnected    // and the gate heard their device
+	adminWithoutPages // the same, and the pages have no certificate yet
 )
 
-// addAdmin adds the admin c names, or the one root names now.
-func addAdmin(c command, stdout io.Writer, in *console, s install.Settings) (added, error) {
+// addAdmin adds the admin c names, or the one root names now, whom c names then.
+func addAdmin(c *command, stdout io.Writer, in *console, s install.Settings) (added, error) {
 	// borted answers before anything is shown, and the name is not taken.
 	known, err := askRoot(rootwire.Request{Verb: rootwire.AdminList})
 	if err != nil {
@@ -280,7 +283,7 @@ func addAdmin(c command, stdout io.Writer, in *console, s install.Settings) (add
 			fmt.Fprint(stdout, wrapped(indented, admins.ErrName.Error()+"."))
 			continue
 		}
-		name = typed
+		name, c.adminName = typed, typed
 	}
 	for _, a := range known.Admins {
 		if strings.EqualFold(a.Name, name) {
@@ -373,7 +376,10 @@ func addAdmin(c command, stdout io.Writer, in *console, s install.Settings) (add
 		clear(private[:]) // before the wait, not after it
 		clear(reply.PSK)
 		clear(seed[:])
-		if in.waitFor(stdout, s, addr, name+"'s admin device", true) {
+		switch connected, bare := in.waitFor(stdout, s, addr, name+"'s admin device", true); {
+		case bare:
+			return adminWithoutPages, nil
+		case connected:
 			return adminConnected, nil
 		}
 	}

@@ -287,8 +287,10 @@ func (l lookout) rest(ctx context.Context) bool {
 }
 
 // arrives waits until the device at addr, which called names, is connected,
-// or ctx ends, and says each step it takes and how it ended.
-func (l lookout) arrives(ctx context.Context, w io.Writer, s install.Settings, addr netip.Addr, called string, admin bool) (connected bool) {
+// or ctx ends, and says each step it takes and how it ended. bare is an admin's
+// device that is connected to a gate whose pages have no certificate yet: what
+// to do next is then the caller's to say.
+func (l lookout) arrives(ctx context.Context, w io.Writer, s install.Settings, addr netip.Addr, called string, admin bool) (connected, bare bool) {
 	fmt.Fprint(w, "\n"+painted(w, strong, "Switch the tunnel on, on that device.")+" On a phone, turn Wi-Fi off first, so\n"+
 		"it comes in from the internet.\n"+indented+question(w, "Waiting for it. Enter: go on without waiting.")+"\n")
 	var last *rootwire.Checked
@@ -310,17 +312,11 @@ func (l lookout) arrives(ctx context.Context, w io.Writer, s install.Settings, a
 		}
 		if err == nil && last != nil && last.On {
 			fmt.Fprint(w, indented+painted(w, faint, "its tunnel is on")+"\n"+painted(w, good, called+" is connected."))
-			if admin {
-				if ends == 0 {
-					const left = "What is left is the pages' certificate."
-					fmt.Fprint(w, "\n\n"+strings.Replace(wrapped("", left+" Without one, browsers refuse the pages. Get it, and that device opens https://"+s.Name+":"), left, painted(w, strong, left), 1))
-					fmt.Fprintf(w, "\n    %s\n", painted(w, strong, getCertificate))
-					return true
-				}
+			if admin && ends != 0 {
 				fmt.Fprintf(w, " Now open https://%s on it.", s.Name)
 			}
 			fmt.Fprintln(w)
-			return true
+			return true, admin && ends == 0
 		}
 		if !l.rest(ctx) {
 			break
@@ -334,5 +330,5 @@ func (l lookout) arrives(ctx context.Context, w io.Writer, s install.Settings, a
 	default:
 		fmt.Fprint(w, "It is not connected yet. To see what stops it: sudo borte check\n")
 	}
-	return false
+	return false, false
 }

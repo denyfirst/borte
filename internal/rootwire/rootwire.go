@@ -179,10 +179,12 @@ type Reply struct {
 	Device    netip.Addr `json:"device,omitzero"`
 	Fate      Fate       `json:"fate,omitempty"` // what became of a removed admin's device
 	Admins    []Admin    `json:"admins,omitempty"`
-	// Terms is the subscriber agreement the CA names now, and Directory
-	// the CA's directory borte-certd orders from (CertTerms).
+	// Terms is the subscriber agreement the CA names now, Directory the
+	// CA's directory borte-certd orders from, and Account its account
+	// there, or "" while it has none (CertTerms).
 	Terms     string `json:"terms,omitempty"`
 	Directory string `json:"directory,omitempty"`
+	Account   string `json:"account,omitempty"`
 	// Stage is a stage of root's order as it begins. A reply that holds it
 	// holds nothing else, and more replies follow (CertOrder).
 	Stage issuer.Stage `json:"stage,omitempty"`
@@ -419,6 +421,7 @@ const (
 	fCheck
 	fCopy
 	fOutside
+	fAccount
 )
 
 func (r Request) fields() fields {
@@ -445,7 +448,7 @@ func (r Reply) fields() fields {
 	}{{r.ServerKey != nil, fServerKey}, {r.PSK != nil, fReplyPSK}, {r.Recovery != nil, fRecovery}, {r.Device.IsValid(), fReplyDevice},
 		{r.Fate != "", fFate}, {r.Admins != nil, fAdmins}, {r.Terms != "", fReplyTerms}, {r.Directory != "", fDirectory},
 		{r.Stage != 0, fStage}, {r.Until != 0, fUntil}, {r.SHA256 != nil, fSHA256}, {r.Size != 0, fSize}, {r.Check != nil, fCheck},
-		{r.Copy != nil, fCopy}, {r.Outside != nil, fOutside}} {
+		{r.Copy != nil, fCopy}, {r.Outside != nil, fOutside}, {r.Account != "", fAccount}} {
 		if set.on {
 			f |= set.f
 		}
@@ -531,7 +534,8 @@ func (r Reply) valid(req Request) bool {
 	case AdminRemove:
 		return has == fReplyDevice|fFate && device(r.Device) && r.Fate.fits(req.Revoke)
 	case CertTerms:
-		return has == fReplyTerms|fDirectory && issuer.ValidTerms(r.Terms) && issuer.ValidAddress(r.Directory)
+		return has&^fAccount == fReplyTerms|fDirectory && issuer.ValidTerms(r.Terms) && issuer.ValidAddress(r.Directory) &&
+			(r.Account == "" || issuer.ValidAddress(r.Account))
 	case CertOrder:
 		return has == fUntil|fSHA256 && r.Until > 0 && len(r.SHA256) == sha256.Size
 	case StoreCopy:

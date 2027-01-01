@@ -39,10 +39,11 @@ const usage = `borte sets up a Borte gate and its devices. Run it as root on the
 
   borte certificate --lets-encrypt [--staging]
       Gets the pages' certificate from Let's Encrypt, and keeps it renewed.
-      You read Let's Encrypt's subscriber agreement and say yes here, then
-      type a deSEC token that can write only the challenge record. With
-      --staging, the certificate comes from Let's Encrypt's staging service,
-      to try the DNS step: browsers do not trust it.
+      Borte looks at your DNS, you read Let's Encrypt's subscriber agreement
+      and say yes here, and you make a deSEC token in a browser that can
+      write only the challenge record. Borte says what to press and what is
+      missing. With --staging, the certificate comes from Let's Encrypt's
+      staging service, to try the way there: browsers do not trust it.
   borte certificate --chain FILE --key FILE
       Gives the pages a certificate of your own. --chain is the certificate
       for the pages' name followed by the ones that vouch for it, in PEM;

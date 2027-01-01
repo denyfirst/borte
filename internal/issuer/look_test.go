@@ -174,6 +174,12 @@ func isIssue(values ...string) (r []caa.Record) {
 
 const pagesAt = "gate.example.org"
 
+// The pages' name in a domain at deSEC, and in one at another host.
+var (
+	atDeSEC = Place{pagesAt, "example.org", true}
+	another = Place{pagesAt, "example.org", false}
+)
+
 func TestLookSaysWhereTheRecordGoesAndWhomTheDomainLetsIssue(t *testing.T) {
 	const record = "_acme-challenge." + pagesAt
 	for name, tc := range map[string]struct {
@@ -181,30 +187,30 @@ func TestLookSaysWhereTheRecordGoesAndWhomTheDomainLetsIssue(t *testing.T) {
 		want Look
 	}{
 		"the domain at deSEC": {newInternet().zone("example.org", "ns1.desec.io", "ns2.desec.org"),
-			Look{Home: "example.org", Record: Place{record, "example.org", true}}},
+			Look{Home: atDeSEC, Record: Place{record, "example.org", true}}},
 		"the domain somewhere else": {newInternet().zone("example.org", "ns1.host.example", "ns2.host.example"),
-			Look{Home: "example.org", Record: Place{record, "example.org", false}}},
+			Look{Home: another, Record: Place{record, "example.org", false}}},
 		"a CNAME to a domain at deSEC": {newInternet().zone("example.org", "ns1.host.example").zone("ours.dedyn.io", "ns1.desec.io").alias(record, "gate.ours.dedyn.io"),
-			Look{Home: "example.org", Record: Place{"gate.ours.dedyn.io", "ours.dedyn.io", true}}},
+			Look{Home: another, Record: Place{"gate.ours.dedyn.io", "ours.dedyn.io", true}}},
 		"a CNAME to such a domain itself": {newInternet().zone("example.org", "ns1.host.example").zone("ours.dedyn.io", "ns1.desec.io").alias(record, "ours.dedyn.io"),
-			Look{Home: "example.org", Record: Place{"ours.dedyn.io", "ours.dedyn.io", true}}},
+			Look{Home: another, Record: Place{"ours.dedyn.io", "ours.dedyn.io", true}}},
 		"two CNAMEs": {newInternet().zone("example.org", "ns1.host.example").zone("ours.dedyn.io", "ns1.desec.io").alias(record, "a.example.org").alias("a.example.org", "b.ours.dedyn.io"),
-			Look{Home: "example.org", Record: Place{"b.ours.dedyn.io", "ours.dedyn.io", true}}},
+			Look{Home: another, Record: Place{"b.ours.dedyn.io", "ours.dedyn.io", true}}},
 		"a CNAME to nowhere": {newInternet().zone("example.org", "ns1.host.example").alias(record, "gate.ours.example"),
-			Look{Home: "example.org", Record: Place{Name: "gate.ours.example"}}},
+			Look{Home: another, Record: Place{Name: "gate.ours.example"}}},
 		"the gate's name a zone at deSEC": {newInternet().zone("example.org", "ns1.host.example").zone(pagesAt, "ns1.desec.io", "ns2.desec.org"),
-			Look{Home: pagesAt, Record: Place{record, pagesAt, true}}},
+			Look{Home: Place{pagesAt, pagesAt, true}, Record: Place{record, pagesAt, true}}},
 		"the record's name a zone at deSEC": {newInternet().zone("example.org", "ns1.host.example").zone(record, "ns1.desec.io"),
-			Look{Home: "example.org", Record: Place{record, record, true}}},
+			Look{Home: another, Record: Place{record, record, true}}},
 		"records at the name": {newInternet().zone("example.org", "ns1.desec.io").lets("example.org", "issue ca.example.net").lets(pagesAt, "issue letsencrypt.org", "iodef mailto:it@example.org"),
-			Look{Home: "example.org", Record: Place{record, "example.org", true}, Rules: Place{pagesAt, "example.org", true},
+			Look{Home: atDeSEC, Record: Place{record, "example.org", true}, Rules: Place{pagesAt, "example.org", true},
 				CAA: append(isIssue("letsencrypt.org"), caa.Record{Tag: "iodef", Value: "mailto:it@example.org"})}},
 		"records at the domain": {newInternet().zone("example.org", "ns1.desec.io").lets("example.org", "issue ca.example.net", "issue letsencrypt.org"),
-			Look{Home: "example.org", Record: Place{record, "example.org", true}, Rules: Place{"example.org", "example.org", true}, CAA: isIssue("ca.example.net", "letsencrypt.org")}},
+			Look{Home: atDeSEC, Record: Place{record, "example.org", true}, Rules: Place{"example.org", "example.org", true}, CAA: isIssue("ca.example.net", "letsencrypt.org")}},
 		"records at the zone above the gate's": {newInternet().zone("example.org", "ns1.host.example").zone(pagesAt, "ns1.desec.io").lets("example.org", "issue ca.example.net"),
-			Look{Home: pagesAt, Record: Place{record, pagesAt, true}, Rules: Place{"example.org", "example.org", false}, CAA: isIssue("ca.example.net")}},
+			Look{Home: Place{pagesAt, pagesAt, true}, Record: Place{record, pagesAt, true}, Rules: Place{"example.org", "example.org", false}, CAA: isIssue("ca.example.net")}},
 		"records where the name's CNAME leads": {newInternet().zone("example.org", "ns1.desec.io").alias(pagesAt, "www.example.org").lets("www.example.org", "issue ca.example.net").lets("example.org", "issue letsencrypt.org"),
-			Look{Home: "example.org", Record: Place{record, "example.org", true}, Rules: Place{"www.example.org", "example.org", true}, CAA: isIssue("ca.example.net")}},
+			Look{Home: atDeSEC, Record: Place{record, "example.org", true}, Rules: Place{"www.example.org", "example.org", true}, CAA: isIssue("ca.example.net")}},
 	} {
 		got, err := tc.n.resolvers().Look(context.Background(), pagesAt)
 		if err != nil || !reflect.DeepEqual(got, tc.want) {
@@ -218,7 +224,7 @@ func TestLookSaysWhereTheRecordGoesAndWhomTheDomainLetsIssue(t *testing.T) {
 	}
 	// Not every top-level domain gives out names right below it.
 	jp := newInternet().zone("example.co.jp", "ns1.desec.io")
-	if got, err := jp.resolvers().Look(context.Background(), "gate.example.co.jp"); err != nil || got.Home != "example.co.jp" || !got.Record.AtDeSEC {
+	if got, err := jp.resolvers().Look(context.Background(), "gate.example.co.jp"); err != nil || got.Home.Zone != "example.co.jp" || !got.Record.AtDeSEC {
 		t.Errorf("a name in Japan: %+v (%v)", got, err)
 	}
 }
@@ -263,7 +269,7 @@ func TestALookThatFailsSaysSo(t *testing.T) {
 
 	one := here()
 	one.down[at("ns1.host.example")] = true
-	if l, err := one.resolvers().Look(ctx, pagesAt); err != nil || l.Home != "example.org" {
+	if l, err := one.resolvers().Look(ctx, pagesAt); err != nil || l.Home.Zone != "example.org" {
 		t.Errorf("with one name server away: %+v (%v)", l, err)
 	}
 	both := here()
@@ -360,6 +366,40 @@ func TestOnlyAZoneOfItsOwnIsAtDeSEC(t *testing.T) {
 	for domain, want := range map[string]bool{"ours.dedyn.io": true, "a.ours.dedyn.io": false, "theirs.dedyn.io": false, "example.org": false, "mixed.org": true, "nobodys.example": false} {
 		if has, err := n.resolvers().HasDeSEC(context.Background(), domain); err != nil || has != want {
 			t.Errorf("%s: %v (%v)", domain, has, err)
+		}
+	}
+}
+
+// TestALookFitsOnlyItsName: root's side reads a look from a process that read
+// what DNS said, and shows every name and record in it.
+func TestALookFitsOnlyItsName(t *testing.T) {
+	record := Place{"_acme-challenge." + pagesAt, "example.org", true}
+	for name, l := range map[string]Look{
+		"at deSEC":                {Home: atDeSEC, Record: record},
+		"with records":            {Home: another, Record: record, Rules: Place{"example.org", "example.org", false}, CAA: isIssue("ca.example.net")},
+		"a CNAME to nowhere":      {Home: another, Record: Place{Name: "gate.ours.example"}},
+		"the zone itself":         {Home: Place{pagesAt, pagesAt, true}, Record: Place{record.Name, pagesAt, true}},
+		"a record that is a zone": {Home: another, Record: Place{record.Name, record.Name, true}},
+	} {
+		if !l.Fits(pagesAt) {
+			t.Errorf("%s: refused", name)
+		}
+	}
+	for name, l := range map[string]Look{
+		"nothing":                    {},
+		"another name":               {Home: Place{"www.example.org", "example.org", true}, Record: record},
+		"no zone":                    {Home: Place{Name: pagesAt}, Record: record},
+		"another's zone":             {Home: Place{pagesAt, "example.net", true}, Record: record},
+		"a record in another's zone": {Home: atDeSEC, Record: Place{record.Name, "example.net", true}},
+		"no zone, and at deSEC":      {Home: atDeSEC, Record: Place{Name: record.Name, AtDeSEC: true}},
+		"a name that is none":        {Home: atDeSEC, Record: Place{"\x1b[2J.example.org", "example.org", true}},
+		"a zone that is none":        {Home: atDeSEC, Record: Place{Name: "a b"}},
+		"records from nowhere":       {Home: atDeSEC, Record: record, CAA: isIssue("ca.example.net")},
+		"a place without records":    {Home: atDeSEC, Record: record, Rules: atDeSEC},
+		"a record nobody can show":   {Home: atDeSEC, Record: record, Rules: atDeSEC, CAA: isIssue("\x1b[2J")},
+	} {
+		if l.Fits(pagesAt) {
+			t.Errorf("%s: taken", name)
 		}
 	}
 }

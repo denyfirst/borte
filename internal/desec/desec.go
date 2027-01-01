@@ -322,6 +322,17 @@ type Fault struct {
 	Beside bool   `json:"beside,omitempty"`
 }
 
+// Valid reports whether f is a fault, with nothing in it that cannot be shown.
+func (f Fault) Valid() bool {
+	switch f.Kind {
+	case FaultOther:
+		return f.Policy.Valid()
+	case FaultNoDefault, FaultDefaultWrites, FaultOff, FaultNoPolicy:
+		return f == Fault{Kind: f.Kind}
+	}
+	return false
+}
+
 func (f *Fault) Error() string { return f.Unwrap().Error() }
 
 // Unwrap returns the refusal f is.

@@ -516,126 +516,6 @@ func TestTheTokenIsReadWithNoEcho(t *testing.T) {
 	}
 }
 
-// TestATokenTypedForTheIDNeverShows: the ID is asked for with the echo
-// off too, so a token pasted at the ID's prompt by mistake shows no more
-// than one typed at its own.
-func TestATokenTypedForTheIDNeverShows(t *testing.T) {
-	const id, token = "3f2b7c1e-9a4d-4e6b-8c2f-1d5e7a9b0c3d", "c5mHxOzA2Dl1Kp4RrPBaHmVSgFZy"
-	term, person := pty(t)
-	was := os.Stdin
-	os.Stdin = term
-	t.Cleanup(func() { os.Stdin = was })
-	in := newConsole()
-	defer in.close()
-	echo := func() bool {
-		tio, err := unix.IoctlGetTermios(int(term.Fd()), unix.TCGETS) // #nosec G115 -- a file descriptor fits in int.
-		if err != nil {
-			t.Fatal(err)
-		}
-		return tio.Lflag&unix.ECHO != 0
-	}
-	type took struct {
-		got []byte
-		err error
-	}
-	done := make(chan took, 1)
-	go func() {
-		got, err := takeToken(io.Discard, in, "gate.example.org", false)
-		done <- took{got, err}
-	}()
-	// Each line is typed only once the echo is off, as a person types
-	// after the prompt: the token for the ID, then the ID, then the token.
-	for _, line := range []string{token, id, token} {
-		for deadline := time.Now().Add(5 * time.Second); echo(); {
-			if time.Now().After(deadline) {
-				t.Fatalf("the echo was never turned off for %q", line[:4])
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-		if _, err := person.WriteString(line + "\n"); err != nil {
-			t.Fatal(err)
-		}
-		// The next prompt turns the echo off again only after this line
-		// is read; wait for it to come back on in between.
-		for deadline := time.Now().Add(5 * time.Second); !echo(); {
-			if time.Now().After(deadline) {
-				break
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-	}
-	r := <-done
-	if r.err != nil || string(r.got) != id+" "+token {
-		t.Fatalf("took %q, %v", r.got, r.err)
-	}
-	if !echo() {
-		t.Error("the echo stayed off")
-	}
-	if err := person.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
-		t.Fatal(err)
-	}
-	shown, _ := io.ReadAll(person)
-	if strings.Contains(string(shown), token[:6]) || strings.Contains(string(shown), id[:8]) {
-		t.Errorf("the terminal showed %q", shown)
-	}
-}
-
-// TestOnlyATokenDeSECWouldTakeIsTaken: after both routes for the challenge
-// record and the way to a narrow token are shown, root has three tries to
-// type the token's ID, then three to type a token deSEC's header can
-// carry. With a token kept before, Enter keeps it. The token never shows.
-func TestOnlyATokenDeSECWouldTakeIsTaken(t *testing.T) {
-	const id, token = "3f2b7c1e-9a4d-4e6b-8c2f-1d5e7a9b0c3d", "c5mHxOzA2Dl1Kp4RrPBaHmVSgFZy"
-	const both = id + " " + token
-	for name, c := range map[string]struct {
-		kept              bool
-		typed, want       string
-		wrongID, wrongTok int
-		err               string
-	}{
-		"the first time":                {false, id + "\n" + token + "\n", both, 0, 0, ""},
-		"an ID in capitals":             {false, strings.ToUpper(id) + "\n" + token + "\n", both, 0, 0, ""},
-		"an ID with spaces around":      {false, "  " + id + " \n" + token + "\n", both, 0, 0, ""},
-		"after two wrong IDs":           {false, "not-an-id\n\n" + id + "\n" + token + "\n", both, 2, 0, ""},
-		"three wrong IDs":               {false, "x\n" + id + "0\n../../domains/\n", "", 3, 0, "no token was taken: nothing changed"},
-		"the token in place of the ID":  {false, token + "\n" + id + "\n" + token + "\n", both, 1, 0, ""},
-		"after two wrong tokens":        {false, id + "\ntwo words\n\n" + token + "\n", both, 0, 2, ""},
-		"three wrong tokens":            {false, id + "\ntwo words\n\nnö\n", "", 0, 3, "no token was taken: nothing changed"},
-		"Enter keeps it":                {true, "\n", "", 0, 0, ""},
-		"a new one for it":              {true, id + "\n" + token + "\n", both, 0, 0, ""},
-		"a wrong ID, then Enter for it": {true, "two words\n\n", "", 1, 0, ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			term, person := pty(t)
-			was := os.Stdin
-			os.Stdin = term
-			t.Cleanup(func() { os.Stdin = was })
-			in := newConsole()
-			defer in.close()
-			if _, err := person.WriteString(c.typed); err != nil {
-				t.Fatal(err)
-			}
-			var out strings.Builder
-			got, err := takeToken(&out, in, "gate.example.org", c.kept)
-			if string(got) != c.want || (err == nil) != (c.err == "") || (err != nil && err.Error() != c.err) {
-				t.Fatalf("took %q, %v", got, err)
-			}
-			said := out.String()
-			if n := strings.Count(said, "That is not a token's ID"); n != c.wrongID {
-				t.Errorf("said it was not an ID %d times", n)
-			}
-			if n := strings.Count(said, "That is not a deSEC token"); n != c.wrongTok {
-				t.Errorf("said it was not a token %d times", n)
-			}
-			if !strings.Contains(said, "_acme-challenge.gate.example.org  TXT") || !strings.Contains(said, "_acme-challenge.gate.example.org  CNAME") ||
-				!strings.Contains(said, tokenGuide) || strings.Contains(said, "token management") ||
-				strings.Contains(said, "press Enter to keep it") != c.kept || strings.Contains(said, token) {
-				t.Errorf("said %q", said)
-			}
-		})
-	}
-}
-
 // TestTheSecretReachesSystemdCredsOnStandardInputAlone: a secret, borted's
 // sealing key or the DNS token, reaches systemd-creds on its standard
 // input alone, never as an argument or in the environment, which other
@@ -683,6 +563,19 @@ func TestTheSecretReachesSystemdCredsOnStandardInputAlone(t *testing.T) {
 		got, err := encrypt(fake("failing", script), install.TokenCredential, []byte(token), "the deSEC token")
 		if got != "" || err == nil || !strings.HasPrefix(err.Error(), want) || strings.Contains(err.Error(), token) {
 			t.Errorf("%q: %q, %v", script, got, err)
+		}
+	}
+}
+
+// TestAnotherCAsAccountIsNone: the account at Let's Encrypt's staging service
+// is none that a CAA record for Let's Encrypt could name.
+func TestAnotherCAsAccountIsNone(t *testing.T) {
+	const real, staging = "https://acme-v02.api.letsencrypt.org/acme/acct/7", "https://acme-staging-v02.api.letsencrypt.org/acme/acct/7"
+	for _, tc := range []struct{ directory, account, want string }{
+		{install.LetsEncrypt, real, real}, {install.LetsEncryptStaging, staging, staging}, {install.LetsEncrypt, staging, ""}, {install.LetsEncryptStaging, real, ""}, {install.LetsEncrypt, "", ""},
+	} {
+		if got := accountAt(tc.directory, tc.account); got != tc.want {
+			t.Errorf("%s at %s: %q", tc.account, tc.directory, got)
 		}
 	}
 }

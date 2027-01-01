@@ -34,7 +34,8 @@ the CAA records a CA goes by. Root hears one of three things:
 - a CAA record keeps Let's Encrypt out: which record it is, its value now and its new
   one.
 
-Enter looks again. Nothing on the server changes before this is right.
+Enter looks again. No agreement is asked for and no token before this is right, and
+what root's command changed to ask the CA goes back as it was if root leaves.
 
 - **The zone's own name servers are asked, not the host's resolvers.** Those say only
   who has the domain. A resolver that is asked for `_acme-challenge.…` before root
@@ -88,8 +89,12 @@ the user `borte-certd`, with no capability and no way to gain one.
   Any other user would be one more that could reach it. As `nobody` it would share its
   user with programs that are not Borte's.
 - The token goes to it over a pipe, and only once no other process can look into its
-  memory. It is never an argument or in the environment.
-- It answers in a fixed form, which root's side reads strictly.
+  memory. It is never an argument or in the environment
+  (`TestKernelTheTokenGoesOnlyToAReadyChildWithNoPrivilege`).
+- It asks the resolvers and the deSEC that `borte-certd`'s unit names, so what it finds
+  holds for the order too (`TestRootsCommandAsksWhomBorteCertdAsks`).
+- It answers in a fixed form, which root's side reads strictly
+  (`TestAnAnswerFromOutsideIsReadStrictly`).
 - Asking through `borted` would have shown the token to a process that never sees it
   today.
 
@@ -103,9 +108,10 @@ the user `borte-certd`, with no capability and no way to gain one.
 
 ### What is left at deSEC when a gate is removed
 
-`borte remove` names the token, and the CAA record if it named this gate's account,
-with the value another gate needs there. It asks nobody on the network: a gate must
-come off a server that has no way out.
+`borte remove` names the token, and says what to do about a CAA record that names this
+gate's account, with the value another gate needs there. It does not look whether there
+is one (`TestWhatIsLeftAtDeSECIsSaid`): a gate must come off a server that has no way
+out.
 
 ## Considered and not taken
 
@@ -122,6 +128,6 @@ come off a server that has no way out.
 ## Steps
 
 1. Reading CAA records, the look at the DNS, and what is wrong with a token. *Built 1
-   January 2027.* No command uses them yet.
+   January 2027.*
 2. The four steps in root's terminal, install's way into them, and what `borte remove`
-   says.
+   says. *Built 1 January 2027.*
