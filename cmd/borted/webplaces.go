@@ -93,8 +93,9 @@ func (w *webSide) run(ctx context.Context) {
 
 // follow has the web places' renewer look again each time pages, the pages'
 // renewer, got a certificate: an account comes with the first, and the web
-// places' order needs one.
+// places' order needs one. With records written by hand it waits for theirs.
 func (w *webSide) follow(pages *renew.Renewer) {
+	w.renewer.Ahead = pages.GoesFirst
 	kept := pages.Kept
 	pages.Kept = func(leaf *x509.Certificate, directory string) error {
 		defer w.renewer.Wake()

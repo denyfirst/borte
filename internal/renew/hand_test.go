@@ -229,6 +229,9 @@ func TestAUsedUpRecordIsSaid(t *testing.T) {
 		"with a token, one not taken": {yes, fmt.Errorf("%w: no", keypair.ErrCertificate), false},
 	} {
 		w := holding(t)
+		if _, err := w.r.Hand(ctx, byHand); err != nil {
+			t.Fatal(err)
+		}
 		w.certd.issue = func(crypto.PublicKey) ([][]byte, error) { return nil, tc.err }
 		if errors.Is(tc.err, keypair.ErrKey) || errors.Is(tc.err, keypair.ErrKeep) || errors.Is(tc.err, keypair.ErrCertificate) {
 			w.r.Get = func(context.Context, issuer.Yes, func(issuer.Stage)) (*x509.Certificate, error) { return nil, tc.err }
@@ -237,10 +240,14 @@ func TestAUsedUpRecordIsSaid(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s: a certificate came", name)
 		}
-		for what, said := range map[string]string{"the audit log": w.last().Say, "root's terminal": w.r.Why(tc.yes, err)} {
-			if strings.HasSuffix(said, newRecord) != tc.used || strings.Contains(said, "again") == tc.used {
-				t.Errorf("%s, %s: %s", name, what, said)
+		for what, c := range map[string]struct{ said, record string }{
+			"the audit log": {w.last().Say, newRecordShown}, "root's terminal": {w.r.Why(tc.yes, err), newRecord}} {
+			if strings.HasSuffix(c.said, c.record) != tc.used || strings.Contains(c.said, "again") == tc.used {
+				t.Errorf("%s, %s: %s", name, what, c.said)
 			}
+		}
+		if gone := w.r.Picture().Hand.Zero(); gone != tc.used {
+			t.Errorf("%s: the gate's page shows no record: %v", name, gone)
 		}
 	}
 }

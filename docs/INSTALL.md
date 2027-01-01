@@ -221,9 +221,11 @@ suggests. Running the command again asks for no token while the one Borte keeps 
 has to be. For a new one, delete the old one at deSEC first.
 
 **Later, by hand.** Two weeks before the certificate ends, the gate's page asks for the
-next record. Run the same command on the server, and change the record's value to the one
-it shows. Once Borte has shown a value it looks for it by itself as well, so nothing is
-lost when you close the terminal.
+next record. Press "Show the record" there, and change the record's value at your DNS
+host to the one it shows, which has a Copy button. "Look for it" says how far it has come.
+You can close the page: Borte looks every ten minutes too, and gets the certificate once
+the record is there. Did the certificate end already? Then browsers refuse the page, and
+`sudo borte certificate --lets-encrypt` on the server shows the record.
 
 - **A narrower CAA record.** Once Borte has its certificate, the gate's page shows a
   CAA record that lets in only this gate's account at Let's Encrypt. With it, nobody
@@ -276,9 +278,9 @@ RDP and files stay "Direct". Then let a group open it, on the People page.
   the pages'. That takes about six minutes, and until then the place does not
   open: the Places page and the page of a person who unlocks say so, and give
   no link to it yet. If the certificate does not come, "See why" leads to the
-  gate's page. Do you write the record by hand? Then run
-  `sudo borte certificate --lets-encrypt` once more after the first web place: it
-  gives you the web places' value beside the pages'. Public records then hold
+  gate's page. Do you write the record by hand? Then press "Show the record" on the
+  gate's page after the first web place: it shows what to write for it. Later you renew
+  both in one go, with two values under one name. Public records then hold
   `*.gate.example.org`, never a place's own name. With no web place, Borte gets
   none.
 - **With a certificate of your own** for the pages, give the web places one
@@ -448,7 +450,8 @@ the bot with @BotFather, and close the account or change its password.
   a [ceiling that was changed](#changing-what-devices-may-ever-reach); everyone
   out. And what needs you: a certificate that ends soon and is not
   renewed; the [next record](#from-lets-encrypt), when you write it by hand, two weeks
-  before the end, one week before, and then every day; no daily backup for three
+  before the end, one week before, and then every day, or as soon as Let's Encrypt asks
+  for a new certificate early; no daily backup for three
   days; a web place stopped because its app shows another certificate; an audit log
   that does not hold together, or one whose [copy](#10-a-copy-of-the-audit-log) has
   not arrived for a day; and a newer Borte while the gate

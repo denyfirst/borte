@@ -75,7 +75,7 @@ the other:
      other CAs alone, and one that nobody has. A fuzz test found a crash on a CAA
      record whose tag was too long, before it was built into anything.
    **The DNS somebody has** ([ADR 0022](adr/0022-the-dns-you-have.md)). The same person
-   asked whether everybody has to have an account at deSEC. *Its first step done 1
+   asked whether everybody has to have an account at deSEC. *Its first two steps done 1
    January 2027:*
    - When the domain's DNS is not at deSEC, Borte asks how the record should get there.
      deSEC stays the recommended way. The other is by hand, at any DNS host, with no
@@ -83,8 +83,13 @@ the other:
    - The terminal shows the record, looks for it and says how far it has come. Let's
      Encrypt hears nothing before the record is there, so a slow DNS host costs no try.
    - Two weeks before the end, the gate's page and a notice ask for the next record.
-   - Next: the record on the gate's page; a token from Cloudflare; a DNS server of
-     one's own.
+   - The gate's page shows that record with a Copy button for each part, for the pages
+     and the web places in one card, and says how far it has come. The certificates come
+     by themselves once it is there (`TestBrowserTheRecordIsShownCopiedAndLookedFor`).
+   - When Let's Encrypt wants a certificate renewed weeks before its time, a notice says
+     so at once.
+   - Not yet tried: a record written by hand at a real DNS host.
+   - Next: a token from Cloudflare; a DNS server of one's own.
 3. Ubuntu 26.04, Debian 13 for backups and upgrades, and ARM.
 4. Keybash's remote desktops behind the gate.
 5. Every page read again: WCAG 2.2 AA, 360 px, and how it looks.

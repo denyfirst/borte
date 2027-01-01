@@ -291,6 +291,24 @@ func TestThePagesCertificateBringsTheWebPlaces(t *testing.T) {
 	})
 }
 
+// TestTheWebPlacesWaitWhileSomebodyWritesThePagesRecord: with records written
+// by hand, the web places' order stands behind the pages' one.
+func TestTheWebPlacesWaitWhileSomebodyWritesThePagesRecord(t *testing.T) {
+	l := newWebLab(t, nil)
+	pages := &renew.Renewer{Which: issuer.Pages, Certd: &handCertd{}, Current: func(context.Context) (*x509.Certificate, error) { return nil, nil },
+		Agreed: func() (issuer.Yes, error) { return issuer.Yes{}, nil }, Kept: func(*x509.Certificate, string) error { return nil }}
+	l.web.follow(pages)
+	if l.web.renewer.Ahead == nil || l.web.renewer.Ahead() {
+		t.Fatal("they wait while nobody writes one")
+	}
+	if _, err := pages.Hand(t.Context(), issuer.Yes{Directory: leDir, Terms: leTerms, Hand: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !l.web.renewer.Ahead() {
+		t.Error("they do not wait while root has the pages' record")
+	}
+}
+
 // TestBortedSaysWhetherItHeardOfTheWildcard: until borte-proxy first said
 // which certificate it serves, the card's missing one says nothing, so a
 // borted that starts anew does not call the web places not ready.

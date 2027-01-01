@@ -210,8 +210,10 @@ func run(cfg config, log *slog.Logger) error {
 	pagesCard := func(tx *bolt.Tx) pages.Cert { return certCard(tx, issuer.Pages, leafOf(certs.Current()), pictures) }
 	// What the gate tells outside the pages, while root has notices on.
 	cards := certCards{func(tx *bolt.Tx) (pages.Cert, bool) { return pagesCard(tx), true }}
+	hand := handAsker{{cards[0], renewer}}
 	if web != nil {
 		cards = append(cards, web.card)
+		hand = append(hand, handAsker{{web.card, web.renewer}}...)
 	}
 	teller := tellerOf(db, noticeclient.New(cfg.Notice, noticeUID), cards, log)
 	// The audit log's copy on another machine, while root has it on.
@@ -239,6 +241,9 @@ func run(cfg config, log *slog.Logger) error {
 		Peers: adminSet.peers, Now: time.Now, Log: log.With("part", "unlock page"), Passkeys: passkeys}
 	if web != nil {
 		web.offer(ctx, &admin, &device)
+	}
+	if renewer != nil {
+		admin.AskRecord = func(record func() error) error { return hand.ask(ctx, db.View, time.Now(), record) }
 	}
 	adminPages, unlockPage := pages.AdminRoutes(admin), pages.DeviceRoutes(device)
 	handlers := []struct {

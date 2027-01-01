@@ -47,6 +47,41 @@
 {{- with .Certs}}
         <section class="section" id="certificates">
           <div class="section-head"><h2>Certificate{{if gt (len .) 1}}s{{end}}</h2></div>
+{{- range $.Records}}
+          <div class="card cert" data-tone="{{.Tone}}">
+            <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-{{if eq .Tone "wait"}}clock{{else}}alert{{end}}"/></svg></span>
+            <div class="cert-body">
+              <p class="eyebrow">{{.Whose}}</p>
+              <h3>{{.Title}}</h3>
+{{- if .There}}
+              <div class="banner" role="status"{{if .GoesOn.IsZero}} data-running="record"{{end}}><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><p>
+{{- if .GoesOn.IsZero}}Borte gets {{if gt (len .Values) 1}}both certificates now, one after the other. That takes about ten minutes{{else}}the new certificate now. That takes about seven minutes{{end}}, and you can close this page.
+{{- else}}Borte gets {{if gt (len .Values) 1}}both certificates{{else}}the new certificate{{end}} from <time datetime="{{iso .GoesOn}}" data-local="clock">{{hhmm .GoesOn}}</time> on, since the last try failed. You can close this page.{{end}}
+{{- if .Values}} Leave the record{{if gt (len .Values) 1}}s{{end}} where {{if gt (len .Values) 1}}they are: next time only their values change{{else}}it is: next time only its value changes{{end}}.{{end}}</p></div>
+            </div>
+{{- else}}
+              <p class="record-where">Where the DNS of <span class="mono">{{.Zone}}</span> is kept{{range $i, $s := .Servers}}{{if $i}} and {{else}}, at {{end}}<span class="mono">{{$s}}</span>{{end}}.{{with .After}} {{.}}{{end}}</p>
+{{- if .Say}}
+              <div class="banner {{if eq .Tone "wait"}}warn{{else}}{{.Tone}}{{end}}" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>{{.Say}} Borte looked at <time datetime="{{iso .Looked}}" data-local="clock">{{hhmm .Looked}}</time>.</p></div>
+{{- end}}
+{{- if .Failed}}
+              <div class="banner bad" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>Borte could not look for {{if gt (len .Values) 1}}them{{else}}it{{end}}: {{.Failed}}.</p></div>
+{{- end}}
+              <p class="check bad" data-renew-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
+              <dl class="cert-facts record">
+                <dt>Type</dt><dd class="mono">TXT{{if gt (len .Values) 1}}, both{{end}}</dd>
+                <dt>Name</dt><dd><span><span class="mono" data-copied>{{.Name}}</span>{{if .Apex}} <span class="faint">the domain itself, which some write @</span>{{end}}</span><button class="btn secondary small" type="button" data-copies><span>Copy</span><span class="visually-hidden"> the name</span></button></dd>
+{{- $two := gt (len .Values) 1}}
+{{- range .Values}}
+                <dt>{{if $two}}{{.Label}}{{else}}Value{{end}}</dt><dd><span><span class="mono" data-copied>{{.Value}}</span>{{if .There}} <span class="chip ok"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>There</span>{{end}}</span><button class="btn secondary small" type="button" data-copies><span>Copy</span><span class="visually-hidden"> the value{{if $two}} for {{if eq .Label "Pages"}}the pages{{else}}the web places{{end}}{{end}}</span></button></dd>
+{{- end}}
+              </dl>
+            </div>
+            <div class="actions"><button class="btn small" type="button" data-renew="record"{{if .Looking}} data-running="look" disabled{{end}}>{{.Look}}</button></div>
+            <p class="note"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><span>You can close this page: Borte looks every ten minutes too, and goes on once {{if $two}}both are{{else}}it is{{end}} there. {{if $two}}These values hold{{else}}This value holds{{end}} until <time datetime="{{iso .Until}}" data-local="date">{{date .Until}}</time>. After that, Borte shows {{if $two}}new ones{{else}}a new one{{end}}.</span></p>
+{{- end}}
+          </div>
+{{- end}}
 {{- range .}}
           <div class="card cert" data-tone="{{.Tone}}">
             <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-{{if eq .Tone "ok"}}lock{{else if eq .Tone "wait"}}clock{{else}}alert{{end}}"/></svg></span>
@@ -71,6 +106,8 @@
                 <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Waits for these pages' certificate</span>
 {{- else if and .Hand (not .Stuck)}}
 {{- if .Running}}
+{{- else if .Found}}
+                <span class="chip ok"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>Its record is there</span>
 {{- else if .Waits}}
                 <span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Waits for its record</span>
 {{- else if .Wants}}
@@ -106,18 +143,27 @@
 {{- if and .CAARefused .CAA}} The CAA record below would allow Borte's account.{{end}}
 {{- if and .CAARefused .Places}} A record <code>issuewild ";"</code> at <span class="mono">{{.Name}}</span>, which install advised, refuses every wildcard: remove that one at your DNS host, and keep the <code>issue</code> record.{{end}}
 {{- if .None}} Until then, browsers refuse the web places.{{end}}</p></div>
+{{- else if and .Hand .Looking (not .Waits) (not .Running)}}
+              <div class="banner" role="status" data-running="look"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><p>Borte asks {{.Orders}} what the record has to hold. That takes a few seconds, and up to a minute.</p></div>
 {{- else if and .Hand (or .Wants .Waits) (not .Running)}}
+{{- if or (not .Waits) .Expired .None}}
               <div class="banner{{if .Wants}} {{.Tone}}{{end}}" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-{{if .Waits}}clock{{else}}alert{{end}}"/></svg><p>
-{{- if .Waits}}Borte looks for the record it showed, and goes on by itself once it is there.
+{{- if .Found}}Borte gets a new one by itself, now that its record is there.
+{{- else if .Waits}}Borte goes on by itself once its record, above, is there.
+{{- else if .Beside}}It needs a record too, which the button above shows.
 {{- else if .None}}It needs a record that you write at your DNS host. It takes about ten minutes, most of them waiting.
 {{- else}}To renew it, change one record at your DNS host. It takes about ten minutes, most of them waiting.{{end}}
 {{- if .Expired}} The certificate has ended, so browsers refuse {{if .Places}}the web places{{else}}these pages{{end}} until then.{{else if .None}} Until then, browsers refuse the web places.{{end}}</p></div>
+{{- end}}
 {{- else if .Expired}}
               <div class="banner bad" role="alert"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>It has ended, so browsers refuse {{if .Places}}the web places{{else}}these pages{{end}} until a new one is in place.</p></div>
 {{- else if .Near}}
               <div class="banner {{.Tone}}" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>It ends <span data-ticks>{{.Ends}}</span>, and Borte does not renew a certificate root put in place.</p></div>
 {{- else if and .None (not .Running)}}
               <div class="banner" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><p>{{if .Orders}}Borte gets it on its own{{if not .Next.IsZero}}, next around <time datetime="{{iso .Next}}" data-local>{{when .Next}}</time>{{end}}. Until it comes, browsers refuse the web places.{{else}}Borte gets none while renewals are off. Until root puts one in place, browsers refuse the web places.{{end}}</p></div>
+{{- end}}
+{{- if and .LookFailed (not .Waits) (not .Looking)}}
+              <p class="check bad" role="alert"><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span>Borte could not get the record: {{.LookFailed}}.</span></p>
 {{- end}}
               <p class="check bad" data-renew-say role="alert" hidden><svg class="icon small" aria-hidden="true"><use href="/assets/icons.svg#i-ban"/></svg><span></span></p>
               <dl class="cert-facts">
@@ -143,7 +189,9 @@
 {{- end}}
               </dl>
             </div>
-{{- if or .RenewOpen .RenewLater}}
+{{- if .Show}}
+            <div class="actions"><button class="btn small" type="button" data-renew="record"{{if .Looking}} disabled{{end}}>{{if .Looking}}Asking…{{else}}Show the record{{end}}</button></div>
+{{- else if or .RenewOpen .RenewLater}}
             <div class="actions">
               <button class="btn secondary small" type="button" data-renew{{if .Places}}="places"{{end}}{{if .RenewLater}} data-from="{{.RenewFrom.Unix}}" aria-describedby="renew-later{{if .Places}}-places{{end}}" disabled{{end}}>Renew now</button>
 {{- if .RenewLater}}

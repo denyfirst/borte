@@ -733,6 +733,7 @@ h2 > .count { margin-left: 6px; font-size: 0.8rem; font-weight: 600; color: var(
 /* The pages' certificate and the web places' wildcard, one card each. */
 .cert + .cert { margin-top: var(--s4); }
 .cert-body > .eyebrow { margin-bottom: var(--s1); }
+.cert-body > .check { margin-top: var(--s3); }
 /* A web place on the unlock page: a chip that opens it. A finger may land
    three pixels past its edge, half of the gap to the next one. */
 a.chip { position: relative; text-decoration: none; }
@@ -911,6 +912,13 @@ a.chip:hover { border-color: currentColor; }
 .cert-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
 .cert-facts .mono { font-family: var(--mono); font-size: 0.82rem; }
 .cert-facts .fingerprint { overflow-wrap: normal; }
+/* A DNS record to write by hand, each part beside the button that copies it. */
+.record dt { align-self: center; }
+.record dd { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 32px; }
+.record dd > span { min-width: 0; }
+.record dd .btn { flex: none; }
+.record .chip { margin-left: var(--s2); vertical-align: middle; }
+.record-where { margin: var(--s2) 0 0; color: var(--ink-soft); overflow-wrap: anywhere; }
 /* Which release runs here, and which is the newest. */
 .releases { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s3); margin: var(--s3) 0 0; }
 .release { display: inline-flex; align-items: baseline; gap: 8px; padding: 5px 12px; font-size: 0.8rem; color: var(--ink-soft); background: var(--paper-sunk); border-radius: var(--radius); }

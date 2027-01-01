@@ -319,9 +319,10 @@ type gateView struct {
 	FreshUntil int64       // when the session's last code stops counting; 0 for never
 	Out        outView
 	Certs      []*certView
-	Backups    *backupView  // nil when borted cannot say
-	Notices    *noticesView // nil when borted cannot say
-	Updates    *updatesView // nil when borted does not say
+	Records    []*recordView // what somebody has to write for Certs, by hand
+	Backups    *backupView   // nil when borted cannot say
+	Notices    *noticesView  // nil when borted cannot say
+	Updates    *updatesView  // nil when borted does not say
 }
 
 // gateFacts are the gate's page's first row, beside the pages' name.
@@ -354,6 +355,7 @@ func (a *adminPages) gate(w http.ResponseWriter, r *http.Request, in signedIn) {
 		}
 		v.shell = a.shellFor(r, tx, in, "gate", "The gate")
 		v.Certs = a.certificates(tx)
+		v.Records = recordsOf(v.Certs, a.Now())
 		v.Backups = a.backups(tx)
 		v.Notices = a.notices(tx)
 		v.Updates = a.updates(tx)

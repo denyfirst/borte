@@ -30,7 +30,7 @@ type Notices interface {
 // ends soon and Borte does not renew it, could not, or waits for a record
 // somebody has to write.
 type Certificate struct {
-	Kind  notice.Kind // one of the six of certificates
+	Kind  notice.Kind // one of the eight of certificates
 	Until time.Time
 }
 
@@ -302,12 +302,18 @@ var (
 
 // certStep is the last of its steps that a certificate of that kind with so
 // long left has reached, from 1 on, 0 for none, and the days a notice says it
-// has left. It says 0 only once the certificate ended.
+// has left. It says 0 only once the certificate ended. One to be renewed weeks
+// before its end has a step for every day: a CA that is about to take it back
+// does not say when.
 func certStep(kind notice.Kind, left time.Duration) (step int, days uint8) {
 	const day = 24 * time.Hour
 	steps := certSteps
-	if kind == notice.PagesHand || kind == notice.PlacesHand {
+	switch kind {
+	case notice.PagesHand, notice.PlacesHand:
 		steps = handSteps
+	case notice.PagesEarly, notice.PlacesEarly:
+		// No certificate has as many days as that: time.Duration ends at 106,751.
+		return 200_000 - int(left/day), 1
 	}
 	for i, d := range steps {
 		if left <= time.Duration(d)*day {

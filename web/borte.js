@@ -562,9 +562,10 @@
 
   // Pages that keep up with the gate. The unlock page and the admin pages
   // carry their state, a digest of what they show, and check it every 15
-  // seconds while in view, every 2 while an order for the certificate runs,
-  // every 5 on the page that watches a device, and at once on coming back. A check asked for while one runs follows
-  // it, since the answer on its way may be from before. A page whose state
+  // seconds while in view, every 2 while an order for the certificate or the
+  // question for its record runs, every 5 on the page that watches a device,
+  // and at once on coming back. A check asked for while one runs follows it,
+  // since the answer on its way may be from before. A page whose state
   // changed loads anew once no dialog or question is open, nothing typed
   // would be lost and nothing is on its way to Borte. Borte counts neither
   // a check nor a page loaded by itself as a click, so a session still ends
@@ -617,14 +618,16 @@
     });
   }
 
-  // Renew now, on each certificate's card. Once Borte has started the
-  // order, or says why it may not start at all, the page loads anew to show
-  // it. Asked too soon, it says until when and loads anew then. A button off
-  // until a time loads the page anew at that time; a clock ahead of Borte's
-  // waits a while rather than asking every second.
+  // Renew now, on each certificate's card, and the record somebody writes by
+  // hand: to show it, and to look for it. Once Borte has started, or says why
+  // it may not start at all, the page loads anew to show it. Asked too soon,
+  // it says until when and loads anew then. A button off until a time loads
+  // the page anew at that time; a clock ahead of Borte's waits a while rather
+  // than asking every second.
+  const renewals = { places: "/api/certificate/places/renew", record: "/api/certificate/record" };
   for (const renew of document.querySelectorAll("[data-renew]")) {
     const said = renew.closest(".cert").querySelector("[data-renew-say]");
-    const path = renew.dataset.renew === "places" ? "/api/certificate/places/renew" : "/api/certificate/renew";
+    const path = renewals[renew.dataset.renew] || "/api/certificate/renew";
     const at = (t) => later(() => location.reload(), t > Date.now() ? t - Date.now() + 1000 : 15000);
     if (renew.dataset.from) at(Number(renew.dataset.from) * 1000);
     renew.addEventListener("click", async () => {
@@ -639,6 +642,25 @@
       said.hidden = false;
       if (r.until) at(r.until * 1000);
       else renew.disabled = false;
+    });
+  }
+
+  // Copy, beside each part of a record. A browser that does not let the page
+  // copy has it selected instead, so one key or a long press does.
+  for (const b of document.querySelectorAll("[data-copies]")) {
+    const what = b.parentElement.querySelector("[data-copied]");
+    const word = b.firstElementChild;
+    let timer = 0;
+    b.addEventListener("click", async () => {
+      clearTimeout(timer);
+      try {
+        await navigator.clipboard.writeText(what.textContent);
+        word.textContent = "Copied";
+      } catch {
+        getSelection().selectAllChildren(what);
+        word.textContent = "Selected";
+      }
+      timer = setTimeout(() => { word.textContent = "Copy"; }, 3000);
     });
   }
 

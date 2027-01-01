@@ -63,7 +63,6 @@ func (g *certGuide) choice(number, name, beside, takes string) {
 const (
 	lookForIt  = "Enter: look for it.   Ctrl+C: later, with the same command."
 	lookForTwo = "Enter: look for them.   Ctrl+C: later, with the same command."
-	hosts      = "With some DNS hosts that takes a few minutes, with a few up to an hour."
 )
 
 // write shows the records that ask names, and goes on until each is there. The
@@ -88,10 +87,10 @@ func (g *certGuide) write(ask func() ([]issuer.Hand, error)) error {
 			g.record(records)
 			shown = records
 		default:
-			g.notYet(records)
+			g.say(look, issuer.NotYet(records))
 		}
 		prompt := lookForIt
-		if len(toWrite(shown)) > 1 {
+		if len(issuer.ToWrite(shown)) > 1 {
 			prompt = lookForTwo
 		}
 		if _, err := g.again(prompt); err != nil {
@@ -121,54 +120,16 @@ func sameValues(a, b []issuer.Hand) bool {
 	return true
 }
 
-// toWrite are the records that the CA asks for. It asks for none when it
-// remembers the last one.
-func toWrite(records []issuer.Hand) []issuer.Hand {
-	var out []issuer.Hand
-	for _, r := range records {
-		if r.Seen != issuer.SeenNeedless {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
 // record shows what to write, and where.
 func (g *certGuide) record(records []issuer.Hand) {
-	write := toWrite(records)
+	write := issuer.ToWrite(records)
 	first, two := write[0], len(write) > 1
-	old, one := false, false // another value stands there, or one of the two
-	for _, r := range write {
-		old = old || r.Seen == issuer.SeenOther
-		one = one || r.Seen == issuer.SeenSome || r.Seen == issuer.SeenAll
-	}
-	what := ""
-	switch {
-	case two && one:
-		what = "One of these two records is there. Both have to be"
-	case two && old:
-		what = "Write these two records"
-	case two:
-		what = "Add these two records"
-	case old:
-		what = "Change this record"
-	default:
-		what = "Add this record"
-	}
+	what, after := issuer.WhatToWrite(records)
 	kept := ""
 	if len(first.Servers) > 0 {
 		kept = ", at " + strings.Join(first.Servers, " and ")
 	}
-	after := ""
-	switch {
-	case two && old && !one:
-		after = " They take the place of what stands there. Both have the same name."
-	case two:
-		after = " Both have the same name."
-	case old:
-		after = " Only its value is new."
-	}
-	fmt.Fprint(g.w, wrapped(indented, what+" where the DNS of "+first.At.Zone+" is kept"+kept+"."+after))
+	fmt.Fprint(g.w, wrapped(indented, strings.TrimSpace(what+" where the DNS of "+first.At.Zone+" is kept"+kept+". "+after)))
 	sub, _ := hostname.Under(first.At.Name, first.At.Zone)
 	if sub == "" {
 		sub = first.At.Zone + " itself, which some write @"
@@ -181,31 +142,9 @@ func (g *certGuide) record(records []issuer.Hand) {
 	g.values(indented+"   ", rows...)
 }
 
-// notYet says how far the records have come.
-func (g *certGuide) notYet(records []issuer.Hand) {
-	some, old, missing := false, false, 0
-	for _, r := range toWrite(records) {
-		some = some || r.Seen == issuer.SeenSome
-		old = old || r.Seen == issuer.SeenOther
-		if r.Seen != issuer.SeenAll {
-			missing++
-		}
-	}
-	switch {
-	case some:
-		g.say(look, "Some of the name servers have it, and others not yet. That takes a few minutes.")
-	case len(toWrite(records)) > 1 && missing == 1:
-		g.say(look, "One of the two values is there, and the other not yet. Both have to stand there, each as a record of its own. "+hosts)
-	case old:
-		g.say(look, "Another value stands there. "+hosts)
-	default:
-		g.say(look, map[bool]string{false: "It is not there yet. ", true: "They are not there yet. "}[missing > 1]+hosts)
-	}
-}
-
 // there says that the records are where they have to be.
 func (g *certGuide) there(records []issuer.Hand, asked bool) {
-	switch n := len(toWrite(records)); {
+	switch n := len(issuer.ToWrite(records)); {
 	case n == 0:
 		g.say(fine, "There is nothing to write: Let's Encrypt remembers the last record.")
 	case n == 1 && asked:

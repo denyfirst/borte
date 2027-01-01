@@ -65,13 +65,14 @@
       <figcaption class="eyebrow">3. By hand: one record, and nothing to sign up for</figcaption>
       <pre class="term"><span class="term-b">3 of 4. The record, by hand</span>
 
-   <span class="term-b">Add this record</span> where the DNS of example.org is kept:
+   <span class="term-b">Add this record</span> where the DNS of example.org is kept, at
+   dns1.registrar-servers.com and dns2.registrar-servers.com.
       Type    <span class="term-b">TXT</span>
       Name    <span class="term-b">_acme-challenge.gate</span>
       Value   <span class="term-b">(here stand 43 letters and digits to copy)</span>
    <span class="term-ask">Enter: <b>look for it</b>.   Ctrl+C: later, with sudo borte certificate --lets-encrypt</span> <span class="term-prompt">⏎</span>
-  <span class="term-look">look</span>   It is not there yet. With some DNS hosts that takes a few minutes, with a
-         few up to an hour.
+  <span class="term-look">look</span>   It is not there yet. With some DNS hosts a change takes a few minutes,
+         with a few up to an hour.
    <span class="term-ask">Enter: <b>look for it</b>.   Ctrl+C: later, with sudo borte certificate --lets-encrypt</span> <span class="term-prompt">⏎</span>
   <span class="term-fine">fine</span>   It is there. Keep the record: next time only its value changes.
 
@@ -131,26 +132,26 @@ gate's page and your notices ask for the next record.</pre>
           <div class="banner warn" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>To renew it, change one record at your DNS host. It takes about ten minutes, most of them waiting.</p></div>
         </div>
         <div class="actions"><button class="btn small" type="button">Show the record</button></div>
-        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>On the server, <code>sudo borte certificate --lets-encrypt</code> shows it too, also when these pages no longer open.</span></p>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>On the server, <code>sudo borte certificate --lets-encrypt</code> shows the record, also when these pages no longer open.</span></p>
       </div>
     </figure>
 
     <figure class="state-shot">
-      <figcaption class="eyebrow">7. The record, with a button for each thing to copy</figcaption>
+      <figcaption class="eyebrow">7. The record, above the certificates it is for, with a button for each thing to copy</figcaption>
       <div class="card cert" data-tone="warn">
         <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
         <div class="cert-body">
           <p class="eyebrow">These pages</p>
           <h3>Change this record</h3>
-          <p class="record-where">Where the DNS of example.org is kept, at <span class="mono">dns1.registrar-servers.com</span>. Only its value is new.</p>
+          <p class="record-where">Where the DNS of <span class="mono">example.org</span> is kept, at <span class="mono">dns1.registrar-servers.com</span> and <span class="mono">dns2.registrar-servers.com</span>. Only its value is new.</p>
           <dl class="cert-facts record">
             <dt>Type</dt><dd class="mono">TXT</dd>
             <dt>Name</dt><dd><span class="mono">_acme-challenge.gate</span><button class="btn secondary small" type="button">Copy</button></dd>
-            <dt>New value</dt><dd><span class="mono">(here stand 43 letters and digits)</span><button class="btn secondary small" type="button">Copy</button></dd>
+            <dt>Value</dt><dd><span class="mono">(here stand 43 letters and digits)</span><button class="btn secondary small" type="button">Copy</button></dd>
           </dl>
         </div>
         <div class="actions"><button class="btn small" type="button">Look for it</button></div>
-        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><span>This value holds for a week. After that, Borte shows a new one.</span></p>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><span>You can close this page: Borte looks every ten minutes too, and goes on once it is there. This value holds until 27 February 2027. After that, Borte shows a new one.</span></p>
       </div>
     </figure>
 
@@ -160,16 +161,17 @@ gate's page and your notices ask for the next record.</pre>
         <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
         <div class="cert-body">
           <p class="eyebrow">These pages and the web places</p>
-          <h3>Change these two records</h3>
-          <p class="record-where">Where the DNS of example.org is kept, at <span class="mono">dns1.registrar-servers.com</span>. Both have the same name.</p>
+          <h3>Write these two records</h3>
+          <p class="record-where">Where the DNS of <span class="mono">example.org</span> is kept, at <span class="mono">dns1.registrar-servers.com</span> and <span class="mono">dns2.registrar-servers.com</span>. One of them is there already. Both have the same name.</p>
+          <div class="banner warn" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>One of the two values is there, and the other not yet. Both have to stand there, each as a record of its own. With some DNS hosts a change takes a few minutes, with a few up to an hour. Borte looked at 14:20.</p></div>
           <dl class="cert-facts record">
             <dt>Type</dt><dd class="mono">TXT, both</dd>
             <dt>Name</dt><dd><span class="mono">_acme-challenge.gate</span><button class="btn secondary small" type="button">Copy</button></dd>
-            <dt>Pages</dt><dd><span class="mono">(here stand 43 letters and digits)</span><button class="btn secondary small" type="button">Copy</button></dd>
+            <dt>Pages</dt><dd><span><span class="mono">(here stand 43 letters and digits)</span> <span class="chip ok"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-check"/></svg>There</span></span><button class="btn secondary small" type="button">Copy</button></dd>
             <dt>Web places</dt><dd><span class="mono">(here stand 43 others)</span><button class="btn secondary small" type="button">Copy</button></dd>
           </dl>
         </div>
-        <div class="actions"><button class="btn small" type="button">Look for them</button></div>
+        <div class="actions"><button class="btn small" type="button">Look again</button></div>
       </div>
     </figure>
 
@@ -180,7 +182,7 @@ gate's page and your notices ask for the next record.</pre>
         <div class="cert-body">
           <p class="eyebrow">These pages</p>
           <h3>Change this record</h3>
-          <div class="banner warn" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>The record still has its old value. With some DNS hosts a change takes a few minutes, with a few up to an hour.</p></div>
+          <div class="banner warn" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>Another value stands there. With some DNS hosts a change takes a few minutes, with a few up to an hour. Borte looked at 14:20.</p></div>
         </div>
         <div class="actions"><button class="btn small" type="button">Look again</button></div>
       </div>
@@ -189,16 +191,25 @@ gate's page and your notices ask for the next record.</pre>
         <div class="cert-body">
           <p class="eyebrow">These pages</p>
           <h3>The record is there</h3>
-          <div class="banner" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><p>Borte gets the new certificate now. That takes about seven minutes, and you can close this page.</p></div>
+          <div class="banner" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><p>Borte gets the new certificate now. That takes about seven minutes, and you can close this page. Leave the record where it is: next time only its value changes.</p></div>
         </div>
       </div>
     </figure>
 
     <figure class="state-shot wide">
       <figcaption class="eyebrow">10. The notice, by Telegram or mail: two weeks before, one week before, and then every day</figcaption>
-      <pre class="term"><span class="term-b">borte: a record is due</span>
-The certificate of the gate's pages ends in 14 days, and its DNS record is written
-by hand. Open the gate's page, "The gate", and press "Show the record".</pre>
+      <pre class="term"><span class="term-b">The gate needs you: the pages' certificate ends in 14 days</span>
+
+<span class="term-b">The certificate of the gate's pages ends in 14 days. Its DNS record is written by hand.</span>
+To see what to write, open the gate's page and press "Show the record".
+
+<span class="term-dim">When Let's Encrypt asks for a new one weeks before the end, once a day:</span>
+<span class="term-b">The certificate of the gate's pages has to be renewed now, weeks before it ends. Its
+DNS record is written by hand.</span>
+
+<span class="term-dim">And once it ended, in place of the page:</span>
+Browsers refuse the gate's pages until then. On the server, sudo borte certificate
+--lets-encrypt shows what to write.</pre>
     </figure>
   </main>
 </body>

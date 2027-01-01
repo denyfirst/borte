@@ -66,6 +66,67 @@ func renewNow(ctx context.Context, view func(func(*bolt.Tx) error) error, which 
 	return err
 }
 
+// handAsker is what an admin's question for the records asks: the card of each
+// of the gate's certificates in tx, with its renewer. The pages' comes first.
+type handAsker []struct {
+	card    func(tx *bolt.Tx) (pages.Cert, bool)
+	renewer *renew.Renewer
+}
+
+// ask asks for the records somebody writes by hand, or has Borte look for them,
+// on ctx, borted's own. record keeps who asked for a new one. Once one is due,
+// both are asked for, so they are written in one go; but not for a certificate
+// Borte got less than a week ago, which the CA counts. While an order runs, it
+// only looks for the other one's record.
+func (h handAsker) ask(ctx context.Context, view func(func(*bolt.Tx) error) error, now time.Time, record func() error) error {
+	var yes issuer.Yes
+	var both, waiting []*renew.Renewer
+	due, running := false, false
+	if err := view(func(tx *bolt.Tx) (err error) {
+		if yes, err = renew.Agreed(tx); err != nil {
+			return err
+		}
+		for _, of := range h {
+			c, shown := of.card(tx)
+			if !shown || !c.Hand || c.Halted() {
+				continue
+			}
+			if c.Running != "" {
+				running = true
+				continue
+			}
+			asks := c.Asks(now)
+			due = due || asks
+			if asks || c.Leaf != nil && !now.Before(c.Leaf.NotBefore.Add(renew.GotSpacing)) {
+				both = append(both, of.renewer)
+			}
+			if c.Waits() {
+				waiting = append(waiting, of.renewer)
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	asked := both
+	if running {
+		asked = waiting
+	}
+	switch {
+	case !yes.Hand:
+		return pages.ErrRenewOff
+	case running && len(asked) == 0:
+		return pages.ErrRenewRunning
+	case !due:
+		return pages.ErrRecordEarly
+	}
+	_, err := renew.Look(ctx, yes, asked, record)
+	if errors.Is(err, renew.ErrBusy) {
+		return pages.ErrRenewRunning
+	}
+	return err
+}
+
 // certCard is what the gate's page says of which's certificate: leaf, the
 // one in use, nil when there is none, what root said yes to as kept in tx,
 // and the renewer's orders, nil when borted runs without borte-certd. With
@@ -103,7 +164,12 @@ func certCard(tx *bolt.Tx, which issuer.Which, leaf *x509.Certificate, renewer p
 		c.Failed, c.FailedAt, c.CAARefused, c.WaitsForPages = untoldBy(p.UntoldBy), time.Time{}, false, false
 	}
 	c.Next = p.Next
-	c.Waits = yes.Hand && !p.Hand.Zero()
+	if yes.Hand {
+		c.Record, c.Looking, c.Looked, c.After = p.Hand, p.Looking, p.Look.At, p.After
+		if p.Look.Err != nil {
+			c.Looked, c.LookFailed = time.Time{}, certdSilent(p.Look.Err)
+		}
+	}
 	// The certificate this card shows, so both say the same.
 	var got time.Time
 	if c.Ours {

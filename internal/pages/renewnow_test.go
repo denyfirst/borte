@@ -62,7 +62,7 @@ func TestRenewNowIsRecordedBeforeBorteOrders(t *testing.T) {
 	}{
 		{ErrRenewRunning, reply{Say: "Borte is getting a new certificate already. The card follows it."}},
 		{ErrRenewOff, reply{Say: "Borte does not renew this certificate. Root turns renewals on with: sudo borte certificate --lets-encrypt"}},
-		{ErrRenewHand, reply{Say: "The DNS record for the next certificate is written by hand. On the server, this shows it: sudo borte certificate --lets-encrypt"}},
+		{ErrRenewHand, reply{Say: "The DNS record for the next certificate is written by hand. The card shows it once it is due."}},
 		{&RenewLater{At: at, Week: true}, reply{Say: "Borte got its last certificate less than a week ago, so Renew now waits until " + clock(at) +
 			". That keeps Let's Encrypt's weekly limit clear.", Until: at.Unix()}},
 		{&RenewLater{At: l.now.Add(9 * time.Minute)}, reply{Say: "The last try was less than fifteen minutes ago, so Renew now waits until " +
@@ -101,7 +101,7 @@ func TestRenewNowIsRecordedBeforeBorteOrders(t *testing.T) {
 // TestEveryActionBorteRecordsHasItsWord: the audit page names every action
 // borted writes, not as the bare key.
 func TestEveryActionBorteRecordsHasItsWord(t *testing.T) {
-	named := regexp.MustCompile(`Action:\s*"([a-z-]+)"|\.record\(now, "([a-z-]+)"`)
+	named := regexp.MustCompile(`Action:\s*"([a-z-]+)"|\.record\(now, "([a-z-]+)"|renewBy\(w, r, in, a\.\w+, "([a-z-]+)"`)
 	seen := 0
 	for _, dir := range []string{"../../internal", "../../cmd"} {
 		err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
@@ -113,7 +113,7 @@ func TestEveryActionBorteRecordsHasItsWord(t *testing.T) {
 				return err
 			}
 			for _, m := range named.FindAllStringSubmatch(string(b), -1) {
-				action := m[1] + m[2]
+				action := m[1] + m[2] + m[3]
 				seen++
 				if _, ok := kinds[action]; !ok {
 					t.Errorf("%s records %q, which the audit page does not name", path, action)
