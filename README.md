@@ -11,8 +11,8 @@ allows.
 - **Only one UDP port faces the internet.** No web page, no login portal, no
   certificate challenge, no metrics: the admin and unlock pages live inside
   the tunnel. A packet without a valid key gets no answer at all.
-- **A stolen admin account cannot widen access.** The networks devices may
-  ever reach are fixed by root at install. The web process runs without
+- **A stolen admin account cannot widen access.** Only root sets which networks
+  devices may ever reach, on the server itself. The web process runs without
   privileges and cannot change them.
 - **Devices' private keys are never stored.** A QR code is shown once; a
   remote device makes its own key and sends only the public half.

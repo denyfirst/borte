@@ -42,7 +42,7 @@ the other:
      and in colour, and the first admin's four steps are numbered.
    - Install offered an address no phone reaches, because that server was itself on
      a network set aside for examples, by which Borte looked for the way out.
-   - Left: the pages' certificate on that server.
+   - The pages' certificate came the day after, with step 2's new way to it.
 2. **The certificate step anybody gets through**
    ([ADR 0021](adr/0021-the-certificate-step.md)). *Done 1 January 2027.*
    - Install goes on to the certificate once the first admin's device is connected.
@@ -61,8 +61,16 @@ the other:
      forgot each policy, and began with a CAA record of another account. The
      order took five minutes, and neither secret stood on the screen or in the
      journal. It found one fault: the wait for the admin's device took the next
-     Enter for itself (`TestWhatIsTypedAfterAWaitIsForWhoeverAsksNext`). Not yet
-     tried with deSEC's own pages and Let's Encrypt.
+     Enter for itself (`TestWhatIsTypedAfterAWaitIsForWhoeverAsksNext`).
+   - *Tried 1 January 2027* by the same person on the same server, with deSEC's own
+     pages and Let's Encrypt itself. They upgraded the gate with `borte upgrade`,
+     then got the certificate from the screen alone: seven minutes until the token
+     was kept, thirteen and a half in all. The phone opened the pages and signed in.
+   - What they asked on the way is on the screen now. Borte says where the domain's
+     DNS is kept and names its servers, and that nobody but who sets up the gate needs
+     an account at deSEC. At Cloudflare it says which setting would hide the record
+     (`TestCloudflaresOwnSettingIsSaid`). Not yet tried: a domain whose DNS is
+     somewhere else, with a real CNAME record.
    - Tried on nine names on the internet, two of them at deSEC, two that let in
      other CAs alone, and one that nobody has. A fuzz test found a crash on a CAA
      record whose tag was too long, before it was built into anything.

@@ -31,8 +31,11 @@ type Place struct {
 // Look is what DNS says of the pages' name before a certificate is ordered:
 // where its challenge record would go, and whom the domain lets issue.
 type Look struct {
-	// Home is the name itself, whose zone is such as example.org.
-	Home Place `json:"home"`
+	// Home is the name itself, whose zone is such as example.org, and Servers
+	// some of that zone's name servers, unless it is at deSEC: people know
+	// where their DNS is kept by those.
+	Home    Place    `json:"home"`
+	Servers []string `json:"servers,omitempty"`
 	// Record is where the challenge record goes, at the end of the CNAMEs
 	// from _acme-challenge.<name>.
 	Record Place `json:"record"`
@@ -47,6 +50,8 @@ type Look struct {
 // a name or a record: root's terminal shows them.
 func (l Look) Fits(name string) bool {
 	return l.Home.Name == name && l.Home.fits(true) && l.Record.fits(false) &&
+		len(l.Servers) <= maxNamed && (len(l.Servers) == 0 || !l.Home.AtDeSEC) &&
+		!slices.ContainsFunc(l.Servers, func(s string) bool { return !hostname.ValidRecord(s) }) &&
 		(len(l.CAA) == 0) == (l.Rules == Place{}) && (len(l.CAA) == 0 || l.Rules.fits(true)) &&
 		!slices.ContainsFunc(l.CAA, func(r caa.Record) bool { return !r.Valid() })
 }
@@ -75,7 +80,7 @@ func (r *Resolvers) Look(ctx context.Context, name string) (Look, error) {
 	if err != nil {
 		return Look{}, err
 	}
-	l := Look{Home: home.place(name)}
+	l := Look{Home: home.place(name), Servers: home.named()}
 	last, in, err := w.end(ctx, "_acme-challenge."+name)
 	if err != nil {
 		return Look{}, err
@@ -121,6 +126,19 @@ type zone struct {
 
 func (z zone) atDeSEC() bool {
 	return slices.ContainsFunc(z.ns, func(ns string) bool { return slices.Contains(deSECServers, ns) })
+}
+
+// maxNamed is how many of a zone's name servers a look names.
+const maxNamed = 2
+
+// named is the first of z's name servers by name, or none when z is at deSEC.
+func (z zone) named() []string {
+	if z.atDeSEC() {
+		return nil
+	}
+	shown := slices.DeleteFunc(slices.Clone(z.ns), func(ns string) bool { return !hostname.ValidRecord(ns) })
+	slices.Sort(shown)
+	return shown[:min(maxNamed, len(shown))]
 }
 
 // place is name's, which lies in z.
