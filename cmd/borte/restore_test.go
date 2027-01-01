@@ -338,6 +338,10 @@ func TestRootIsToldWhatIsLeftToDo(t *testing.T) {
 			t.Errorf("%s:\n%s", dir, got)
 		}
 	}
+	r.yes.Hand = true
+	if got = say(false); strings.Contains(got, "token") || !strings.Contains(got, "You write the DNS record for the next certificate by hand, as before.") {
+		t.Errorf("by hand:\n%s", got)
+	}
 }
 
 // The old server's daily backup is told of, and is none of this one's yet.

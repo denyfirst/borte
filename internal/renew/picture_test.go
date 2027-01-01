@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"crypto/x509"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -40,7 +41,7 @@ func TestThePictureSaysHowOrdersEnded(t *testing.T) {
 	ago := t0.Add(-10 * time.Minute)
 
 	w := newWorld(t)
-	if p := w.r.Picture(); p != (Picture{}) {
+	if p := w.r.Picture(); !reflect.DeepEqual(p, Picture{}) {
 		t.Errorf("before anything: %+v", p)
 	}
 	w.certd.status = certwire.Status{Directory: dir, Account: acct, Last: certwire.Outcome{At: ago, Stage: issuer.StageVisible, Reason: issuer.ReasonNotVisible}}

@@ -26,7 +26,7 @@ func FuzzDecodeCertRequest(f *testing.F) {
 		if err != nil || !bytes.Equal(again, b) {
 			t.Fatalf("took %x as %+v, written back as %x (%v)", b, r, again, err)
 		}
-		if (r.Verb == State) != r.Which.Valid() {
+		if (r.Verb == State || r.Verb == Hand) != r.Which.Valid() {
 			t.Fatalf("took verb %d about certificate %d", r.Verb, r.Which)
 		}
 		switch r.Verb {
@@ -37,6 +37,10 @@ func FuzzDecodeCertRequest(f *testing.F) {
 		case Issue:
 			if len(r.CSR) == 0 || len(r.CSR) > issuer.MaxRequest || !r.Yes.Valid() {
 				t.Fatalf("took a request of %d bytes and the yes %+v", len(r.CSR), r.Yes)
+			}
+		case Hand:
+			if !r.Yes.Valid() || !r.Yes.Hand {
+				t.Fatalf("took the yes %+v", r.Yes)
 			}
 		}
 	})
@@ -68,6 +72,9 @@ func FuzzDecodeCertReply(f *testing.F) {
 		}
 		if r.Kind == KindTerms && !issuer.ValidTerms(r.Terms) {
 			t.Fatalf("took terms %q", r.Terms)
+		}
+		if (r.Kind == KindHand) != r.Hand.Valid() {
+			t.Fatalf("took the record %+v", r.Hand)
 		}
 	})
 }

@@ -69,15 +69,16 @@ func TestBorteProxysSocketTakesOrdersAlone(t *testing.T) {
 		"the pages' state": {Verb: certwire.State, Which: issuer.Pages},
 		"its own state":    {Verb: certwire.State, Which: issuer.Places},
 		"the agreement":    {Verb: certwire.Terms},
+		"a record by hand": {Verb: certwire.Hand, Which: issuer.Places, Yes: issuer.Yes{Directory: dir, Terms: terms, Hand: true}, Fresh: true},
 	} {
 		if got := w.askFor(t, issuer.Places, r); len(got) != 0 {
 			t.Errorf("%s: answered %+v", what, got)
 		}
 	}
-	if len(w.orders.held)+len(w.orders.orders) != 0 {
+	if len(w.orders.held)+len(w.orders.orders)+len(w.orders.asked) != 0 {
 		t.Error("the issuer was asked")
 	}
-	if n := strings.Count(w.log.String(), "not for this socket"); n != 4 {
+	if n := strings.Count(w.log.String(), "not for this socket"); n != 5 {
 		t.Errorf("%d refusals logged", n)
 	}
 }
@@ -381,6 +382,35 @@ func TestABookFromBeforeTheWebPlacesIsTaken(t *testing.T) {
 		f.files[BookFile] = []byte(content)
 		if b, err := OpenBook(f); !errors.Is(err, ErrDamaged) || b.status(dir, issuer.Places) != (certwire.Status{Directory: dir}) {
 			t.Errorf("%s: taken", what)
+		}
+	}
+}
+
+// lastWord is a connection that says whether an order's turn was still taken
+// when the answer went out.
+type lastWord struct {
+	*fakeConn
+	turns *turns
+	taken []bool
+}
+
+func (c *lastWord) writePacket(b []byte, deadline time.Time) error {
+	c.turns.mu.Lock()
+	c.taken = append(c.taken, c.turns.pages > 0 || c.turns.places != nil)
+	c.turns.mu.Unlock()
+	return c.fakeConn.writePacket(b, deadline)
+}
+
+// TestTheTurnIsOverBeforeTheAnswer: the web places' order follows the pages'
+// certificate at once, and would be refused while its turn is taken.
+func TestTheTurnIsOverBeforeTheAnswer(t *testing.T) {
+	for _, which := range []issuer.Which{issuer.Pages, issuer.Places} {
+		w := newWorld(t)
+		w.orders.stages = []issuer.Stage{issuer.StageRequest}
+		c := &lastWord{fakeConn: conn(encode(t, order)), turns: &w.s.turns}
+		w.s.serveConn(context.Background(), which, c)
+		if !slices.Equal(c.taken, []bool{true, false}) {
+			t.Errorf("%v: its turn was taken at each answer: %v", which, c.taken)
 		}
 	}
 }

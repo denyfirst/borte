@@ -18,14 +18,18 @@
 //     for: the socket it comes on does.
 //   - State names one of the two certificates and gets one Status.
 //   - Terms gets the CA's Terms, or Failed.
+//   - Hand names one of the two certificates and root's yes, and gets the
+//     record a person has to write for it ([ADR 0022]), or Failed.
 //
-// borted may ask all four; borte-proxy only Issue.
+// borted may ask all five; borte-proxy only Issue.
 //
 // Nothing the CA, deSEC or DNS said travels here but the chain, the
-// subscriber agreement's address and the account's, each checked first: a
-// failure is a stage and a reason, small numbers with plain words.
+// subscriber agreement's address and the account's, and the names and the
+// value of a record to write, each checked first: a failure is a stage and a
+// reason, small numbers with plain words.
 //
 // [ADR 0009]: https://github.com/denyfirst/borte/blob/main/docs/adr/0009-borte-certd.md
+// [ADR 0022]: https://github.com/denyfirst/borte/blob/main/docs/adr/0022-the-dns-you-have.md
 package certwire
 
 import (
@@ -37,7 +41,7 @@ import (
 )
 
 // Version is the protocol version every message starts with.
-const Version = 3
+const Version = 4
 
 // Bounds.
 const (
@@ -62,6 +66,7 @@ const (
 	Issue Verb = 2 // run an order for this request
 	State Verb = 3 // the CA, the account, one certificate's order running and its last one
 	Terms Verb = 4 // the subscriber agreement the CA names now
+	Hand  Verb = 5 // the record a person writes for one certificate, and how far it has come
 )
 
 // Request is one request. Only the fields its verb takes are set.
@@ -71,11 +76,13 @@ type Request struct {
 	Held issuer.Held
 	// CSR is the key holder's certificate request in DER, and Yes what
 	// root said yes to: the CA, by its directory, and its agreement
-	// (Issue).
+	// (Issue; Hand takes Yes as well).
 	CSR []byte
 	Yes issuer.Yes
-	// Which is the certificate asked about (State).
+	// Which is the certificate asked about (State, Hand).
 	Which issuer.Which
+	// Fresh asks for an order to be placed when none waits (Hand).
+	Fresh bool
 }
 
 // Kind names an answer.
@@ -88,6 +95,7 @@ const (
 	KindFailed Kind = 4 // the order, or reading the terms, failed
 	KindStatus Kind = 5 // State's answer
 	KindTerms  Kind = 6 // Terms' answer
+	KindHand   Kind = 7 // Hand's answer
 )
 
 // Takes reports whether k is an answer to v.
@@ -101,6 +109,8 @@ func (v Verb) Takes(k Kind) bool {
 		return k == KindStatus
 	case Terms:
 		return k == KindTerms || k == KindFailed
+	case Hand:
+		return k == KindHand || k == KindFailed
 	}
 	return false
 }
@@ -125,6 +135,8 @@ type Reply struct {
 	Status Status
 	// Terms is the subscriber agreement's address (KindTerms).
 	Terms string
+	// Hand is the record to write (KindHand).
+	Hand issuer.Hand
 }
 
 // Status is `borte-certd`'s state, as far as it is about one certificate.
@@ -158,20 +170,24 @@ func (o Outcome) Issued() bool { return !o.At.IsZero() && o.Reason == 0 }
 func Encode(r Request) ([]byte, error) {
 	b := []byte{Version, byte(r.Verb)}
 	ok := false
+	if r.Fresh && r.Verb != Hand {
+		return nil, ErrMalformed
+	}
 	switch r.Verb {
 	case When:
 		b, ok = putHeld(b, r.Held)
 		ok = ok && r.CSR == nil && r.Yes == (issuer.Yes{}) && r.Which == 0
 	case Issue:
 		ok = len(r.CSR) > 0 && len(r.CSR) <= issuer.MaxRequest && r.Yes.Valid() && r.Held == (issuer.Held{}) && r.Which == 0
-		b = putBytes(b, r.CSR)
-		b = putBytes(b, []byte(r.Yes.Directory))
-		b = putBytes(b, []byte(r.Yes.Terms))
+		b = putYes(putBytes(b, r.CSR), r.Yes)
 	case State:
 		b = append(b, byte(r.Which))
 		ok = r.Which.Valid() && r.Held == (issuer.Held{}) && r.CSR == nil && r.Yes == (issuer.Yes{})
 	case Terms:
 		ok = r.Held == (issuer.Held{}) && r.CSR == nil && r.Yes == (issuer.Yes{}) && r.Which == 0
+	case Hand:
+		ok = r.Which.Valid() && r.Yes.Valid() && r.Yes.Hand && r.Held == (issuer.Held{}) && r.CSR == nil
+		b = append(putYes(append(b, byte(r.Which)), r.Yes), flag(r.Fresh))
 	}
 	if !ok || len(b) > MaxMessage {
 		return nil, ErrMalformed
@@ -190,16 +206,15 @@ func Decode(data []byte) (Request, error) {
 	case When:
 		r.Held = in.held()
 	case Issue:
-		r.CSR = in.bytes()
-		r.Yes.Directory = string(in.bytes())
-		r.Yes.Terms = string(in.bytes())
-		if len(r.CSR) == 0 || len(r.CSR) > issuer.MaxRequest || !r.Yes.Valid() {
-			in.bad = true
-		}
+		r.CSR, r.Yes = in.bytes(), in.yes()
+		in.check(len(r.CSR) > 0 && len(r.CSR) <= issuer.MaxRequest)
 	case State:
 		r.Which = issuer.Which(in.u8())
 		in.check(r.Which.Valid())
 	case Terms:
+	case Hand:
+		r.Which, r.Yes, r.Fresh = issuer.Which(in.u8()), in.yes(), in.flag()
+		in.check(r.Which.Valid() && r.Yes.Hand)
 	default:
 		return Request{}, ErrMalformed
 	}
@@ -233,6 +248,8 @@ func EncodeReply(verb Verb, r Reply) ([]byte, error) {
 		b, ok = putStatus(b, r.Status)
 	case KindTerms:
 		b, ok = putBytes(b, []byte(r.Terms)), issuer.ValidTerms(r.Terms)
+	case KindHand:
+		b, ok = putHand(b, r.Hand)
 	}
 	if !ok || len(b) > MaxMessage {
 		return nil, ErrMalformed
@@ -268,6 +285,8 @@ func DecodeReply(verb Verb, data []byte) (Reply, error) {
 	case KindTerms:
 		r.Terms = string(in.bytes())
 		in.check(issuer.ValidTerms(r.Terms))
+	case KindHand:
+		r.Hand = in.hand()
 	}
 	if !in.done() {
 		return Reply{}, ErrMalformed
@@ -283,7 +302,8 @@ func onlyTaken(r Reply) bool {
 		(k == KindFailed || r.Reason == 0 && r.Wait == 0) &&
 		(k == KindChain || r.Chain == nil) &&
 		(k == KindStatus || r.Status == (Status{})) &&
-		(k == KindTerms || r.Terms == "")
+		(k == KindTerms || r.Terms == "") &&
+		(k == KindHand || r.Hand.Zero())
 }
 
 // validTime reports whether t is whole seconds from 1 to MaxTime.
@@ -300,6 +320,28 @@ func putTime(b []byte, t time.Time) ([]byte, bool) {
 func putBytes(b, v []byte) []byte {
 	b = binary.BigEndian.AppendUint16(b, uint16(len(v))) // #nosec G115 -- every caller bounds v below MaxMessage.
 	return append(b, v...)
+}
+
+// putYes writes root's yes, which its caller holds to its form.
+func putYes(b []byte, y issuer.Yes) []byte {
+	b = putBytes(b, []byte(y.Directory))
+	b = putBytes(b, []byte(y.Terms))
+	return append(b, flag(y.Hand))
+}
+
+func putHand(b []byte, h issuer.Hand) ([]byte, bool) {
+	if !h.Valid() {
+		return b, false
+	}
+	b = putBytes(b, []byte(h.At.Name))
+	b = putBytes(b, []byte(h.At.Zone))
+	b = append(b, flag(h.At.AtDeSEC), byte(len(h.Servers))) // #nosec G115 -- Valid bounds them to two.
+	for _, s := range h.Servers {
+		b = putBytes(b, []byte(s))
+	}
+	b = putBytes(b, []byte(h.Value))
+	b, ok := putTime(b, h.Until)
+	return append(b, byte(h.Seen)), ok
 }
 
 func putHeld(b []byte, h issuer.Held) ([]byte, bool) {
@@ -439,6 +481,27 @@ func (in *reader) flag() bool {
 	v := in.u8()
 	in.check(v <= 1)
 	return v == 1
+}
+
+// yes reads root's yes, in its form alone.
+func (in *reader) yes() issuer.Yes {
+	y := issuer.Yes{Directory: string(in.bytes()), Terms: string(in.bytes()), Hand: in.flag()}
+	in.check(y.Valid())
+	return y
+}
+
+// hand reads a record to write, in its form alone.
+func (in *reader) hand() issuer.Hand {
+	h := issuer.Hand{At: issuer.Place{Name: string(in.bytes()), Zone: string(in.bytes()), AtDeSEC: in.flag()}}
+	for range in.u8() {
+		if in.bad {
+			return issuer.Hand{}
+		}
+		h.Servers = append(h.Servers, string(in.bytes()))
+	}
+	h.Value, h.Until, h.Seen = string(in.bytes()), in.time(), issuer.Seen(in.u8())
+	in.check(h.Valid())
+	return h
 }
 
 func (in *reader) held() issuer.Held {

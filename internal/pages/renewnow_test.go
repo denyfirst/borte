@@ -62,6 +62,7 @@ func TestRenewNowIsRecordedBeforeBorteOrders(t *testing.T) {
 	}{
 		{ErrRenewRunning, reply{Say: "Borte is getting a new certificate already. The card follows it."}},
 		{ErrRenewOff, reply{Say: "Borte does not renew this certificate. Root turns renewals on with: sudo borte certificate --lets-encrypt"}},
+		{ErrRenewHand, reply{Say: "The DNS record for the next certificate is written by hand. On the server, this shows it: sudo borte certificate --lets-encrypt"}},
 		{&RenewLater{At: at, Week: true}, reply{Say: "Borte got its last certificate less than a week ago, so Renew now waits until " + clock(at) +
 			". That keeps Let's Encrypt's weekly limit clear.", Until: at.Unix()}},
 		{&RenewLater{At: l.now.Add(9 * time.Minute)}, reply{Say: "The last try was less than fifteen minutes ago, so Renew now waits until " +

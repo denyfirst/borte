@@ -33,6 +33,8 @@ Some facts as of 6 December 2026 shape the answer:
 
 ### One provider, and a CNAME for the rest
 
+[ADR 0022](0022-the-dns-you-have.md) adds ways for a DNS kept elsewhere.
+
 - **deSEC is the first and, for now, the only provider.** Its token can
   write `TXT` at `_acme-challenge.<name>` and nothing else. Root may also
   limit the token to the gate's own outgoing address.

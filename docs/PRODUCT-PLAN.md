@@ -80,9 +80,10 @@ app", "File server", "Servers"), not raw address ranges.
    data and connects; a handshake means it works. No denyfirst server takes part.
 6. The pages' certificate, once the tunnel works. Borte finds where the name's
    challenge record lives. At deSEC it takes a token that can write that one
-   record; at any other provider it asks for one `CNAME` into a small zone at
-   deSEC. It then obtains the certificate ([ADR 0005](adr/0005-certificates.md),
-   [ADR 0009](adr/0009-borte-certd.md)).
+   record. At any other provider it asks for one `CNAME` into a small zone at
+   deSEC, or for the record itself, written by hand
+   ([ADR 0022](adr/0022-the-dns-you-have.md)). It then obtains the certificate
+   ([ADR 0005](adr/0005-certificates.md), [ADR 0009](adr/0009-borte-certd.md)).
    The same DNS step later proves the web places' wildcard under that name.
 
 ### 3.2 Admin, day to day

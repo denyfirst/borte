@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -127,6 +129,17 @@ func TestEachVerbSendsItsOneFormAndTakesItsAnswer(t *testing.T) {
 		t.Fatalf("Terms: %q, %v", got, err)
 	}
 
+	byHand := issuer.Yes{Directory: dir, Terms: terms, Hand: true}
+	record := issuer.Hand{At: issuer.Place{Name: "_acme-challenge.gate.example.org", Zone: "example.org"}, Servers: []string{"ns1.example.net"},
+		Value: strings.Repeat("v", 43), Until: t0.Add(time.Hour), Seen: issuer.SeenOther}
+	c = newConn(reply(t, certwire.Hand, certwire.Reply{Kind: certwire.KindHand, Hand: record}))
+	if got, err := client(c).Hand(ctx, issuer.Places, byHand, true); err != nil || !reflect.DeepEqual(got, record) {
+		t.Fatalf("Hand: %+v, %v", got, err)
+	}
+	if !bytes.Equal(c.written[0], request(t, certwire.Request{Verb: certwire.Hand, Which: issuer.Places, Yes: byHand, Fresh: true})) {
+		t.Errorf("Hand wrote %x", c.written)
+	}
+
 	chain := [][]byte{{0x30, 1}, {0x30, 2}}
 	c = newConn(
 		reply(t, certwire.Issue, certwire.Reply{Kind: certwire.KindStage, Stage: issuer.StageRequest}),
@@ -161,6 +174,11 @@ func TestAFailureComesBackAsTheIssuersOwn(t *testing.T) {
 	c = newConn(reply(t, certwire.Terms, certwire.Reply{Kind: certwire.KindFailed, Stage: issuer.StageAccount, Reason: issuer.ReasonCANoTerms}))
 	if got, err := client(c).Terms(ctx); !errors.As(err, &f) || got != "" || f.Reason != issuer.ReasonCANoTerms {
 		t.Fatalf("Terms: %q, %v", got, err)
+	}
+	c = newConn(reply(t, certwire.Hand, certwire.Reply{Kind: certwire.KindFailed, Stage: issuer.StageFind, Reason: issuer.ReasonNoRecord}))
+	got, err := client(c).Hand(ctx, issuer.Pages, issuer.Yes{Directory: dir, Terms: terms, Hand: true}, false)
+	if !errors.As(err, &f) || !got.Zero() || f.Reason != issuer.ReasonNoRecord {
+		t.Fatalf("Hand: %+v, %v", got, err)
 	}
 }
 

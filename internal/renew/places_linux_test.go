@@ -74,6 +74,10 @@ func (s *signer) Renewal(_ context.Context, h issuer.Held) issuer.Renewal {
 	return issuer.Renewal{At: h.NotBefore.Add(60 * 24 * time.Hour), Ask: time.Now().Add(time.Hour)}
 }
 
+func (s *signer) Hand(context.Context, issuer.Order, bool) (issuer.Hand, error) {
+	return toWrite(issuer.SeenNone), nil
+}
+
 func (s *signer) Terms(context.Context) (string, error) { return terms, nil }
 func (s *signer) Account() string                       { return "https://acme-v02.api.letsencrypt.org/acme/acct/1" }
 

@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How the record gets into the DNS · borte</title>
+  <link rel="icon" href="../web/borte-icon.svg">
+  <link rel="stylesheet" href="../web/borte.css">
+  <link rel="stylesheet" href="states.css">
+  <script src="mockup.js" defer></script>
+</head>
+<body>
+  <main class="states cards">
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">1. The DNS is not at deSEC: Borte asks how. Here at Namecheap, and the same at any other host</figcaption>
+      <pre class="term"><span class="term-b">1 of 4. Your DNS</span>
+   Let's Encrypt has to see a record in the DNS of example.org. That is kept at
+   <span class="term-b">dns1.registrar-servers.com</span> and <span class="term-b">dns2.registrar-servers.com</span>.
+
+   How should the record get there?
+
+   <span class="term-b">1   By itself, through deSEC</span>   <span class="term-fine">recommended</span>
+       You add one record at your DNS host, once. It needs an account at deSEC,
+       which costs nothing.
+   <span class="term-b">2   By hand</span>
+       No account and no key. You write a record now, and again about every seven
+       weeks. Borte tells you when, and shows it. If you miss it, browsers refuse
+       the pages until you have.
+   <span class="term-b">3   By itself, with a key of your own DNS server</span>
+       Only if you run that server yourself, such as BIND or Knot.
+
+   <span class="term-ask">Enter: <b>1</b>.   Or type 2 or 3:</span> <span class="term-prompt">⏎</span></pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">2. At Cloudflare, the third way is a token of Cloudflare's, and its risk is said before the yes</figcaption>
+      <pre class="term">   <span class="term-b">3   By itself, with a token from Cloudflare</span>   <span class="term-look">reaches the whole domain</span>
+       No other account. But that token can change all of example.org's DNS.
+
+   <span class="term-ask">Enter: <b>1</b>.   Or type 2 or 3:</span> <span class="term-prompt">3⏎</span>
+
+  <span class="term-look">look</span>   That token can change where the site and the mail of example.org go.
+         Whoever breaks into this server can do that too. Through deSEC they could
+         change this one record, and nothing else.
+   <span class="term-ask">Type <b>yes</b> to use a token from Cloudflare.   Enter: choose again:</span> <span class="term-prompt">yes⏎</span>
+
+<span class="term-b">3 of 4. A token from Cloudflare</span>
+
+   <span class="term-b">Make it.</span> Open https&#58;//dash.cloudflare.com/profile/api-tokens in your browser,
+   press Create Token, and choose the template "Edit zone DNS".
+      Zone                          <span class="term-b">example.org, and no other</span>
+      Client IP address filtering   <span class="term-b">Is in, 203.0.113.7</span>
+   With the second, the token works from this server alone.
+   Finish there. The page shows the token this once.
+   <span class="term-ask">Paste the token here (it stays hidden):</span> <span class="term-prompt">⏎</span>
+  <span class="term-fine">fine</span>   It reaches example.org and no other domain. Borte keeps it, sealed.
+
+<span class="term-dim">Others it can say:</span>
+  <span class="term-look">look</span>   It reaches other domains of yours too. Make one for example.org alone.
+  <span class="term-look">look</span>   Cloudflare does not take it from here. Look at "Client IP address filtering":
+         this server is <span class="term-b">203.0.113.7</span></pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">3. By hand: one record, and nothing to sign up for</figcaption>
+      <pre class="term"><span class="term-b">3 of 4. The record, by hand</span>
+
+   <span class="term-b">Add this record</span> where the DNS of example.org is kept:
+      Type    <span class="term-b">TXT</span>
+      Name    <span class="term-b">_acme-challenge.gate</span>
+      Value   <span class="term-b">(here stand 43 letters and digits to copy)</span>
+   <span class="term-ask">Enter: <b>look for it</b>.   Ctrl+C: later, with sudo borte certificate --lets-encrypt</span> <span class="term-prompt">⏎</span>
+  <span class="term-look">look</span>   It is not there yet. With some DNS hosts that takes a few minutes, with a
+         few up to an hour.
+   <span class="term-ask">Enter: <b>look for it</b>.   Ctrl+C: later, with sudo borte certificate --lets-encrypt</span> <span class="term-prompt">⏎</span>
+  <span class="term-fine">fine</span>   It is there. Keep the record: next time only its value changes.
+
+<span class="term-dim">And at the end:</span>
+<span class="term-fine">The pages have their certificate.</span> It holds until 6 March 2027. Two weeks before, the
+gate's page and your notices ask for the next record.</pre>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">4. With a DNS server of one's own: a key as narrow as deSEC's</figcaption>
+      <pre class="term"><span class="term-b">3 of 4. A key of your own DNS server</span>
+
+   <span class="term-b">Make it.</span> On that server, for BIND:
+      <span class="term-b">tsig-keygen borte-gate</span>
+   Put what it prints into the configuration, and this into the zone example.org:
+      <span class="term-b">update-policy { grant borte-gate name _acme-challenge.gate.example.org. TXT; };</span>
+   <span class="term-ask">The DNS server's name or address:</span> <span class="term-prompt">ns1.example.org⏎</span>
+   <span class="term-ask">Paste the key's secret here (it stays hidden):</span> <span class="term-prompt">⏎</span>
+  <span class="term-fine">fine</span>   It writes that record, and the server refused it others. Borte keeps it,
+         sealed.
+
+<span class="term-dim">Another it can say:</span>
+  <span class="term-look">look</span>   It may write other names too. Let it write that one name alone, as above.</pre>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">5. The gate's page, by hand: nothing to do yet</figcaption>
+      <div class="card cert" data-tone="ok">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-lock"/></svg></span>
+        <div class="cert-body">
+          <p class="eyebrow">These pages</p>
+          <h3>Valid until 6 March 2027<span class="cert-left">61 days left</span></h3>
+          <p class="chips cert-chips">
+            <span class="chip">From Let&#39;s Encrypt</span>
+            <span class="chip"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg>Next record from 20 February</span>
+          </p>
+          <dl class="cert-facts">
+            <dt>Names</dt><dd class="mono">gate.example.org</dd>
+            <dt>Proved by</dt><dd>A DNS record you write by hand. Borte tells you when the next one is due.</dd>
+          </dl>
+        </div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>To have Borte renew it on its own, root runs <code>sudo borte certificate --lets-encrypt</code> on the server and chooses another way.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">6. Two weeks before the end</figcaption>
+      <div class="card cert" data-tone="warn">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
+        <div class="cert-body">
+          <p class="eyebrow">These pages</p>
+          <h3>Valid until 6 March 2027<span class="cert-left">14 days left</span></h3>
+          <p class="chips cert-chips">
+            <span class="chip">From Let&#39;s Encrypt</span>
+            <span class="chip warn"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg>Needs a new record</span>
+          </p>
+          <div class="banner warn" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>To renew it, change one record at your DNS host. It takes about ten minutes, most of them waiting.</p></div>
+        </div>
+        <div class="actions"><button class="btn small" type="button">Show the record</button></div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-terminal"/></svg><span>On the server, <code>sudo borte certificate --lets-encrypt</code> shows it too, also when these pages no longer open.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">7. The record, with a button for each thing to copy</figcaption>
+      <div class="card cert" data-tone="warn">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
+        <div class="cert-body">
+          <p class="eyebrow">These pages</p>
+          <h3>Change this record</h3>
+          <p class="record-where">Where the DNS of example.org is kept, at <span class="mono">dns1.registrar-servers.com</span>. Only its value is new.</p>
+          <dl class="cert-facts record">
+            <dt>Type</dt><dd class="mono">TXT</dd>
+            <dt>Name</dt><dd><span class="mono">_acme-challenge.gate</span><button class="btn secondary small" type="button">Copy</button></dd>
+            <dt>New value</dt><dd><span class="mono">(here stand 43 letters and digits)</span><button class="btn secondary small" type="button">Copy</button></dd>
+          </dl>
+        </div>
+        <div class="actions"><button class="btn small" type="button">Look for it</button></div>
+        <p class="note"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><span>This value holds for a week. After that, Borte shows a new one.</span></p>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">8. With web places there are two values, and both are changed in one go</figcaption>
+      <div class="card cert" data-tone="warn">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
+        <div class="cert-body">
+          <p class="eyebrow">These pages and the web places</p>
+          <h3>Change these two records</h3>
+          <p class="record-where">Where the DNS of example.org is kept, at <span class="mono">dns1.registrar-servers.com</span>. Both have the same name.</p>
+          <dl class="cert-facts record">
+            <dt>Type</dt><dd class="mono">TXT, both</dd>
+            <dt>Name</dt><dd><span class="mono">_acme-challenge.gate</span><button class="btn secondary small" type="button">Copy</button></dd>
+            <dt>Pages</dt><dd><span class="mono">(here stand 43 letters and digits)</span><button class="btn secondary small" type="button">Copy</button></dd>
+            <dt>Web places</dt><dd><span class="mono">(here stand 43 others)</span><button class="btn secondary small" type="button">Copy</button></dd>
+          </dl>
+        </div>
+        <div class="actions"><button class="btn small" type="button">Look for them</button></div>
+      </div>
+    </figure>
+
+    <figure class="state-shot">
+      <figcaption class="eyebrow">9. Not there yet, and then there</figcaption>
+      <div class="card cert" data-tone="warn">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg></span>
+        <div class="cert-body">
+          <p class="eyebrow">These pages</p>
+          <h3>Change this record</h3>
+          <div class="banner warn" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-alert"/></svg><p>The record still has its old value. With some DNS hosts a change takes a few minutes, with a few up to an hour.</p></div>
+        </div>
+        <div class="actions"><button class="btn small" type="button">Look again</button></div>
+      </div>
+      <div class="card cert" data-tone="wait">
+        <span class="cert-mark"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg></span>
+        <div class="cert-body">
+          <p class="eyebrow">These pages</p>
+          <h3>The record is there</h3>
+          <div class="banner" role="status"><svg class="icon" aria-hidden="true"><use href="../web/icons.svg#i-clock"/></svg><p>Borte gets the new certificate now. That takes about seven minutes, and you can close this page.</p></div>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="state-shot wide">
+      <figcaption class="eyebrow">10. The notice, by Telegram or mail: two weeks before, one week before, and then every day</figcaption>
+      <pre class="term"><span class="term-b">borte: a record is due</span>
+The certificate of the gate's pages ends in 14 days, and its DNS record is written
+by hand. Open the gate's page, "The gate", and press "Show the record".</pre>
+    </figure>
+  </main>
+</body>
+</html>

@@ -27,9 +27,10 @@ type Notices interface {
 }
 
 // Certificate is one of the gate's that somebody has to see to: it ended, or
-// ends soon and Borte does not renew it or could not.
+// ends soon and Borte does not renew it, could not, or waits for a record
+// somebody has to write.
 type Certificate struct {
-	Kind  notice.Kind // one of the four of certificates
+	Kind  notice.Kind // one of the six of certificates
 	Until time.Time
 }
 
@@ -263,7 +264,7 @@ func (t *Teller) look(ctx context.Context, now time.Time) []trouble {
 	var wrong []trouble
 	_ = t.Store.View(func(tx *bolt.Tx) error {
 		for _, c := range t.Certificates(tx, now) {
-			if step, days := certStep(c.Until.Sub(now)); step > 0 {
+			if step, days := certStep(c.Kind, c.Until.Sub(now)); step > 0 {
 				wrong = append(wrong, trouble{c.Kind, days, Said{strconv.FormatInt(c.Until.Unix(), 10), step}})
 			}
 		}
@@ -292,15 +293,23 @@ func (t *Teller) look(ctx context.Context, now time.Time) []trouble {
 }
 
 // certSteps are the days before its end at which a certificate is told, and
-// the end itself.
-var certSteps = [...]int{notice.MaxCertDays, 7, 3, 1, 0}
+// the end itself. handSteps are those of one whose record somebody has to
+// write: nothing comes of it by itself, so the last week is told day by day.
+var (
+	certSteps = []int{notice.MaxCertDays, 7, 3, 1, 0}
+	handSteps = []int{notice.MaxCertDays, 7, 6, 5, 4, 3, 2, 1, 0}
+)
 
-// certStep is the last of them that a certificate with so long left has
-// reached, from 1 on, 0 for none, and the days a notice says it has left. It
-// says 0 only once the certificate ended.
-func certStep(left time.Duration) (step int, days uint8) {
+// certStep is the last of its steps that a certificate of that kind with so
+// long left has reached, from 1 on, 0 for none, and the days a notice says it
+// has left. It says 0 only once the certificate ended.
+func certStep(kind notice.Kind, left time.Duration) (step int, days uint8) {
 	const day = 24 * time.Hour
-	for i, d := range certSteps {
+	steps := certSteps
+	if kind == notice.PagesHand || kind == notice.PlacesHand {
+		steps = handSteps
+	}
+	for i, d := range steps {
 		if left <= time.Duration(d)*day {
 			step = i + 1
 		}

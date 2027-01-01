@@ -21,11 +21,11 @@ sensitive behind it.
 - **A name for the pages,** in a domain you control, such as
   `gate.example.org`. Devices find it through Borte inside the tunnel, so it
   needs no address record on the internet.
-- **For a certificate browsers trust,** a free account at
-  [deSEC](https://desec.io) with a zone of yours there. Borte gets the
-  certificate from Let's Encrypt and proves the name with one DNS record
-  that it writes at deSEC. Is the domain's DNS somewhere else? It stays there:
-  [one record](#4-the-pages-certificate) leads to deSEC.
+- **For a certificate browsers trust,** a way to write one DNS record of that
+  domain. Borte gets the certificate from Let's Encrypt, which looks for that
+  record. [Two ways](#4-the-pages-certificate): Borte writes it, through a free
+  account at [deSEC](https://desec.io), or you write it by hand, at any DNS host and
+  with no account.
 - **For the first admin,** a phone or computer with the WireGuard app and an
   authenticator app.
 
@@ -174,40 +174,56 @@ once more, it is:
 sudo borte certificate --lets-encrypt
 ```
 
-You need a browser, on any computer, and an account at
-[deSEC](https://desec.io), a DNS host that costs nothing. Only who sets up the gate
-needs one, never the people who use it, and with
-[a certificate of your own](#your-own) nobody does. Borte has to write one
-DNS record there, `_acme-challenge` before the pages' name, to prove to Let's
-Encrypt that the name is yours. It takes four steps and about a quarter of an hour,
-seven minutes of it waiting. The terminal shows every value to copy, with your own
-names in it.
+You need a browser, on any computer, to write in the DNS of your domain. One record
+there, `_acme-challenge` before the pages' name, proves to Let's Encrypt that the name
+is yours. It takes four steps and about a quarter of an hour, some of it waiting. The
+terminal shows every value to copy, with your own names in it.
 
-1. **Your DNS.** Borte finds out where the domain's DNS is kept, whether it can write
-   its record there, and whether a CAA record keeps Let's Encrypt out. With the
-   domain at deSEC and no CAA record, there is nothing to do. Otherwise it says what
-   to write:
-   - With the domain's DNS at any other host, or on a server of your own on the
-     internet, one CNAME record there leads to a domain of yours at deSEC, such as
-     one under `dedyn.io`, which deSEC gives for nothing. Borte names the servers it
-     found, so you know where that is. You write the record once, and it stays.
-     Nothing else of the domain moves. At Cloudflare, its "Proxy status" has to be
-     "DNS only".
+There are two ways to that record. Borte asks which, unless the domain is at deSEC
+already:
+
+| | Through deSEC, recommended | By hand |
+|---|---|---|
+| What you do | One CNAME record at your DNS host, once | One TXT record now, and a new value about every seven weeks |
+| Account | One at [deSEC](https://desec.io), a DNS host that costs nothing | None |
+| What the gate keeps | A token that may write that one record | Nothing |
+| Renewal | By itself | The gate's page and a [notice](#9-notices) tell you when. Without a new value the certificate ends, and browsers refuse the pages |
+
+Only who sets up the gate sees any of this, never the people who use it. Running the
+command again changes from one way to the other. With
+[a certificate of your own](#your-own) you need neither.
+
+1. **Your DNS.** Borte finds out where the domain's DNS is kept and names the servers
+   it found, so you know where that is. With the domain at deSEC and no CAA record,
+   there is nothing to do. Otherwise it says what to write:
+   - Through deSEC, one CNAME record leads to a domain of yours there, such as one
+     under `dedyn.io`, which deSEC gives for nothing. It stays, and nothing else of
+     your domain moves. At Cloudflare, its "Proxy status" has to be "DNS only".
    - A CAA record that lets in only another CA, or only another account such as an
      earlier gate's, has to change. Borte shows its value now and its new one.
 2. **Let's Encrypt's agreement.** Read it, and type `yes`.
-3. **A token** at deSEC that may write that one record and nothing else. You make it
-   and narrow it on deSEC's own pages, and paste two things: its secret value, and
-   the address of the page that shows its policies. Neither shows on the terminal.
-   Borte asks deSEC about the token before it keeps it. It says what is missing, and
-   never keeps a token that may write more.
+3. **The token, or the record.**
+   - Through deSEC, a token that may write that one record and nothing else. You make
+     it and narrow it on deSEC's own pages, and paste two things: its secret value, and
+     the address of the page that shows its policies. Neither shows on the terminal.
+     Borte asks deSEC about the token before it keeps it. It says what is missing, and
+     never keeps a token that may write more.
+   - By hand, the record itself. Write it at your DNS host and press Enter: Borte looks,
+     and says how far it has come. You can leave and come back, because the value holds
+     for a week. With [web places](#7-web-places) there are two values, each in a record
+     of its own with the same name.
 4. **The certificate.** Let's Encrypt looks from several places in the world, and
-   Borte sees only the nearest of deSEC's name servers. So it waits five minutes
-   once it sees the record there.
+   Borte sees only the nearest name servers. So it waits five minutes once it sees the
+   record there.
 
-Borte renews the certificate on its own, when Let's Encrypt suggests. Running
-the command again asks for no token while the one Borte keeps is as it has to be. For
-a new one, delete the old one at deSEC first.
+**Later, through deSEC.** Borte renews the certificate on its own, when Let's Encrypt
+suggests. Running the command again asks for no token while the one Borte keeps is as it
+has to be. For a new one, delete the old one at deSEC first.
+
+**Later, by hand.** Two weeks before the certificate ends, the gate's page asks for the
+next record. Run the same command on the server, and change the record's value to the one
+it shows. Once Borte has shown a value it looks for it by itself as well, so nothing is
+lost when you close the terminal.
 
 - **A narrower CAA record.** Once Borte has its certificate, the gate's page shows a
   CAA record that lets in only this gate's account at Let's Encrypt. With it, nobody
@@ -234,8 +250,8 @@ place before it ends.
 ## 5. Open the pages
 
 With the tunnel on, open `https://gate.example.org` and sign in with the
-code from your authenticator app. The gate's page shows the certificate
-and when Borte renews it.
+code from your authenticator app. The gate's page shows the certificate,
+and when Borte renews it or needs the next record.
 
 ## 6. Devices
 
@@ -260,8 +276,11 @@ RDP and files stay "Direct". Then let a group open it, on the People page.
   the pages'. That takes about six minutes, and until then the place does not
   open: the Places page and the page of a person who unlocks say so, and give
   no link to it yet. If the certificate does not come, "See why" leads to the
-  gate's page. Public records then hold `*.gate.example.org`, never a place's
-  own name. With no web place, Borte gets none.
+  gate's page. Do you write the record by hand? Then run
+  `sudo borte certificate --lets-encrypt` once more after the first web place: it
+  gives you the web places' value beside the pages'. Public records then hold
+  `*.gate.example.org`, never a place's own name. With no web place, Borte gets
+  none.
 - **With a certificate of your own** for the pages, give the web places one
   too, for `*.gate.example.org`:
 
@@ -428,10 +447,12 @@ the bot with @BotFather, and close the account or change its password.
   admin's sign-in or a person's unlocking; a place asked for outside the ceiling;
   a [ceiling that was changed](#changing-what-devices-may-ever-reach); everyone
   out. And what needs you: a certificate that ends soon and is not
-  renewed, no daily backup for three days, a web place stopped because its app
-  shows another certificate, an audit log that does not hold together, one whose
-  [copy](#10-a-copy-of-the-audit-log) has not arrived for a day, and a newer Borte
-  while the gate [looks for one](#upgrading).
+  renewed; the [next record](#from-lets-encrypt), when you write it by hand, two weeks
+  before the end, one week before, and then every day; no daily backup for three
+  days; a web place stopped because its app shows another certificate; an audit log
+  that does not hold together, or one whose [copy](#10-a-copy-of-the-audit-log) has
+  not arrived for a day; and a newer Borte while the gate
+  [looks for one](#upgrading).
   Ordinary sign-ins, unlocks and changes are in the audit log only.
 - **What a notice never holds.** A name, an address, a place or a link, and it
   never asks for a code. One that does is not from Borte. It does name the gate.
@@ -690,7 +711,7 @@ are not in a backup, and Borte ends with a list of what is left to do:
   `sudo borte admin codes NAME`.
 - **The deSEC token.** Run `sudo borte certificate --lets-encrypt` and give a new
   one. Until then the pages work with the certificate they had, for as long as
-  that lasts.
+  that lasts. Whoever writes the record by hand has nothing to do until the next one.
 - **Passkeys.** People and admins add theirs again.
 - **Notices.** Turn them on again with `sudo borte notices --telegram` or
   `--mail`. Borte names those the old gate had.

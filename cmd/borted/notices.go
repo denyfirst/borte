@@ -47,17 +47,21 @@ func (r *root) noticeNote(req rootwire.Request) rootwire.Reply {
 // pages', and the web places' once there are any.
 type certCards []func(tx *bolt.Tx) (pages.Cert, bool)
 
-// urgent are those somebody has to see to, by the same rule as the page's
-// red card.
+// urgent are those somebody has to see to, by the same rule as the page's red
+// card, or one that asks for a record.
 func (cards certCards) urgent(tx *bolt.Tx, now time.Time) []telling.Certificate {
 	var out []telling.Certificate
 	for _, card := range cards {
 		c, shown := card(tx)
-		if !shown || !c.Urgent(now) {
+		if !shown || c.Leaf == nil || !c.Urgent(now) && !c.Due(now) {
 			continue
 		}
 		kind := notice.PagesCert
 		switch {
+		case c.Places && c.Hand:
+			kind = notice.PlacesHand
+		case c.Hand:
+			kind = notice.PagesHand
 		case c.Places && c.Own():
 			kind = notice.PlacesOwnCert
 		case c.Places:

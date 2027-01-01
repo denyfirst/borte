@@ -48,6 +48,7 @@ func waits(l *lab) map[string]struct {
 		"borte-proxy never answered":    {&Cert{Orders: le, Failed: "silent", Unheard: true}, failedSaid, notYetSaid},
 		"it waits for the pages'":       {&Cert{Orders: le, WaitsForPages: true, Failed: "no account", FailedAt: l.now}, noneSaid, notYetSaid},
 		"renewals are off":              {&Cert{}, noneSaid, notYetSaid},
+		"its record is not written":     {&Cert{Orders: le, Hand: true}, noneSaid, notYetSaid},
 		"borted just started":           {&Cert{Orders: le, Unheard: true}, "", ""},
 		"it just started, root's own":   {&Cert{Unheard: true}, "", ""},
 		"there is one":                  {&Cert{Orders: le, Leaf: leafFrom(l.t, letsEncrypt, []string{"*." + name}, l.now.Add(60*day), nil)}, "", ""},

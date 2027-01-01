@@ -15,8 +15,10 @@
 //   - State says the CA, the account, and for one certificate the order
 //     running and how the last one ended, from the book.
 //   - Terms asks the CA for the subscriber agreement it names now.
+//   - Hand says what record a person has to write for one certificate, and
+//     how far it has come ([ADR 0022]).
 //
-// borted may ask all four, since it decides when to renew both. borte-proxy
+// borted may ask all five, since it decides when to renew both. borte-proxy
 // may only order: the pages' order stops its one, and it begins one at most
 // every PlacesSpacing.
 //
@@ -25,12 +27,14 @@
 // carries.
 //
 // [ADR 0009]: https://github.com/denyfirst/borte/blob/main/docs/adr/0009-borte-certd.md
+// [ADR 0022]: https://github.com/denyfirst/borte/blob/main/docs/adr/0022-the-dns-you-have.md
 package certd
 
 import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/denyfirst/borte/internal/certwire"
@@ -43,6 +47,7 @@ type Orders interface {
 	Issue(ctx context.Context, o issuer.Order, stage func(issuer.Stage)) ([][]byte, error)
 	Renewal(ctx context.Context, h issuer.Held) issuer.Renewal
 	Terms(ctx context.Context) (string, error)
+	Hand(ctx context.Context, o issuer.Order, fresh bool) (issuer.Hand, error)
 	Account() string
 }
 
@@ -67,7 +72,7 @@ const (
 	maxProxyConns = 2
 	readTimeout   = 5 * time.Second
 	writeTimeout  = 5 * time.Second
-	// askTimeout bounds asking the CA, for When and Terms.
+	// askTimeout bounds asking the CA and DNS, for When, Terms and Hand.
 	askTimeout = 2 * time.Minute
 	// maxOrder bounds one order: the wait for the name servers is ten
 	// minutes, and the CA's checks take seconds.
@@ -157,6 +162,15 @@ func (s *server) serveConn(ctx context.Context, which issuer.Which, conn packetC
 			return
 		}
 		s.send(conn, req.Verb, certwire.Reply{Kind: certwire.KindTerms, Terms: terms})
+	case certwire.Hand:
+		ctx, cancel := context.WithTimeout(ctx, askTimeout)
+		defer cancel()
+		hand, err := s.cfg.Orders.Hand(ctx, issuer.Order{Which: req.Which, Name: s.cfg.Name, Yes: req.Yes}, req.Fresh)
+		if err != nil {
+			s.send(conn, req.Verb, failed(err, issuer.StageRequest))
+			return
+		}
+		s.send(conn, req.Verb, certwire.Reply{Kind: certwire.KindHand, Hand: hand})
 	case certwire.Issue:
 		s.issue(ctx, which, conn, req)
 	}
@@ -187,16 +201,18 @@ func (s *server) issue(ctx context.Context, which issuer.Which, conn packetConn,
 	}()
 	defer func() { _ = conn.Close(); <-watched }()
 
+	var end func()
 	if which == issuer.Places {
-		end, refused := s.turns.forPlaces(cancel, s.now())
-		if refused != nil {
+		var refused *issuer.Failure
+		if end, refused = s.turns.forPlaces(cancel, s.now()); refused != nil {
 			_ = s.send(conn, req.Verb, failed(refused, refused.Stage))
 			return
 		}
-		defer end()
 	} else {
-		defer s.turns.forPages(ctx)()
+		end = s.turns.forPages(ctx)
 	}
+	end = sync.OnceFunc(end)
+	defer end()
 
 	began, last := false, issuer.Stage(0)
 	chain, err := s.cfg.Orders.Issue(ctx, issuer.Order{Which: which, Name: s.cfg.Name, Request: req.CSR, Yes: req.Yes}, func(st issuer.Stage) {
@@ -224,6 +240,10 @@ func (s *server) issue(ctx context.Context, which issuer.Which, conn packetConn,
 			s.log.Warn("certd: how the order ended could not be kept", "error", err.Error())
 		}
 	}
+	// Its turn is over before the asker knows: the web places' order, which
+	// waits for the pages' certificate, is asked for at once, and would be
+	// refused for this one.
+	end()
 	_ = s.send(conn, req.Verb, reply)
 }
 

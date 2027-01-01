@@ -254,15 +254,25 @@ func TestADomainElsewhereIsLedToDeSEC(t *testing.T) {
 		Record: issuer.Place{Name: deskRecord, Zone: "example.org"}}}
 	led := outsideAnswer{Look: &issuer.Look{Home: away.Look.Home, Record: atDeSEC("_acme-challenge.gate.example-org.dedyn.io", "example-org.dedyn.io")}}
 	d.look = away
-	d.acts = []act{pastes("not a domain"), pastes("example.org"), pastes("new.dedyn.io"), pastes(" Example-Org.dedyn.io. "), pastes(""), d.then(func() { d.look = led })}
+	d.acts = []act{pastes(""), pastes("not a domain"), pastes("example.org"), pastes("new.dedyn.io"), pastes(" Example-Org.dedyn.io. "), pastes(""), d.then(func() { d.look = led })}
 	if err := d.guide.dns(); err != nil {
 		t.Fatalf("%v\n%s", err, d.screen())
 	}
 	if got, want := d.screen(), ""+
-		"  look   The DNS of example.org is not at deSEC, so Borte cannot write its\n"+
-		"         record there. It is kept at ns1.example.net and ns2.example.net. One\n"+
-		"         record there can lead to a domain of yours at deSEC, where Borte can\n"+
-		"         write. Nothing else of example.org moves.\n"+
+		"   Let's Encrypt has to see a record in the DNS of example.org. That is kept at\n"+
+		"   ns1.example.net and ns2.example.net.\n"+
+		"\n"+
+		"   How should the record get there?\n"+
+		"   1   By itself, through deSEC   recommended\n"+
+		"       You add one record at your DNS host, once. It needs an account at deSEC,\n"+
+		"       which costs nothing.\n"+
+		"   2   By hand\n"+
+		"       No account and no key. You write a record now, and again about every\n"+
+		"       seven weeks. The gate's page tells you when. If you miss it, browsers\n"+
+		"       refuse the pages until you have.\n"+
+		"   Enter: 1.   Or type 2: ⏎\n"+
+		"  also   One record in the DNS of example.org leads to a domain of yours at\n"+
+		"         deSEC, where Borte can write. Nothing else of example.org moves.\n"+
 		"         An account there and such a domain cost nothing. Its name ends in\n"+
 		"         .dedyn.io: open https://desec.io/domains and press +.\n"+
 		"   Your domain at deSEC: ⏎\n"+
@@ -303,7 +313,7 @@ func TestCloudflaresOwnSettingIsSaid(t *testing.T) {
 		if servers != "" {
 			l.Servers = []string{servers}
 		}
-		d.look, d.acts = outsideAnswer{Look: l}, []act{pastes("example-org.dedyn.io"), pastes("")}
+		d.look, d.acts = outsideAnswer{Look: l}, []act{pastes("1"), pastes("example-org.dedyn.io"), pastes("")}
 		if err := d.guide.dns(); !errors.Is(err, errLeft) {
 			t.Fatalf("%s: %v", servers, err)
 		}
@@ -311,7 +321,7 @@ func TestCloudflaresOwnSettingIsSaid(t *testing.T) {
 		if strings.Contains(flat, "Value _acme-challenge.gate.example-org.dedyn.io. Proxy status DNS only Enter:") != at || strings.Contains(flat, hides) != at {
 			t.Errorf("%q:\n%s", servers, d.screen())
 		}
-		if strings.Contains(flat, "It is kept at") != (servers != "") {
+		if strings.Contains(flat, "That is kept at") != (servers != "") {
 			t.Errorf("%q, where the DNS is kept:\n%s", servers, d.screen())
 		}
 	}
@@ -326,7 +336,7 @@ func TestEveryOtherPlaceOfTheRecordIsSaid(t *testing.T) {
 		acts []act
 		says []string
 	}{
-		"a CNAME to another host": {place(issuer.Place{Name: "x.example.net", Zone: "example.net"}), []act{pastes("example-org.dedyn.io"), pastes("")},
+		"a CNAME to another host": {place(issuer.Place{Name: "x.example.net", Zone: "example.net"}), []act{pastes(""), pastes("example-org.dedyn.io"), pastes("")},
 			[]string{"leads to\n         x.example.net, which is not at deSEC", "Change this record where", "That record still leads to x.example.net."}},
 		"a CNAME to nowhere": {place(issuer.Place{Name: "x.nobodys.example"}), []act{pastes("example-org.dedyn.io")},
 			[]string{"x.nobodys.example, which is not at deSEC", "Change this record where"}},

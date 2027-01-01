@@ -265,7 +265,7 @@ func TestWhyTellsRootInPlainWords(t *testing.T) {
 		fmt.Errorf("%w: \x1b[2J", keypair.ErrCertificate):                        "Borte refused the certificate the CA sent: it is not one for this gate's name and key, or not valid now",
 		errors.New("dial unixpacket: connection refused"):                        "borte-certd did not answer; see: journalctl -u borte-certd",
 	} {
-		if got := w.r.Why(err); got != want+". Borte tries again on its own in 1 minute." {
+		if got := w.r.Why(yes, err); got != want+". Borte tries again on its own in 1 minute." {
 			t.Errorf("%v: %q", err, got)
 		}
 	}
@@ -273,19 +273,19 @@ func TestWhyTellsRootInPlainWords(t *testing.T) {
 		return nil, &issuer.Failure{Stage: issuer.StageCheck, Reason: issuer.ReasonCAChallenge}
 	}
 	_, err := w.r.Order(context.Background(), yes, nil)
-	if got := w.r.Why(err); got != `at the step "Let's Encrypt is checking the record": Let's Encrypt did not find the challenge record. Borte tries again on its own in 1 hour.` {
+	if got := w.r.Why(yes, err); got != `at the step "Let's Encrypt is checking the record": Let's Encrypt did not find the challenge record. Borte tries again on its own in 1 hour.` {
 		t.Errorf("after a failed order: %q", got)
 	}
 	// The wait is counted from now, not from when the order failed.
 	w.at(40 * time.Minute)
-	if got := w.r.Why(err); !strings.HasSuffix(got, " Borte tries again on its own in 20 minutes.") {
+	if got := w.r.Why(yes, err); !strings.HasSuffix(got, " Borte tries again on its own in 20 minutes.") {
 		t.Errorf("40 minutes later: %q", got)
 	}
 	// A certificate that came but could not be written is said so.
 	w.certd.issue, w.keepErr = nil, errors.New("disk full")
 	w.at(2 * time.Hour)
 	_, err = w.r.Order(context.Background(), yes, nil)
-	if got := w.r.Why(err); !strings.HasPrefix(got, "the certificate came, but borted could not write it, so the one in use stays. ") {
+	if got := w.r.Why(yes, err); !strings.HasPrefix(got, "the certificate came, but borted could not write it, so the one in use stays. ") {
 		t.Errorf("after a write that failed: %q", got)
 	}
 }

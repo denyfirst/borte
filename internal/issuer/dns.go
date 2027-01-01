@@ -24,6 +24,9 @@ type DNS interface {
 	Servers(ctx context.Context, zone string) ([][]netip.AddrPort, error)
 	// TXT returns the TXT values server itself holds at name.
 	TXT(ctx context.Context, server netip.AddrPort, name string) ([]string, error)
+	// Where returns where the challenge record of the pages' name goes, at the
+	// end of its CNAMEs, and some of the name servers it is kept at.
+	Where(ctx context.Context, name string) (Place, []string, error)
 }
 
 // Bounds.

@@ -207,11 +207,9 @@ func (c *console) forget() {
 	}
 }
 
-// Why root's terminal stopped waiting; nothing changed yet.
-var (
-	errTooLong   = errors.New("nothing was typed in time: nothing changed")
-	errCancelled = errors.New("cancelled: nothing changed")
-)
+// errTooLong is why root's terminal stopped waiting, as errCancelled is;
+// nothing changed yet.
+var errTooLong = errors.New("nothing was typed in time: nothing changed")
 
 func stopped(w waited) error {
 	if w == waitTimedOut {

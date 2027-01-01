@@ -47,7 +47,7 @@ import (
 )
 
 // Version is the protocol version every message starts with.
-const Version = 1
+const Version = 2
 
 // Bounds.
 const (
@@ -318,6 +318,7 @@ func Encode(r Request) ([]byte, error) {
 		ok = r.Table == 0 && r.Part == 0 && r.Parts == 0 && r.Places == nil && r.App == netip.AddrPort{} && r.Label == "" && r.Yes.Valid()
 		b = putBytes(b, []byte(r.Yes.Directory))
 		b = putBytes(b, []byte(r.Yes.Terms))
+		b = append(b, flag(r.Yes.Hand))
 	}
 	if !ok || len(b) > MaxMessage {
 		return nil, ErrMalformed
@@ -355,6 +356,7 @@ func Decode(data []byte) (Request, error) {
 	case Order:
 		r.Yes.Directory = string(in.bytes())
 		r.Yes.Terms = string(in.bytes())
+		r.Yes.Hand = in.flag()
 		in.check(r.Yes.Valid())
 	default:
 		return Request{}, ErrMalformed

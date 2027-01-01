@@ -58,6 +58,8 @@ func renewNow(ctx context.Context, view func(func(*bolt.Tx) error) error, which 
 		return pages.ErrRenewRunning
 	case errors.Is(err, renew.ErrNoYes):
 		return pages.ErrRenewOff
+	case errors.Is(err, renew.ErrHand):
+		return pages.ErrRenewHand
 	case errors.As(err, &later):
 		return &pages.RenewLater{At: later.At, Week: later.Week}
 	}
@@ -76,7 +78,7 @@ func certCard(tx *bolt.Tx, which issuer.Which, leaf *x509.Certificate, renewer p
 	if err != nil || yes == (issuer.Yes{}) {
 		return c
 	}
-	c.Orders = renew.CAName(yes.Directory)
+	c.Orders, c.Hand = renew.CAName(yes.Directory), yes.Hand
 	if renewer == nil {
 		// Only an install from before borte-certd has no renewer.
 		c.Failed = noCertd
@@ -101,6 +103,7 @@ func certCard(tx *bolt.Tx, which issuer.Which, leaf *x509.Certificate, renewer p
 		c.Failed, c.FailedAt, c.CAARefused, c.WaitsForPages = untoldBy(p.UntoldBy), time.Time{}, false, false
 	}
 	c.Next = p.Next
+	c.Waits = yes.Hand && !p.Hand.Zero()
 	// The certificate this card shows, so both say the same.
 	var got time.Time
 	if c.Ours {
@@ -108,9 +111,10 @@ func certCard(tx *bolt.Tx, which issuer.Which, leaf *x509.Certificate, renewer p
 	}
 	l := renewer.AskFrom(got)
 	c.Renew, c.RenewFrom, c.RenewWeek = true, l.At, l.Week
-	// An order goes through the holder of the key, so a holder that does
-	// not answer would refuse it: the card offers none.
-	if !p.Untold.IsZero() && untoldBy(p.UntoldBy) != untold {
+	// An order goes through the holder of the key, so a holder that does not
+	// answer would refuse it, and one by hand starts with a record: the card
+	// offers none.
+	if yes.Hand || !p.Untold.IsZero() && untoldBy(p.UntoldBy) != untold {
 		c.Renew, c.RenewFrom, c.RenewWeek = false, time.Time{}, false
 	}
 	// The record names the account borte-certd has at the CA root chose,
