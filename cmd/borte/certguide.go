@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/denyfirst/borte/internal/caa"
@@ -125,7 +126,7 @@ func (g *certGuide) reach(told *bool) error {
 		at := g.look.Record
 		switch {
 		case at.AtDeSEC && at.Name != at.Zone && at.Name == g.own():
-			g.say(fine, at.Zone+" is at deSEC, where Borte can write the one record it needs.")
+			g.say(fine, "The DNS of "+at.Zone+" is at deSEC, where Borte can write the one record it needs.")
 			return nil
 		case at.AtDeSEC && at.Name != at.Zone:
 			g.say(fine, g.own()+" leads to "+at.Name+" at deSEC, where Borte can write.")
@@ -135,6 +136,9 @@ func (g *certGuide) reach(told *bool) error {
 			g.under("Delete that domain at " + domainsPage + ". Nothing but certificates uses it.")
 		case domain != "" && at.Name == g.own():
 			g.say(look, "That record is not there yet. With some DNS hosts it takes a few minutes.")
+			if g.atCloudflare() {
+				g.under("Cloudflare hides it while its Proxy status is not DNS only, or while Flatten is on.")
+			}
 		case domain != "":
 			g.say(look, "That record still leads to "+at.Name+". With some DNS hosts a change takes a few minutes.")
 		default:
@@ -157,13 +161,13 @@ func (g *certGuide) elsewhere(at issuer.Place) (string, error) {
 	home := g.look.Home.Zone
 	switch {
 	case at.Name == g.own():
-		g.say(look, home+" is not at deSEC, so Borte cannot write its record there. It can write it in a domain of yours at deSEC, and one record at "+home+" leads there.")
+		g.say(look, "The DNS of "+home+" is not at deSEC, so Borte cannot write its record there. "+g.servers("It is kept at ", ". ")+"One record there can lead to a domain of yours at deSEC, where Borte can write. Nothing else of "+home+" moves.")
 	case at.AtDeSEC:
 		g.say(look, g.own()+" leads to "+at.Name+", which is a whole domain. A token at deSEC cannot be narrowed to that, only to a name inside it.")
 	default:
 		g.say(look, g.own()+" leads to "+at.Name+", which is not at deSEC, so Borte cannot write its record there. It can write it in a domain of yours at deSEC.")
 	}
-	g.under("deSEC gives such a domain for nothing, with a name that ends in .dedyn.io: open " + domainsPage + " and press +.")
+	g.under("An account there and such a domain cost nothing. Its name ends in .dedyn.io: open " + domainsPage + " and press +.")
 	for {
 		typed, err := g.again("Your domain at deSEC:")
 		if err != nil {
@@ -202,7 +206,26 @@ func (g *certGuide) leads(at issuer.Place, domain string) {
 	} else {
 		g.under("Change this record where the DNS of " + home + " is kept. It stays there:")
 	}
-	g.values(beneath+"   ", [2]string{"Type", "CNAME"}, [2]string{"Name", sub}, [2]string{"Value", to + "."})
+	rows := [][2]string{{"Type", "CNAME"}, {"Name", sub}, {"Value", to + "."}}
+	if g.atCloudflare() {
+		rows = append(rows, [2]string{"Proxy status", "DNS only"})
+	}
+	g.values(beneath+"   ", rows...)
+}
+
+// servers names the name servers of the gate's domain between before and after,
+// or is "" when DNS named none that can be shown.
+func (g *certGuide) servers(before, after string) string {
+	if len(g.look.Servers) == 0 {
+		return ""
+	}
+	return before + strings.Join(g.look.Servers, " and ") + after
+}
+
+// atCloudflare reports whether the gate's domain is at Cloudflare, which answers
+// for a CNAME record with addresses of its own unless root turns that off.
+func (g *certGuide) atCloudflare() bool {
+	return slices.ContainsFunc(g.look.Servers, func(s string) bool { return strings.HasSuffix(s, ".ns.cloudflare.com") })
 }
 
 // letIn goes on until the CAA records let Let's Encrypt in, or root goes on all
@@ -285,7 +308,11 @@ func (g *certGuide) where(what string, at issuer.Place) {
 		g.values(beneath+"   ", [2]string{"Type", "CAA"}, [2]string{"Subname", sub})
 		return
 	}
-	g.under(what + " Where the DNS of " + at.Zone + " is kept:")
+	kept := ""
+	if at.Zone == g.look.Home.Zone {
+		kept = g.servers(", at ", "")
+	}
+	g.under(what + " Where the DNS of " + at.Zone + " is kept" + kept + ":")
 	if sub == "" {
 		sub = at.Zone + " itself, which some write @"
 	}

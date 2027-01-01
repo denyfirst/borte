@@ -175,17 +175,24 @@ sudo borte certificate --lets-encrypt
 ```
 
 You need a browser, on any computer, and an account at
-[deSEC](https://desec.io), a DNS host that costs nothing. Borte has to write one
+[deSEC](https://desec.io), a DNS host that costs nothing. Only who sets up the gate
+needs one, never the people who use it, and with
+[a certificate of your own](#your-own) nobody does. Borte has to write one
 DNS record there, `_acme-challenge` before the pages' name, to prove to Let's
-Encrypt that the name is yours. It takes four steps and about ten minutes, seven of
-them waiting. The terminal shows every value to copy, with your own names in it.
+Encrypt that the name is yours. It takes four steps and about a quarter of an hour,
+seven minutes of it waiting. The terminal shows every value to copy, with your own
+names in it.
 
-1. **Your DNS.** Borte looks whether it can write its record, and whether a CAA
-   record keeps Let's Encrypt out. With the domain at deSEC and no CAA record,
-   there is nothing to do. Otherwise it says what to write:
-   - With the domain's DNS at another host, one CNAME record there leads to a
-     domain of yours at deSEC, such as one under `dedyn.io`, which deSEC gives for
-     nothing. The record stays.
+1. **Your DNS.** Borte finds out where the domain's DNS is kept, whether it can write
+   its record there, and whether a CAA record keeps Let's Encrypt out. With the
+   domain at deSEC and no CAA record, there is nothing to do. Otherwise it says what
+   to write:
+   - With the domain's DNS at any other host, or on a server of your own on the
+     internet, one CNAME record there leads to a domain of yours at deSEC, such as
+     one under `dedyn.io`, which deSEC gives for nothing. Borte names the servers it
+     found, so you know where that is. You write the record once, and it stays.
+     Nothing else of the domain moves. At Cloudflare, its "Proxy status" has to be
+     "DNS only".
    - A CAA record that lets in only another CA, or only another account such as an
      earlier gate's, has to change. Borte shows its value now and its new one.
 2. **Let's Encrypt's agreement.** Read it, and type `yes`.

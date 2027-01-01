@@ -134,7 +134,8 @@ func TestADomainAtDeSECNeedsNothingWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, want := d.screen(), ""+
-		"  fine   example.org is at deSEC, where Borte can write the one record it needs.\n"+
+		"  fine   The DNS of example.org is at deSEC, where Borte can write the one\n"+
+		"         record it needs.\n"+
 		"  fine   Nothing there keeps Let's Encrypt out.\n"+
 		"   You write nothing yourself. gate.example.org needs no record either: devices\n"+
 		"   learn where it is through the tunnel.\n"; got != want {
@@ -153,7 +154,8 @@ func TestAnotherAccountsCAARecordIsSaidWithItsNewValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, want := d.screen(), ""+
-		"  fine   example.org is at deSEC, where Borte can write the one record it needs.\n"+
+		"  fine   The DNS of example.org is at deSEC, where Borte can write the one\n"+
+		"         record it needs.\n"+
 		"  look   A CAA record at gate.example.org lets in one account at Let's Encrypt\n"+
 		"         alone. This gate has none yet, so that one is another's: an earlier\n"+
 		"         gate's, perhaps.\n"+
@@ -175,6 +177,10 @@ func TestAnotherAccountsCAARecordIsSaidWithItsNewValue(t *testing.T) {
 func TestEveryCAARecordInTheWayIsNamed(t *testing.T) {
 	issue := func(v string) caa.Record { return caa.Record{Tag: "issue", Value: v} }
 	own, domain := atDeSEC(deskName, "example.org"), atDeSEC("example.org", "example.org")
+	led := func(at issuer.Place) outsideAnswer { // the domain is elsewhere, and its record leads to deSEC
+		return outsideAnswer{Look: &issuer.Look{Home: issuer.Place{Name: deskName, Zone: "example.org"}, Servers: []string{"ns1.example.net"},
+			Record: atDeSEC("_acme-challenge.gate.example-org.dedyn.io", "example-org.dedyn.io"), Rules: at, CAA: []caa.Record{issue("ca.example.net")}}}
+	}
 	for name, tc := range map[string]struct {
 		look    outsideAnswer
 		account string
@@ -199,6 +205,10 @@ func TestEveryCAARecordInTheWayIsNamed(t *testing.T) {
 			[]string{"Name   example.net itself, which some write @\n"}, "https://desec.io"},
 		"a gate that is a domain of its own": {lookOf(atDeSEC(deskName, deskName), issue("ca.example.net")), "",
 			[]string{"open gate.example.org:", "Subname   (leave it empty)\n"}, "kept:"},
+		"at a DNS host elsewhere": {led(issuer.Place{Name: deskName, Zone: "example.org"}), "",
+			[]string{"Where the DNS of example.org is kept, at ns1.example.net:", "Name   gate\n"}, "https://desec.io"},
+		"in another domain than the gate's": {led(issuer.Place{Name: "www.example.com", Zone: "example.com"}), "",
+			[]string{"Where the DNS of example.com is kept:"}, "ns1.example.net"},
 	} {
 		d := newDesk(t)
 		d.look, d.guide.account = tc.look, tc.account
@@ -240,7 +250,8 @@ func TestRootMayGoOnFromTheSecondLook(t *testing.T) {
 // CNAME there is all root writes.
 func TestADomainElsewhereIsLedToDeSEC(t *testing.T) {
 	d := newDesk(t)
-	away := outsideAnswer{Look: &issuer.Look{Home: issuer.Place{Name: deskName, Zone: "example.org"}, Record: issuer.Place{Name: deskRecord, Zone: "example.org"}}}
+	away := outsideAnswer{Look: &issuer.Look{Home: issuer.Place{Name: deskName, Zone: "example.org"}, Servers: []string{"ns1.example.net", "ns2.example.net"},
+		Record: issuer.Place{Name: deskRecord, Zone: "example.org"}}}
 	led := outsideAnswer{Look: &issuer.Look{Home: away.Look.Home, Record: atDeSEC("_acme-challenge.gate.example-org.dedyn.io", "example-org.dedyn.io")}}
 	d.look = away
 	d.acts = []act{pastes("not a domain"), pastes("example.org"), pastes("new.dedyn.io"), pastes(" Example-Org.dedyn.io. "), pastes(""), d.then(func() { d.look = led })}
@@ -248,10 +259,11 @@ func TestADomainElsewhereIsLedToDeSEC(t *testing.T) {
 		t.Fatalf("%v\n%s", err, d.screen())
 	}
 	if got, want := d.screen(), ""+
-		"  look   example.org is not at deSEC, so Borte cannot write its record there. It\n"+
-		"         can write it in a domain of yours at deSEC, and one record at\n"+
-		"         example.org leads there.\n"+
-		"         deSEC gives such a domain for nothing, with a name that ends in\n"+
+		"  look   The DNS of example.org is not at deSEC, so Borte cannot write its\n"+
+		"         record there. It is kept at ns1.example.net and ns2.example.net. One\n"+
+		"         record there can lead to a domain of yours at deSEC, where Borte can\n"+
+		"         write. Nothing else of example.org moves.\n"+
+		"         An account there and such a domain cost nothing. Its name ends in\n"+
 		"         .dedyn.io: open https://desec.io/domains and press +.\n"+
 		"   Your domain at deSEC: ⏎\n"+
 		"  look   That is not a domain to lead to. It is one you have at deSEC, and not\n"+
@@ -278,6 +290,30 @@ func TestADomainElsewhereIsLedToDeSEC(t *testing.T) {
 		"   gate.example.org needs no record of its own: devices learn where it is\n"+
 		"   through the tunnel.\n"; got != want {
 		t.Errorf("shown:\n%s", got)
+	}
+}
+
+// TestCloudflaresOwnSettingIsSaid: Cloudflare answers for a CNAME record with its
+// own addresses unless root turns that off, and then Borte never sees the record.
+func TestCloudflaresOwnSettingIsSaid(t *testing.T) {
+	const hides = "Cloudflare hides it while its Proxy status is not DNS only, or while Flatten is on."
+	for servers, at := range map[string]bool{"ada.ns.cloudflare.com": true, "ns1.example.net": false, "ns.cloudflare.com.example.net": false, "": false} {
+		d := newDesk(t)
+		l := &issuer.Look{Home: issuer.Place{Name: deskName, Zone: "example.org"}, Record: issuer.Place{Name: deskRecord, Zone: "example.org"}}
+		if servers != "" {
+			l.Servers = []string{servers}
+		}
+		d.look, d.acts = outsideAnswer{Look: l}, []act{pastes("example-org.dedyn.io"), pastes("")}
+		if err := d.guide.dns(); !errors.Is(err, errLeft) {
+			t.Fatalf("%s: %v", servers, err)
+		}
+		flat := strings.Join(strings.Fields(d.screen()), " ")
+		if strings.Contains(flat, "Value _acme-challenge.gate.example-org.dedyn.io. Proxy status DNS only Enter:") != at || strings.Contains(flat, hides) != at {
+			t.Errorf("%q:\n%s", servers, d.screen())
+		}
+		if strings.Contains(flat, "It is kept at") != (servers != "") {
+			t.Errorf("%q, where the DNS is kept:\n%s", servers, d.screen())
+		}
 	}
 }
 

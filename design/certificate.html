@@ -16,8 +16,9 @@
       <pre class="term"><span class="term-fine">Leyla Aliyeva's admin device is connected.</span>
 
 <span class="term-b">What is left is the pages' certificate.</span> Without one, browsers refuse the pages.
-You need a browser and your account at deSEC. It takes about ten minutes, and
-seven of them are waiting.
+You need a browser, and an account at deSEC, a DNS host that costs nothing.
+Nobody else who uses the gate needs one. It takes about a quarter of an hour,
+and seven minutes of it are waiting.
 
 <span class="term-ask">Enter: <b>get it now</b>.   Ctrl+C: later, with sudo borte certificate --lets-encrypt</span> <span class="term-prompt">⏎</span></pre>
     </figure>
@@ -25,7 +26,8 @@ seven of them are waiting.
     <figure class="state-shot wide">
       <figcaption class="eyebrow">2. Borte looks at the DNS itself, and says what to write there: here, nothing</figcaption>
       <pre class="term"><span class="term-b">1 of 4. Your DNS</span>
-  <span class="term-fine">fine</span>   example.org is at deSEC, where Borte can write the one record it needs.
+  <span class="term-fine">fine</span>   The DNS of example.org is at deSEC, where Borte can write the one
+         record it needs.
   <span class="term-fine">fine</span>   Nothing there keeps Let's Encrypt out.
    You write nothing yourself. gate.example.org needs no record either: devices
    learn where it is through the tunnel.
@@ -77,7 +79,8 @@ on. It asks for a code from the authenticator app.</pre>
     <figure class="state-shot wide">
       <figcaption class="eyebrow">When the DNS lets in only another account, such as an earlier gate's</figcaption>
       <pre class="term"><span class="term-b">1 of 4. Your DNS</span>
-  <span class="term-fine">fine</span>   example.org is at deSEC, where Borte can write the one record it needs.
+  <span class="term-fine">fine</span>   The DNS of example.org is at deSEC, where Borte can write the one
+         record it needs.
   <span class="term-look">look</span>   A CAA record at gate.example.org lets in one account at Let's Encrypt
          alone. This gate has none yet, so that one is another's: an earlier
          gate's, perhaps.
@@ -93,18 +96,21 @@ on. It asks for a code from the authenticator app.</pre>
     </figure>
 
     <figure class="state-shot wide">
-      <figcaption class="eyebrow">When the domain's DNS is somewhere else</figcaption>
+      <figcaption class="eyebrow">When the domain's DNS is somewhere else, here at Cloudflare</figcaption>
       <pre class="term"><span class="term-b">1 of 4. Your DNS</span>
-  <span class="term-look">look</span>   example.org is not at deSEC, so Borte cannot write its record there.
-         It can write it in a domain of yours at deSEC, and one record at
-         example.org leads there. deSEC gives such a domain for nothing:
-         https&#58;//desec.io/domains, then +.
-   <span class="term-ask">Your domain at deSEC, such as example.dedyn.io:</span> <span class="term-prompt">example-org.dedyn.io⏎</span>
+  <span class="term-look">look</span>   The DNS of example.org is not at deSEC, so Borte cannot write its record
+         there. It is kept at ada.ns.cloudflare.com and bob.ns.cloudflare.com.
+         One record there can lead to a domain of yours at deSEC, where Borte can
+         write. Nothing else of example.org moves.
+         An account there and such a domain cost nothing. Its name ends in
+         .dedyn.io: open https&#58;//desec.io/domains and press +.
+   <span class="term-ask">Your domain at deSEC:</span> <span class="term-prompt">example-org.dedyn.io⏎</span>
 
-         <span class="term-b">Add this record</span> where example.org's DNS is kept. It stays there:
-            Type      <span class="term-b">CNAME</span>
-            Name      <span class="term-b">_acme-challenge.gate</span>
-            Value     <span class="term-b">_acme-challenge.gate.example-org.dedyn.io.</span>
+         <span class="term-b">Add this record</span> where the DNS of example.org is kept. It stays there:
+            Type           <span class="term-b">CNAME</span>
+            Name           <span class="term-b">_acme-challenge.gate</span>
+            Value          <span class="term-b">_acme-challenge.gate.example-org.dedyn.io.</span>
+            Proxy status   <span class="term-b">DNS only</span>
    <span class="term-ask">Enter: <b>look again</b>.   Ctrl+C: stop; nothing changes.</span> <span class="term-prompt">⏎</span>
   <span class="term-fine">fine</span>   The record leads to deSEC, where Borte can write.</pre>
     </figure>

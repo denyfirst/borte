@@ -112,7 +112,7 @@ const (
 
 	certificateThen  = "\nThe pages need a certificate too, whether or not the device is connected yet:\n\n    " + getCertificate + "\n"
 	certificateNow   = "What is left is the pages' certificate."
-	certificateTakes = " Without one, browsers refuse the pages. You need a browser and your account at deSEC. It takes about ten minutes, and seven of them are waiting."
+	certificateTakes = " Without one, browsers refuse the pages. You need a browser, and an account at deSEC, a DNS host that costs nothing. Nobody else who uses the gate needs one. It takes about a quarter of an hour, and seven minutes of it are waiting."
 	certificateLater = "No certificate yet. When you are ready:\n\n    " + getCertificate + "\n"
 
 	nextSteps = "\nNext, the first admin, with the device they sign in from:\n\n    sudo borte admin add\n" +
