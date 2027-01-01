@@ -71,7 +71,19 @@ the record should get there.
   minutes for themselves, at the terminal. After that Borte looks every ten minutes, and
   orders once the record is there. A closed terminal loses nothing.
 - **It is asked for in time.** The gate's page asks from that day on, and a notice two
-  weeks before the end, one week before, and then every day.
+  weeks before the end, one week before, and then every day. When Let's Encrypt asks for
+  a renewal long before its time, as it does before it takes certificates back, a notice
+  says so that day and every day after.
+- **The gate's page shows the record, and orders nothing.** Any signed-in admin may press
+  "Show the record" once one is due, for both certificates at once. Borte keeps in the
+  audit log who asked for a new one. Its own loop orders when the record is there, so
+  nobody has to keep the page open. The button asks for no fresh code: the record is as
+  public as the DNS it goes into, and it can only renew what root said yes to.
+- **The pages' order goes first.** `borte-certd` stops an order of the web places for one
+  of the pages, and a stopped order waits an hour. So the web places' one waits while the
+  pages' record is there or being written.
+- **A page whose certificate ended cannot help.** Then the command on the server shows
+  the record, and the page and the notices say so.
 - If nobody writes the record, the certificate ends and browsers refuse the pages. The
   tunnel and every direct place go on. The command on the server gives the next one.
 
@@ -102,6 +114,6 @@ the record should get there.
    the notices that a record is due. *Done 1 January 2027.*
 2. The record on the gate's page, for both certificates in one card. And a notice when
    Let's Encrypt asks for a renewal long before its time, as before it revokes a
-   certificate; until then only the page says so.
+   certificate. *Done 1 January 2027.*
 3. A token from Cloudflare.
 4. A DNS server of one's own.

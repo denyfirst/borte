@@ -55,6 +55,12 @@ func TestWhatANoticeSays(t *testing.T) {
 		{[]Event{{Newer, 1}}, "The gate needs you: a newer Borte is out", []string{"A newer Borte is out.", askNew}},
 		{[]Event{{PagesHand, 14}}, "The gate needs you: the pages' certificate ends in 14 days",
 			[]string{"The certificate of the gate's pages ends in 14 days. Its DNS record is written by hand.", askHand}},
+		{[]Event{{PagesHand, 0}, {PlacesHand, 3}}, "The gate needs you: the pages' certificate has ended, and 1 more",
+			[]string{"The certificate of the gate's pages has ended. Its DNS record is written by hand.",
+				"The certificate of the web places ends in 3 days. Its DNS record is written by hand.", askHere}},
+		{[]Event{{PagesEarly, 1}, {PlacesEarly, 1}}, "The gate needs you: the pages' certificate has to be renewed early, and 1 more",
+			[]string{"The certificate of the gate's pages has to be renewed now, weeks before it ends. Its DNS record is written by hand.",
+				"The certificate of the web places has to be renewed now, weeks before it ends. Its DNS record is written by hand.", askHand}},
 		{[]Event{{NoBackup, 3}, {PagesHand, 1}, {PlacesHand, 0}}, "The gate needs you: no backup for 3 days, and 2 more",
 			[]string{"The gate made no backup for 3 days.", "The certificate of the gate's pages ends in 1 day. Its DNS record is written by hand.",
 				"The certificate of the web places has ended. Its DNS record is written by hand.", askGate, askHand}},
@@ -208,7 +214,7 @@ func TestWhichNoticesAddUp(t *testing.T) {
 			t.Errorf("kind %d does not add up", k)
 		}
 	}
-	for _, k := range []Kind{0, PagesCert, PagesOwnCert, PlacesCert, PlacesOwnCert, NoBackup, AuditBroken, NoCopy, Newer, PagesHand, PlacesHand, 99} {
+	for _, k := range []Kind{0, PagesCert, PagesOwnCert, PlacesCert, PlacesOwnCert, NoBackup, AuditBroken, NoCopy, Newer, PagesHand, PlacesHand, PagesEarly, PlacesEarly, 99} {
 		if k.Adds() {
 			t.Errorf("kind %d adds up", k)
 		}

@@ -9,6 +9,8 @@ import (
 	"crypto/x509"
 	"errors"
 	"math/big"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -261,7 +263,7 @@ func TestTheCardSaysThatRecordsAreWrittenByHand(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	at := time.Unix(1_800_000_000, 0)
-	waits := picture{Next: at, Directory: leDir, Hand: issuer.Hand{Value: "v", Seen: issuer.SeenNone}}
+	waits := picture{Next: at, Directory: leDir, Hand: issuer.Hand{Value: "v", Seen: issuer.SeenNone}, Looking: true, Look: renew.Try{At: at}, After: at}
 	for _, hand := range []bool{true, false} {
 		if err := db.Update(func(tx *bolt.Tx) error {
 			return renew.Agree(tx, issuer.Yes{Directory: leDir, Terms: leTerms, Hand: hand})
@@ -272,11 +274,163 @@ func TestTheCardSaysThatRecordsAreWrittenByHand(t *testing.T) {
 			for name, p := range map[string]picture{"one waits": waits, "none waits": {Next: at, Directory: leDir}} {
 				var c pages.Cert
 				_ = db.View(func(tx *bolt.Tx) error { c = certCard(tx, which, nil, p); return nil })
-				if c.Hand != hand || c.Waits != (hand && name == "one waits") || c.Renew == hand || !c.Next.Equal(at) || c.Orders != "Let's Encrypt" {
+				if c.Hand != hand || c.Waits() != (hand && name == "one waits") || c.Renew == hand || !c.Next.Equal(at) || c.Orders != "Let's Encrypt" {
 					t.Errorf("by hand %v, %v, %s: %+v", hand, which, name, c)
+				}
+				if c.Looking != (hand && name == "one waits") || c.Looked.IsZero() != !c.Looking || c.After.IsZero() != !c.Looking || c.LookFailed != "" {
+					t.Errorf("by hand %v, %v, %s: of the look, %+v", hand, which, name, c)
+				}
+			}
+			// Why a look failed is said in borte-certd's words, or that it is silent.
+			for err, want := range map[error]string{
+				&issuer.Failure{Stage: issuer.StageVisible, Reason: issuer.ReasonDNS}: issuer.ReasonDNS.String(),
+				errors.New("dial unix: no such file"):                                 "borte-certd did not answer; see: journalctl -u borte-certd",
+			} {
+				var c pages.Cert
+				p := picture{Next: at, Directory: leDir, Look: renew.Try{At: at, Err: err}}
+				_ = db.View(func(tx *bolt.Tx) error { c = certCard(tx, which, nil, p); return nil })
+				if hand && c.LookFailed != want || !hand && c.LookFailed != "" || !c.Looked.IsZero() {
+					t.Errorf("by hand %v, %v: %v is said as %q, looked at %v", hand, which, err, c.LookFailed, c.Looked)
 				}
 			}
 		}
+	}
+}
+
+// handCertd is borte-certd as an admin's question for the records meets it.
+type handCertd struct {
+	renew.Certd
+	mu    sync.Mutex
+	asked []issuer.Which
+	holds chan struct{} // when set, the answer waits for it
+}
+
+func (h *handCertd) Hand(_ context.Context, which issuer.Which, yes issuer.Yes, fresh bool) (issuer.Hand, error) {
+	if h.holds != nil {
+		<-h.holds
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !fresh || !yes.Hand {
+		return issuer.Hand{}, errors.New("not as an admin asks")
+	}
+	h.asked = append(h.asked, which)
+	return issuer.Hand{Value: "v", Seen: issuer.SeenOther}, nil
+}
+
+// TestASecondLookIsRefused: as Renew now is while an order runs, so the page
+// shows the one that does.
+func TestASecondLookIsRefused(t *testing.T) {
+	db, err := store.Open(storetest.Dir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Update(func(tx *bolt.Tx) error {
+		return renew.Agree(tx, issuer.Yes{Directory: leDir, Terms: leTerms, Hand: true})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	certd := &handCertd{holds: make(chan struct{})}
+	now := time.Unix(1_800_000_000, 0)
+	due := func(*bolt.Tx) (pages.Cert, bool) {
+		return pages.Cert{Hand: true, Leaf: &x509.Certificate{NotAfter: now}, Next: now}, true
+	}
+	asker := handAsker{{due, &renew.Renewer{Which: issuer.Pages, Certd: certd}}}
+	kept := func() error { return nil }
+	if err := asker.ask(t.Context(), db.View, now, kept); err != nil {
+		t.Fatal(err)
+	}
+	if err := asker.ask(t.Context(), db.View, now, kept); !errors.Is(err, pages.ErrRenewRunning) {
+		t.Errorf("the second: %v", err)
+	}
+	close(certd.holds)
+	for asker[0].renewer.Picture().Looking {
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// TestTheRecordsAreAskedForOnlyWhenOneIsDue: the page's button asks for no
+// certificate the CA would count for nothing, and both records are written in
+// one go.
+func TestTheRecordsAreAskedForOnlyWhenOneIsDue(t *testing.T) {
+	const day = 24 * time.Hour
+	now := time.Unix(1_800_000_000, 0)
+	hand := issuer.Yes{Directory: leDir, Terms: leTerms, Hand: true}
+	// of is a certificate got so long ago, with so long left.
+	of := func(got, left time.Duration, edit func(*pages.Cert)) *pages.Cert {
+		leaf := &x509.Certificate{NotBefore: now.Add(-got), NotAfter: now.Add(left)}
+		c := &pages.Cert{Leaf: leaf, Ours: true, Orders: "Let's Encrypt", Hand: true, Next: renew.HandDue(leaf)}
+		if edit != nil {
+			edit(c)
+		}
+		return c
+	}
+	none := &pages.Cert{Places: true, Orders: "Let's Encrypt", Hand: true}
+	waits := func(c *pages.Cert) { c.Record = issuer.Hand{Value: "v", Seen: issuer.SeenOther} }
+	runs := func(c *pages.Cert) { c.Running = "Waiting" }
+	pagesOnly, placesOnly, both := []issuer.Which{issuer.Pages}, []issuer.Which{issuer.Places}, []issuer.Which{issuer.Pages, issuer.Places}
+	for name, tc := range map[string]struct {
+		yes           issuer.Yes
+		pages, places *pages.Cert // nil when there is no such card
+		want          []issuer.Which
+		err           error
+	}{
+		"the pages' is due":                       {hand, of(77*day, 13*day, nil), nil, pagesOnly, nil},
+		"nothing is due":                          {hand, of(20*day, 70*day, nil), of(20*day, 70*day, nil), nil, pages.ErrRecordEarly},
+		"one is due, and the other goes with it":  {hand, of(77*day, 13*day, nil), of(70*day, 20*day, nil), both, nil},
+		"the web places' alone is due":            {hand, of(70*day, 20*day, nil), none, both, nil},
+		"the pages' came this week":               {hand, of(6*day, 84*day, nil), none, placesOnly, nil},
+		"the pages' came a week ago":              {hand, of(7*day, 83*day, nil), none, both, nil},
+		"one failed":                              {hand, of(20*day, 70*day, func(c *pages.Cert) { c.Failed, c.FailedAt = "no", now }), nil, pagesOnly, nil},
+		"one waits":                               {hand, of(20*day, 70*day, waits), nil, pagesOnly, nil},
+		"an order runs":                           {hand, of(77*day, 13*day, runs), none, nil, pages.ErrRenewRunning},
+		"an order runs, and the other waits":      {hand, of(77*day, 13*day, runs), of(77*day, 13*day, waits), placesOnly, nil},
+		"borte-proxy has not said what it serves": {hand, of(20*day, 70*day, nil), &pages.Cert{Places: true, Hand: true, Unheard: true}, nil, pages.ErrRecordEarly},
+		"borte-proxy does not answer": {hand, of(77*day, 13*day, nil), of(77*day, 13*day, func(c *pages.Cert) { c.Failed = "borte-proxy does not say" }),
+			pagesOnly, nil},
+		"the web places have root's own": {hand, of(77*day, 13*day, nil), of(77*day, 13*day, func(c *pages.Cert) { c.Hand, c.Orders = false, "" }), pagesOnly, nil},
+		"root chose another way":         {issuer.Yes{Directory: leDir, Terms: leTerms}, of(77*day, 13*day, nil), none, nil, pages.ErrRenewOff},
+		"root said yes to none":          {issuer.Yes{}, of(77*day, 13*day, nil), none, nil, pages.ErrRenewOff},
+	} {
+		db, err := store.Open(storetest.Dir(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.yes != (issuer.Yes{}) {
+			if err := db.Update(func(tx *bolt.Tx) error { return renew.Agree(tx, tc.yes) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		certd := &handCertd{}
+		shown := func(c *pages.Cert) func(*bolt.Tx) (pages.Cert, bool) {
+			return func(*bolt.Tx) (pages.Cert, bool) {
+				if c == nil {
+					return pages.Cert{Hand: true}, false
+				}
+				return *c, true
+			}
+		}
+		asker := handAsker{{shown(tc.pages), &renew.Renewer{Which: issuer.Pages, Certd: certd}}, {shown(tc.places), &renew.Renewer{Which: issuer.Places, Certd: certd}}}
+		recorded := 0
+		if err := asker.ask(t.Context(), db.View, now, func() error { recorded++; return nil }); !errors.Is(err, tc.err) {
+			t.Errorf("%s: %v", name, err)
+		}
+		for asker[0].renewer.Picture().Looking || asker[1].renewer.Picture().Looking {
+			time.Sleep(time.Millisecond)
+		}
+		certd.mu.Lock()
+		if !slices.Equal(certd.asked, tc.want) || recorded != min(len(tc.want), 1) {
+			t.Errorf("%s: asked for %v, recorded %d times", name, certd.asked, recorded)
+		}
+		certd.mu.Unlock()
+		if tc.err == nil {
+			full := errors.New("full")
+			if err := asker.ask(t.Context(), func(func(*bolt.Tx) error) error { return full }, now, nil); !errors.Is(err, full) {
+				t.Errorf("%s: a store that cannot be read: %v", name, err)
+			}
+		}
+		_ = db.Close()
 	}
 }
 

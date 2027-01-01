@@ -117,13 +117,17 @@ type Renewer struct {
 	// certificate from another CA than the one root says yes to now is due
 	// at once: root has moved from Let's Encrypt's staging service, say.
 	From func(leaf *x509.Certificate) string
+	// Ahead, when not nil, reports whether another of this gate's orders goes
+	// first, whose record a person wrote too: the pages', for the web places'
+	// loop (see GoesFirst).
+	Ahead func() bool
 	// Record writes a record to the audit log.
 	Record func(audit.Record) error
 	Now    func() time.Time // time.Now when nil
 	Log    *slog.Logger     // nil discards
 
 	busy      sync.Mutex     // held while an order runs
-	asked     sync.WaitGroup // admins' orders, which Run waits for
+	asked     sync.WaitGroup // admins' orders and looks, which Run waits for
 	mu        sync.Mutex
 	failures  int           // failed orders in a row
 	notBefore time.Time     // the loop starts no order before this
@@ -131,6 +135,7 @@ type Renewer struct {
 	idle      bool          // the loop has said it waits for root's yes
 	stopped   bool          // Run has ended, so no admin's order may start
 	quiet     time.Time     // the loop looks for no record written by hand before this
+	hurried   time.Time     // when GoesFirst last had the loop look at once
 	got       time.Time     // when borte-certd last gave a certificate, as far as borted knows
 	pic       Picture       // what the gate's page shows
 	woken     chan struct{} // Wake's, made on first use
@@ -158,6 +163,14 @@ type Picture struct {
 	// Hand is the record somebody writes by hand, as it was last seen; zero
 	// while none is asked for. Next is then when the next one is due.
 	Hand issuer.Hand
+	// Looking is true while borted asks for it because an admin did, and Look
+	// is how that last ended: Err is why Hand could not be told. Its time is
+	// zero until somebody looked for a record that was shown before.
+	Looking bool
+	Look    Try
+	// After is when the loop may start its next order; it may now when that is
+	// zero or past.
+	After time.Time
 	// Directory is the CA borte-certd orders from, and Account its account
 	// there, as borte-certd last said; Account is "" while it has none.
 	Directory, Account string
@@ -173,7 +186,9 @@ type Try struct {
 func (r *Renewer) Picture() Picture {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.pic
+	p := r.pic
+	p.After = r.notBefore
+	return p
 }
 
 // saw keeps what borte-certd said of its CA and account.
@@ -227,6 +242,10 @@ func (r *Renewer) Run(ctx context.Context) {
 func (r *Renewer) wakes() chan struct{} {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.wakesHeld()
+}
+
+func (r *Renewer) wakesHeld() chan struct{} {
 	if r.woken == nil {
 		r.woken = make(chan struct{}, 1)
 	}
@@ -251,8 +270,15 @@ func (r *Renewer) Wake() {
 
 // poke has the loop take its next step now.
 func (r *Renewer) poke() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pokes()
+}
+
+// pokes is poke with r.mu held.
+func (r *Renewer) pokes() {
 	select {
-	case r.wakes() <- struct{}{}:
+	case r.wakesHeld() <- struct{}{}:
 	default:
 	}
 }
@@ -475,7 +501,11 @@ func (r *Renewer) Why(yes issuer.Yes, err error) string {
 }
 
 // newRecord is what has to be done once a record written by hand is used up.
-const newRecord = "The next try takes a new DNS record: sudo borte certificate --lets-encrypt"
+// The audit log is read on the pages, and says it in their words.
+const (
+	newRecord      = "The next try takes a new DNS record: sudo borte certificate --lets-encrypt"
+	newRecordShown = "The next try takes a new DNS record, which the gate's page shows."
+)
 
 // Said says in plain words why an order for which ended without a
 // certificate.
@@ -652,7 +682,8 @@ func (r *Renewer) order(ctx context.Context, yes issuer.Yes, stage func(issuer.S
 		err = errNone
 	}
 	if err != nil && spent(yes, err) {
-		then = func(string) string { return newRecord }
+		then = func(string) string { return newRecordShown }
+		r.wrote(issuer.Hand{})
 	}
 	// A certificate the CA gave counts toward its weekly limit whether or
 	// not it was kept.
@@ -749,7 +780,7 @@ func (r *Renewer) issued(yes issuer.Yes, leaf *x509.Certificate) {
 	// page says when it would be without the CA's word.
 	r.pic.Next = issuer.HeldOf(leaf).TwoThirds()
 	if yes.Hand {
-		r.pic.Next, r.pic.Hand = HandDue(leaf), issuer.Hand{}
+		r.pic.Next, r.pic.Hand, r.pic.Look = HandDue(leaf), issuer.Hand{}, Try{}
 	}
 	// Whatever borte-certd did not say was of the certificate before.
 	r.pic.Untold = time.Time{}

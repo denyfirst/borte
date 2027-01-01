@@ -57,11 +57,16 @@ func (cards certCards) urgent(tx *bolt.Tx, now time.Time) []telling.Certificate 
 			continue
 		}
 		kind := notice.PagesCert
+		early := c.Leaf.NotAfter.Sub(now) > notice.MaxCertDays*24*time.Hour
 		switch {
 		case c.Places && c.Hand:
-			kind = notice.PlacesHand
+			if kind = notice.PlacesHand; early {
+				kind = notice.PlacesEarly
+			}
 		case c.Hand:
-			kind = notice.PagesHand
+			if kind = notice.PagesHand; early {
+				kind = notice.PagesEarly
+			}
 		case c.Places && c.Own():
 			kind = notice.PlacesOwnCert
 		case c.Places:

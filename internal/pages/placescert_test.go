@@ -11,6 +11,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/issuer"
 )
 
 // TestTheWebPlacesCardFollowsThePagesCard: with borted's word on the web
@@ -61,8 +62,10 @@ func TestTheWebPlacesCardFollowsThePagesCard(t *testing.T) {
 			[]string{"Needs a record</span>", "It needs a record that you write at your DNS host. It takes about ten minutes, most of them waiting. Until then, browsers refuse the web places.</p>",
 				"A second value beside the record of these pages' certificate, which you write by hand too", "<code>sudo borte certificate --lets-encrypt</code> shows the record", madeBy},
 			[]string{"on its own", "Getting one", "Renew now", "new record", "install asked"}},
-		"by hand, none yet, asked for": {Cert{Orders: "Let's Encrypt", Hand: true, Waits: true, Next: l.now}, "warn",
-			[]string{"Waits for its record</span>", "Borte looks for the record it showed, and goes on by itself once it is there. " + refuse}, []string{"Needs a", "Getting one"}},
+		"by hand, none yet, asked for": {Cert{Orders: "Let's Encrypt", Hand: true, Record: handShown(1, issuer.SeenNone), Next: l.now}, "warn",
+			[]string{"Waits for its record</span>", "Borte goes on by itself once its record, above, is there. " + refuse}, []string{"Needs a", "Getting one"}},
+		"by hand, none yet, its record there": {Cert{Orders: "Let's Encrypt", Hand: true, Record: handShown(1, issuer.SeenAll), Next: l.now}, "warn",
+			[]string{"Its record is there</span>", "Borte gets a new one by itself, now that its record is there. " + refuse}, []string{"Needs a", "Waits for"}},
 		"by hand, due": {with(ours(13*day), func(c *Cert) { c.Hand, c.Next = true, l.now }), "warn",
 			[]string{"Needs a new record</span>", "To renew it, change one record at your DNS host."}, []string{"Renews on its own"}},
 		"by hand, ended": {with(ours(-day), func(c *Cert) { c.Hand, c.Next = true, l.now }), "bad",
@@ -115,7 +118,12 @@ func TestTheWebPlacesCardFollowsThePagesCard(t *testing.T) {
 		section = section[:strings.Index(section, "</section>")]
 		// The pages' card first, then the web places', each named.
 		pagesAt, placesAt := strings.Index(section, `<p class="eyebrow">These pages</p>`), strings.Index(section, `<p class="eyebrow">Web places</p>`)
-		if pagesAt < 0 || placesAt < pagesAt || strings.Count(section, `<div class="card cert"`) != 2 {
+		cards := 2
+		if c.cert.Waits() {
+			cards = 3 // its record's card, before both
+			pagesAt, placesAt = strings.LastIndex(section, `<p class="eyebrow">These pages</p>`), strings.LastIndex(section, `<p class="eyebrow">Web places</p>`)
+		}
+		if pagesAt < 0 || placesAt < pagesAt || strings.Count(section, `<div class="card cert"`) != cards {
 			t.Fatalf("%s: the cards:\n%s", what, section)
 		}
 		card := section[strings.LastIndex(section[:placesAt], `<div class="card cert"`):]

@@ -83,16 +83,52 @@ func (r *Renewer) byHand(ctx context.Context, yes issuer.Yes, now time.Time) tim
 	if !h.Seen.Ready() {
 		return HandEvery
 	}
+	if r.Ahead != nil && r.Ahead() {
+		return BusyWait
+	}
 	if _, err := r.Order(ctx, yes, nil); errors.Is(err, ErrBusy) {
 		return time.Minute
 	}
 	return max(r.wait(r.now()), 0)
 }
 
+// GoesFirst reports whether the web places' order waits for r's, the pages',
+// since r's record waits too. borte-certd stops the web places' order for the
+// pages' one, and that counts as a failure, with an hour's wait after it. Both
+// records are often written in one go, so r's loop looks at once when it may not
+// know yet.
+func (r *Renewer) GoesFirst() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.now()
+	switch {
+	case r.pic.Running.Valid():
+		return true
+	case r.pic.Hand.Zero() || r.notBefore.After(now.Add(TrySpacing)):
+		return false
+	case r.pic.Hand.Seen.Ready() || r.quiet.After(now):
+		return true
+	case now.Sub(r.hurried) < HandEvery:
+		return false
+	}
+	r.hurried = now
+	r.pokes()
+	return true
+}
+
 // wrote keeps what is known of the record to write, for the gate's page.
 func (r *Renewer) wrote(h issuer.Hand) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.keeps(h)
+}
+
+// keeps is wrote with r.mu held. What was said of a look is over once there is
+// another record to write, or the record was found.
+func (r *Renewer) keeps(h issuer.Hand) {
+	if h.Value != r.pic.Hand.Value || h.Seen != 0 && r.pic.Look.Err != nil {
+		r.pic.Look = Try{}
+	}
 	r.pic.Hand = h
 }
 
@@ -105,10 +141,116 @@ func (r *Renewer) Hand(ctx context.Context, yes issuer.Yes) (issuer.Hand, error)
 		return issuer.Hand{}, err
 	}
 	r.mu.Lock()
-	r.pic.Hand, r.quiet = h, r.now().Add(HandQuiet)
+	r.keeps(h)
+	r.quiet = r.now().Add(HandQuiet)
 	r.mu.Unlock()
 	r.poke()
 	return h, nil
+}
+
+// Look asks for the records somebody writes for the certificates that rs keep,
+// because an admin did on the gate's page: what to write, or how far it has
+// come. rs has the pages' first, since the CA's account comes with theirs. The
+// CA may take a while to answer, so Look only begins it: it goes on by itself on
+// ctx, borted's own, and each one's Picture follows it. done closes at its end.
+//
+// An order is placed for each that has no record waiting, and record keeps who
+// asked first. Look orders no certificate: each one's loop does, at once when
+// its record is there.
+func Look(ctx context.Context, yes issuer.Yes, rs []*Renewer, record func() error) (done <-chan struct{}, err error) {
+	begun := 0
+	fresh := false
+	for _, r := range rs {
+		if err = r.beginLook(); err != nil {
+			break
+		}
+		begun++
+		fresh = fresh || r.Picture().Hand.Zero()
+	}
+	if err == nil && fresh {
+		err = record()
+	}
+	if err != nil {
+		for _, r := range rs[:begun] {
+			r.endLook(nil)
+		}
+		return nil, err
+	}
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		says := make([]func(), len(rs))
+		for i, r := range rs {
+			h, err := r.Certd.Hand(ctx, r.Which, yes, true)
+			says[i] = func() { r.looked(h, err) }
+			if err != nil {
+				break
+			}
+		}
+		// All at once, so the page shows both records or neither.
+		for i, r := range rs {
+			r.endLook(says[i])
+		}
+	}()
+	return ended, nil
+}
+
+// beginLook notes that an admin's look runs, unless one or an order does.
+func (r *Renewer) beginLook() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch {
+	case r.stopped:
+		return ErrStopping
+	case r.pic.Looking || r.pic.Running.Valid():
+		return ErrBusy
+	}
+	r.pic.Looking = true
+	r.asked.Add(1)
+	return nil
+}
+
+// endLook notes that it ended, as say says; nil when it asked nothing.
+func (r *Renewer) endLook(say func()) {
+	defer r.asked.Done()
+	r.mu.Lock()
+	r.pic.Looking = false
+	if say != nil {
+		say()
+	}
+	r.mu.Unlock()
+	if say != nil {
+		r.poke()
+	}
+}
+
+// looked keeps how a look ended, with r.mu held: the record, or why not.
+func (r *Renewer) looked(h issuer.Hand, err error) {
+	now := r.now()
+	if err != nil {
+		r.pic.Look = Try{At: now, Err: err}
+		return
+	}
+	again := h.Value == r.pic.Hand.Value
+	r.keeps(h)
+	if !h.Seen.Ready() {
+		if again {
+			r.pic.Look = Try{At: now}
+		}
+		return
+	}
+	r.quiet = time.Time{}
+	// After a failure the loop waits an hour or more. Somebody wrote another
+	// record since, so that wait is an admin's Renew now's, or what the CA asked.
+	if last := r.pic.Last; last.Err != nil {
+		wait := TrySpacing
+		if f := (*issuer.Failure)(nil); errors.As(last.Err, &f) {
+			wait = max(wait, f.Wait)
+		}
+		if soon := last.At.Add(wait); r.notBefore.After(soon) {
+			r.notBefore = soon
+		}
+	}
 }
 
 // spent reports whether an order under yes that ended with err used up a record

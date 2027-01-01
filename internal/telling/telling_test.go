@@ -193,7 +193,8 @@ func TestWhatTheAuditLogRecordsIsToldTogetherAndOnce(t *testing.T) {
 // action and its outcome alone.
 func TestEveryNoticeHasItsSource(t *testing.T) {
 	from := map[notice.Kind]bool{notice.PagesCert: true, notice.PagesOwnCert: true, notice.PlacesCert: true, notice.PlacesOwnCert: true,
-		notice.NoBackup: true, notice.AuditBroken: true, notice.NoCopy: true, notice.Newer: true, notice.PagesHand: true, notice.PlacesHand: true} // looked at
+		notice.NoBackup: true, notice.AuditBroken: true, notice.NoCopy: true, notice.Newer: true, notice.PagesHand: true, notice.PlacesHand: true,
+		notice.PagesEarly: true, notice.PlacesEarly: true} // looked at
 	for action, as := range told {
 		for _, o := range []audit.Outcome{audit.Done, audit.Refused, audit.Failed} {
 			k, ok := KindOf(audit.Record{Action: action, Outcome: o})
@@ -408,6 +409,29 @@ func TestACertificateIsToldAtEachStepAndWhenItEnded(t *testing.T) {
 	none(t, "at the same step", s.after(time.Hour))
 }
 
+// TestACertificateToRenewEarlyIsToldEveryDay: from the day the CA asks, and not
+// again once it is renewed.
+func TestACertificateToRenewEarlyIsToldEveryDay(t *testing.T) {
+	s := newStand(t, notice.Telegram)
+	s.certs = []Certificate{{notice.PagesEarly, s.now.Add(60*24*time.Hour + 30*time.Minute)}}
+	told := 0
+	for hour := range 24 * 5 {
+		for _, g := range s.after(time.Hour) {
+			if told++; !slices.Equal(g.m.Events, []notice.Event{{Kind: notice.PagesEarly, N: 1}}) {
+				t.Fatalf("%+v", g)
+			}
+		}
+		if hour == 2 && told != 1 {
+			t.Errorf("told %d times in the first hours", told)
+		}
+	}
+	if told != 5 {
+		t.Errorf("told %d times in five days", told)
+	}
+	s.certs = nil
+	none(t, "once it was renewed", s.after(25*time.Hour))
+}
+
 // What waited is told as it is by then, not as it was, and not added up.
 func TestACertificateThatWaitedIsToldAsItIsNow(t *testing.T) {
 	s := newStand(t, notice.Telegram)
@@ -451,6 +475,24 @@ func TestTheDaysACertificateHasLeft(t *testing.T) {
 		}
 		if want := []uint8{14, 7, 6, 5, 4, 3, 2, 1, 0}; !slices.Equal(told, want) {
 			t.Errorf("kind %d is told with %v days left, not %v", kind, told, want)
+		}
+	}
+	// One to be renewed weeks before its end is told at once, and then once a day.
+	for _, kind := range []notice.Kind{notice.PagesEarly, notice.PlacesEarly} {
+		if step, _ := certStep(kind, 106_751*day); step < 1 {
+			t.Errorf("kind %d is not told of a certificate of 290 years: step %d", kind, step)
+		}
+		told, last := 0, 0
+		for left := 60 * day; left > 50*day; left -= time.Hour {
+			if step, n := certStep(kind, left); step > last {
+				last, told = step, told+1
+				if n != 1 {
+					t.Errorf("kind %d is told with %d", kind, n)
+				}
+			}
+		}
+		if told != 11 {
+			t.Errorf("kind %d is told %d times in ten days", kind, told)
 		}
 	}
 }

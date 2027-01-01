@@ -149,8 +149,8 @@ func TestTheRecordIsShownUntilItIsThere(t *testing.T) {
 		"      Name    _acme-challenge.gate\n"+
 		"      Value   "+handAt(0, 1).Value+"\n"+
 		"   Enter: look for it.   Ctrl+C: later, with the same command. ⏎\n"+
-		"  look   It is not there yet. With some DNS hosts that takes a few minutes, with\n"+
-		"         a few up to an hour.\n"+
+		"  look   It is not there yet. With some DNS hosts a change takes a few minutes,\n"+
+		"         with a few up to an hour.\n"+
 		"   Enter: look for it.   Ctrl+C: later, with the same command. ⏎\n"+
 		"  look   Some of the name servers have it, and others not yet. That takes a few\n"+
 		"         minutes.\n"+
@@ -178,11 +178,11 @@ func TestWebPlacesHaveASecondValueBesideTheFirst(t *testing.T) {
 		"      Value, first    "+first(1).Value+"\n"+
 		"      Value, second   "+second(1).Value+"\n"+
 		"   Enter: look for them.   Ctrl+C: later, with the same command. ⏎\n"+
-		"  look   Another value stands there. With some DNS hosts that takes a few\n"+
+		"  look   Another value stands there. With some DNS hosts a change takes a few\n"+
 		"         minutes, with a few up to an hour.\n"+
 		"   Enter: look for them.   Ctrl+C: later, with the same command. ⏎\n"+
 		"  look   One of the two values is there, and the other not yet. Both have to\n"+
-		"         stand there, each as a record of its own. With some DNS hosts that\n"+
+		"         stand there, each as a record of its own. With some DNS hosts a change\n"+
 		"         takes a few minutes, with a few up to an hour.\n"+
 		"   Enter: look for them.   Ctrl+C: later, with the same command. ⏎\n"+
 		"  fine   Both are there. Keep them: next time only their values change.\n"; got != want {
@@ -207,12 +207,12 @@ func TestEveryStateOfTheRecordsIsSaid(t *testing.T) {
 		"both remembered":         {hands(handAt(0, issuer.SeenNeedless), handAt(1, issuer.SeenNeedless)), true, []string{"There is nothing to write"}, "there already"},
 		"one of two remembered":   {hands(handAt(0, issuer.SeenNeedless), handAt(1, issuer.SeenNone)), false, []string{"Add this record where", "Value " + handAt(1, 1).Value, "look for it."}, "two"},
 		"the old value":           {hands(handAt(0, issuer.SeenOther)), false, []string{"Change this record where the DNS of example.org is kept, at ns1.example.net. Only its value is new."}, "Add"},
-		"one of two there":        {hands(handAt(0, issuer.SeenOther), handAt(1, issuer.SeenSome)), false, []string{"One of these two records is there. Both have to be where the DNS of"}, "Change"},
+		"one of two there":        {hands(handAt(0, issuer.SeenOther), handAt(1, issuer.SeenSome)), false, []string{"One of them is there already. Both have the same name."}, "Change"},
 		"two, and nothing there":  {hands(handAt(0, issuer.SeenNone), handAt(1, issuer.SeenNone)), false, []string{"Add these two records where"}, "Change"},
 		"at a domain's own name":  {hands(top), false, []string{"Add this record where the DNS of example.org is kept. Type", "Name example.org itself, which some write @"}, ", at"},
 		"remembered and there":    {hands(handAt(0, issuer.SeenNeedless), handAt(1, issuer.SeenAll)), true, []string{"The record is there already."}, "Both"},
-		"on some of the servers":  {hands(handAt(0, issuer.SeenSome)), false, []string{"Add this record where"}, "Change"},
-		"two, the second missing": {hands(handAt(0, issuer.SeenAll), handAt(1, issuer.SeenNone)), false, []string{"One of these two records is there."}, "Add these"},
+		"on some of the servers":  {hands(handAt(0, issuer.SeenSome)), false, []string{"Write this record where"}, "Change"},
+		"two, the second missing": {hands(handAt(0, issuer.SeenAll), handAt(1, issuer.SeenNone)), false, []string{"One of them is there already."}, "Add these"},
 	} {
 		d, err := writes(t, 0, tc.records)
 		if (err == nil) != tc.there || err != nil && !errors.Is(err, errLeft) {
@@ -237,7 +237,7 @@ func TestAValueWhoseWeekIsOverIsReplaced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.holds("a second one", "One of these two records is there.", handAt(1, 1).Value, "Both are there.")
+	d.holds("a second one", "One of them is there already.", handAt(1, 1).Value, "Both are there.")
 }
 
 // TestALookThatFailsLosesNothing: once root has the record, a fault is said, and

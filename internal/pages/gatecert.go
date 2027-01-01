@@ -16,6 +16,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/issuer"
 )
 
 // Cert is what borted says of one of the gate's certificates, the pages'
@@ -38,9 +39,18 @@ type Cert struct {
 	// while root has said yes to none, so Borte orders nothing.
 	Orders string
 	// Hand is true while a person writes the DNS records by hand, so nothing is
-	// ordered on its own: Next is then when the next record is due. Waits is
-	// true while Borte looks for one it showed.
-	Hand, Waits bool
+	// ordered on its own: Next is then when the next record is due. Record is
+	// the one Borte showed and looks for; zero while there is none.
+	Hand   bool
+	Record issuer.Hand
+	// Looking is true while borted asks for the record or looks for it, because
+	// an admin did. Looked is when that last ended without it, and LookFailed
+	// says in words why, when it could not be looked for at all.
+	Looking    bool
+	Looked     time.Time
+	LookFailed string
+	// After is when Borte may order next; it may now when that is zero or past.
+	After time.Time
 	// Running is the step of the order running, in words; "" when none.
 	Running string
 	// Failed says in words why the last order failed, at FailedAt; it is ""
@@ -76,6 +86,8 @@ var (
 	ErrRenewOff = errors.New("pages: Borte orders no certificate")
 	// ErrRenewHand is a certificate whose record a person writes first.
 	ErrRenewHand = errors.New("pages: the next record is written by hand")
+	// ErrRecordEarly is a record asked for while none is due.
+	ErrRecordEarly = errors.New("pages: no record is due")
 )
 
 // RenewLater is a Renew now asked for before it may start, at At. Week is
@@ -158,6 +170,22 @@ func (c Cert) Due(now time.Time) bool {
 	return c.Hand && (c.Leaf == nil || !c.Next.IsZero() && !now.Before(c.Next))
 }
 
+// Waits reports whether Borte looks for a record it showed.
+func (c Cert) Waits() bool { return !c.Record.Zero() }
+
+// Found reports whether that record is there.
+func (c Cert) Found() bool { return c.Record.Seen.Ready() }
+
+// Asks reports whether an admin may ask for c's record on the gate's page, or
+// have Borte look for it: one is due, or waits, or the last try failed.
+func (c Cert) Asks(now time.Time) bool {
+	return c.Hand && !c.Unheard && !c.Halted() && (c.Waits() || c.Due(now) || c.Failed != "" && !c.waits())
+}
+
+// Halted reports whether Borte cannot order it at all now, other than after a
+// try that failed.
+func (c Cert) Halted() bool { return c.Failed != "" && c.FailedAt.IsZero() }
+
 // Own reports whether c is root's own: Borte orders none in its place.
 func (c Cert) Own() bool { return c.Orders == "" }
 
@@ -192,8 +220,10 @@ type certView struct {
 	// Stuck is Borte unable to renew it at all, not a try that failed, so
 	// the card does not say it renews on its own.
 	Stuck bool
-	// Wants is that it needs a record, which a person writes by hand.
-	Wants bool
+	// Wants is that it needs a record, which a person writes by hand. Show is
+	// the button that asks for it, and Beside that the card before this one has
+	// that button for both.
+	Wants, Show, Beside bool
 }
 
 // certOf draws the card for c at now, for the pages named name; nil for
@@ -216,7 +246,7 @@ func certOf(c Cert, name string, now time.Time) *certView {
 	}
 	v := &certView{Cert: c, Tone: "ok", Until: c.Leaf.NotAfter, Name: name,
 		From: issuerOf(c.Leaf), Names: namesOf(c.Leaf), Key: keyOf(c.Leaf), SHA256: fingerprint(c.Leaf.Raw),
-		Stuck: c.Failed != "" && c.FailedAt.IsZero(), Wants: c.Due(now)}
+		Stuck: c.Halted(), Wants: c.Due(now)}
 	left := c.Leaf.NotAfter.Sub(now)
 	v.Ends = endsIn(left)
 	v.Left = strings.TrimPrefix(v.Ends, "in ") + " left"
@@ -242,7 +272,7 @@ func certOf(c Cert, name string, now time.Time) *certView {
 // writes, or failed, when browsers refuse every web place until one comes.
 func noneOf(c Cert, name string, now time.Time) *certView {
 	v := &certView{Cert: c, Tone: "wait", Name: name, None: true, Names: "*." + name, Key: "ECDSA P-256",
-		Stuck: c.Failed != "" && c.FailedAt.IsZero(), Wants: c.Hand}
+		Stuck: c.Halted(), Wants: c.Hand}
 	switch {
 	case c.Failed != "":
 		v.Tone = "bad"
@@ -265,22 +295,31 @@ func (v *certView) renew(now time.Time) {
 const (
 	sayRenewRunning = "Borte is getting a new certificate already. The card follows it."
 	sayRenewOff     = "Borte does not renew this certificate. Root turns renewals on with: sudo borte certificate --lets-encrypt"
-	sayRenewHand    = "The DNS record for the next certificate is written by hand. On the server, this shows it: sudo borte certificate --lets-encrypt"
+	sayRenewHand    = "The DNS record for the next certificate is written by hand. The card shows it once it is due."
+	sayRecordEarly  = "No record is due now. The card says from when the next one is."
 )
 
 // renewNow asks borted to renew the pages' certificate now, and
 // renewPlaces the web places'. The audit log says who asked before the
 // order starts; it says how the order ended once it has.
 func (a *adminPages) renewNow(w http.ResponseWriter, r *http.Request, in signedIn) {
-	a.renewOne(w, r, in, a.RenewNow, "the pages'")
+	a.renewBy(w, r, in, a.RenewNow, "certificate-renew", "asked Borte to renew the pages' certificate now.")
 }
 
 func (a *adminPages) renewPlaces(w http.ResponseWriter, r *http.Request, in signedIn) {
-	a.renewOne(w, r, in, a.RenewPlaces, "the web places'")
+	a.renewBy(w, r, in, a.RenewPlaces, "certificate-renew", "asked Borte to renew the web places' certificate now.")
 }
 
-// renewOne is Renew now for the certificate whose, which ask orders.
-func (a *adminPages) renewOne(w http.ResponseWriter, r *http.Request, in signedIn, ask func(record func() error) error, whose string) {
+// askRecord asks for the DNS records that somebody writes by hand, or has Borte
+// look for them. The card follows it: the CA may take longer to answer than a
+// page waits. The audit log says who asked for a record, and not who looked.
+func (a *adminPages) askRecord(w http.ResponseWriter, r *http.Request, in signedIn) {
+	a.renewBy(w, r, in, a.AskRecord, "certificate-record", "asked for the DNS record of the next certificate.")
+}
+
+// renewBy has ask begin something for a certificate, once the audit log has it
+// as action: the admin's name, and then did.
+func (a *adminPages) renewBy(w http.ResponseWriter, r *http.Request, in signedIn, ask func(record func() error) error, action, did string) {
 	if _, ok := object(r); !ok {
 		answer(w, http.StatusBadRequest, reply{Say: sayRead})
 		return
@@ -292,8 +331,8 @@ func (a *adminPages) renewOne(w http.ResponseWriter, r *http.Request, in signedI
 	now := a.Now()
 	err := ask(func() error {
 		return a.Store.Update(func(tx *bolt.Tx) error {
-			_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: "certificate-renew",
-				Outcome: audit.Done, Say: in.admin.Name + " asked Borte to renew " + whose + " certificate now."})
+			_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: in.admin.Name, Device: in.Device, Action: action,
+				Outcome: audit.Done, Say: in.admin.Name + " " + did})
 			return err
 		})
 	})
@@ -307,6 +346,8 @@ func (a *adminPages) renewOne(w http.ResponseWriter, r *http.Request, in signedI
 		answer(w, http.StatusConflict, reply{Say: sayRenewOff})
 	case errors.Is(err, ErrRenewHand):
 		answer(w, http.StatusConflict, reply{Say: sayRenewHand})
+	case errors.Is(err, ErrRecordEarly):
+		answer(w, http.StatusConflict, reply{Say: sayRecordEarly})
 	case errors.As(err, &later) && later.Week:
 		answer(w, http.StatusConflict, reply{Say: "Borte got its last certificate less than a week ago, so Renew now waits until " + clock(later.At) +
 			". That keeps Let's Encrypt's weekly limit clear.", Until: later.At.Unix()})

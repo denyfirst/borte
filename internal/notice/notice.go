@@ -11,6 +11,7 @@
 package notice
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,8 @@ const (
 	Newer         Kind = 28 // a newer Borte than the one that runs is out
 	PagesHand     Kind = 29 // the pages' certificate needs a record written by hand
 	PlacesHand    Kind = 30 // the web places' certificate needs one
+	PagesEarly    Kind = 31 // the pages' needs one weeks before it ends
+	PlacesEarly   Kind = 32 // the web places' needs one weeks before it ends
 )
 
 const (
@@ -53,7 +56,7 @@ const (
 	// MaxCertDays is how many days before its end a certificate is told.
 	MaxCertDays = 14
 	// MaxEvents is the most things one message tells: each kind once.
-	MaxEvents = 20
+	MaxEvents = 22
 )
 
 // asks is what a notice wants of whoever reads it.
@@ -93,6 +96,8 @@ var kinds = map[Kind]kind{
 	PlacesOwnCert: {askedGate, 0, MaxCertDays, ends("the web places' certificate"), owned("The certificate of the web places")},
 	PagesHand:     {askedHand, 0, MaxCertDays, ends("the pages' certificate"), byHand("The certificate of the gate's pages")},
 	PlacesHand:    {askedHand, 0, MaxCertDays, ends("the web places' certificate"), byHand("The certificate of the web places")},
+	PagesEarly:    {askedHand, 1, 1, is("the pages' certificate has to be renewed early"), early("The certificate of the gate's pages")},
+	PlacesEarly:   {askedHand, 1, 1, is("the web places' certificate has to be renewed early"), early("The certificate of the web places")},
 	NoBackup: {askedGate, 1, MaxTimes, func(n uint8) string { return "no backup for " + days(n) },
 		func(n uint8) string { return "The gate made no backup for " + days(n) + "." }},
 	PlaceStopped: {askedGate, 1, MaxTimes, is("web place stopped"), counted("A web place was stopped, because its app shows another certificate.",
@@ -179,7 +184,9 @@ const (
 	askLog  = "The audit log's page says why."
 	askBoth = "The gate's page and the audit log's page say why."
 	askNew  = "Upgrade this gate soon. Its own page says how."
-	askHand = "On the server, sudo borte certificate --lets-encrypt shows the record to write."
+	askHand = "To see what to write, open the gate's page and press \"Show the record\"."
+	// askHere is askHand once browsers refuse the gate's page.
+	askHere = "Browsers refuse the gate's pages until then. On the server, sudo borte certificate --lets-encrypt shows what to write."
 	sayMore = "There is more. The audit log has all of it."
 	// Never is what every reader should know of a notice.
 	Never = "They hold no link and never ask for a code. One that does is not from Borte."
@@ -208,7 +215,10 @@ func Say(m Message, gate string, now time.Time) Text {
 	case asked[askedLog]:
 		t.Lines = append(t.Lines, Line{Text: askLog})
 	}
-	if asked[askedHand] {
+	switch {
+	case slices.Contains(m.Events, Event{PagesHand, 0}):
+		t.Lines = append(t.Lines, Line{Text: askHere})
+	case asked[askedHand]:
 		t.Lines = append(t.Lines, Line{Text: askHand})
 	}
 	if asked[askedNew] {
@@ -296,6 +306,12 @@ func owned(what string) func(uint8) string {
 
 func byHand(what string) func(uint8) string {
 	return func(n uint8) string { return ends(what)(n) + ". Its DNS record is written by hand." }
+}
+
+// early is a record due long before the certificate ends: the CA asked for
+// that, as it does before it takes certificates back, or root chose another CA.
+func early(what string) func(uint8) string {
+	return is(what + " has to be renewed now, weeks before it ends. Its DNS record is written by hand.")
 }
 
 func days(n uint8) string {

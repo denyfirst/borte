@@ -20,8 +20,3 @@
 .term-fine { color: var(--ok); }
 .term-look { font-weight: 700; color: var(--warn); }
 .term-code { display: inline-block; line-height: 1.17; color: #000; background: #fff; }
-/* dns-choices.html: a record to copy, each part beside its button. */
-.record dd { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 32px; }
-.record dd .btn { flex: none; }
-.record dt { align-self: center; }
-.record-where { margin: var(--s2) 0 0; color: var(--ink-soft); }

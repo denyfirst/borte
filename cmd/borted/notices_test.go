@@ -12,6 +12,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/denyfirst/borte/internal/audit"
+	"github.com/denyfirst/borte/internal/issuer"
 	"github.com/denyfirst/borte/internal/notice"
 	"github.com/denyfirst/borte/internal/pages"
 	"github.com/denyfirst/borte/internal/rootwire"
@@ -101,10 +102,12 @@ func TestTheCertificatesToldOfAreThoseTheGatesPageShowsRed(t *testing.T) {
 		"the pages', by hand, due":                 {pages.Cert{Leaf: leaf(14), Orders: "Let's Encrypt", Hand: true, Next: now}, false, notice.PagesHand},
 		"the pages', by hand, not due":             {pages.Cert{Leaf: leaf(10), Orders: "Let's Encrypt", Hand: true, Next: now.Add(time.Second)}, false, 0},
 		"the pages', by hand, not due, one failed": {pages.Cert{Leaf: leaf(10), Orders: "Let's Encrypt", Hand: true, Next: now.Add(time.Second), Failed: "no"}, false, 0},
-		"the pages', by hand, asked for":           {pages.Cert{Leaf: leaf(10), Orders: "Let's Encrypt", Hand: true, Waits: true, Next: now}, false, notice.PagesHand},
+		"the pages', by hand, asked for":           {pages.Cert{Leaf: leaf(10), Orders: "Let's Encrypt", Hand: true, Record: issuer.Hand{Seen: issuer.SeenNone}, Next: now}, false, notice.PagesHand},
 		"the pages', by hand, ended":               {pages.Cert{Leaf: leaf(0), Orders: "Let's Encrypt", Hand: true, Failed: "no"}, false, notice.PagesHand},
 		"the web places', by hand, due":            {pages.Cert{Places: true, Leaf: leaf(7), Orders: "Let's Encrypt", Hand: true}, false, notice.PlacesHand},
 		"none for the web places yet, by hand":     {pages.Cert{Places: true, Orders: "Let's Encrypt", Hand: true}, false, 0},
+		"the pages', by hand, due early":           {pages.Cert{Leaf: leaf(15), Orders: "Let's Encrypt", Hand: true, Next: now}, false, notice.PagesEarly},
+		"the web places', by hand, due early":      {pages.Cert{Places: true, Leaf: leaf(60), Orders: "Let's Encrypt", Hand: true, Next: now}, false, notice.PlacesEarly},
 	} {
 		got := certCards{func(*bolt.Tx) (pages.Cert, bool) { return tt.card, !tt.hidden }}.urgent(nil, now)
 		var want []telling.Certificate

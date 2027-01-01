@@ -90,6 +90,7 @@ var suite = map[string]access{
 	"POST /api/places/trust":              change,
 	"POST /api/certificate/renew":         change,
 	"POST /api/certificate/places/renew":  change,
+	"POST /api/certificate/record":        change,
 	"POST /api/updates/look":              change,
 	"POST /api/updates/daily":             change,
 	"POST /api/passkeys/add/begin":        change,
@@ -236,6 +237,7 @@ func newExitWorld(l *lab) exitWorld {
 	// borted takes every Renew now, once its record is kept.
 	l.renew = func(record func() error) error { return record() }
 	l.renewPlaces = func(record func() error) error { return record() }
+	l.askRecord = func(record func() error) error { return record() }
 	l.serve()
 	e.kamal, e.kamalCSRF = l.signIn("Kamal", kamalAt)
 	// Each code works once, so the changes that ask for one get a new one.
@@ -261,7 +263,7 @@ func (e exitWorld) valid(l *lab, path string) string {
 	switch path {
 	case "/api/sign-in", "/api/fresh", "/api/unlock", "/api/everyone-out":
 		return js(t, map[string]any{"code": l.code("Leyla Aliyeva")})
-	case "/api/sign-out", "/api/certificate/renew", "/api/certificate/places/renew", "/api/updates/look":
+	case "/api/sign-out", "/api/certificate/renew", "/api/certificate/places/renew", "/api/certificate/record", "/api/updates/look":
 		return `{}`
 	case "/api/updates/daily":
 		return `{"daily":"on"}`
