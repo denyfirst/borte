@@ -70,6 +70,10 @@ const (
 	// CA alone. Each stage is told as it begins; the final reply says when
 	// the new certificate ends.
 	CertOrder Verb = "certificate-order"
+	// CertHand keeps Terms and Directory as CertOrder does, with DNS records
+	// that root writes by hand, and asks for the record of each certificate the
+	// gate needs, and whether it is there yet. It orders nothing.
+	CertHand Verb = "certificate-hand"
 	// CertForget forgets the agreement root said yes to, once no order
 	// runs, so borted orders none until root says yes again.
 	CertForget Verb = "certificate-forget"
@@ -156,10 +160,12 @@ type Request struct {
 	Terms  string     `json:"terms,omitempty"` // the subscriber agreement root said yes to
 	// Directory is the CA whose agreement root read and said yes to.
 	Directory string `json:"directory,omitempty"`
-	Note      Note   `json:"note,omitempty"`
-	Why       string `json:"why,omitempty"`   // why a backup was not made, in plain words
-	Bytes     int64  `json:"bytes,omitempty"` // how large the backup is that was made
-	Daily     bool   `json:"daily,omitempty"` // it was the day's own, which Borte makes
+	// Hand says that root writes the DNS records by hand (CertOrder).
+	Hand  bool   `json:"hand,omitempty"`
+	Note  Note   `json:"note,omitempty"`
+	Why   string `json:"why,omitempty"`   // why a backup was not made, in plain words
+	Bytes int64  `json:"bytes,omitempty"` // how large the backup is that was made
+	Daily bool   `json:"daily,omitempty"` // it was the day's own, which Borte makes
 	// Channel is the way notices go, turned on or off.
 	Channel notice.Channel `json:"channel,omitempty"`
 	// Ceiling is the other ceiling, as its file has it.
@@ -185,6 +191,12 @@ type Reply struct {
 	Terms     string `json:"terms,omitempty"`
 	Directory string `json:"directory,omitempty"`
 	Account   string `json:"account,omitempty"`
+	// ByHand says that root writes the DNS records by hand, as root last chose
+	// (CertTerms).
+	ByHand bool `json:"by_hand,omitempty"`
+	// Records are what root has to write: the pages' record and, when the gate
+	// has web places, theirs (CertHand).
+	Records []issuer.Hand `json:"records,omitempty"`
 	// Stage is a stage of root's order as it begins. A reply that holds it
 	// holds nothing else, and more replies follow (CertOrder).
 	Stage issuer.Stage `json:"stage,omitempty"`
@@ -383,7 +395,7 @@ func recoveryCodes(codes []string) bool {
 }
 
 // fields is a set of a message's fields, by whether each is set.
-type fields uint16
+type fields uint32
 
 // A request's fields.
 const (
@@ -402,6 +414,7 @@ const (
 	fDaily
 	fChannel
 	fCeiling
+	fHand
 )
 
 // A reply's fields, besides OK and Why.
@@ -422,6 +435,8 @@ const (
 	fCopy
 	fOutside
 	fAccount
+	fByHand
+	fRecords
 )
 
 func (r Request) fields() fields {
@@ -432,7 +447,7 @@ func (r Request) fields() fields {
 	}{{r.Name != "", fName}, {r.Device.IsValid(), fDevice}, {r.Key != nil, fKey}, {r.PSK, fPSK}, {r.Seed != "", fSeed},
 		{r.Code != "", fCode}, {r.Revoke, fRevoke}, {r.Terms != "", fTerms}, {r.Directory != "", fCA},
 		{r.Note != "", fNote}, {r.Why != "", fNoteWhy}, {r.Bytes != 0, fBytes}, {r.Daily, fDaily}, {r.Channel != 0, fChannel},
-		{r.Ceiling != "", fCeiling}} {
+		{r.Ceiling != "", fCeiling}, {r.Hand, fHand}} {
 		if set.on {
 			f |= set.f
 		}
@@ -448,7 +463,7 @@ func (r Reply) fields() fields {
 	}{{r.ServerKey != nil, fServerKey}, {r.PSK != nil, fReplyPSK}, {r.Recovery != nil, fRecovery}, {r.Device.IsValid(), fReplyDevice},
 		{r.Fate != "", fFate}, {r.Admins != nil, fAdmins}, {r.Terms != "", fReplyTerms}, {r.Directory != "", fDirectory},
 		{r.Stage != 0, fStage}, {r.Until != 0, fUntil}, {r.SHA256 != nil, fSHA256}, {r.Size != 0, fSize}, {r.Check != nil, fCheck},
-		{r.Copy != nil, fCopy}, {r.Outside != nil, fOutside}, {r.Account != "", fAccount}} {
+		{r.Copy != nil, fCopy}, {r.Outside != nil, fOutside}, {r.Account != "", fAccount}, {r.ByHand, fByHand}, {r.Records != nil, fRecords}} {
 		if set.on {
 			f |= set.f
 		}
@@ -494,6 +509,8 @@ func (r Request) valid() bool {
 	case AdminCodes:
 		return has == fName && line(r.Name, MaxName)
 	case CertOrder:
+		return has&^fHand == fTerms|fCA && (issuer.Yes{Directory: r.Directory, Terms: r.Terms}).Valid()
+	case CertHand:
 		return has == fTerms|fCA && (issuer.Yes{Directory: r.Directory, Terms: r.Terms}).Valid()
 	}
 	return false
@@ -534,8 +551,12 @@ func (r Reply) valid(req Request) bool {
 	case AdminRemove:
 		return has == fReplyDevice|fFate && device(r.Device) && r.Fate.fits(req.Revoke)
 	case CertTerms:
-		return has&^fAccount == fReplyTerms|fDirectory && issuer.ValidTerms(r.Terms) && issuer.ValidAddress(r.Directory) &&
+		return has&^(fAccount|fByHand) == fReplyTerms|fDirectory && issuer.ValidTerms(r.Terms) && issuer.ValidAddress(r.Directory) &&
 			(r.Account == "" || issuer.ValidAddress(r.Account))
+	case CertHand:
+		// Both go to one place, since they are shown as one errand.
+		return has == fRecords && len(r.Records) >= 1 && len(r.Records) <= issuer.MaxAsked &&
+			!slices.ContainsFunc(r.Records, func(h issuer.Hand) bool { return !h.Valid() || h.At != r.Records[0].At })
 	case CertOrder:
 		return has == fUntil|fSHA256 && r.Until > 0 && len(r.SHA256) == sha256.Size
 	case StoreCopy:

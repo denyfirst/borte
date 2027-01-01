@@ -37,6 +37,10 @@ type Cert struct {
 	// Orders names the CA Borte orders from under root's yes; it is ""
 	// while root has said yes to none, so Borte orders nothing.
 	Orders string
+	// Hand is true while a person writes the DNS records by hand, so nothing is
+	// ordered on its own: Next is then when the next record is due. Waits is
+	// true while Borte looks for one it showed.
+	Hand, Waits bool
 	// Running is the step of the order running, in words; "" when none.
 	Running string
 	// Failed says in words why the last order failed, at FailedAt; it is ""
@@ -70,6 +74,8 @@ var (
 	ErrRenewRunning = errors.New("pages: an order is running")
 	// ErrRenewOff is no yes kept, or no borte-certd: Borte orders nothing.
 	ErrRenewOff = errors.New("pages: Borte orders no certificate")
+	// ErrRenewHand is a certificate whose record a person writes first.
+	ErrRenewHand = errors.New("pages: the next record is written by hand")
 )
 
 // RenewLater is a Renew now asked for before it may start, at At. Week is
@@ -82,11 +88,12 @@ type RenewLater struct {
 func (l *RenewLater) Error() string { return "pages: Renew now waits until " + clock(l.At) }
 
 // The days before a certificate ends when the gate's page warns: a
-// certificate root put in place at the first, and at the second also one
-// Borte failed to renew.
+// certificate root put in place at the first, and at the second also one Borte
+// failed to renew.
 const (
 	warnDays   = 30
 	urgentDays = 14
+	handDays   = 7 // one whose record a person writes, due for a week by then
 )
 
 // Why the web places do not open in a browser yet, as webWait says it.
@@ -111,7 +118,7 @@ func webWait(c Cert, now time.Time) string {
 		return waitFailed
 	case c.Unheard:
 		return ""
-	case c.Orders == "" || c.Next.After(now.Add(time.Minute)):
+	case c.Orders == "" || c.Hand || c.Next.After(now.Add(time.Minute)):
 		return waitNone
 	}
 	return waitComing
@@ -131,6 +138,7 @@ func webWaitIn(tx *bolt.Tx, said func(*bolt.Tx) (Cert, bool), now time.Time) str
 
 // Urgent reports whether somebody has to see to c now, by its certificate:
 // it ended, or it ends within days and Borte does not renew it or could not.
+// One whose record a person writes has a week for that first (see Due).
 // The card is red then, and a notice says so ([ADR 0016]).
 //
 // [ADR 0016]: https://github.com/denyfirst/borte/blob/main/docs/adr/0016-notices.md
@@ -139,7 +147,15 @@ func (c Cert) Urgent(now time.Time) bool {
 		return false
 	}
 	left := c.Leaf.NotAfter.Sub(now)
+	if c.Hand {
+		return left <= handDays*24*time.Hour
+	}
 	return left <= 0 || left <= urgentDays*24*time.Hour && (c.Own() || c.Failed != "" && !c.waits())
+}
+
+// Due reports whether c needs a record that a person writes by hand.
+func (c Cert) Due(now time.Time) bool {
+	return c.Hand && (c.Leaf == nil || !c.Next.IsZero() && !now.Before(c.Next))
 }
 
 // Own reports whether c is root's own: Borte orders none in its place.
@@ -176,6 +192,8 @@ type certView struct {
 	// Stuck is Borte unable to renew it at all, not a try that failed, so
 	// the card does not say it renews on its own.
 	Stuck bool
+	// Wants is that it needs a record, which a person writes by hand.
+	Wants bool
 }
 
 // certOf draws the card for c at now, for the pages named name; nil for
@@ -198,7 +216,7 @@ func certOf(c Cert, name string, now time.Time) *certView {
 	}
 	v := &certView{Cert: c, Tone: "ok", Until: c.Leaf.NotAfter, Name: name,
 		From: issuerOf(c.Leaf), Names: namesOf(c.Leaf), Key: keyOf(c.Leaf), SHA256: fingerprint(c.Leaf.Raw),
-		Stuck: c.Failed != "" && c.FailedAt.IsZero()}
+		Stuck: c.Failed != "" && c.FailedAt.IsZero(), Wants: c.Due(now)}
 	left := c.Leaf.NotAfter.Sub(now)
 	v.Ends = endsIn(left)
 	v.Left = strings.TrimPrefix(v.Ends, "in ") + " left"
@@ -210,7 +228,7 @@ func certOf(c Cert, name string, now time.Time) *certView {
 	switch {
 	case c.Urgent(now):
 		v.Tone, v.Expired, v.Near = "bad", left <= 0, left > 0
-	case c.Failed != "":
+	case c.Failed != "" || v.Wants:
 		v.Tone = "warn"
 	case c.Own() && left <= warnDays*24*time.Hour:
 		v.Tone, v.Near = "warn", true
@@ -220,13 +238,16 @@ func certOf(c Cert, name string, now time.Time) *certView {
 }
 
 // noneOf draws the web places' card while they have no certificate:
-// waiting, as for its first or for the pages' account, or failed, when
-// browsers refuse every web place until one comes.
+// waiting, as for its first, for the pages' account or for a record a person
+// writes, or failed, when browsers refuse every web place until one comes.
 func noneOf(c Cert, name string, now time.Time) *certView {
 	v := &certView{Cert: c, Tone: "wait", Name: name, None: true, Names: "*." + name, Key: "ECDSA P-256",
-		Stuck: c.Failed != "" && c.FailedAt.IsZero()}
-	if c.Failed != "" {
+		Stuck: c.Failed != "" && c.FailedAt.IsZero(), Wants: c.Hand}
+	switch {
+	case c.Failed != "":
 		v.Tone = "bad"
+	case v.Wants:
+		v.Tone = "warn"
 	}
 	v.renew(now)
 	return v
@@ -244,6 +265,7 @@ func (v *certView) renew(now time.Time) {
 const (
 	sayRenewRunning = "Borte is getting a new certificate already. The card follows it."
 	sayRenewOff     = "Borte does not renew this certificate. Root turns renewals on with: sudo borte certificate --lets-encrypt"
+	sayRenewHand    = "The DNS record for the next certificate is written by hand. On the server, this shows it: sudo borte certificate --lets-encrypt"
 )
 
 // renewNow asks borted to renew the pages' certificate now, and
@@ -283,6 +305,8 @@ func (a *adminPages) renewOne(w http.ResponseWriter, r *http.Request, in signedI
 		answer(w, http.StatusConflict, reply{Say: sayRenewRunning})
 	case errors.Is(err, ErrRenewOff):
 		answer(w, http.StatusConflict, reply{Say: sayRenewOff})
+	case errors.Is(err, ErrRenewHand):
+		answer(w, http.StatusConflict, reply{Say: sayRenewHand})
 	case errors.As(err, &later) && later.Week:
 		answer(w, http.StatusConflict, reply{Say: "Borte got its last certificate less than a week ago, so Renew now waits until " + clock(later.At) +
 			". That keeps Let's Encrypt's weekly limit clear.", Until: later.At.Unix()})

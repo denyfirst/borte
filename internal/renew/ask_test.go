@@ -102,7 +102,10 @@ func TestRenewNowStartsAnOrderOnlyOnceRecorded(t *testing.T) {
 	w.agreed, w.agreedErr = yes, ErrTerms
 	_, err = w.r.Ask(ctx, time.Time{}, record)
 	refused("a yes that cannot be read", err, ErrNoYes)
-	w.agreedErr = nil
+	w.agreed, w.agreedErr = byHand, nil
+	_, err = w.r.Ask(ctx, time.Time{}, record)
+	refused("records written by hand", err, ErrHand)
+	w.agreed = yes
 
 	var later *Later
 	if _, err := w.r.Ask(ctx, t0.Add(-day), record); !errors.As(err, &later) || !sameLater(*later, Later{At: t0.Add(6 * day), Week: true}) {

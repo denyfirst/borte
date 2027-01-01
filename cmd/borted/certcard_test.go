@@ -252,6 +252,34 @@ func TestTheWebPlacesCardSaysWhatItsRenewerKnows(t *testing.T) {
 	}
 }
 
+// TestTheCardSaysThatRecordsAreWrittenByHand: with the next one's date, whether
+// Borte looks for one, and no Renew now, since it starts with a record.
+func TestTheCardSaysThatRecordsAreWrittenByHand(t *testing.T) {
+	db, err := store.Open(storetest.Dir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	at := time.Unix(1_800_000_000, 0)
+	waits := picture{Next: at, Directory: leDir, Hand: issuer.Hand{Value: "v", Seen: issuer.SeenNone}}
+	for _, hand := range []bool{true, false} {
+		if err := db.Update(func(tx *bolt.Tx) error {
+			return renew.Agree(tx, issuer.Yes{Directory: leDir, Terms: leTerms, Hand: hand})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, which := range []issuer.Which{issuer.Pages, issuer.Places} {
+			for name, p := range map[string]picture{"one waits": waits, "none waits": {Next: at, Directory: leDir}} {
+				var c pages.Cert
+				_ = db.View(func(tx *bolt.Tx) error { c = certCard(tx, which, nil, p); return nil })
+				if c.Hand != hand || c.Waits != (hand && name == "one waits") || c.Renew == hand || !c.Next.Equal(at) || c.Orders != "Let's Encrypt" {
+					t.Errorf("by hand %v, %v, %s: %+v", hand, which, name, c)
+				}
+			}
+		}
+	}
+}
+
 // asking is the renewer as Renew now sees it.
 type asking struct {
 	ctx      context.Context
@@ -334,6 +362,7 @@ func TestRenewNowReachesTheRenewer(t *testing.T) {
 	}{
 		{renew.ErrBusy, func(err error) bool { return err == pages.ErrRenewRunning }},
 		{renew.ErrNoYes, func(err error) bool { return err == pages.ErrRenewOff }},
+		{renew.ErrHand, func(err error) bool { return err == pages.ErrRenewHand }},
 		{&renew.Later{At: at, Week: true}, func(err error) bool {
 			l, ok := err.(*pages.RenewLater)
 			return ok && l.At.Equal(at) && l.Week

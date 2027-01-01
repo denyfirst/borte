@@ -58,6 +58,9 @@ var (
 	// ErrNoYes is a renewal asked for while root has said yes to no CA's
 	// agreement, or one that cannot be read.
 	ErrNoYes = errors.New("renew: root has said yes to no CA's agreement")
+	// ErrHand is a renewal asked for while root writes the DNS records by
+	// hand: it starts with a record, not with an order.
+	ErrHand = errors.New("renew: the next record is written by hand")
 	// ErrStopping is a renewal asked for once borted's loop has ended.
 	ErrStopping = errors.New("renew: borted is stopping")
 )
@@ -79,6 +82,7 @@ func (l *Later) Error() string {
 type Certd interface {
 	When(ctx context.Context, h issuer.Held) (issuer.Renewal, error)
 	State(ctx context.Context, which issuer.Which) (certwire.Status, error)
+	Hand(ctx context.Context, which issuer.Which, yes issuer.Yes, fresh bool) (issuer.Hand, error)
 }
 
 // Renewer keeps one of the gate's certificates from Let's Encrypt.
@@ -126,6 +130,7 @@ type Renewer struct {
 	owed      bool          // the last order failed or gave way, so the loop orders at notBefore, due or not
 	idle      bool          // the loop has said it waits for root's yes
 	stopped   bool          // Run has ended, so no admin's order may start
+	quiet     time.Time     // the loop looks for no record written by hand before this
 	got       time.Time     // when borte-certd last gave a certificate, as far as borted knows
 	pic       Picture       // what the gate's page shows
 	woken     chan struct{} // Wake's, made on first use
@@ -150,6 +155,9 @@ type Picture struct {
 	// borte-certd, or borte-proxy.
 	Untold   time.Time
 	UntoldBy string
+	// Hand is the record somebody writes by hand, as it was last seen; zero
+	// while none is asked for. Next is then when the next one is due.
+	Hand issuer.Hand
 	// Directory is the CA borte-certd orders from, and Account its account
 	// there, as borte-certd last said; Account is "" while it has none.
 	Directory, Account string
@@ -228,14 +236,21 @@ func (r *Renewer) wakes() chan struct{} {
 // Wake has the loop look again at once. borted wakes the web places' loop
 // when the pages' order has got a certificate: an account comes with the
 // first, and the web places' order waits for none other. A wait after an
-// order that found no account ends then too.
+// order that found no account ends then too, and so does one for somebody who
+// writes a record by hand.
 func (r *Renewer) Wake() {
 	r.mu.Lock()
+	r.quiet = time.Time{}
 	var f *issuer.Failure
 	if errors.As(r.pic.Last.Err, &f) && f.Reason == issuer.ReasonNoAccount {
 		r.failures, r.notBefore = 0, time.Time{}
 	}
 	r.mu.Unlock()
+	r.poke()
+}
+
+// poke has the loop take its next step now.
+func (r *Renewer) poke() {
 	select {
 	case r.wakes() <- struct{}{}:
 	default:
@@ -351,9 +366,14 @@ func (r *Renewer) Step(ctx context.Context) time.Duration {
 		r.mu.Unlock()
 		r.next(time.Time{})
 		r.untold(time.Time{}, "")
+		r.wrote(issuer.Hand{})
 		return Every
 	}
 	r.idle = false
+	if yes.Hand {
+		return r.byHand(ctx, yes, now)
+	}
+	r.wrote(issuer.Hand{})
 	if ren, due := r.due(ctx, yes, now); !due {
 		return ren
 	}
@@ -383,10 +403,8 @@ func (r *Renewer) due(ctx context.Context, yes issuer.Yes, now time.Time) (time.
 	if cur == nil {
 		return 0, true
 	}
-	if r.From != nil {
-		if from := r.From(cur); from != "" && from != yes.Directory {
-			return 0, true
-		}
+	if r.fromAnother(cur, yes) {
+		return 0, true
 	}
 	ren, err := r.Certd.When(ctx, issuer.HeldOf(cur))
 	if err != nil {
@@ -400,6 +418,15 @@ func (r *Renewer) due(ctx context.Context, yes issuer.Yes, now time.Time) (time.
 		return ren.At.Sub(now), false
 	}
 	return 0, true
+}
+
+// fromAnother reports whether cur came from another CA than yes's.
+func (r *Renewer) fromAnother(cur *x509.Certificate, yes issuer.Yes) bool {
+	if r.From == nil {
+		return false
+	}
+	from := r.From(cur)
+	return from != "" && from != yes.Directory
 }
 
 // Idle waits until no order runs, then runs f while none can start. It
@@ -437,11 +464,18 @@ func (r *Renewer) untold(at time.Time, by string) {
 	}
 }
 
-// Why says in plain words, for root's terminal, why an order ended without
-// a certificate, and when the loop tries again.
-func (r *Renewer) Why(err error) string {
-	return Said(r.Which, err) + ". Borte tries again on its own in " + inWords(max(r.wait(r.now()), 0)) + "."
+// Why says in plain words, for root's terminal, why an order under yes ended
+// without a certificate, and when the loop tries again.
+func (r *Renewer) Why(yes issuer.Yes, err error) string {
+	said := Said(r.Which, err) + ". "
+	if spent(yes, err) {
+		return said + newRecord
+	}
+	return said + "Borte tries again on its own in " + inWords(max(r.wait(r.now()), 0)) + "."
 }
+
+// newRecord is what has to be done once a record written by hand is used up.
+const newRecord = "The next try takes a new DNS record: sudo borte certificate --lets-encrypt"
 
 // Said says in plain words why an order for which ended without a
 // certificate.
@@ -553,6 +587,8 @@ func (r *Renewer) Ask(ctx context.Context, got time.Time, record func() error) (
 	switch {
 	case err != nil || yes == (issuer.Yes{}):
 		err = ErrNoYes
+	case yes.Hand:
+		err = ErrHand
 	default:
 		if l := r.AskFrom(got); r.now().Before(l.At) {
 			err = &l
@@ -609,9 +645,14 @@ var errNone = fmt.Errorf("%w: none came", keypair.ErrCertificate)
 func (r *Renewer) order(ctx context.Context, yes issuer.Yes, stage func(issuer.Stage)) (*x509.Certificate, error) {
 	ca := r.ca(ctx)
 	whose, _ := r.words()
+	// then says what comes after a failure, for the audit log.
+	then := func(wait string) string { return "It tries again in " + wait + "." }
 	leaf, err := r.Get(ctx, yes, stage)
 	if err == nil && leaf == nil {
 		err = errNone
+	}
+	if err != nil && spent(yes, err) {
+		then = func(string) string { return newRecord }
 	}
 	// A certificate the CA gave counts toward its weekly limit whether or
 	// not it was kept.
@@ -625,19 +666,19 @@ func (r *Renewer) order(ctx context.Context, yes issuer.Yes, stage func(issuer.S
 	case errors.Is(err, keypair.ErrKey):
 		r.record(audit.Failed, r.failed(0), func(wait string) []string {
 			return []string{
-				fmt.Sprintf("Borte could not make a key for %s. It tries again in %s.", r.Name, wait),
-				fmt.Sprintf("Borte could not make a key for %s. It tries again in %s.", whose, wait),
+				fmt.Sprintf("Borte could not make a key for %s. %s", r.Name, then(wait)),
+				fmt.Sprintf("Borte could not make a key for %s. %s", whose, then(wait)),
 			}
 		})
 		return nil, err
 	case errors.Is(err, keypair.ErrCertificate):
-		r.record(audit.Refused, r.failed(0), func(wait string) []string { return refused(r.Name, whose, ca, err, wait) })
+		r.record(audit.Refused, r.failed(0), func(wait string) []string { return refused(r.Name, whose, ca, err, then(wait)) })
 		return nil, err
 	case errors.Is(err, keypair.ErrKeep):
 		r.record(audit.Failed, r.failed(0), func(wait string) []string {
 			return []string{
-				fmt.Sprintf("Borte got a new certificate for %s from %s, but could not write it, so the one in use stays. It tries again in %s.", r.Name, ca, wait),
-				fmt.Sprintf("Borte got a new certificate for %s, but could not write it, so the one in use stays. It tries again in %s.", whose, wait),
+				fmt.Sprintf("Borte got a new certificate for %s from %s, but could not write it, so the one in use stays. %s", r.Name, ca, then(wait)),
+				fmt.Sprintf("Borte got a new certificate for %s, but could not write it, so the one in use stays. %s", whose, then(wait)),
 			}
 		})
 		return nil, err
@@ -654,7 +695,7 @@ func (r *Renewer) order(ctx context.Context, yes issuer.Yes, stage func(issuer.S
 		if errors.As(err, &f) {
 			asked = f.Wait
 		}
-		r.record(audit.Failed, r.failed(asked), func(wait string) []string { return couldNot(r.Name, whose, r.Which, ca, err, wait) })
+		r.record(audit.Failed, r.failed(asked), func(wait string) []string { return couldNot(r.Name, whose, r.Which, ca, err, then(wait)) })
 		return nil, err
 	}
 	if r.Kept != nil {
@@ -662,7 +703,7 @@ func (r *Renewer) order(ctx context.Context, yes issuer.Yes, stage func(issuer.S
 			r.log().Error("the new certificate serves, but was not noted as the one Borte got", "error", err.Error())
 		}
 	}
-	r.issued(leaf)
+	r.issued(yes, leaf)
 	until := leaf.NotAfter.UTC().Format("2 January 2006, 15:04 UTC")
 	r.record(audit.Done, 0, func(string) []string {
 		return []string{
@@ -699,7 +740,7 @@ func (r *Renewer) yield(wait time.Duration) {
 
 // issued ends a run of failures. The loop's next order waits an hour, so
 // it never starts two orders within one.
-func (r *Renewer) issued(leaf *x509.Certificate) {
+func (r *Renewer) issued(yes issuer.Yes, leaf *x509.Certificate) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.failures, r.owed = 0, false
@@ -707,6 +748,9 @@ func (r *Renewer) issued(leaf *x509.Certificate) {
 	// Until the loop asks borte-certd when the new one is due, the gate's
 	// page says when it would be without the CA's word.
 	r.pic.Next = issuer.HeldOf(leaf).TwoThirds()
+	if yes.Hand {
+		r.pic.Next, r.pic.Hand = HandDue(leaf), issuer.Hand{}
+	}
 	// Whatever borte-certd did not say was of the certificate before.
 	r.pic.Untold = time.Time{}
 }
@@ -743,8 +787,9 @@ func shown(s string, max int) bool {
 	return s != "" && len(s) <= max && strings.IndexFunc(s, func(c rune) bool { return c < ' ' || c > '~' }) < 0
 }
 
-// couldNot says why an order for name, the certificate of whose, failed.
-func couldNot(name, whose string, which issuer.Which, ca string, err error, wait string) []string {
+// couldNot says why an order for name, the certificate of whose, failed, and
+// then what comes after.
+func couldNot(name, whose string, which issuer.Which, ca string, err error, then string) []string {
 	why := "borte-certd did not answer"
 	if which == issuer.Places {
 		why = "borte-proxy did not answer, or borte-certd did not answer it"
@@ -761,9 +806,9 @@ func couldNot(name, whose string, which issuer.Which, ca string, err error, wait
 		short = f.Reason.String()
 	}
 	return []string{
-		fmt.Sprintf("Borte could not get a new certificate for %s from %s. %s. It tries again in %s.", name, ca, why, wait),
-		fmt.Sprintf("Borte could not get a new certificate for %s: %s. It tries again in %s.", name, short, wait),
-		fmt.Sprintf("Borte could not get a new certificate for %s: %s. It tries again in %s.", whose, short, wait),
+		fmt.Sprintf("Borte could not get a new certificate for %s from %s. %s. %s", name, ca, why, then),
+		fmt.Sprintf("Borte could not get a new certificate for %s: %s. %s", name, short, then),
+		fmt.Sprintf("Borte could not get a new certificate for %s: %s. %s", whose, short, then),
 	}
 }
 
@@ -777,13 +822,13 @@ func refusedWhy(err error) string {
 }
 
 // refused says why the holder did not keep what borte-certd sent for name,
-// the certificate of whose.
-func refused(name, whose, ca string, err error, wait string) []string {
+// the certificate of whose, and then what comes after.
+func refused(name, whose, ca string, err error, then string) []string {
 	why := refusedWhy(err)
 	return []string{
-		fmt.Sprintf("Borte refused the certificate %s sent for %s: %s. The one in use stays; Borte tries again in %s.", ca, name, why, wait),
-		fmt.Sprintf("Borte refused the new certificate for %s: %s. The one in use stays; Borte tries again in %s.", whose, why, wait),
-		fmt.Sprintf("Borte refused the new certificate for %s. The one in use stays; Borte tries again in %s.", whose, wait),
+		fmt.Sprintf("Borte refused the certificate %s sent for %s: %s. The one in use stays. %s", ca, name, why, then),
+		fmt.Sprintf("Borte refused the new certificate for %s: %s. The one in use stays. %s", whose, why, then),
+		fmt.Sprintf("Borte refused the new certificate for %s. The one in use stays. %s", whose, then),
 	}
 }
 
@@ -839,10 +884,12 @@ func count(n int64, unit string) string {
 }
 
 // keyTerms and keyCA are where the store's Meta bucket keeps what root
-// said yes to: the agreement, and the directory of the CA that named it.
+// said yes to: the agreement, the directory of the CA that named it, and
+// whether a person writes the DNS records by hand.
 var (
 	keyTerms = []byte("lets-encrypt-terms")
 	keyCA    = []byte("lets-encrypt-directory")
+	keyHand  = []byte("lets-encrypt-by-hand")
 )
 
 // Agreed reads what root said yes to: the zero Yes when nothing.
@@ -852,7 +899,7 @@ func Agreed(tx *bolt.Tx) (issuer.Yes, error) {
 	if terms == nil && ca == nil {
 		return issuer.Yes{}, nil
 	}
-	yes := issuer.Yes{Directory: string(ca), Terms: string(terms)}
+	yes := issuer.Yes{Directory: string(ca), Terms: string(terms), Hand: b.Get(keyHand) != nil}
 	if !yes.Valid() {
 		return issuer.Yes{}, ErrTerms
 	}
@@ -895,18 +942,16 @@ func AgreedFor(tx *bolt.Tx, which issuer.Which) (issuer.Yes, error) {
 func Agree(tx *bolt.Tx, yes issuer.Yes) error {
 	b := tx.Bucket(store.Meta)
 	if yes == (issuer.Yes{}) {
-		if err := b.Delete(keyTerms); err != nil {
-			return err
-		}
-		return b.Delete(keyCA)
+		return errors.Join(b.Delete(keyTerms), b.Delete(keyCA), b.Delete(keyHand))
 	}
 	if !yes.Valid() {
 		return ErrTerms
 	}
-	if err := b.Put(keyTerms, []byte(yes.Terms)); err != nil {
-		return err
+	hand := b.Delete(keyHand)
+	if yes.Hand {
+		hand = b.Put(keyHand, []byte{1})
 	}
-	return b.Put(keyCA, []byte(yes.Directory))
+	return errors.Join(b.Put(keyTerms, []byte(yes.Terms)), b.Put(keyCA, []byte(yes.Directory)), hand)
 }
 
 // SayYes keeps yes as what root said yes to, and writes it in the audit
@@ -924,11 +969,14 @@ func SayYes(tx *bolt.Tx, yes issuer.Yes, now time.Time) error {
 	if err := tx.Bucket(store.Meta).Delete(keyPlacesOwn); err != nil {
 		return err
 	}
-	ca, terms := CAName(yes.Directory), yes.Terms
+	ca, terms, way := CAName(yes.Directory), yes.Terms, "so Borte gets the gate's certificates from it."
+	if yes.Hand {
+		way = "so Borte gets the gate's certificates from it, with DNS records written by hand."
+	}
 	_, err := audit.Append(tx, audit.Record{Time: now.Unix(), Actor: "root", Action: "certificate", Outcome: audit.Done, Say: fit([]string{
-		fmt.Sprintf("Root said yes to the subscriber agreement of %s, %s, so Borte gets the gate's certificates from it.", ca, terms),
-		fmt.Sprintf("Root said yes to the subscriber agreement of %s, so Borte gets the gate's certificates from it.", ca),
-		"Root said yes to the CA's subscriber agreement, so Borte gets the gate's certificates from it.",
+		fmt.Sprintf("Root said yes to the subscriber agreement of %s, %s, %s", ca, terms, way),
+		fmt.Sprintf("Root said yes to the subscriber agreement of %s, %s", ca, way),
+		"Root said yes to the CA's subscriber agreement, " + way,
 	})})
 	return err
 }

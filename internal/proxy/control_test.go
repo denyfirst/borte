@@ -441,7 +441,7 @@ func TestAnythingMalformedForBorteProxyEndsUnanswered(t *testing.T) {
 	look := request(t, proxywire.Request{Verb: proxywire.Look, App: netip.MustParseAddrPort("10.20.5.10:443"), Label: "wiki"})
 	for name, c := range map[string]*fakeConn{
 		"a malformed request": conn([]byte{proxywire.Version, byte(proxywire.Look), 4}),
-		"another version":     conn(append([]byte{2}, look[1:]...)),
+		"another version":     conn(append([]byte{proxywire.Version + 1}, look[1:]...)),
 		"a refused packet": func() *fakeConn {
 			c := conn(look)
 			c.errs[0] = errRefusedPacket

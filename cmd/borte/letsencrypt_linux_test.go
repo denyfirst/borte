@@ -226,7 +226,7 @@ func TestKernelTheCAIsChosenByTheStagingDropInAlone(t *testing.T) {
 // keeps the yes for that CA alone.
 func TestTheOrderNamesTheCARootRead(t *testing.T) {
 	for _, ca := range []string{install.LetsEncrypt, install.LetsEncryptStaging, "https://pebble.borte.test/dir"} {
-		req := orderOf(rootwire.Reply{OK: true, Terms: leTerms, Directory: ca})
+		req := orderOf(rootwire.Reply{OK: true, Terms: leTerms, Directory: ca}, false)
 		if req.Verb != rootwire.CertOrder || req.Terms != leTerms || req.Directory != ca {
 			t.Errorf("%s: %+v", ca, req)
 		}
@@ -577,5 +577,48 @@ func TestAnotherCAsAccountIsNone(t *testing.T) {
 		if got := accountAt(tc.directory, tc.account); got != tc.want {
 			t.Errorf("%s at %s: %q", tc.account, tc.directory, got)
 		}
+	}
+}
+
+// TestTheTokenGoesWhenRootWritesByHand: the sealed token leaves the disk, and
+// borte-certd starts again without it. With none, nothing happens; one that
+// cannot be taken away, or a service that does not start, is said.
+func TestTheTokenGoesWhenRootWritesByHand(t *testing.T) {
+	top := t.TempDir()
+	path := filepath.Join(top, filepath.FromSlash(install.TokenPath))
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var ran []string
+	var fails error
+	systemctl := func(args ...string) error { ran = append(ran, strings.Join(args, " ")); return fails }
+	d := newDesk(t)
+	if err := dropToken(d.guide, top, systemctl); err != nil || len(ran) != 0 || d.screen() != "" {
+		t.Errorf("with no token: %v, ran %v, shown %q", err, ran, d.screen())
+	}
+	keep := func() {
+		if err := os.WriteFile(path, []byte("sealed"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep()
+	if err := dropToken(d.guide, top, systemctl); err != nil || !slices.Equal(ran, []string{"try-restart borte-certd.service"}) {
+		t.Errorf("with a token: %v, ran %v", err, ran)
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the token is there still: %v", err)
+	}
+	d.holds("with a token", "fine The deSEC token Borte kept is gone from this server. Delete it at https://desec.io/tokens too: it is called")
+	keep()
+	fails = errors.New("exit status 1")
+	if err := dropToken(d.guide, top, systemctl); !errors.Is(err, fails) {
+		t.Errorf("borte-certd does not start: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ran = nil
+	if err := dropToken(d.guide, top, systemctl); err == nil || len(ran) != 0 {
+		t.Errorf("a token that stays: %v, ran %v", err, ran)
 	}
 }

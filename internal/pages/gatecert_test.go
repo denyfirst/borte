@@ -76,7 +76,22 @@ func TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext(t *testing.T) {
 	own := func(left time.Duration) Cert {
 		return Cert{Leaf: leafFrom(t, pkix.Name{Organization: []string{"Sectigo Limited"}}, []string{name}, l.now.Add(left), nil)}
 	}
-	with := func(c Cert, edit func(*Cert)) Cert { edit(&c); return c }
+	with := func(c Cert, edit func(*Cert)) Cert {
+		if edit != nil {
+			edit(&c)
+		}
+		return c
+	}
+	// byHand is one of 90 days, whose next record is due two weeks before its end.
+	byHand := func(left time.Duration) Cert {
+		return with(ours(left), func(c *Cert) { c.Hand, c.Next = true, c.Leaf.NotAfter.Add(-14*day) })
+	}
+	const (
+		needs    = `<span class="chip warn"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg>Needs a new record</span>`
+		waitsFor = `<span class="chip"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg>Waits for its record</span>`
+		shows    = `On the server, <code>sudo borte certificate --lets-encrypt</code> shows the record, also when these pages no longer open.</span>`
+		chooses  = `To have Borte renew it on its own, root runs <code>sudo borte certificate --lets-encrypt</code> on the server and chooses another way.</span>`
+	)
 	const notRenewing = `<span class="chip warn"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg>Not renewing</span>`
 	for what, c := range map[string]struct {
 		cert        Cert
@@ -145,6 +160,28 @@ func TestTheCertificateCardSaysWhereItCameFromAndWhatComesNext(t *testing.T) {
 		"Borte's, with renewals turned off": {with(ours(60*day), func(c *Cert) { c.Orders = "" }), "ok",
 			[]string{`<span class="chip">From Let&#39;s Encrypt</span>`, `<span class="chip none">Renewals off</span>`,
 				"made on this server", "root runs <code>sudo borte certificate --lets-encrypt</code>"}, []string{"Renews on its own", "Put in place by root"}},
+		"by hand, nothing to do yet": {with(byHand(60*day), nil), "ok",
+			[]string{`Next record from ` + on(46*day) + `</span>`, "A DNS record you write by hand. Borte tells you when the next one is due.", chooses},
+			[]string{"Renews on its own", "banner", "Renew now", "Needs", "deSEC", "shows the record", "never take a private key"}},
+		"by hand, due": {with(byHand(13*day), nil), "warn",
+			[]string{needs, `<div class="banner warn" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-alert"/></svg><p>To renew it, change one record at your DNS host. It takes about ten minutes, most of them waiting.</p>`, shows},
+			[]string{"Next record", "Renews on its own", "Renew now", "chooses another way"}},
+		"by hand, due for a week": {with(byHand(7*day), nil), "bad", []string{needs, `<div class="banner bad" role="status">`, "To renew it, change one record", shows}, []string{"has ended", "put in place"}},
+		"by hand, ended": {with(byHand(-day), nil), "bad", []string{needs, "To renew it, change one record at your DNS host. It takes about ten minutes, most of them waiting. The certificate has ended, so browsers refuse these pages until then.</p>", shows},
+			[]string{"until a new one is in place"}},
+		"by hand, a record asked for": {with(byHand(13*day), func(c *Cert) { c.Waits = true }), "warn",
+			[]string{waitsFor, `<div class="banner warn" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><p>Borte looks for the record it showed, and goes on by itself once it is there.</p>`, shows},
+			[]string{"Needs a", "change one record"}},
+		"by hand, a record asked for early": {with(byHand(60*day), func(c *Cert) { c.Waits = true }), "ok",
+			[]string{waitsFor, `<div class="banner" role="status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><p>Borte looks for the record it showed`, shows}, []string{"Next record"}},
+		"by hand, a used up record": {with(byHand(13*day), func(c *Cert) { c.Failed, c.FailedAt = "no record", l.now.Add(-time.Hour) }), "warn",
+			[]string{needs, "The last try, " + at(-time.Hour) + ", failed: no record. The next try takes a new record.</p>", shows}, []string{"Borte tries again around", "change one record"}},
+		"by hand, a try Borte goes on with": {with(byHand(13*day), func(c *Cert) { c.Failed, c.FailedAt, c.Waits = "no answer", l.now.Add(-time.Hour), true }), "warn",
+			[]string{waitsFor, "failed: no answer. Borte goes on with the record it has.</p>"}, []string{"Borte tries again around", "takes a new record"}},
+		"by hand, an order running": {with(byHand(13*day), func(c *Cert) { c.Running, c.Waits = "Writing the challenge record", true }), "warn",
+			[]string{"Borte is getting a new certificate now, at the step"}, []string{"Waits for its record", "Needs a", "looks for the record"}},
+		"by hand, with no borte-certd": {with(byHand(13*day), func(c *Cert) { c.Failed = "borted runs without borte-certd: install Borte again with borte install" }), "warn",
+			[]string{"Borte cannot renew it: borted runs without borte-certd: install Borte again with borte install.</p>", notRenewing}, []string{"Needs a", "new record", "The last try"}},
 		"Borte's, with no borte-certd": {with(ours(60*day), func(c *Cert) { c.Failed = "borted runs without borte-certd: install Borte again with borte install" }), "warn",
 			[]string{"Borte cannot renew it: borted runs without borte-certd: install Borte again with borte install.</p>", notRenewing},
 			[]string{"The last try", "Renews on its own"}},

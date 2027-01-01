@@ -108,6 +108,20 @@ func (r *Resolvers) Look(ctx context.Context, name string) (Look, error) {
 	return l, nil
 }
 
+// Where returns where the challenge record of name goes, and some of the name
+// servers of the zone it lies in, all from that zone's own servers.
+func (r *Resolvers) Where(ctx context.Context, name string) (Place, []string, error) {
+	w := walk{r: r, zones: make(map[string]zone)}
+	last, in, err := w.end(ctx, "_acme-challenge."+name)
+	if err != nil {
+		return Place{}, nil, err
+	}
+	if in.name == "" {
+		return Place{}, nil, ErrNoDomain
+	}
+	return in.place(last), in.named(), nil
+}
+
 // HasDeSEC reports whether domain is a zone of its own at deSEC.
 func (r *Resolvers) HasDeSEC(ctx context.Context, domain string) (bool, error) {
 	w := walk{r: r, zones: make(map[string]zone)}

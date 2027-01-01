@@ -352,6 +352,11 @@ func (d labDNS) Servers(context.Context, string) ([][]netip.AddrPort, error) {
 	return [][]netip.AddrPort{{d.server}}, nil
 }
 
+func (d labDNS) Where(ctx context.Context, name string) (Place, []string, error) {
+	at, err := follow(ctx, d.CNAME, "_acme-challenge."+name)
+	return Place{Name: at, Zone: "borte.test"}, []string{"ns1.borte.test"}, err
+}
+
 // issuer returns an issuer of the lab with a new account key.
 func (l *lab) issuer(j Journal) *Issuer {
 	return l.issuerWith(newKey(l.t), j)
@@ -373,6 +378,7 @@ func (l *lab) issuerWith(account *ecdsa.PrivateKey, j Journal) *Issuer {
 		Provider: p,
 		DNS:      labDNS{Resolvers: r, server: l.dns},
 		Journal:  j,
+		Waiting:  &memWaiting{},
 		Poll:     100 * time.Millisecond,
 		Patience: 30 * time.Second,
 		Settle:   labSettle,

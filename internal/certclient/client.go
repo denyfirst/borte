@@ -15,8 +15,8 @@ import (
 
 // Timeouts.
 const (
-	// askTimeout bounds When, State and Terms. borte-certd may ask the CA
-	// for When and Terms, and bounds that at two minutes itself.
+	// askTimeout bounds When, State, Terms and Hand. borte-certd may ask the
+	// CA or DNS for all but State, and bounds that at two minutes itself.
 	askTimeout = 2*time.Minute + 30*time.Second
 	// orderTimeout bounds an order. borte-certd stops one at 30 minutes.
 	orderTimeout = 31 * time.Minute
@@ -70,6 +70,21 @@ func (c *Client) Terms(ctx context.Context) (string, error) {
 			return true, failure(r)
 		}
 		out = r.Terms
+		return true, nil
+	})
+	return out, err
+}
+
+// Hand asks for the record a person has to write for which, under yes, and how
+// far it has come. fresh places an order when none waits. A failure is an
+// *issuer.Failure.
+func (c *Client) Hand(ctx context.Context, which issuer.Which, yes issuer.Yes, fresh bool) (issuer.Hand, error) {
+	var out issuer.Hand
+	err := c.ask(ctx, certwire.Request{Verb: certwire.Hand, Which: which, Yes: yes, Fresh: fresh}, askTimeout, func(r certwire.Reply) (bool, error) {
+		if r.Kind == certwire.KindFailed {
+			return true, failure(r)
+		}
+		out = r.Hand
 		return true, nil
 	})
 	return out, err

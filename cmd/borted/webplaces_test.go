@@ -141,17 +141,25 @@ func (l *webLab) run() {
 
 func (l *webLab) add(label string) places.Place {
 	l.t.Helper()
-	c, err := ceiling.Parse([]byte("borte-ceiling v1\nallow 10.20.0.0/16 tcp 1-65535\n"))
-	if err != nil {
-		l.t.Fatal(err)
-	}
-	var p places.Place
-	l.update(func(tx *bolt.Tx) error {
-		p, err = places.AddWeb(tx, c, "The "+label, places.Web{Label: label, App: places.App{At: netip.MustParseAddrPort("10.20.5.10:80")}}, "i-doc", time.Now())
-		return err
-	})
+	p := webPlace(l.t, l.db, label)
 	time.Sleep(2 * time.Second)
 	synctest.Wait()
+	return p
+}
+
+// webPlace keeps a web place in db.
+func webPlace(t *testing.T, db *store.Store, label string) (p places.Place) {
+	t.Helper()
+	c, err := ceiling.Parse([]byte("borte-ceiling v1\nallow 10.20.0.0/16 tcp 1-65535\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Update(func(tx *bolt.Tx) error {
+		p, err = places.AddWeb(tx, c, "The "+label, places.Web{Label: label, App: places.App{At: netip.MustParseAddrPort("10.20.5.10:80")}}, "i-doc", time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	return p
 }
 

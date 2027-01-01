@@ -53,6 +53,11 @@ func TestWhatANoticeSays(t *testing.T) {
 		{[]Event{{Device, 1}, {NoBackup, 3}, {NoCopy, 99}}, "Was it you? New device, and 2 more",
 			[]string{"A new device joined.", "The gate made no backup for 3 days.", "The audit log's copy has not arrived for 99 days.", askYou, askBoth}},
 		{[]Event{{Newer, 1}}, "The gate needs you: a newer Borte is out", []string{"A newer Borte is out.", askNew}},
+		{[]Event{{PagesHand, 14}}, "The gate needs you: the pages' certificate ends in 14 days",
+			[]string{"The certificate of the gate's pages ends in 14 days. Its DNS record is written by hand.", askHand}},
+		{[]Event{{NoBackup, 3}, {PagesHand, 1}, {PlacesHand, 0}}, "The gate needs you: no backup for 3 days, and 2 more",
+			[]string{"The gate made no backup for 3 days.", "The certificate of the gate's pages ends in 1 day. Its DNS record is written by hand.",
+				"The certificate of the web places has ended. Its DNS record is written by hand.", askGate, askHand}},
 		{[]Event{{Device, 1}, {NoBackup, 3}, {AuditBroken, 1}, {Newer, 1}}, "Was it you? New device, and 3 more",
 			[]string{"A new device joined.", "The gate made no backup for 3 days.", "The audit log does not hold together.", "A newer Borte is out.", askYou, askBoth, askNew}},
 		{[]Event{{Device, 1}, {NoBackup, 3}}, "Was it you? New device, and 1 more", []string{"A new device joined.", "The gate made no backup for 3 days.", askYou, askGate}},
@@ -93,7 +98,7 @@ func TestEveryNoticeIsAWholeSentence(t *testing.T) {
 	whole := regexp.MustCompile(`^[A-Z0-9][ -~]*[.]$`)
 	odd := regexp.MustCompile(`(?i)https?:|www\.|@|\benter\b|\btype\b|%!|  |\b[01] days\b`)
 	for k, v := range kinds {
-		if (k < PagesCert) != k.yours() || v.asks > askedNew {
+		if (k < PagesCert) != k.yours() || v.asks > askedHand {
 			t.Errorf("kind %d is told in the wrong half", k)
 		}
 		for n := range 256 {
@@ -151,6 +156,7 @@ func TestAMessageIsHeldToItsShape(t *testing.T) {
 		"no times":                func(m *Message) { m.Events = []Event{{Admin, 0}} },
 		"too many times":          func(m *Message) { m.Events = []Event{{Admin, 100}} },
 		"a certificate too early": func(m *Message) { m.Events = []Event{{PagesCert, 15}} },
+		"a record too early":      func(m *Message) { m.Events = []Event{{PagesHand, 15}} },
 		"no time":                 func(m *Message) { m.Since = time.Time{} },
 		"half a second":           func(m *Message) { m.Since = noon.Add(time.Second / 2) },
 		"after 2100":              func(m *Message) { m.Since = time.Unix(maxTime+1, 0) },
@@ -202,7 +208,7 @@ func TestWhichNoticesAddUp(t *testing.T) {
 			t.Errorf("kind %d does not add up", k)
 		}
 	}
-	for _, k := range []Kind{0, PagesCert, PagesOwnCert, PlacesCert, PlacesOwnCert, NoBackup, AuditBroken, NoCopy, Newer, 99} {
+	for _, k := range []Kind{0, PagesCert, PagesOwnCert, PlacesCert, PlacesOwnCert, NoBackup, AuditBroken, NoCopy, Newer, PagesHand, PlacesHand, 99} {
 		if k.Adds() {
 			t.Errorf("kind %d adds up", k)
 		}

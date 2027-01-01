@@ -61,6 +61,7 @@ func samples() []Request {
 		{Verb: Look, App: netip.MustParseAddrPort("[fd20:1::5]:8443"), Label: "a"},
 		{Verb: Holds},
 		{Verb: Order, Yes: yes},
+		{Verb: Order, Yes: issuer.Yes{Directory: yes.Directory, Terms: yes.Terms, Hand: true}},
 	}
 }
 
@@ -121,7 +122,7 @@ func TestDecodeRefusesMalformedRequests(t *testing.T) {
 	}
 	refuse("empty", nil)
 	refuse("oversized", append([]byte{Version, byte(Holds)}, make([]byte, MaxMessage)...))
-	refuse("wrong version", []byte{2, byte(Holds)})
+	refuse("wrong version", []byte{1, byte(Holds)})
 	for _, v := range []byte{0, 6, 32, 255} {
 		refuse(fmt.Sprintf("unknown verb %d", v), []byte{Version, v})
 	}
@@ -217,15 +218,17 @@ func TestDecodeRefusesMalformedRequests(t *testing.T) {
 	refuse("Look at a mapped address", look(append(mapped, 1, 187, 4, 'w', 'i', 'k', 'i')...))
 
 	// Order carries the CA's directory and its agreement.
-	order := func(dir, terms string) []byte {
-		return putBytes(putBytes([]byte{Version, byte(Order)}, []byte(dir)), []byte(terms))
+	order := func(dir, terms string, hand ...byte) []byte {
+		return append(putBytes(putBytes([]byte{Version, byte(Order)}, []byte(dir)), []byte(terms)), hand...)
 	}
-	if _, err := Decode(order(yes.Directory, yes.Terms)); err != nil {
+	if _, err := Decode(order(yes.Directory, yes.Terms, 0)); err != nil {
 		t.Fatalf("Order as written here: %v", err)
 	}
-	refuse("Order with no CA", order("", yes.Terms))
-	refuse("Order with no agreement", order(yes.Directory, ""))
-	refuse("Order at a plain http CA", order("http://acme.example/directory", yes.Terms))
+	refuse("Order with no CA", order("", yes.Terms, 0))
+	refuse("Order with no agreement", order(yes.Directory, "", 0))
+	refuse("Order at a plain http CA", order("http://acme.example/directory", yes.Terms, 0))
+	refuse("Order in version 1's form", order(yes.Directory, yes.Terms))
+	refuse("Order by hand twice over", order(yes.Directory, yes.Terms, 2))
 }
 
 func TestEncodeRefusesFieldsTheVerbDoesNotTake(t *testing.T) {
@@ -361,7 +364,7 @@ func TestRepliesCarryOnlyWhatTheirVerbTakes(t *testing.T) {
 			t.Errorf("%s: encoded %x, %v", name, b, err)
 		}
 	}
-	if _, err := DecodeReply(Holds, []byte{2, byte(KindHeld), 0, 0}); !errors.Is(err, ErrMalformed) {
+	if _, err := DecodeReply(Holds, []byte{1, byte(KindHeld), 0, 0}); !errors.Is(err, ErrMalformed) {
 		t.Fatal("an answer of another version was read")
 	}
 	if _, err := DecodeReply(Order, []byte{Version, byte(KindHeld), 0, 0}); !errors.Is(err, ErrMalformed) {

@@ -42,6 +42,8 @@ const (
 	AuditBroken   Kind = 26 // the audit log's chain does not hold
 	NoCopy        Kind = 27 // the audit log's copy did not arrive for N days
 	Newer         Kind = 28 // a newer Borte than the one that runs is out
+	PagesHand     Kind = 29 // the pages' certificate needs a record written by hand
+	PlacesHand    Kind = 30 // the web places' certificate needs one
 )
 
 const (
@@ -51,7 +53,7 @@ const (
 	// MaxCertDays is how many days before its end a certificate is told.
 	MaxCertDays = 14
 	// MaxEvents is the most things one message tells: each kind once.
-	MaxEvents = 18
+	MaxEvents = 20
 )
 
 // asks is what a notice wants of whoever reads it.
@@ -62,6 +64,7 @@ const (
 	askedGate             // to look at the gate's page
 	askedLog              // to look at the audit log's page
 	askedNew              // to upgrade the gate
+	askedHand             // to write a DNS record
 )
 
 // kind is how one Kind is told.
@@ -88,6 +91,8 @@ var kinds = map[Kind]kind{
 	PagesOwnCert:  {askedGate, 0, MaxCertDays, ends("the pages' certificate"), owned("The certificate of the gate's pages")},
 	PlacesCert:    {askedGate, 0, MaxCertDays, ends("the web places' certificate"), renews("The certificate of the web places")},
 	PlacesOwnCert: {askedGate, 0, MaxCertDays, ends("the web places' certificate"), owned("The certificate of the web places")},
+	PagesHand:     {askedHand, 0, MaxCertDays, ends("the pages' certificate"), byHand("The certificate of the gate's pages")},
+	PlacesHand:    {askedHand, 0, MaxCertDays, ends("the web places' certificate"), byHand("The certificate of the web places")},
 	NoBackup: {askedGate, 1, MaxTimes, func(n uint8) string { return "no backup for " + days(n) },
 		func(n uint8) string { return "The gate made no backup for " + days(n) + "." }},
 	PlaceStopped: {askedGate, 1, MaxTimes, is("web place stopped"), counted("A web place was stopped, because its app shows another certificate.",
@@ -174,6 +179,7 @@ const (
 	askLog  = "The audit log's page says why."
 	askBoth = "The gate's page and the audit log's page say why."
 	askNew  = "Upgrade this gate soon. Its own page says how."
+	askHand = "On the server, sudo borte certificate --lets-encrypt shows the record to write."
 	sayMore = "There is more. The audit log has all of it."
 	// Never is what every reader should know of a notice.
 	Never = "They hold no link and never ask for a code. One that does is not from Borte."
@@ -182,7 +188,7 @@ const (
 // Say writes m, which is Valid, for the gate of that name.
 func Say(m Message, gate string, now time.Time) Text {
 	t := Text{Gate: gate, Subject: subject(m.Events)}
-	var asked [askedNew + 1]bool
+	var asked [askedHand + 1]bool
 	for _, e := range m.Events {
 		k := kinds[e.Kind]
 		t.Lines = append(t.Lines, Line{Text: k.say(e.N), Strong: true})
@@ -201,6 +207,9 @@ func Say(m Message, gate string, now time.Time) Text {
 		t.Lines = append(t.Lines, Line{Text: askGate})
 	case asked[askedLog]:
 		t.Lines = append(t.Lines, Line{Text: askLog})
+	}
+	if asked[askedHand] {
+		t.Lines = append(t.Lines, Line{Text: askHand})
 	}
 	if asked[askedNew] {
 		t.Lines = append(t.Lines, Line{Text: askNew})
@@ -283,6 +292,10 @@ func renews(what string) func(uint8) string {
 
 func owned(what string) func(uint8) string {
 	return func(n uint8) string { return ends(what)(n) + ". It is root's own, so root puts a new one in place." }
+}
+
+func byHand(what string) func(uint8) string {
+	return func(n uint8) string { return ends(what)(n) + ". Its DNS record is written by hand." }
 }
 
 func days(n uint8) string {

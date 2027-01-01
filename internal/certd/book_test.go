@@ -65,6 +65,59 @@ func TestTheJournalKeepsItsRecordsAndRefusesAnythingElse(t *testing.T) {
 	}
 }
 
+// TestTheOrdersThatWaitAreKeptAndNothingElse: a restart loses no order whose
+// record a person is writing, and a file that says anything else is refused.
+func TestTheOrdersThatWaitAreKeptAndNothingElse(t *testing.T) {
+	f := newFiles()
+	w := Waiting{Files: f}
+	if all, err := w.Load(); err != nil || all != nil {
+		t.Fatalf("no file: %v, %v", all, err)
+	}
+	pages := issuer.Asked{Which: issuer.Pages, Name: gate, Directory: dir, Order: "https://acme.test/order/1", Authz: "https://acme.test/authz/1",
+		Value: strings.Repeat("a", 43), Until: t0.Add(time.Hour)}
+	places := pages
+	places.Which, places.Value = issuer.Places, ""
+	both := []issuer.Asked{pages, places}
+	if err := w.Save(both); err != nil {
+		t.Fatal(err)
+	}
+	if all, err := w.Load(); err != nil || !slices.Equal(all, both) {
+		t.Fatalf("read back %+v, %v", all, err)
+	}
+	good := string(f.files[WaitingFile])
+	if err := w.Save(append(both, pages)); !errors.Is(err, ErrDamaged) {
+		t.Errorf("three orders kept: %v", err)
+	}
+	for what, edit := range map[string]func(string) string{
+		"not JSON":          func(string) string { return "[" },
+		"an unknown field":  func(s string) string { return strings.Replace(s, `"which"`, `"token":"t","which"`, 1) },
+		"a second value":    func(s string) string { return s + "[]" },
+		"three orders":      func(s string) string { return "[" + strings.Trim(s, "[]") + "," + strings.Trim(s, "[]") + "]" },
+		"no certificate":    func(s string) string { return strings.Replace(s, `"which":1`, `"which":0`, 1) },
+		"a value that ends": func(s string) string { return strings.Replace(s, strings.Repeat("a", 43), "a\\u001b[2J", 1) },
+		"plain HTTP": func(s string) string {
+			return strings.Replace(s, "https://acme.test/order/1", "http://acme.test/order/1", 1)
+		},
+		"no end": func(s string) string { return strings.Replace(s, `,"until":"2026-12-07T10:00:00Z"`, "", 1) },
+	} {
+		bad := edit(good)
+		if bad == good {
+			t.Fatalf("%s: nothing was changed in %s", what, good)
+		}
+		f.files[WaitingFile] = []byte(bad)
+		if _, err := w.Load(); !errors.Is(err, ErrDamaged) {
+			t.Errorf("%s: read, %v", what, err)
+		}
+	}
+	if err := w.Save(nil); err != nil || string(f.files[WaitingFile]) != "[]" {
+		t.Fatalf("emptied to %q, %v", f.files[WaitingFile], err)
+	}
+	f.readErr = errors.New("permission denied")
+	if _, err := w.Load(); err == nil {
+		t.Error("a file that cannot be read was taken as empty")
+	}
+}
+
 func TestTheBookKeepsTheAccountAndTheLastOutcome(t *testing.T) {
 	f := newFiles()
 	b, err := OpenBook(f)

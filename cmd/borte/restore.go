@@ -291,7 +291,10 @@ func (r *restored) next(w io.Writer, all []comer, moved bool, names []string) {
 			fmt.Fprintf(w, "      borte admin codes %s\n", quoteName(n))
 		}
 	}
-	if r.yes != (issuer.Yes{}) {
+	switch {
+	case r.yes.Hand:
+		fmt.Fprint(w, "  You write the DNS record for the next certificate by hand, as before. The gate's\n  page says when.\n")
+	case r.yes != (issuer.Yes{}):
 		staging := ""
 		if r.yes.Directory == install.LetsEncryptStaging {
 			staging = " --staging"

@@ -74,6 +74,17 @@ the other:
    - Tried on nine names on the internet, two of them at deSEC, two that let in
      other CAs alone, and one that nobody has. A fuzz test found a crash on a CAA
      record whose tag was too long, before it was built into anything.
+   **The DNS somebody has** ([ADR 0022](adr/0022-the-dns-you-have.md)). The same person
+   asked whether everybody has to have an account at deSEC. *Its first step done 1
+   January 2027:*
+   - When the domain's DNS is not at deSEC, Borte asks how the record should get there.
+     deSEC stays the recommended way. The other is by hand, at any DNS host, with no
+     account and no key on the gate.
+   - The terminal shows the record, looks for it and says how far it has come. Let's
+     Encrypt hears nothing before the record is there, so a slow DNS host costs no try.
+   - Two weeks before the end, the gate's page and a notice ask for the next record.
+   - Next: the record on the gate's page; a token from Cloudflare; a DNS server of
+     one's own.
 3. Ubuntu 26.04, Debian 13 for backups and upgrades, and ARM.
 4. Keybash's remote desktops behind the gate.
 5. Every page read again: WCAG 2.2 AA, 360 px, and how it looks.

@@ -88,7 +88,7 @@ func run(cfg config, log *slog.Logger) error {
 		log.Error("the deSEC token kept is not used; orders stop at the token until root gives it again", "error", err.Error())
 	}
 	if _, ok := provider.(issuer.NoToken); ok {
-		log.Info("no deSEC token was given yet; orders stop at the token until root gives one")
+		log.Info("no deSEC token is kept: a certificate comes with a record written by hand, or once root gives a token")
 	}
 	dns, err := issuer.NewResolvers(cfg.Resolvers)
 	if err != nil {
@@ -99,6 +99,7 @@ func run(cfg config, log *slog.Logger) error {
 		Provider: provider,
 		DNS:      dns,
 		Journal:  certd.Journal{Files: files},
+		Waiting:  certd.Waiting{Files: files},
 	}
 
 	listeners, err := activation.SeqpacketListeners(install.CertdListener, install.CertdPlacesListener)

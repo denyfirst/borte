@@ -65,7 +65,7 @@ func (r *root) conn(ctx context.Context, c *net.UnixConn) {
 	switch {
 	case err != nil:
 		reply = refuse("borted did not understand the request: is borte the same version as borted?")
-	case req.Verb == rootwire.CertTerms || req.Verb == rootwire.CertOrder:
+	case req.Verb == rootwire.CertTerms || req.Verb == rootwire.CertHand || req.Verb == rootwire.CertOrder:
 		if handed = r.beside(&r.certBusy, func() { reply = r.certificate(ctx, c, req) }, func() {
 			r.send(c, req, reply)
 			_ = c.Close()
@@ -88,9 +88,9 @@ func (r *root) conn(ctx context.Context, c *net.UnixConn) {
 	r.send(c, req, reply)
 }
 
-// certificate runs root's request for the CA's agreement, or root's order,
-// and returns the answer to it. Root leaving, or saying anything more,
-// stops it; an order tells root each stage as it begins.
+// certificate runs root's request for the CA's agreement or for the records to
+// write by hand, or root's order, and returns the answer to it. Root leaving, or
+// saying anything more, stops it; an order tells root each stage as it begins.
 func (r *root) certificate(ctx context.Context, c *net.UnixConn, req rootwire.Request) rootwire.Reply {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -98,8 +98,11 @@ func (r *root) certificate(ctx context.Context, c *net.UnixConn, req rootwire.Re
 		_, _ = seqpacket.Read(c, 1, time.Time{})
 		cancel()
 	}()
-	if req.Verb == rootwire.CertTerms {
+	switch req.Verb {
+	case rootwire.CertTerms:
 		return r.terms(ctx)
+	case rootwire.CertHand:
+		return r.hand(ctx, req)
 	}
 	return r.order(ctx, req, func(s issuer.Stage) bool {
 		msg, err := rootwire.EncodeReply(req, rootwire.Reply{Stage: s})

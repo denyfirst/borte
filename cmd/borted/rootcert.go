@@ -17,9 +17,11 @@ import (
 
 // How long borted gives root's certificate requests. borte-certd bounds
 // reading the CA's agreement at two minutes, and an order at thirty.
+// A record is asked for twice at most, each within borte-certd's two minutes.
 const (
-	termsWait = 2*time.Minute + 40*time.Second
-	orderWait = 32 * time.Minute
+	termsWait  = 2*time.Minute + 40*time.Second
+	orderWait  = 32 * time.Minute
+	recordWait = 5*time.Minute + 20*time.Second
 )
 
 // noCertd is the refusal when borted was started without borte-certd.
@@ -70,7 +72,92 @@ func (r *root) terms(ctx context.Context) rootwire.Reply {
 	if err != nil {
 		return refuse(certdSilent(err))
 	}
-	return rootwire.Reply{OK: true, Terms: terms, Directory: st.Directory, Account: st.Account}
+	var kept issuer.Yes
+	// One that cannot be read is no reason not to give another.
+	_ = r.db.View(func(tx *bolt.Tx) (err error) { kept, err = renew.Agreed(tx); return err })
+	return rootwire.Reply{OK: true, Terms: terms, Directory: st.Directory, Account: st.Account, ByHand: kept.Hand}
+}
+
+// sameCA is why an order or a record under root's yes to directory is refused,
+// or "". Root said yes to the CA whose agreement root read: if borte-certd has
+// moved to another since, that yes is not one for it.
+func (r *root) sameCA(ctx context.Context, directory string) string {
+	st, err := r.certd.State(ctx, issuer.Pages)
+	switch {
+	case err != nil:
+		return certdSilent(err)
+	case st.Directory != directory:
+		return fmt.Sprintf("borte-certd now orders from %s, not from %s, whose agreement you read. Nothing was kept or ordered; run it again to read its agreement",
+			renew.CAName(st.Directory), renew.CAName(directory))
+	}
+	return ""
+}
+
+// keepYes keeps what root said yes to, with its record in the audit log, and
+// returns why it did not, or "". The same yes to records written by hand is
+// said once: root comes back with it at each look for the record.
+func (r *root) keepYes(yes issuer.Yes) string {
+	now := r.now()
+	err := r.db.Update(func(tx *bolt.Tx) error {
+		if kept, err := renew.Agreed(tx); err == nil && yes.Hand && kept == yes && !renew.PlacesOwn(tx) {
+			return nil
+		}
+		return renew.SayYes(tx, yes, now)
+	})
+	if err != nil {
+		r.log.Error("root's yes to the subscriber agreement was not kept", "why", err.Error())
+		return "borted could not keep your yes; nothing was ordered. See: journalctl -u borted"
+	}
+	return ""
+}
+
+// hand keeps root's yes to records written by hand, and returns the ones to
+// write: the pages', and the web places' while there is one. Both are written
+// in one go, whichever is due.
+func (r *root) hand(ctx context.Context, req rootwire.Request) rootwire.Reply {
+	if r.certd == nil || r.renewer == nil {
+		return refuse(noCertd)
+	}
+	ctx, cancel := context.WithTimeout(ctx, recordWait)
+	defer cancel()
+	if why := r.sameCA(ctx, req.Directory); why != "" {
+		return refuse(why)
+	}
+	yes := issuer.Yes{Directory: req.Directory, Terms: req.Terms, Hand: true}
+	if why := r.keepYes(yes); why != "" {
+		return refuse(why)
+	}
+	// The pages' first: the account comes with it.
+	from := []recorder{r.renewer}
+	if r.placesRenewer != nil {
+		if err := r.db.View(func(tx *bolt.Tx) error {
+			places, err := yesFor(tx, issuer.Places)
+			if places.Hand {
+				from = append(from, r.placesRenewer)
+			}
+			return err
+		}); err != nil {
+			r.log.Error("the web places were not read", "why", err.Error())
+			return refuse("borted could not read the web places. See: journalctl -u borted")
+		}
+	}
+	var out []issuer.Hand
+	for _, f := range from {
+		h, err := f.Hand(ctx, yes)
+		if err != nil {
+			return refuse(certdSilent(err))
+		}
+		out = append(out, h)
+	}
+	if out[0].At != out[len(out)-1].At {
+		return refuse("the DNS of the domain changed while it was read; look again")
+	}
+	return rootwire.Reply{OK: true, Records: out}
+}
+
+// recorder asks for the record of one certificate. *renew.Renewer is it.
+type recorder interface {
+	Hand(ctx context.Context, yes issuer.Yes) (issuer.Hand, error)
 }
 
 // order keeps the agreement root said yes to, with its record in the audit
@@ -84,21 +171,12 @@ func (r *root) order(ctx context.Context, req rootwire.Request, tell func(issuer
 	}
 	ctx, cancel := context.WithTimeout(ctx, orderWait)
 	defer cancel()
-	st, err := r.certd.State(ctx, issuer.Pages)
-	if err != nil {
-		return refuse(certdSilent(err))
+	if why := r.sameCA(ctx, req.Directory); why != "" {
+		return refuse(why)
 	}
-	// Root said yes to the CA whose agreement root read: if borte-certd
-	// has moved to another since, that yes is not one for it.
-	if st.Directory != req.Directory {
-		return refuse(fmt.Sprintf("borte-certd now orders from %s, not from %s, whose agreement you read. Nothing was kept or ordered; run it again to read its agreement",
-			renew.CAName(st.Directory), renew.CAName(req.Directory)))
-	}
-	yes := issuer.Yes{Directory: req.Directory, Terms: req.Terms}
-	now := r.now()
-	if err := r.db.Update(func(tx *bolt.Tx) error { return renew.SayYes(tx, yes, now) }); err != nil {
-		r.log.Error("root's yes to the subscriber agreement was not kept", "why", err.Error())
-		return refuse("borted could not keep your yes; nothing was ordered. See: journalctl -u borted")
+	yes := issuer.Yes{Directory: req.Directory, Terms: req.Terms, Hand: req.Hand}
+	if why := r.keepYes(yes); why != "" {
+		return refuse(why)
 	}
 	cert, err := r.renewer.Order(ctx, yes, func(s issuer.Stage) {
 		if !tell(s) {
@@ -111,10 +189,12 @@ func (r *root) order(ctx context.Context, req rootwire.Request, tell func(issuer
 		return rootwire.Reply{OK: true, Until: cert.NotAfter.Unix(), SHA256: sum[:]}
 	case errors.Is(err, renew.ErrBusy):
 		return refuse("Borte is ordering the certificate already. Your yes is kept; look again in a few minutes: borte certificate --lets-encrypt")
+	case ctx.Err() != nil && yes.Hand:
+		return refuse("the order was stopped. Your yes is kept and the record is good still, so Borte goes on with it on its own")
 	case ctx.Err() != nil:
 		return refuse("the order was stopped; borte-certd removes the challenge record it wrote. Your yes is kept, so Borte tries again on its own")
 	}
-	return refuse(r.renewer.Why(err))
+	return refuse(r.renewer.Why(yes, err))
 }
 
 // forget forgets the agreement root said yes to, with its record in the

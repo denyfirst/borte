@@ -31,6 +31,11 @@ type certGuide struct {
 	line    func() (string, error)              // what root types
 	hidden  func(prompt string) (string, error) // the same, and nothing of it shows
 
+	// hand is that root writes the records by hand: at first as they chose
+	// before, and then as they choose now. It holds only while the DNS is not
+	// at deSEC.
+	hand bool
+
 	look issuer.Look  // what DNS said last
 	from []netip.Addr // where deSEC sees this server, if it is known
 }
@@ -116,7 +121,8 @@ func (g *certGuide) see(told *bool) error {
 // own is where a CA looks for the challenge record.
 func (g *certGuide) own() string { return "_acme-challenge." + g.name }
 
-// reach goes on until the challenge record's place is in a domain at deSEC.
+// reach goes on until the challenge record's place is in a domain at deSEC, or
+// root chooses to write the record by hand.
 func (g *certGuide) reach(told *bool) error {
 	domain := "" // root's at deSEC
 	for {
@@ -127,9 +133,11 @@ func (g *certGuide) reach(told *bool) error {
 		switch {
 		case at.AtDeSEC && at.Name != at.Zone && at.Name == g.own():
 			g.say(fine, "The DNS of "+at.Zone+" is at deSEC, where Borte can write the one record it needs.")
+			g.hand = false
 			return nil
 		case at.AtDeSEC && at.Name != at.Zone:
 			g.say(fine, g.own()+" leads to "+at.Name+" at deSEC, where Borte can write.")
+			g.hand = false
 			return nil
 		case at.AtDeSEC && at.Name == g.own():
 			g.say(look, at.Name+" is a domain of its own at deSEC. A token there cannot be narrowed to a whole domain, only to a name inside one.")
@@ -142,6 +150,15 @@ func (g *certGuide) reach(told *bool) error {
 		case domain != "":
 			g.say(look, "That record still leads to "+at.Name+". With some DNS hosts a change takes a few minutes.")
 		default:
+			if at.Zone != "" && !at.AtDeSEC {
+				if err := g.way(at); err != nil {
+					return err
+				}
+				if g.hand {
+					*told = true
+					return nil
+				}
+			}
 			var err error
 			if domain, err = g.elsewhere(at); err != nil {
 				return err
@@ -155,13 +172,13 @@ func (g *certGuide) reach(told *bool) error {
 	}
 }
 
-// elsewhere says why Borte cannot write at the place, and asks for a domain of
-// root's at deSEC.
+// elsewhere says what a record leading to deSEC is for, and asks for a domain
+// of root's there.
 func (g *certGuide) elsewhere(at issuer.Place) (string, error) {
 	home := g.look.Home.Zone
 	switch {
 	case at.Name == g.own():
-		g.say(look, "The DNS of "+home+" is not at deSEC, so Borte cannot write its record there. "+g.servers("It is kept at ", ". ")+"One record there can lead to a domain of yours at deSEC, where Borte can write. Nothing else of "+home+" moves.")
+		g.say(also, "One record in the DNS of "+home+" leads to a domain of yours at deSEC, where Borte can write. Nothing else of "+home+" moves.")
 	case at.AtDeSEC:
 		g.say(look, g.own()+" leads to "+at.Name+", which is a whole domain. A token at deSEC cannot be narrowed to that, only to a name inside it.")
 	default:

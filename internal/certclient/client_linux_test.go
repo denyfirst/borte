@@ -48,7 +48,10 @@ func (o *orders) Renewal(context.Context, issuer.Held) issuer.Renewal {
 }
 
 func (o *orders) Terms(context.Context) (string, error) { return terms, nil }
-func (o *orders) Account() string                       { return "" }
+func (o *orders) Hand(context.Context, issuer.Order, bool) (issuer.Hand, error) {
+	return issuer.Hand{}, &issuer.Failure{Stage: issuer.StageFind, Reason: issuer.ReasonNoRecord}
+}
+func (o *orders) Account() string { return "" }
 
 // files keeps borte-certd's book in memory.
 type files struct {

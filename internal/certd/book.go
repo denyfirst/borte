@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"slices"
 	"sync"
 	"time"
 
@@ -29,6 +30,8 @@ const (
 	// BookFile holds the account's address and how each certificate's last
 	// order ended.
 	BookFile = "book.json"
+	// WaitingFile holds the orders whose record a person writes by hand.
+	WaitingFile = "waiting.json"
 	// KeyFile holds the ACME account key.
 	KeyFile = "account.key"
 
@@ -85,6 +88,41 @@ func (j Journal) Save(recs []issuer.Record) error {
 		return err
 	}
 	return j.Files.Write(JournalFile, data)
+}
+
+// Waiting keeps the issuer's orders that wait for a person's record, in
+// WaitingFile.
+type Waiting struct{ Files Files }
+
+// Load returns the orders that wait; none when the file is missing.
+func (w Waiting) Load() ([]issuer.Asked, error) {
+	data, err := w.Files.Read(WaitingFile, maxFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var all []issuer.Asked
+	if err := strict(data, &all); err != nil || len(all) > issuer.MaxAsked || slices.ContainsFunc(all, func(a issuer.Asked) bool { return !a.Valid() }) {
+		return nil, ErrDamaged
+	}
+	return all, nil
+}
+
+// Save replaces the orders that wait.
+func (w Waiting) Save(all []issuer.Asked) error {
+	if len(all) > issuer.MaxAsked {
+		return ErrDamaged
+	}
+	if all == nil {
+		all = []issuer.Asked{}
+	}
+	data, err := json.Marshal(all)
+	if err != nil {
+		return err
+	}
+	return w.Files.Write(WaitingFile, data)
 }
 
 // Book is what `borte-certd` says about itself: the account's address and

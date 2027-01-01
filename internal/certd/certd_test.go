@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -128,6 +129,10 @@ type fakeOrders struct {
 	renewal  issuer.Renewal
 	terms    string
 	termsErr error
+	asked    []issuer.Order // Hand's
+	fresh    []bool
+	hand     issuer.Hand
+	handErr  error
 	account  string
 	gotCtx   context.Context
 }
@@ -160,6 +165,13 @@ func (o *fakeOrders) Renewal(_ context.Context, h issuer.Held) issuer.Renewal {
 }
 
 func (o *fakeOrders) Terms(context.Context) (string, error) { return o.terms, o.termsErr }
+
+func (o *fakeOrders) Hand(_ context.Context, ord issuer.Order, fresh bool) (issuer.Hand, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.asked, o.fresh = append(o.asked, ord), append(o.fresh, fresh)
+	return o.hand, o.handErr
+}
 
 func (o *fakeOrders) Account() string { return o.account }
 
@@ -492,6 +504,37 @@ func TestTermsAnswersTheCAsTermsOrAFailure(t *testing.T) {
 	w.orders.termsErr, w.orders.terms = nil, "https://acme.test/\x1b]8;;evil"
 	if got := w.ask(t, certwire.Request{Verb: certwire.Terms}); len(got) != 0 {
 		t.Errorf("answered %+v", got)
+	}
+}
+
+// TestHandAnswersTheRecordToWriteOrAFailure: borted asks for either
+// certificate's, and the name is root's own, as an order's is.
+func TestHandAnswersTheRecordToWriteOrAFailure(t *testing.T) {
+	w := newWorld(t)
+	byHand := issuer.Yes{Directory: dir, Terms: terms, Hand: true}
+	w.orders.hand = issuer.Hand{At: issuer.Place{Name: "_acme-challenge." + gate, Zone: "borte.test"}, Servers: []string{"ns1.borte.test"},
+		Value: strings.Repeat("v", 43), Until: t0.Add(time.Hour), Seen: issuer.SeenNone}
+	for n, which := range []issuer.Which{issuer.Pages, issuer.Places} {
+		got := w.ask(t, certwire.Request{Verb: certwire.Hand, Which: which, Yes: byHand, Fresh: n == 1})
+		if len(got) != 1 || got[0].Kind != certwire.KindHand || !reflect.DeepEqual(got[0].Hand, w.orders.hand) {
+			t.Errorf("answered %+v", got)
+		}
+		if o := w.orders.asked[n]; o.Which != which || o.Name != gate || o.Yes != byHand || o.Request != nil || w.orders.fresh[n] != (n == 1) {
+			t.Errorf("asked for %+v, fresh %v", o, w.orders.fresh[n])
+		}
+	}
+	w.orders.handErr = &issuer.Failure{Stage: issuer.StageFind, Reason: issuer.ReasonNoRecord}
+	if got := w.ask(t, certwire.Request{Verb: certwire.Hand, Which: issuer.Pages, Yes: byHand}); len(got) != 1 || got[0].Kind != certwire.KindFailed ||
+		got[0].Reason != issuer.ReasonNoRecord || got[0].Stage != issuer.StageFind {
+		t.Errorf("answered %+v", got)
+	}
+	// A record the protocol does not carry is not sent.
+	w.orders.handErr, w.orders.hand.Value = nil, "\x1b]8;;evil"
+	if got := w.ask(t, certwire.Request{Verb: certwire.Hand, Which: issuer.Pages, Yes: byHand}); len(got) != 0 {
+		t.Errorf("answered %+v", got)
+	}
+	if len(w.orders.orders) != 0 {
+		t.Error("a question for the record ran an order")
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/denyfirst/borte/internal/issuer"
 	"github.com/denyfirst/borte/internal/notice"
@@ -33,6 +34,8 @@ func requests() map[string]Request {
 		"codes":       {Verb: AdminCodes, Name: "Leyla"},
 		"terms":       {Verb: CertTerms},
 		"order":       {Verb: CertOrder, Terms: terms, Directory: dir},
+		"by hand":     {Verb: CertOrder, Terms: terms, Directory: dir, Hand: true},
+		"the record":  {Verb: CertHand, Terms: terms, Directory: dir},
 		"forget":      {Verb: CertForget},
 		"places own":  {Verb: CertPlacesOwn},
 		"store copy":  {Verb: StoreCopy},
@@ -54,6 +57,18 @@ func requests() map[string]Request {
 		"ceiling":     {Verb: CeilingTry, Ceiling: "borte-ceiling v1\nallow 10.20.0.0/16 tcp 22,443\n"},
 	}
 }
+
+// record is the n-th certificate's, as it stands.
+func record(n int, seen issuer.Seen) issuer.Hand {
+	return issuer.Hand{At: issuer.Place{Name: "_acme-challenge.gate.example.org", Zone: "example.org"}, Servers: []string{"ns1.example.net"},
+		Value: strings.Repeat(string(rune('a'+n)), 42) + "A", Until: time.Unix(1_800_000_000, 0).UTC(), Seen: seen}
+}
+
+var elsewhere, twoLines = func() (a, b issuer.Hand) {
+	a, b = record(2, 1), record(1, 1)
+	a.At.Name, b.Value = "_acme-challenge.x.example.org", strings.Repeat("a", 41)+"\nA"
+	return a, b
+}()
 
 func codes(n int) []string {
 	out := make([]string, n)
@@ -136,6 +151,13 @@ func TestARequestOutOfShapeIsRefused(t *testing.T) {
 		"terms with a name":      {Verb: CertTerms, Name: "Leyla"},
 		"forget with terms":      {Verb: CertForget, Terms: terms},
 		"forget with revoke":     {Verb: CertForget, Revoke: true},
+		"terms by hand":          {Verb: CertTerms, Hand: true},
+		"forget by hand":         {Verb: CertForget, Hand: true},
+		"record said by hand":    {Verb: CertHand, Terms: terms, Directory: dir, Hand: true},
+		"record with no terms":   {Verb: CertHand, Directory: dir},
+		"record with no CA":      {Verb: CertHand, Terms: terms},
+		"record, CA over HTTP":   {Verb: CertHand, Terms: terms, Directory: "http://acme-v02.api.letsencrypt.org/directory"},
+		"record with a name":     {Verb: CertHand, Terms: terms, Directory: dir, Name: "Leyla"},
 		"order with no terms":    {Verb: CertOrder, Directory: dir},
 		"order with no CA":       {Verb: CertOrder, Terms: terms},
 		"order with neither":     {Verb: CertOrder},
@@ -222,6 +244,12 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		"refused":         {reqs["add here"], Reply{Why: "an admin has that name already"}},
 		"the terms":       {reqs["terms"], Reply{OK: true, Terms: terms, Directory: dir}},
 		"with an account": {reqs["terms"], Reply{OK: true, Terms: terms, Directory: dir, Account: "https://acme-v02.api.letsencrypt.org/acme/acct/7"}},
+		"by hand before":  {reqs["terms"], Reply{OK: true, Terms: terms, Directory: dir, ByHand: true}},
+		"one record":      {reqs["the record"], Reply{OK: true, Records: []issuer.Hand{record(1, issuer.SeenNone)}}},
+		"two records":     {reqs["the record"], Reply{OK: true, Records: []issuer.Hand{record(1, issuer.SeenAll), record(2, issuer.SeenOther)}}},
+		"none to write":   {reqs["the record"], Reply{OK: true, Records: []issuer.Hand{{At: record(1, 1).At, Until: record(1, 1).Until, Seen: issuer.SeenNeedless}}}},
+		"no record":       {reqs["the record"], Reply{Why: "Let's Encrypt could not be reached, or failed"}},
+		"hand's stage":    {reqs["by hand"], Reply{Stage: issuer.StageVisible}},
 		"a stage":         {reqs["order"], Reply{Stage: issuer.StageRequest}},
 		"the last one":    {reqs["order"], Reply{Stage: issuer.StageFinish}},
 		"ordered":         {reqs["order"], Reply{OK: true, Until: 1_800_000_000, SHA256: sum}},
@@ -261,6 +289,18 @@ func TestRepliesTravelInTheirVerbsOneForm(t *testing.T) {
 		}
 	}
 	bad := map[string][2]any{
+		"no records":                     {reqs["the record"], Reply{OK: true}},
+		"records of nothing":             {reqs["the record"], Reply{OK: true, Records: []issuer.Hand{}}},
+		"three records":                  {reqs["the record"], Reply{OK: true, Records: []issuer.Hand{record(1, 1), record(2, 1), record(3, 1)}}},
+		"records in two places":          {reqs["the record"], Reply{OK: true, Records: []issuer.Hand{record(1, 1), elsewhere}}},
+		"a record of no value":           {reqs["the record"], Reply{OK: true, Records: []issuer.Hand{{At: record(1, 1).At, Until: record(1, 1).Until, Seen: issuer.SeenNone}}}},
+		"a record on two lines":          {reqs["the record"], Reply{OK: true, Records: []issuer.Hand{twoLines}}},
+		"a record and a certificate":     {reqs["the record"], Reply{OK: true, Records: []issuer.Hand{record(1, 1)}, Until: 1_800_000_000, SHA256: sum}},
+		"a record and no answer":         {reqs["the record"], Reply{Why: "no", Records: []issuer.Hand{record(1, 1)}}},
+		"a record for an order":          {reqs["by hand"], Reply{OK: true, Records: []issuer.Hand{record(1, 1)}}},
+		"a stage of a record":            {reqs["the record"], Reply{Stage: issuer.StageRequest}},
+		"by hand, for a record":          {reqs["the record"], Reply{OK: true, Records: []issuer.Hand{record(1, 1)}, ByHand: true}},
+		"by hand, for a list":            {reqs["list"], Reply{OK: true, ByHand: true}},
 		"a copy of no size":              {reqs["store copy"], Reply{OK: true}},
 		"a copy of a size below zero":    {reqs["store copy"], Reply{OK: true, Size: -1}},
 		"a size in a list":               {reqs["list"], Reply{OK: true, Size: 1}},

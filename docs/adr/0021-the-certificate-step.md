@@ -2,7 +2,8 @@
 
 Date: 1 January 2027.
 Status: accepted. The steps at the end say what is built. It changes root's steps in
-[ADR 0009](0009-borte-certd.md).
+[ADR 0009](0009-borte-certd.md). [ADR 0022](0022-the-dns-you-have.md) adds ways for a DNS
+kept elsewhere.
 
 ## Context
 

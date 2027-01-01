@@ -30,8 +30,9 @@ const browseFor = 45 * time.Minute
 // agreement, and while it orders: borted bounds both itself, a little
 // sooner.
 const (
-	termsFor = 3 * time.Minute
-	orderFor = 33 * time.Minute
+	termsFor  = 3 * time.Minute
+	orderFor  = 33 * time.Minute
+	recordFor = 6 * time.Minute
 )
 
 // errStopped is root pressing Ctrl+C while an order runs.
@@ -55,12 +56,13 @@ func runLetsEncrypt(c command, stdout io.Writer) error {
 }
 
 // letsEncrypt has Borte look at the DNS, root read the CA's agreement and make
-// a token, and borted order the certificate, which root follows until the pages
-// serve it. The token is kept once deSEC says that it is as narrow as it has to
-// be, and goes to systemd-creds alone. Nothing is ordered without root's yes,
-// and until root's order goes to borted, nothing stays changed but such a token:
-// leaving before puts borte-certd's CA and socket back as they were. device is
-// where the pages can be opened.
+// a token or write the record by hand, and borted order the certificate, which
+// root follows until the pages serve it. The token is kept once deSEC says that
+// it is as narrow as it has to be, and goes to systemd-creds alone. Nothing is
+// ordered without root's yes, and until root's order goes to borted, or the
+// question for the record, nothing stays changed but such a token: leaving
+// before puts borte-certd's CA and socket back as they were. device is where
+// the pages can be opened.
 func letsEncrypt(stdout io.Writer, in *console, s install.Settings, staging bool, device string) (err error) {
 	systemctl, err := program("systemctl")
 	if err != nil {
@@ -115,7 +117,7 @@ func letsEncrypt(stdout io.Writer, in *console, s install.Settings, staging bool
 			return err
 		}
 	}
-	g := &certGuide{w: stdout, name: s.Name, account: accountAt(terms.Directory, terms.Account),
+	g := &certGuide{w: stdout, name: s.Name, account: accountAt(terms.Directory, terms.Account), hand: terms.ByHand,
 		ask: func(q outsideAsked) (outsideAnswer, error) {
 			q.Resolvers, q.API, q.Roots = asks.Resolvers, asks.API, asks.Roots
 			return askOutside(q, in.stop)
@@ -148,22 +150,40 @@ func letsEncrypt(stdout io.Writer, in *console, s install.Settings, staging bool
 		return errors.New("you did not type yes: nothing changed, and no certificate is ordered")
 	}
 
-	title("A token that may write that one record, and nothing else")
-	if err := takeToken(g, creds, systemctl); err != nil {
-		return err
+	places := false // the web places' certificate comes too
+	if g.hand {
+		title("The record, by hand")
+		if places, err = writeByHand(g, in, terms, func() error {
+			// borted has root's yes now, so what root chose stays from here.
+			ordered = true
+			return dropToken(g, "/", func(args ...string) error { return run(systemctl, args...) })
+		}); err != nil {
+			return err
+		}
+	} else {
+		title("A token that may write that one record, and nothing else")
+		if err := takeToken(g, creds, systemctl); err != nil {
+			return err
+		}
 	}
 
 	title("The certificate")
-	fmt.Fprint(stdout, wrapped(indented, "This takes about seven minutes. "+ca+" looks from several places, so Borte waits until deSEC's copies everywhere have the record."))
+	takes, said := "This takes about seven minutes. "+ca+" looks from several places, so Borte waits until deSEC's copies everywhere have the record.", stageSaid
+	if g.hand {
+		takes, said = "This takes about five minutes. "+ca+" looks from several places, so Borte waits until copies of the record everywhere are new.", handStageSaid
+	}
+	fmt.Fprint(stdout, wrapped(indented, takes))
 	// borted keeps root's yes as it takes the order, so what root chose
 	// stays from here.
 	ordered = true
-	done, err := askRootFor(install.RootSocket, orderOf(terms), orderFor, in.stop, func(st issuer.Stage) {
-		if said := stageSaid(st); said != "" {
-			fmt.Fprint(stdout, indented+painted(stdout, faint, time.Now().Format("15:04")+"   "+said)+"\n")
+	done, err := askRootFor(install.RootSocket, orderOf(terms, g.hand), orderFor, in.stop, func(st issuer.Stage) {
+		if s := said(st); s != "" {
+			fmt.Fprint(stdout, indented+painted(stdout, faint, time.Now().Format("15:04")+"   "+s)+"\n")
 		}
 	})
 	switch {
+	case errors.Is(err, errStopped) && g.hand:
+		return errors.New("stopped: your yes is kept and the record is good still, so Borte goes on with it on its own")
 	case errors.Is(err, errStopped):
 		return errors.New("stopped: borte-certd removes the challenge record it wrote. Your yes is kept, so Borte tries again on its own." +
 			"\nTo stop that, give the pages a certificate of your own: borte certificate --chain FILE --key FILE")
@@ -176,8 +196,59 @@ func letsEncrypt(stdout io.Writer, in *console, s install.Settings, staging bool
 		fmt.Fprint(stdout, "\n"+wrapped("", have+" It comes from Let's Encrypt's staging service, so browsers do not trust it. The way to it works; now get one they do: "+uncut(getCertificate)))
 		return nil
 	}
-	fmt.Fprint(stdout, "\n"+strings.Replace(wrapped("", have+" It holds until "+strings.ReplaceAll(until, " ", "\u00a0")+", and Borte renews it by itself."), have, painted(stdout, good, have), 1))
+	then := ", and Borte renews it by itself."
+	if g.hand {
+		then = ". Two weeks before, the gate's page asks for the next record."
+	}
+	if places {
+		then += " The web places' certificate follows in a minute or two."
+	}
+	fmt.Fprint(stdout, "\n"+strings.Replace(wrapped("", have+" It holds until "+strings.ReplaceAll(until, " ", "\u00a0")+then), have, painted(stdout, good, have), 1))
 	fmt.Fprint(stdout, "\n"+wrapped("", "Now open https://"+s.Name+" on "+device+", with the tunnel on. It asks for a code from the authenticator app."))
+	return nil
+}
+
+// writeByHand has root write the records borted names, and looks for them until
+// they are there. kept runs once borted has root's yes to this way. It reports
+// whether the web places' record is one of them.
+func writeByHand(g *certGuide, in *console, terms rootwire.Reply, kept func() error) (places bool, err error) {
+	until := time.Time{} // when the first value is forgotten; zero while none was shown
+	err = g.write(func() ([]issuer.Hand, error) {
+		r, err := askRootFor(install.RootSocket, rootwire.Request{Verb: rootwire.CertHand, Terms: terms.Terms, Directory: terms.Directory}, recordFor, in.stop, nil)
+		if errors.Is(err, errStopped) {
+			err = errCancelled
+		}
+		if err != nil {
+			return nil, err
+		}
+		if until.IsZero() {
+			if err := kept(); err != nil {
+				return nil, err
+			}
+		}
+		places, until = len(r.Records) > 1, r.Records[0].Until
+		return r.Records, nil
+	})
+	if !until.IsZero() && (errors.Is(err, errCancelled) || errors.Is(err, errTooLong)) {
+		return places, handLater(until)
+	}
+	return places, err
+}
+
+// dropToken takes away the deSEC token borte-certd has under top, if it has
+// one: with records written by hand the gate keeps no key to anybody's DNS.
+func dropToken(g *certGuide, top string, systemctl func(args ...string) error) error {
+	switch err := os.Remove(filepath.Join(top, filepath.FromSlash(install.TokenPath))); {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf("the deSEC token Borte kept could not be taken away: %w", err)
+	}
+	g.say(fine, "The deSEC token Borte kept is gone from this server. Delete it at "+tokensPage+" too: it is called "+uncut(tokenName(g.name))+", if you took the name Borte gave.")
+	// borte-certd read the token when it started.
+	if err := systemctl("try-restart", install.CertdUnit); err != nil {
+		return fmt.Errorf("borte-certd did not start again without the token: %w", err)
+	}
 	return nil
 }
 
@@ -227,9 +298,10 @@ func accountAt(directory, account string) string {
 }
 
 // orderOf is root's order under the agreement root read: it names the CA
-// that agreement came from, so borted keeps the yes for that CA alone.
-func orderOf(read rootwire.Reply) rootwire.Request {
-	return rootwire.Request{Verb: rootwire.CertOrder, Terms: read.Terms, Directory: read.Directory}
+// that agreement came from, so borted keeps the yes for that CA alone. hand is
+// that root writes the records.
+func orderOf(read rootwire.Reply, hand bool) rootwire.Request {
+	return rootwire.Request{Verb: rootwire.CertOrder, Terms: read.Terms, Directory: read.Directory, Hand: hand}
 }
 
 // sameCA checks that borte-certd orders from the CA root chose. One that

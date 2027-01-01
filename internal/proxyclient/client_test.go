@@ -376,7 +376,7 @@ func TestAnOrderTakesStagesOnlyOnceAndInOrder(t *testing.T) {
 func TestAnAnswerOfAnotherVerbEndsBortedsRequest(t *testing.T) {
 	for name, answer := range map[string][]byte{
 		"an answer to Table": reply(t, proxywire.Table, proxywire.Reply{Kind: proxywire.KindServed, Table: 1}),
-		"another version":    {2, byte(proxywire.KindHeld), 0, 0},
+		"another version":    {proxywire.Version + 1, byte(proxywire.KindHeld), 0, 0},
 		"a byte too many":    append(reply(t, proxywire.Holds, proxywire.Reply{Kind: proxywire.KindHeld}), 0),
 		"an empty answer":    {},
 	} {

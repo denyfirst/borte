@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/big"
 	"slices"
@@ -44,12 +45,15 @@ type certdFake struct {
 	termsErr error
 	status   certwire.Status
 	stateErr error
-	fail     error         // an order fails with it, after its first stage
-	block    chan struct{} // when set, an order waits for it or its end
-	started  chan struct{} // when set, an order says it began
-	ended    chan error    // when set, an order says how it ended
-	linger   time.Duration // how long a stopped order takes to end
-	orders   []issuer.Yes  // the yes each order carried
+	fail     error          // an order fails with it, after its first stage
+	block    chan struct{}  // when set, an order waits for it or its end
+	started  chan struct{}  // when set, an order says it began
+	ended    chan error     // when set, an order says how it ended
+	linger   time.Duration  // how long a stopped order takes to end
+	hands    []issuer.Which // whose record was asked for, in order
+	handErr  error
+	hand     func(issuer.Which) issuer.Hand // the record there is
+	orders   []issuer.Yes                   // the yes each order carried
 	caKey    *ecdsa.PrivateKey
 	ca       *x509.Certificate
 }
@@ -84,6 +88,19 @@ func (f *certdFake) State(context.Context, issuer.Which) (certwire.Status, error
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.status, f.stateErr
+}
+
+func (f *certdFake) Hand(_ context.Context, which issuer.Which, yes issuer.Yes, fresh bool) (issuer.Hand, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hands = append(f.hands, which)
+	if f.handErr != nil {
+		return issuer.Hand{}, f.handErr
+	}
+	if yes != leByHand || !fresh {
+		return issuer.Hand{}, fmt.Errorf("asked under %+v, for a new order: %v", yes, fresh)
+	}
+	return f.hand(which), nil
 }
 
 func (f *certdFake) When(context.Context, issuer.Held) (issuer.Renewal, error) {
@@ -343,6 +360,140 @@ func TestRootsOrderWithoutAYesKeptOrdersNothing(t *testing.T) {
 	}
 }
 
+var (
+	leByHand = issuer.Yes{Directory: leDir, Terms: leTerms, Hand: true}
+	handReq  = rootwire.Request{Verb: rootwire.CertHand, Terms: leTerms, Directory: leDir}
+)
+
+// waitingFor is the record for which.
+func waitingFor(which issuer.Which) issuer.Hand {
+	return issuer.Hand{At: issuer.Place{Name: "_acme-challenge.gate.example.org", Zone: "example.org"}, Servers: []string{"ns1.example.net"},
+		Value: strings.Repeat(string(rune('a'+which)), 42) + "A", Until: time.Unix(1_800_000_000, 0), Seen: issuer.SeenNone}
+}
+
+// TestRootIsGivenTheRecordToWrite: borted keeps root's yes to records written by
+// hand once, whatever number of looks follow, and orders nothing.
+func TestRootIsGivenTheRecordToWrite(t *testing.T) {
+	c := newCertRoot(t)
+	c.certd.hand = waitingFor
+	for range 3 {
+		got := c.hand(context.Background(), handReq)
+		if !got.OK || len(got.Records) != 1 || got.Records[0].Value != waitingFor(issuer.Pages).Value {
+			t.Fatalf("ok %v, %q, %+v", got.OK, got.Why, got.Records)
+		}
+		if _, err := rootwire.EncodeReply(handReq, got); err != nil {
+			t.Errorf("the reply cannot be sent: %v", err)
+		}
+	}
+	if yes := c.agreed(t); yes != leByHand || len(c.certd.orders) != 0 {
+		t.Errorf("kept %+v, ordered %v", yes, c.certd.orders)
+	}
+	if got := c.terms(context.Background()); !got.ByHand {
+		t.Error("root is not told of the way chosen before")
+	}
+	// The order under the same yes is not a new one.
+	req := orderReq
+	req.Hand = true
+	var s stages
+	if got := c.order(context.Background(), req, s.tell); !got.OK || !slices.Equal(c.certd.orders, []issuer.Yes{leByHand}) {
+		t.Errorf("ordered: ok %v, %q, under %+v", got.OK, got.Why, c.certd.orders)
+	}
+	records := c.audit(t)
+	if len(records) != 2 || !strings.HasSuffix(records[1].Say, "with DNS records written by hand.") {
+		t.Errorf("recorded %+v", records)
+	}
+	// Another way is, and then the first one again.
+	if got := c.order(context.Background(), orderReq, s.tell); !got.OK || c.agreed(t) != leYes {
+		t.Errorf("another way: ok %v, %q, kept %+v", got.OK, got.Why, c.agreed(t))
+	}
+	// Root says the yes to that way once an order, so each is recorded.
+	if got := c.order(context.Background(), orderReq, s.tell); !got.OK || len(c.audit(t)) != 6 {
+		t.Errorf("once more: ok %v, %q, %d records", got.OK, got.Why, len(c.audit(t)))
+	}
+	if got := c.hand(context.Background(), handReq); !got.OK || c.agreed(t) != leByHand || len(c.audit(t)) != 7 {
+		t.Errorf("by hand again: ok %v, %q, kept %+v, %d records", got.OK, got.Why, c.agreed(t), len(c.audit(t)))
+	}
+}
+
+// TestTheWebPlacesRecordIsWrittenInTheSameGo: while there is a web place, and
+// after the pages', which brings the account.
+func TestTheWebPlacesRecordIsWrittenInTheSameGo(t *testing.T) {
+	c := newCertRoot(t)
+	c.certd.hand = waitingFor
+	c.placesRenewer = &renew.Renewer{Which: issuer.Places, Certd: c.certd, Now: time.Now, Log: slog.New(slog.DiscardHandler)}
+	ask := func(want ...issuer.Which) rootwire.Reply {
+		t.Helper()
+		c.certd.hands = nil
+		got := c.hand(context.Background(), handReq)
+		if !slices.Equal(c.certd.hands, want) {
+			t.Errorf("asked for %v, not %v", c.certd.hands, want)
+		}
+		return got
+	}
+	if got := ask(issuer.Pages); len(got.Records) != 1 {
+		t.Errorf("with no web place: %+v", got)
+	}
+	webPlace(t, c.db, "wiki")
+	if got := ask(issuer.Pages, issuer.Places); len(got.Records) != 2 || got.Records[1].Value != waitingFor(issuer.Places).Value {
+		t.Errorf("with a web place: %+v", got)
+	}
+	// Root's yes is for both, also after a wildcard of root's own.
+	if err := c.db.Update(func(tx *bolt.Tx) error { return renew.KeepPlacesOwn(tx, time.Now()) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(issuer.Pages, issuer.Places); len(got.Records) != 2 {
+		t.Errorf("after root's own: %+v", got)
+	}
+	// Shown as one errand, so they go to one place.
+	c.certd.hand = func(which issuer.Which) issuer.Hand {
+		h := waitingFor(which)
+		h.At.Name = which.String() + ".example.org"
+		return h
+	}
+	if got := ask(issuer.Pages, issuer.Places); got.OK || !strings.Contains(got.Why, "changed while it was read") {
+		t.Errorf("in two places: %+v", got)
+	}
+}
+
+// TestNoRecordIsShownThatIsNotRootsToWrite: without borte-certd, from another CA
+// than the one root read of, or when the CA gives no order, root hears why.
+func TestNoRecordIsShownThatIsNotRootsToWrite(t *testing.T) {
+	c := newCertRoot(t)
+	c.certd.hand = waitingFor
+	c.certd.handErr = &issuer.Failure{Stage: issuer.StageOrder, Reason: issuer.ReasonCAUnreachable}
+	if got := c.hand(context.Background(), handReq); got.OK || got.Why != "Let's Encrypt could not be reached, or failed" {
+		t.Errorf("the CA unreachable: %+v", got)
+	}
+	if c.agreed(t) != leByHand {
+		t.Errorf("the way was not kept: %+v", c.agreed(t))
+	}
+	n := len(c.audit(t))
+	c.certd.handErr, c.certd.hands = nil, nil
+	for name, tc := range map[string]struct {
+		req rootwire.Request
+		why string
+	}{
+		"another CA": {rootwire.Request{Verb: rootwire.CertHand, Terms: leTerms, Directory: "https://acme-staging-v02.api.letsencrypt.org/directory"},
+			"borte-certd now orders from Let's Encrypt, not from Let's Encrypt's staging service"},
+		"no agreement": {rootwire.Request{Verb: rootwire.CertHand, Terms: "no-scheme", Directory: leDir}, "borted could not keep your yes"},
+	} {
+		if got := c.hand(context.Background(), tc.req); got.OK || !strings.HasPrefix(got.Why, tc.why) {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	c.certd.stateErr = errors.New("timeout")
+	if got := c.hand(context.Background(), handReq); got.OK || !strings.HasPrefix(got.Why, "borte-certd did not answer") {
+		t.Errorf("borte-certd silent: %+v", got)
+	}
+	c.renewer = nil
+	if got := c.hand(context.Background(), handReq); got.OK || got.Why != noCertd {
+		t.Errorf("without borte-certd: %+v", got)
+	}
+	if len(c.certd.hands) != 0 || len(c.audit(t)) != n || c.agreed(t) != leByHand {
+		t.Errorf("asked %v, recorded %d, kept %+v", c.certd.hands, len(c.audit(t))-n, c.agreed(t))
+	}
+}
+
 // TestRootLeavingStopsTheOrder: when root can no longer hear a stage, the
 // order stops, and counts as nothing.
 func TestRootLeavingStopsTheOrder(t *testing.T) {
@@ -386,7 +537,7 @@ func TestRootsOrderWhileOneRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.agreed(t) != leYes || len(s.told) != 0 {
-		t.Errorf("agreed %q, told %v", c.agreed(t), s.told)
+		t.Errorf("agreed %+v, told %v", c.agreed(t), s.told)
 	}
 }
 

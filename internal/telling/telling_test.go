@@ -193,7 +193,7 @@ func TestWhatTheAuditLogRecordsIsToldTogetherAndOnce(t *testing.T) {
 // action and its outcome alone.
 func TestEveryNoticeHasItsSource(t *testing.T) {
 	from := map[notice.Kind]bool{notice.PagesCert: true, notice.PagesOwnCert: true, notice.PlacesCert: true, notice.PlacesOwnCert: true,
-		notice.NoBackup: true, notice.AuditBroken: true, notice.NoCopy: true, notice.Newer: true} // looked at
+		notice.NoBackup: true, notice.AuditBroken: true, notice.NoCopy: true, notice.Newer: true, notice.PagesHand: true, notice.PlacesHand: true} // looked at
 	for action, as := range told {
 		for _, o := range []audit.Outcome{audit.Done, audit.Refused, audit.Failed} {
 			k, ok := KindOf(audit.Record{Action: action, Outcome: o})
@@ -433,8 +433,24 @@ func TestTheDaysACertificateHasLeft(t *testing.T) {
 		{14*day + time.Second, 0, 0}, {14 * day, 1, 14}, {10*day + 11*time.Hour, 1, 10}, {7*day + time.Second, 1, 7}, {7 * day, 2, 7}, {3 * day, 3, 3},
 		{36*time.Hour + time.Second, 3, 2}, {day + time.Second, 3, 1}, {day, 4, 1}, {time.Second, 4, 1}, {0, 5, 0}, {-90 * day, 5, 0},
 	} {
-		if step, days := certStep(tt.left); step != tt.step || days != tt.days {
-			t.Errorf("%v left: step %d, %d days; want %d, %d", tt.left, step, days, tt.step, tt.days)
+		for _, kind := range []notice.Kind{notice.PagesCert, notice.PagesOwnCert, notice.PlacesCert, notice.PlacesOwnCert} {
+			if step, days := certStep(kind, tt.left); step != tt.step || days != tt.days {
+				t.Errorf("%v left: step %d, %d days; want %d, %d", tt.left, step, days, tt.step, tt.days)
+			}
+		}
+	}
+	// A record somebody has to write is asked for two weeks before, one week
+	// before, and then every day.
+	for _, kind := range []notice.Kind{notice.PagesHand, notice.PlacesHand} {
+		var told []uint8
+		last := 0
+		for left := 20 * day; left >= -2*day; left -= time.Hour {
+			if step, days := certStep(kind, left); step > last {
+				last, told = step, append(told, days)
+			}
+		}
+		if want := []uint8{14, 7, 6, 5, 4, 3, 2, 1, 0}; !slices.Equal(told, want) {
+			t.Errorf("kind %d is told with %v days left, not %v", kind, told, want)
 		}
 	}
 }

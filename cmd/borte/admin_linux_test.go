@@ -148,7 +148,7 @@ func TestTheCertificateCanWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, want := out.String(), "\nWhat is left is the pages' certificate. Without one, browsers refuse the pages.\n"+
-		"You need a browser, and an account at deSEC, a DNS host that costs nothing.\nNobody else who uses the gate needs one. It takes about a quarter of an hour,\nand seven minutes of it are waiting.\n"+
+		"You need a browser, to write one record in the DNS of your domain. It takes\nabout a quarter of an hour, some of it waiting.\n"+
 		"Enter: get it now.   Ctrl+C: later, with sudo borte certificate --lets-encrypt \n"+
 		"No certificate yet. When you are ready:\n\n    sudo borte certificate --lets-encrypt\n"; got != want {
 		t.Errorf("said:\n%s", got)

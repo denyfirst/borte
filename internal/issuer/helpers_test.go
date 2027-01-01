@@ -218,3 +218,32 @@ func (d *fakeDNS) Servers(context.Context, string) ([][]netip.AddrPort, error) {
 func (d *fakeDNS) TXT(_ context.Context, server netip.AddrPort, name string) ([]string, error) {
 	return d.txt(server, name)
 }
+
+func (d *fakeDNS) Where(ctx context.Context, name string) (Place, []string, error) {
+	at, err := follow(ctx, d.CNAME, "_acme-challenge."+name)
+	return Place{Name: at, Zone: "borte.test"}, []string{"ns1.borte.test"}, err
+}
+
+// memWaiting is a Waiting in memory.
+type memWaiting struct {
+	mu      sync.Mutex
+	all     []Asked
+	loadErr error
+	saveErr error
+}
+
+func (w *memWaiting) Load() ([]Asked, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.all), w.loadErr
+}
+
+func (w *memWaiting) Save(all []Asked) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.saveErr != nil {
+		return w.saveErr
+	}
+	w.all = slices.Clone(all)
+	return nil
+}

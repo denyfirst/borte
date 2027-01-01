@@ -146,6 +146,8 @@ const (
 	ReasonTokenUnreadable
 	ReasonNoAccount
 	ReasonTooSoon
+	ReasonNoRecord
+	ReasonNotWritten
 )
 
 var reasonWords = [...]string{
@@ -177,10 +179,12 @@ var reasonWords = [...]string{
 	ReasonTokenUnreadable: "the token kept cannot be read, so it is not used; give it again with sudo borte certificate --lets-encrypt",
 	ReasonNoAccount:       "there is no account at Let's Encrypt yet; it comes with the pages' certificate",
 	ReasonTooSoon:         "the last order for the web places' certificate began less than fifteen minutes ago",
+	ReasonNoRecord:        "no DNS record waits to be written by hand, or the one that did held for a week only; ask for a new one with sudo borte certificate --lets-encrypt",
+	ReasonNotWritten:      "the DNS record written by hand is not there yet",
 }
 
 // Valid reports whether r is one of the reasons.
-func (r Reason) Valid() bool { return r >= ReasonBusy && r <= ReasonTooSoon }
+func (r Reason) Valid() bool { return r >= ReasonBusy && r <= ReasonNotWritten }
 
 func (r Reason) String() string {
 	if !r.Valid() {
@@ -315,11 +319,15 @@ type Issuer struct {
 	Provider Provider
 	DNS      DNS
 	Journal  Journal
+	// Waiting keeps the orders whose record a person writes by hand.
+	Waiting Waiting
 	// Patience, Poll and Settle replace DefaultPatience, DefaultPoll and
 	// DefaultSettle when set.
 	Patience, Poll, Settle time.Duration
 
 	busy   sync.Mutex // held by the one order running
+	waitMu sync.Mutex // held while Waiting is read or changed
+	seen   sightings
 	ariMu  sync.Mutex
 	ari    ariState
 	acctMu sync.Mutex
@@ -345,10 +353,12 @@ type Order struct {
 // Yes is what root said yes to: one CA, by its directory, and the
 // subscriber agreement that CA named then. Let's Encrypt's staging service
 // names the same agreement as Let's Encrypt, so the agreement alone does
-// not say which CA root chose.
+// not say which CA root chose. Hand is that a person writes each record by
+// hand, so that the gate keeps no key to anybody's DNS.
 type Yes struct {
 	Directory string
 	Terms     string
+	Hand      bool
 }
 
 // Valid reports whether y is one root could have said yes to: a CA's
@@ -403,6 +413,19 @@ func (i *Issuer) issue(ctx context.Context, o Order, stage func(Stage)) ([][]byt
 	if i.CA == nil || !ValidAddress(o.Yes.Directory) || o.Yes.Directory != i.CA.DirectoryURL {
 		return nil, fail(StageRequest, ReasonCAOther, nil)
 	}
+	if o.Yes.Hand {
+		order, err := i.issueHand(ctx, o, stage)
+		if err != nil {
+			return nil, err
+		}
+		chain, err := i.collect(ctx, o, req, order)
+		if f := (*Failure)(nil); err == nil {
+			_ = i.keep(o.Which, Asked{}) // a spent one that stays is refused by the CA, and goes then
+		} else if errors.As(err, &f) {
+			i.spent(ctx, o.Which, f)
+		}
+		return chain, err
+	}
 	// What an earlier order left behind goes first; what cannot go yet
 	// stays noted, and holds this order up no more than the provider does.
 	_ = i.recover(ctx)
@@ -440,6 +463,12 @@ func (i *Issuer) issue(ctx context.Context, o Order, stage func(Stage)) ([][]byt
 	if order, err = i.CA.WaitOrder(ctx, order.URI); err != nil {
 		return nil, caFailure(StageFinish, err)
 	}
+	return i.collect(ctx, o, req, order)
+}
+
+// collect has the CA issue for the request of o under order, whose name is
+// proved, and holds what it sends to the request.
+func (i *Issuer) collect(ctx context.Context, o Order, req *x509.CertificateRequest, order *acme.Order) ([][]byte, error) {
 	chain, _, err := i.CA.CreateCertFromOrder(ctx, order, o.Request, true)
 	if err != nil {
 		return nil, caFailure(StageFinish, err)
@@ -522,21 +551,9 @@ func (i *Issuer) authorize(ctx context.Context, o Order, url string, stage func(
 	if err != nil {
 		return caFailure(StageOrder, err)
 	}
-	if authz.Status == acme.StatusValid {
-		return nil
-	}
-	if authz.Status != acme.StatusPending || authz.Identifier.Type != "dns" || authz.Identifier.Value != o.Name ||
-		authz.Wildcard != (o.Which == Places) {
-		return fail(StageOrder, ReasonCA, nil)
-	}
-	at := slices.IndexFunc(authz.Challenges, func(c *acme.Challenge) bool { return c != nil && c.Type == "dns-01" })
-	if at < 0 {
-		return fail(StageOrder, ReasonCA, nil)
-	}
-	chal := authz.Challenges[at]
-	value, err := i.CA.DNS01ChallengeRecord(chal.Token)
-	if err != nil || !validValue(value) {
-		return fail(StageOrder, ReasonCA, err)
+	chal, value, err := i.challenge(authz, o)
+	if err != nil || chal == nil {
+		return err
 	}
 
 	stage(StageFind)
@@ -583,6 +600,27 @@ func (i *Issuer) authorize(ctx context.Context, o Order, url string, stage func(
 		return caFailure(StageCheck, err)
 	}
 	return nil
+}
+
+// challenge returns what authz asks for o's name: the challenge the CA is told
+// of once the record holds value. It is nil when authz is valid already.
+func (i *Issuer) challenge(authz *acme.Authorization, o Order) (chal *acme.Challenge, value string, err error) {
+	if authz.Status == acme.StatusValid {
+		return nil, "", nil
+	}
+	if authz.Status != acme.StatusPending || authz.Identifier.Type != "dns" || authz.Identifier.Value != o.Name ||
+		authz.Wildcard != (o.Which == Places) {
+		return nil, "", fail(StageOrder, ReasonCA, nil)
+	}
+	at := slices.IndexFunc(authz.Challenges, func(c *acme.Challenge) bool { return c != nil && c.Type == "dns-01" })
+	if at < 0 {
+		return nil, "", fail(StageOrder, ReasonCA, nil)
+	}
+	value, err = i.CA.DNS01ChallengeRecord(authz.Challenges[at].Token)
+	if err != nil || !validValue(value) {
+		return nil, "", fail(StageOrder, ReasonCA, err)
+	}
+	return authz.Challenges[at], value, nil
 }
 
 // note adds rec to the journal before it is written.

@@ -125,6 +125,52 @@ type fakeCertd struct {
 	then     issuer.Stage  // when set, Issue tells this stage too, before it begins
 	onState  func()        // when set, State calls it first
 	stopping func()        // when set, Issue calls it once ctx has ended, before it returns
+	hand     issuer.Hand   // the record that waits; none while it is zero
+	handErr  error
+	looks    []bool // each question for the record, and whether a new order was asked for
+}
+
+func (f *fakeCertd) Hand(_ context.Context, which issuer.Which, yes issuer.Yes, fresh bool) (issuer.Hand, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.looks = append(f.looks, fresh)
+	if want := max(f.which, issuer.Pages); which != want || !yes.Hand {
+		f.t.Errorf("asked for the record of %v under %+v", which, yes)
+	}
+	if f.handErr != nil {
+		return issuer.Hand{}, f.handErr
+	}
+	if fresh && f.hand.Zero() {
+		f.hand = toWrite(issuer.SeenNone)
+	}
+	if f.hand.Zero() {
+		return issuer.Hand{}, &issuer.Failure{Stage: issuer.StageFind, Reason: issuer.ReasonNoRecord}
+	}
+	return f.hand, nil
+}
+
+// wrote has the record as it is seen now; 0 is none that waits.
+func (f *fakeCertd) wrote(seen issuer.Seen) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hand = issuer.Hand{}
+	if seen != 0 {
+		f.hand = toWrite(seen)
+	}
+}
+
+// looked returns how often the record was asked for since it was called last.
+func (f *fakeCertd) looked() []bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	was := f.looks
+	f.looks = nil
+	return was
+}
+
+func toWrite(seen issuer.Seen) issuer.Hand {
+	return issuer.Hand{At: issuer.Place{Name: "_acme-challenge." + gate, Zone: "example.org"}, Servers: []string{"ns1.example.net"},
+		Value: strings.Repeat("v", 43), Until: t0.Add(7 * 24 * time.Hour), Seen: seen}
 }
 
 func (f *fakeCertd) When(_ context.Context, h issuer.Held) (issuer.Renewal, error) {
@@ -383,7 +429,7 @@ func TestAChainBortedWouldNotTakeIsRefused(t *testing.T) {
 		}
 		r := w.last()
 		if r.Outcome != audit.Refused || !strings.HasPrefix(r.Say, "Borte refused the certificate Let's Encrypt sent for gate.example.org: ") ||
-			!strings.HasSuffix(r.Say, ". The one in use stays; Borte tries again in 1 hour.") {
+			!strings.HasSuffix(r.Say, ". The one in use stays. It tries again in 1 hour.") {
 			t.Errorf("%s: recorded %+v", what, r)
 		}
 		if wait := w.r.wait(t0); wait != issuer.FirstBackoff {
@@ -656,7 +702,7 @@ func TestEveryRecordFitsTheAuditLog(t *testing.T) {
 				"it names a\x7fname",
 				strings.Repeat("z", 300),
 			} {
-				says = append(says, fit(refused(name, "the pages", ca, errors.New(keypair.ErrCertificate.Error()+": "+why), "1 hour")))
+				says = append(says, fit(refused(name, "the pages", ca, errors.New(keypair.ErrCertificate.Error()+": "+why), "It tries again in 1 hour.")))
 			}
 		}
 	}
@@ -672,25 +718,25 @@ func TestEveryRecordFitsTheAuditLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A sentence with a name in it is kept when it fits.
-	if got := fit(couldNot(gate, "the pages", issuer.Pages, "Let's Encrypt", &issuer.Failure{Stage: issuer.StageToken, Reason: issuer.ReasonNoToken}, "1 hour")); !strings.Contains(got, gate) {
+	if got := fit(couldNot(gate, "the pages", issuer.Pages, "Let's Encrypt", &issuer.Failure{Stage: issuer.StageToken, Reason: issuer.ReasonNoToken}, "It tries again in 1 hour.")); !strings.Contains(got, gate) {
 		t.Errorf("for the pages' name: %q", got)
 	}
-	if got := fit(refused(gate, "the pages", "Let's Encrypt", errors.New(keypair.ErrCertificate.Error()+": it names a\x1b[31mred name"), "1 hour")); strings.Contains(got, "\x1b") {
+	if got := fit(refused(gate, "the pages", "Let's Encrypt", errors.New(keypair.ErrCertificate.Error()+": it names a\x1b[31mred name"), "It tries again in 1 hour.")); strings.Contains(got, "\x1b") {
 		t.Errorf("a name from the certificate was shown as it is: %q", got)
 	}
 	// What cannot be shown gives way to plain words, and the sentence keeps
 	// the name and the CA.
-	if got, want := fit(refused(gate, "the pages", "Let's Encrypt", errors.New(keypair.ErrCertificate.Error()+": it names a\x1b[31mred name"), "1 hour")),
-		"Borte refused the certificate Let's Encrypt sent for gate.example.org: it is not one for this gate's name and key, or not valid now. The one in use stays; Borte tries again in 1 hour."; got != want {
+	if got, want := fit(refused(gate, "the pages", "Let's Encrypt", errors.New(keypair.ErrCertificate.Error()+": it names a\x1b[31mred name"), "It tries again in 1 hour.")),
+		"Borte refused the certificate Let's Encrypt sent for gate.example.org: it is not one for this gate's name and key, or not valid now. The one in use stays. It tries again in 1 hour."; got != want {
 		t.Errorf("for a certificate with a control character: %q", got)
 	}
 	// The longest name keeps the reason, without the step.
 	noToken := &issuer.Failure{Stage: issuer.StageToken, Reason: issuer.ReasonNoToken}
-	if got, want := fit(couldNot(long, "the pages", issuer.Pages, "Let's Encrypt", noToken, "1 hour")), "Borte could not get a new certificate for "+long+": no deSEC token was given yet. It tries again in 1 hour."; got != want {
+	if got, want := fit(couldNot(long, "the pages", issuer.Pages, "Let's Encrypt", noToken, "It tries again in 1 hour.")), "Borte could not get a new certificate for "+long+": no deSEC token was given yet. It tries again in 1 hour."; got != want {
 		t.Errorf("for the longest name: %q", got)
 	}
 	// A name that looks like a key is left out.
-	if got := fit(couldNot(hexName, "the pages", issuer.Pages, "Let's Encrypt", noToken, "1 hour")); strings.Contains(got, "deadbeef") ||
+	if got := fit(couldNot(hexName, "the pages", issuer.Pages, "Let's Encrypt", noToken, "It tries again in 1 hour.")); strings.Contains(got, "deadbeef") ||
 		got != "Borte could not get a new certificate for the pages: no deSEC token was given yet. It tries again in 1 hour." {
 		t.Errorf("for a name like a key: %q", got)
 	}

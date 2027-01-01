@@ -98,6 +98,13 @@ func TestTheCertificatesToldOfAreThoseTheGatesPageShowsRed(t *testing.T) {
 		"the web places', root's own":              {pages.Cert{Places: true, Leaf: leaf(10)}, false, notice.PlacesOwnCert},
 		"none for the web places yet":              {pages.Cert{Places: true, Orders: "Let's Encrypt", Failed: "no"}, false, 0},
 		"the web places', of which there are none": {pages.Cert{Places: true, Leaf: leaf(0)}, true, 0},
+		"the pages', by hand, due":                 {pages.Cert{Leaf: leaf(14), Orders: "Let's Encrypt", Hand: true, Next: now}, false, notice.PagesHand},
+		"the pages', by hand, not due":             {pages.Cert{Leaf: leaf(10), Orders: "Let's Encrypt", Hand: true, Next: now.Add(time.Second)}, false, 0},
+		"the pages', by hand, not due, one failed": {pages.Cert{Leaf: leaf(10), Orders: "Let's Encrypt", Hand: true, Next: now.Add(time.Second), Failed: "no"}, false, 0},
+		"the pages', by hand, asked for":           {pages.Cert{Leaf: leaf(10), Orders: "Let's Encrypt", Hand: true, Waits: true, Next: now}, false, notice.PagesHand},
+		"the pages', by hand, ended":               {pages.Cert{Leaf: leaf(0), Orders: "Let's Encrypt", Hand: true, Failed: "no"}, false, notice.PagesHand},
+		"the web places', by hand, due":            {pages.Cert{Places: true, Leaf: leaf(7), Orders: "Let's Encrypt", Hand: true}, false, notice.PlacesHand},
+		"none for the web places yet, by hand":     {pages.Cert{Places: true, Orders: "Let's Encrypt", Hand: true}, false, 0},
 	} {
 		got := certCards{func(*bolt.Tx) (pages.Cert, bool) { return tt.card, !tt.hidden }}.urgent(nil, now)
 		var want []telling.Certificate
